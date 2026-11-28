@@ -161,7 +161,7 @@ class RecipesPresentationTest {
                         "missingIngredients" to listOf(12))))
     val repo =
         com.android.sharemate.model.recipes.FirebaseRecipeRepository(
-            { listOf("milk") }, { wire }, { _, _ -> })
+            { listOf("milk") }, { wire }, diagnostic = { _, _ -> })
     val result =
         kotlinx.coroutines.runBlocking { repo.suggestRecipes() }
             as com.android.sharemate.model.recipes.RecipeRequestResult.Success

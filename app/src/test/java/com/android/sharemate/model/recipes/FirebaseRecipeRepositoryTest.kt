@@ -61,7 +61,7 @@ class FirebaseRecipeRepositoryTest {
           FirebaseRecipeRepository(
               { listOf("milk") },
               { mapOf("recipes" to listOf(good, bad, row() + ("id" to "legacy"))) },
-              { id, why -> diagnostics += id to why })
+              diagnostic = { id, why -> diagnostics += id to why })
       val actual = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
       assertEquals(listOf("good", "bad", "legacy"), actual.map { it.id })
       assertEquals(listOf("salt"), actual[0].missingIngredients)
