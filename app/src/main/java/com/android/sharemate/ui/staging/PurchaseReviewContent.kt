@@ -24,15 +24,15 @@ internal fun PurchaseReviewContent(
     onPayer: (String) -> Unit,
     onParticipant: (String) -> Unit,
     enabled: Boolean,
+    showTotal: Boolean = true,
 ) {
   Column(Modifier.fillMaxWidth().testTag("staging_purchase_review")) {
-    Text(
-        stringResource(
-            R.string.purchase_total,
-            preview?.totalCents?.let(Prices::format) ?: stringResource(R.string.staging_no_price),
-        ),
-        color = MaterialTheme.colorScheme.onSurface,
-    )
+    if (showTotal) {
+      Text(
+          stringResource(R.string.purchase_shared_subtotal, receiptCost(preview?.totalCents)),
+          color = MaterialTheme.colorScheme.onSurface,
+      )
+    }
     Text(
         stringResource(R.string.purchase_paid_by),
         style = MaterialTheme.typography.titleSmall,
@@ -98,3 +98,8 @@ internal fun PurchaseReviewContent(
     }
   }
 }
+
+@Composable
+internal fun receiptCost(cents: Long?): String =
+    if (cents == null) stringResource(R.string.purchase_total_unavailable)
+    else stringResource(R.string.staging_price, Prices.format(cents))

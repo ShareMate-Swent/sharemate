@@ -404,7 +404,7 @@ internal fun ReceiptHistoryFlow(
                                       paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
-                        StagingViewModel(receipt.submission.items, review)
+                        StagingViewModel(receipt.submission.items, review, createSavedStateHandle())
                       }
                     })
         LaunchedEffect(purchaseReview) {
@@ -956,7 +956,8 @@ internal fun ReceiptScanFlow(
                     initializer {
                       StagingViewModel(
                           saveState?.submission?.items ?: scan.currentItems(),
-                          purchaseReview.takeIf { saveState?.submission?.expense == null })
+                          purchaseReview.takeIf { saveState?.submission?.expense == null },
+                          createSavedStateHandle().takeIf { saveState?.canConfirm != false })
                     }
                   })
       LaunchedEffect(staging, purchaseReview?.members, purchaseReview?.membersAvailable) {

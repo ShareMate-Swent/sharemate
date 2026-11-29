@@ -39,6 +39,46 @@ class StagingViewModelTest {
   private fun viewModel(vararg items: StagedItem) = StagingViewModel(items.toList())
 
   @Test
+  fun changingSharedRowsUpdatesTotalsAndKeepsEveryInventoryRow() {
+    val shared = milk.copy(priceCents = 1800)
+    val personal = bread.copy(priceCents = 1200)
+    val review = PurchaseReview.forUser("alice", mapOf("alice" to "Alice", "bob" to "Bob"))
+    val vm = StagingViewModel(listOf(shared, personal), review)
+    vm.toggleParticipant("alice")
+    vm.toggleParticipant("bob")
+    assertEquals(ReceiptTotals(3000, 3000, 0), vm.state.value.receiptTotals)
+
+    vm.setIncludedInExpense(personal.id, false)
+    assertEquals(ReceiptTotals(3000, 1800, 1200), vm.state.value.receiptTotals)
+    assertEquals(
+        ReviewedPurchase(
+            listOf(shared, personal.copy(includedInExpense = false)),
+            "alice",
+            1800,
+            mapOf("alice" to 900L, "bob" to 900L)),
+        vm.confirmedPurchase())
+
+    vm.setIncludedInExpense(shared.id, false)
+    assertEquals(ReceiptTotals(3000, 0, 3000), vm.state.value.receiptTotals)
+    assertNull(vm.confirmedPurchase())
+    assertEquals(listOf(shared.id, personal.id), vm.confirmedItems()?.map { it.id })
+  }
+
+  @Test
+  fun unavailablePricesOnlyAffectTheirOwnSubtotalAndTheFullTotal() {
+    val personal = bread.copy(includedInExpense = false)
+    assertEquals(ReceiptTotals(null, 189, null), ReceiptTotals.from(listOf(milk, personal)))
+    assertEquals(
+        ReceiptTotals(null, Long.MAX_VALUE, 1),
+        ReceiptTotals.from(
+            listOf(milk.copy(priceCents = Long.MAX_VALUE), personal.copy(priceCents = 1))))
+    assertEquals(
+        ReceiptTotals(null, null, 0),
+        ReceiptTotals.from(
+            listOf(milk.copy(priceCents = Long.MAX_VALUE), bread.copy(priceCents = 1))))
+  }
+
+  @Test
   fun showsTheInitialItems() {
     val state = viewModel(milk, bread).state.value
 

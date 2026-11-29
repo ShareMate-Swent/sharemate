@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.staging
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.PriceInput
@@ -30,7 +31,12 @@ data class StagedItemDraft(
     val quantity: String,
     val price: String,
     val error: StagedItemError? = null,
-)
+    val includedInExpense: Boolean = true,
+) {
+  /** Blank prices are allowed for rows saved to inventory without sharing their cost. */
+  internal fun acceptsPrice(input: PriceInput): Boolean =
+      input is PriceInput.Valid || (!includedInExpense && input == PriceInput.Empty)
+}
 
 /** State of the staging screen: the items and any open draft. */
 data class StagingUiState(
@@ -40,6 +46,10 @@ data class StagingUiState(
 ) {
   val purchasePreview: PurchasePreview?
     get() = purchase?.preview(items)
+
+  /** Price totals for the reviewed rows, including rows kept for inventory only. */
+  internal val receiptTotals: ReceiptTotals?
+    get() = purchase?.let { ReceiptTotals.from(items) }
 
   /** The list can be confirmed when it has items and no item dialog is open. */
   val canConfirm: Boolean
@@ -55,10 +65,14 @@ data class StagingUiState(
 
 /**
  * Lets the user review scanned items before they are saved. It neither knows where the items come
- * from nor saves them: the screen receives [initialItems] and hands [confirmedItems] back.
+ * from nor persists them: [savedState] retains unsaved rows during system recreation, and
+ * [confirmedItems] returns them to the coordinator for durable saving.
  */
-class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseReview? = null) :
-    ViewModel() {
+class StagingViewModel(
+    initialItems: List<StagedItem>,
+    purchaseReview: PurchaseReview? = null,
+    private val savedState: SavedStateHandle? = null,
+) : ViewModel() {
   init {
     require(initialItems.map { it.id }.toSet().size == initialItems.size) {
       "Staged item ids must be unique"
@@ -66,7 +80,10 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
   }
 
   private val mutableState =
-      MutableStateFlow(StagingUiState(items = initialItems, purchase = purchaseReview))
+      MutableStateFlow(
+          StagingUiState(
+              items = savedState?.getStagedRows(EDITED_ROWS) ?: initialItems,
+              purchase = purchaseReview))
   val state: StateFlow<StagingUiState> = mutableState.asStateFlow()
   private var purchaseMembersInitialized =
       purchaseReview?.members?.isNotEmpty() == true ||
@@ -122,6 +139,18 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
     }
   }
 
+  /** Changes the financial choice for [itemId] while keeping the row available for inventory. */
+  fun setIncludedInExpense(itemId: String, included: Boolean) {
+    updateRows { state ->
+      if (state.purchase == null || state.draft != null) return@updateRows state
+      state.copy(
+          items =
+              state.items.map {
+                if (it.id == itemId) it.copy(includedInExpense = included) else it
+              })
+    }
+  }
+
   /** Snapshot for Task 37.3; this review layer performs no persistence. */
   fun confirmedPurchase(): ReviewedPurchase? {
     val current = state.value
@@ -139,7 +168,7 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
 
   /** Appends a photo handoff once without replacing corrected rows or an open manual draft. */
   fun appendBarcode(item: StagedItem) {
-    mutableState.update { state ->
+    updateRows { state ->
       if (state.draft != null || state.items.any { it.id == item.id }) state
       else state.copy(items = state.items + item)
     }
@@ -166,6 +195,7 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
                   name = item.name,
                   quantity = item.quantity.toString(),
                   price = Prices.format(item.priceCents),
+                  includedInExpense = item.includedInExpense,
               ))
     }
   }
@@ -182,35 +212,37 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
 
   fun updateDraftPrice(price: String) = updateDraft { it.copy(price = price, error = null) }
 
+  /** Changes the draft's sharing choice, which is applied to the row only when saved. */
+  fun updateDraftCostSharing(included: Boolean) = updateDraft {
+    it.copy(includedInExpense = included, error = null)
+  }
+
   private fun updateDraft(update: (StagedItemDraft) -> StagedItemDraft) {
     mutableState.update { state -> state.draft?.let { state.copy(draft = update(it)) } ?: state }
   }
 
   /** Adds or edits a row when the draft is valid; otherwise keeps it open with an error. */
   fun saveDraft() {
-    mutableState.update { state ->
-      val draft = state.draft ?: return@update state
+    updateRows { state ->
+      val draft = state.draft ?: return@updateRows state
       val name = draft.name.trim()
       val quantity = ItemQuantity.parse(draft.quantity)
       val price = Prices.parse(draft.price)
-      val original = state.items.firstOrNull { it.id == draft.itemId }
-      val includedInExpense = original?.includedInExpense ?: true
       val error =
           when {
             name.isEmpty() -> StagedItemError.NAME_REQUIRED
             quantity == null -> StagedItemError.INVALID_QUANTITY
-            price !is PriceInput.Valid && (includedInExpense || price != PriceInput.Empty) ->
-                StagedItemError.INVALID_PRICE
+            !draft.acceptsPrice(price) -> StagedItemError.INVALID_PRICE
             else -> null
           }
-      if (error != null) return@update state.copy(draft = draft.copy(error = error))
+      if (error != null) return@updateRows state.copy(draft = draft.copy(error = error))
       val updated =
           StagedItem(
               id = draft.itemId ?: UUID.randomUUID().toString(),
               name = name,
               quantity = checkNotNull(quantity),
               priceCents = (price as? PriceInput.Valid)?.cents,
-              includedInExpense = includedInExpense,
+              includedInExpense = draft.includedInExpense,
           )
       val items =
           if (draft.itemId == null) state.items + updated
@@ -226,7 +258,7 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
 
   /** Removes [itemId] from the list, closing its edit dialog if it was open. */
   fun deleteItem(itemId: String) {
-    mutableState.update { state ->
+    updateRows { state ->
       state.copy(
           items = state.items.filterNot { it.id == itemId },
           draft = state.draft?.takeIf { it.itemId != itemId },
@@ -236,6 +268,14 @@ class StagingViewModel(initialItems: List<StagedItem>, purchaseReview: PurchaseR
 
   /** The final list to save, or null when it cannot be confirmed yet. */
   fun confirmedItems(): List<StagedItem>? = state.value.takeIf { it.canConfirm }?.items
+
+  private fun updateRows(transform: (StagingUiState) -> StagingUiState) {
+    val previous = state.value.items
+    mutableState.update(transform)
+    val current = state.value.items
+    if (current != previous) savedState?.setStagedRows(EDITED_ROWS, current)
+  }
 }
 
 private const val DEFAULT_ADD_QUANTITY = "1"
+private const val EDITED_ROWS = "editedReceiptRows"
