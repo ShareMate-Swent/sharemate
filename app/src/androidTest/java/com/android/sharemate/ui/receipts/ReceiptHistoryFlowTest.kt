@@ -212,7 +212,7 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("receipt_back").performClick()
     compose.onNodeWithTag(com.android.sharemate.ui.finance.BalancesTestTags.ENTRY).performClick()
     compose.runOnIdle { assertTrue(balancesOpened[0]) }
-    compose.onNodeWithText("All settled up").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_settled))
     compose.runOnIdle {
       ledger.value =
           HouseholdFinanceSnapshot(
@@ -220,7 +220,7 @@ class ReceiptHistoryFlowTest {
               listOf(SharedExpense("debt", household, "other", 300, mapOf(owner to 300L))),
               emptyList())
     }
-    compose.onNodeWithText("You owe 3.00 CHF").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_owe, "3.00"))
     compose.runOnIdle {
       ledger.value =
           HouseholdFinanceSnapshot(
@@ -228,7 +228,7 @@ class ReceiptHistoryFlowTest {
               listOf(SharedExpense("credit", household, owner, 500, mapOf("other" to 500L))),
               emptyList())
     }
-    compose.onNodeWithText("Youâ€™re owed 5.00 CHF").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_credit, "5.00"))
   }
 
   @Test
@@ -803,6 +803,11 @@ class ReceiptHistoryFlowTest {
     } finally {
       input.delete()
     }
+  }
+
+  private fun waitForBalance(label: String) {
+    val balance = compose.onNodeWithText(label)
+    compose.waitUntil(10_000) { balance.isDisplayed() }
   }
 
   private fun historyCard(id: String, count: Int = 1): SemanticsNodeInteraction {
