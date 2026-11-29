@@ -123,7 +123,7 @@ test("preserves the row cost-sharing choice in the inventory marker and receipt 
   assert.equal(records.get(marker).rows[0].includedInExpense, false);
 });
 
-test("only the receipt owner can remove a charge; stale expense replays stay blocked", async () => {
+test("only the receipt owner can remove or restore a charge; stale expense replays stay blocked", async () => {
   const { db, records, request } = fixture();
   const backup = "users/alice/receiptBackups/receipt";
   const ledger = "households/home/expenses/receipt";
@@ -149,13 +149,26 @@ test("only the receipt owner can remove a charge; stale expense replays stay blo
   assert.equal(Object.hasOwn(saved, "expense"), false);
   assert.equal(records.get(backup).revision, 1);
   await assert.rejects(recordExpense(db, "alice", request.originalExpense), { code: "already-exists" });
+  await assert.rejects(recordExpense(db, "bob", request.originalExpense), { code: "already-exists" });
+  assert.equal(records.has(ledger), false);
 
-  await correctReceipt(db, "bob", {
+  const restore = {
     ...request, ownerId: "alice", operationId: "restore", originalTitle: edit.title,
     originalRevision: 1, originalRows: excluded, originalExpense: null,
-  });
+  };
+  const afterRemoval = structuredClone(records);
+  await assert.rejects(correctReceipt(db, "bob", {
+    ...restore, expense: { ...restore.expense, paidBy: "bob" },
+  }), { code: "permission-denied" });
+  assert.deepEqual(records, afterRemoval);
+
+  const inventoryEdit = { ...edit, operationId: "peer-inventory-edit",
+    originalTitle: edit.title, originalRevision: 1, originalRows: excluded, originalExpense: null };
+  await correctReceipt(db, "bob", inventoryEdit);
+  assert.equal(records.has(ledger), false);
+  await correctReceipt(db, "alice", { ...restore, originalRevision: 2 });
   assert.equal(records.get(ledger).totalAmountCents, 600n);
-  assert.equal(records.get(backup).revision, 2);
+  assert.equal(records.get(backup).revision, 3);
 });
 
 test("keeps consumed quantities and resolves an inventory-confirmed purchase with no expense yet", async () => {

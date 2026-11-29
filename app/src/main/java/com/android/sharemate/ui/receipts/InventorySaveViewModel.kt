@@ -160,7 +160,7 @@ class InventorySaveViewModel(
     return confirmRows(purchase.items, purchase)
   }
 
-  /** Persists the amendment before contacting the server; never inserts another purchase. */
+  /** Queues a shared correction before contacting the server. Only the owner can add a charge. */
   fun correctPurchase(
       purchase: ReviewedPurchase,
       members: Map<String, String>,
@@ -187,6 +187,10 @@ class InventorySaveViewModel(
     return correctRows(items, null, title)
   }
 
+  /** Whether this correction would add or remove a charge on another member's receipt. */
+  internal fun requiresChargeOwner(original: InventorySubmission, hasSharedCost: Boolean): Boolean =
+      !original.draft && original.ownerId != userId && (original.expense != null) != hasSharedCost
+
   private fun correctRows(
       items: List<StagedItem>,
       purchase: ReviewedPurchase?,
@@ -197,7 +201,7 @@ class InventorySaveViewModel(
     if (expenses == null ||
         !canSave ||
         original.draft ||
-        (purchase == null && original.expense != null && original.ownerId != userId) ||
+        requiresChargeOwner(original, purchase != null) ||
         current.correctionPending ||
         current.phase in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING))
         return false

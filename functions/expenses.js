@@ -4,9 +4,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
+  EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
 const EXPENSES = "expenses";
-const OPERATIONS = "expenseSubmissions";
 
 function cents(value, positive = false) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) return null;
@@ -63,7 +62,7 @@ async function recordExpense(db, uid, request) {
   const document = household.collection(EXPENSES).doc(expense.id);
   // Bind one submitter's stable operation to one household, including across scope switches.
   const user = db.collection("users").doc(uid);
-  const operation = user.collection(OPERATIONS).doc(expense.id);
+  const operation = user.collection(EXPENSE_SUBMISSIONS).doc(expense.id);
   const revision = household.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
   const rejection = await db.runTransaction(async (transaction) => {
     try {
@@ -84,6 +83,8 @@ async function recordExpense(db, uid, request) {
         // Historical payer/participants may have left; only the retrying caller must be current.
         return;
       }
+      if ((await transaction.get(household.collection(EXPENSE_SUBMISSIONS).doc(expense.id))).data())
+        throw new HttpsError("already-exists", "Receipt charge must be restored by correction.");
       if (![expense.paidBy, ...Object.keys(expense.shares)].every((id) =>
         parent.memberIds.includes(id))) {
         throw new HttpsError("permission-denied", "Payer and participants must be current members.");

@@ -411,6 +411,13 @@ internal fun ReceiptHistoryFlow(
           purchaseReview?.let { staging.updatePurchaseMembers(it.members, it.membersAvailable) }
         }
         val stagingState by staging.state.collectAsStateWithLifecycle()
+        val chargeOwnerError =
+            if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
+                true)
+                if (stagingState.hasSharedCost) R.string.receipt_only_owner_restore_charge
+                else R.string.receipt_only_owner_remove_charge
+            else null
+        val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
         val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
           val accepted =
               purchaseReview
@@ -488,7 +495,8 @@ internal fun ReceiptHistoryFlow(
               }
             },
             confirmationError =
-                if (correctionRefused) stringResource(R.string.receipt_save_changes_failed)
+                if (correctionRefused)
+                    stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
                 else null,
             onBack = leaveReview,
             onDeleteReceipt =
@@ -511,7 +519,7 @@ internal fun ReceiptHistoryFlow(
             separateSharingStep = true,
             savedPurchase = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
             onConfirmPurchase =
-                purchaseReview?.let { review ->
+                sharingReview?.let { review ->
                   { purchase ->
                     if (!savingReview && review.membersAvailable) {
                       correctionRefused = false
@@ -585,6 +593,9 @@ internal fun ReceiptHistoryFlow(
               }
             },
             statusContent = {
+              if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
+                Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
+              }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
                     onClick = onRetryMembers,
@@ -611,6 +622,9 @@ internal fun ReceiptHistoryFlow(
           ReceiptExitDialog(
               busy = savingReview,
               failed = editFailed || correctionRefused,
+              errorMessage =
+                  chargeOwnerError?.takeIf { correctionRefused }?.let { stringResource(it) }
+                      ?: stringResource(R.string.receipt_exit_failed),
               title =
                   if (receipt.submission.draft && freshScan)
                       stringResource(R.string.receipt_exit_title)
@@ -656,6 +670,7 @@ internal fun ReceiptHistoryFlow(
                                                 purchase, review.members, title) == true
                                           }
                                         } == true
+                            correctionRefused = !accepted
                             if (accepted) {
                               submittedHere = true
                               showExitChoice = false

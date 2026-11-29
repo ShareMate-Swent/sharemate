@@ -2,7 +2,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { createHash } = require("node:crypto");
 const { parseExpense, sameExpense, sharedSubtotal } = require("./expenses");
-const { INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
+const { HOUSEHOLDS, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
 
 const LEGACY_ROW_KEYS = "id,name,priceCents,quantity";
 const EXPENSE_ROW_KEYS = `id,${INCLUDED_IN_EXPENSE},name,priceCents,quantity`;
@@ -66,13 +66,13 @@ async function correctReceipt(db, uid, request) {
         : sharedSubtotal(revised) !== expense.totalAmountCents))
     throw new HttpsError("invalid-argument", "Invalid correction.");
   const hash = createHash("sha256").update(JSON.stringify(stable(request))).digest("hex");
-  const home = db.collection("households").doc(householdId);
+  const home = db.collection(HOUSEHOLDS).doc(householdId);
   const user = db.collection("users").doc(ownerId);
   const operation = db.collection("users").doc(uid).collection("receiptCorrections").doc(request.operationId);
   const marker = user.collection(INVENTORY_SUBMISSIONS).doc(id);
   const linksRef = user.collection("receiptItemLinks").doc(id);
   const expenseRef = home.collection("expenses").doc(id);
-  const expenseMarker = user.collection("expenseSubmissions").doc(id);
+  const expenseMarker = user.collection(EXPENSE_SUBMISSIONS).doc(id);
   const revision = home.collection("financeMetadata").doc("settlementRevision");
   const backupRef = user.collection('receiptBackups').doc(id);
   const rejection = await db.runTransaction(async tx => {
@@ -104,6 +104,8 @@ async function correctReceipt(db, uid, request) {
         throw new HttpsError("failed-precondition", "Receipt changed or is still syncing. Refresh and retry.");
       if (inventoryOnly && (ledger || originalExpense) && uid !== current.ownerId)
         throw new HttpsError("permission-denied", "Only the receipt owner can remove its shared expense.");
+      if (removedExpense && expense && uid !== current.ownerId)
+        throw new HttpsError("permission-denied", "Only the receipt owner can restore its shared expense.");
       const storedReceipt = (await tx.get(linksRef)).data();
       const storedLinks = storedReceipt?.links;
       const oldLinks = new Map(original.map((row, i) => [row.id, storedLinks && Object.hasOwn(storedLinks, row.id) ? storedLinks[row.id] : `${id}_${i}`]));
@@ -154,8 +156,9 @@ async function correctReceipt(db, uid, request) {
         tx.set(expenseMarker, { householdId });
       } else if (ledger || originalExpense) {
         if (ledger) tx.delete(expenseRef);
-        // Reserve the receipt ID so a delayed expense retry cannot re-create the charge.
         tx.set(expenseMarker, { householdId, inventoryOnly: true });
+        // Reserve the ID across all household submitters; only a correction can restore the charge.
+        tx.set(home.collection(EXPENSE_SUBMISSIONS).doc(id), { ownerId: current.ownerId });
       }
       if (backup) {
         const submission = { id, ownerId, householdId, rows: revised, draft: false, inventoryConfirmed: true };

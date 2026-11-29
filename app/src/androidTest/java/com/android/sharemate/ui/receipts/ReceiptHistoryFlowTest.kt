@@ -228,7 +228,7 @@ class ReceiptHistoryFlowTest {
               listOf(SharedExpense("credit", household, owner, 500, mapOf("other" to 500L))),
               emptyList())
     }
-    compose.onNodeWithText("You’re owed 5.00 CHF").assertIsDisplayed()
+    compose.onNodeWithText("Youâ€™re owed 5.00 CHF").assertIsDisplayed()
   }
 
   @Test
@@ -406,12 +406,43 @@ class ReceiptHistoryFlowTest {
         .assertIsDisplayed()
     assertEquals(0, fixture.corrected)
     assertEquals("Groceries", fixture.details().title)
+    saveScreenshot("receipt-save-changes-failed.png")
 
     fixture.backAndKeep(waitForHistory = false)
     compose
         .onNodeWithText(compose.activity.getString(R.string.receipt_exit_failed))
         .assertIsDisplayed()
     assertEquals(0, fixture.corrected)
+  }
+
+  @Test
+  fun peerSeesWhyTheyCannotRemoveTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, asPeer = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_remove_charge)
+    compose.onNodeWithText(message).assertIsDisplayed()
+    fixture.backAndKeep(waitForHistory = false)
+    compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+    assertEquals(0, fixture.corrected)
+    assertEquals(100L, fixture.retained().expense?.totalAmountCents)
+  }
+
+  @Test
+  fun peerSeesWhyTheyCannotRestoreTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.ADD).performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
+    compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
+    compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
   }
 
   @Test
@@ -800,8 +831,10 @@ class ReceiptHistoryFlowTest {
       catalog: com.android.sharemate.model.product.ProductCatalogRepository? = null,
       allExcluded: Boolean = false,
       membersAvailable: Boolean = true,
+      asPeer: Boolean = false,
   ) {
     val owner = UUID.randomUUID().toString()
+    val viewer = if (asPeer) UUID.randomUUID().toString() else owner
     val home = UUID.randomUUID().toString()
     val id = UUID.randomUUID().toString()
     val store = AndroidInventorySubmissionStore(compose.activity)
@@ -817,20 +850,23 @@ class ReceiptHistoryFlowTest {
             val expense =
                 if (draft || allExcluded) null
                 else SharedExpense(id, home, owner, 100, mapOf(owner to 100L))
-            store.save(
+            val rows = listOf(StagedItem("milk", "Milk", 1, 100, includedInExpense = !allExcluded))
+            val submission =
                 InventorySubmission(
                     id,
                     owner,
                     home,
-                    listOf(StagedItem("milk", "Milk", 1, 100, includedInExpense = !allExcluded)),
+                    if (asPeer) rows + StagedItem("personal", "Personal", 1, 70, false) else rows,
                     draft,
                     expense,
                     !draft,
-                    if (expense == null) ExpenseProgress.QUEUED else ExpenseProgress.CONFIRMED))
-            if (metadata)
-                store.saveDetails(
-                    ReceiptDetails(
-                        id, owner, home, "", System.currentTimeMillis(), title = "Groceries"))
+                    if (expense == null) ExpenseProgress.QUEUED else ExpenseProgress.CONFIRMED)
+            val details =
+                ReceiptDetails(id, owner, home, "", System.currentTimeMillis(), title = "Groceries")
+            store.save(submission)
+            if (metadata) store.saveDetails(details)
+            if (asPeer)
+                store.cacheShared(viewer, home, listOf(ReceiptCloudEntry(submission, details)))
           }
       val items =
           object : ItemRepository by UnusedItems {
@@ -863,14 +899,17 @@ class ReceiptHistoryFlowTest {
             override suspend fun savePublicProfile(profile: UserProfile) = Unit
 
             override fun observeMembers(householdId: String) =
-                if (membersAvailable) flowOf(listOf(UserProfile(owner, "Alex")))
+                if (membersAvailable)
+                    flowOf(
+                        listOf(UserProfile(owner, "Alex")) +
+                            listOf(UserProfile(viewer, "Sam")).filter { asPeer })
                 else flow { kotlinx.coroutines.awaitCancellation() }
           }
       compose.setContent {
         MaterialTheme {
           ReceiptsScreen(
               items,
-              owner,
+              viewer,
               home,
               true,
               barcodeScanner = barcodeScanner,

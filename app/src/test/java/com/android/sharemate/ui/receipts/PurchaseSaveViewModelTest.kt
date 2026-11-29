@@ -6,6 +6,7 @@ import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptCorrection
+import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
 import java.io.IOException
@@ -86,12 +87,28 @@ class PurchaseSaveViewModelTest {
   fun peerCannotQueueACorrectionThatRemovesTheSharedCharge() = runTest {
     val original = savedOriginal()
     store.saved = original
-    val vm = model(uid = "bob")
+    val vm = model(uid = "bob", receipt = original)
     val excluded = rows.map { it.copy(includedInExpense = false) }
 
+    assertEquals(original, vm.state.value.submission)
     assertFalse(vm.correctInventoryOnly(excluded, members, "Groceries"))
     runCurrent()
     assertEquals(original, store.saved)
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+  }
+
+  @Test
+  fun peerCannotQueueACorrectionThatRestoresTheSharedCharge() = runTest {
+    val original = savedOriginal()
+    val excluded = rows.map { it.copy(includedInExpense = false) }
+    store.saved =
+        InventorySubmission(original.id, "alice", "home", excluded, inventoryConfirmed = true)
+    val vm = model(uid = "bob", receipt = original)
+
+    assertEquals(store.saved, vm.state.value.submission)
+    assertFalse(vm.correctPurchase(purchase, members, "Groceries"))
+    runCurrent()
     assertNull(store.correction)
     assertTrue(expenses.corrections.isEmpty())
   }
@@ -327,15 +344,18 @@ class PurchaseSaveViewModelTest {
   private fun TestScope.model(
       canSave: Boolean = true,
       uid: String = "alice",
-      home: String = "home"
-  ) =
-      InventorySaveViewModel(inventory, store, uid, home, canSave, expenses).also { vm ->
-        ViewModelStore().also {
-          owners += it
-          it.put("save", vm)
-        }
-        runCurrent()
+      home: String = "home",
+      receipt: InventorySubmission? = null,
+  ): InventorySaveViewModel {
+    val journal = receipt?.let { ReceiptSubmissionStore(store, it.id, it.ownerId) } ?: store
+    return InventorySaveViewModel(inventory, journal, uid, home, canSave, expenses).also { vm ->
+      ViewModelStore().also {
+        owners += it
+        it.put("save", vm)
       }
+      runCurrent()
+    }
+  }
 
   private fun TestScope.submit() =
       model().also {
