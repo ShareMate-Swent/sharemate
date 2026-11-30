@@ -27,7 +27,9 @@ class MainActivityAuthTest {
     compose.onNodeWithTag(AuthTestTags.EMAIL).performTextInput("student@example.org")
     compose.onNodeWithTag(AuthTestTags.PASSWORD).performTextInput("secret")
     compose.onNodeWithTag(AuthTestTags.SUBMIT).performScrollTo().performClick()
-    compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed().assertIsSelected()
+    val fridgeTab = compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB)
+    compose.waitUntil(5_000) { fridgeTab.isDisplayed() }
+    fridgeTab.assertIsSelected()
     compose
         .onNodeWithTag(C.Tag.fridge_title)
         .assertIsDisplayed()
