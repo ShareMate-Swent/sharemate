@@ -6,22 +6,20 @@ package com.android.sharemate.ui.settings
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.auth.AuthError
 import com.android.sharemate.model.auth.AuthException
-import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.auth.SignInProvider
-import com.android.sharemate.model.image.PersonalPhotoFiles
-import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
-import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.ui.profile.FakeAuthRepository
+import com.android.sharemate.ui.profile.FakePersonalPhotoFiles
+import com.android.sharemate.ui.profile.FakeProfilePhotoRepository
 import com.android.sharemate.ui.profile.ProfilePhotoError
+import com.android.sharemate.ui.profile.PseudoEditError
+import com.android.sharemate.ui.profile.RecordingPseudoRepository
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -63,8 +61,8 @@ class EditProfileViewModelTest {
   }
 
   private val events = mutableListOf<String>()
-  private val photos = FakePhotoRepository()
-  private val files = FakeFiles()
+  private val photos = FakeProfilePhotoRepository(events)
+  private val files = FakePersonalPhotoFiles(events)
 
   private fun createViewModel() = EditProfileViewModel(auth, pseudos, photos, files)
 
@@ -137,7 +135,7 @@ class EditProfileViewModelTest {
     val viewModel = createViewModel()
     advanceUntilIdle()
 
-    assertEquals(EditProfilePseudoError.LOAD_FAILED, viewModel.state.value.pseudoError)
+    assertEquals(PseudoEditError.LOAD_FAILED, viewModel.state.value.pseudoError)
     assertFalse(viewModel.state.value.isLoadingPseudo)
 
     viewModel.updatePseudo("Blocked")
@@ -156,7 +154,7 @@ class EditProfileViewModelTest {
     viewModel.updatePseudo("New pseudo")
     viewModel.savePseudo()
     advanceUntilIdle()
-    assertEquals(EditProfilePseudoError.SAVE_FAILED, viewModel.state.value.pseudoError)
+    assertEquals(PseudoEditError.SAVE_FAILED, viewModel.state.value.pseudoError)
     assertFalse(viewModel.state.value.isSavingPseudo)
 
     pseudos.setFailure = null
@@ -175,7 +173,7 @@ class EditProfileViewModelTest {
     viewModel.savePseudo()
     advanceUntilIdle()
 
-    assertEquals(EditProfilePseudoError.PSEUDO_TAKEN, viewModel.state.value.pseudoError)
+    assertEquals(PseudoEditError.PSEUDO_TAKEN, viewModel.state.value.pseudoError)
     assertEquals("Inge", viewModel.state.value.savedPseudo)
     assertFalse(viewModel.state.value.isSavingPseudo)
 
@@ -401,7 +399,7 @@ class EditProfileViewModelTest {
     viewModel.savePseudo()
     advanceUntilIdle()
 
-    assertEquals(EditProfilePseudoError.SAVE_FAILED, viewModel.state.value.pseudoError)
+    assertEquals(PseudoEditError.SAVE_FAILED, viewModel.state.value.pseudoError)
     assertEquals("Inge", viewModel.state.value.savedPseudo)
   }
 
@@ -528,95 +526,5 @@ class EditProfileViewModelTest {
     assertTrue(photos.uploads.isEmpty())
     assertFalse(viewModel.state.value.isUploadingPhoto)
     assertNull(viewModel.state.value.photoError)
-  }
-
-  /** Copies `scheme://name` to `copy-name`; deletions are recorded, never performed. */
-  private inner class FakeFiles : PersonalPhotoFiles {
-    val copies = mutableListOf<Pair<String, Boolean>>()
-    val deleted = mutableListOf<File>()
-    var failure: Exception? = null
-    var copyGate: CompletableDeferred<Unit>? = null
-
-    override suspend fun copy(uri: String, fromCamera: Boolean): File {
-      copies += uri to fromCamera
-      copyGate?.await()
-      failure?.let { throw it }
-      return File("copy-" + uri.substringAfter("://"))
-    }
-
-    override suspend fun delete(file: File) {
-      events += "delete ${file.name}"
-      deleted += file
-    }
-  }
-
-  private inner class FakePhotoRepository : ProfilePhotoRepository {
-    val uploads = mutableListOf<Pair<String, File>>()
-    var next: suspend () -> Result<String> = { Result.success("url") }
-
-    override suspend fun upload(expectedUid: String, source: File): Result<String> {
-      uploads += expectedUid to source
-      try {
-        return next()
-      } catch (cancelled: CancellationException) {
-        events += "upload cancelled"
-        throw cancelled
-      }
-    }
-  }
-
-  private class FakeAuthRepository(session: AuthSession?) : AuthRepository {
-    val sessionState = MutableStateFlow(session)
-    override val session: Flow<AuthSession?> = sessionState
-    var refreshes = 0
-
-    override fun refreshSession() {
-      refreshes++
-    }
-
-    override suspend fun signIn(email: String, password: String) = Unit
-
-    override suspend fun signUp(email: String, password: String, displayName: String) = Unit
-
-    override suspend fun signInWithGoogle(idToken: String) = Unit
-
-    override fun signOut() {
-      sessionState.value = null
-    }
-  }
-
-  private class RecordingPseudoRepository(var stored: String? = null) : PseudoRepository {
-    var getFailure: Exception? = null
-    var setFailure: Exception? = null
-    var saveCount = 0
-    val cancelledUserIds = mutableListOf<String>()
-    val pseudosByUser = mutableMapOf<String, String?>()
-    val getGates = mutableMapOf<String, CompletableDeferred<Unit>>()
-    val requestedUserIds = mutableListOf<String>()
-
-    override fun observePseudos(userIds: Set<String>): Flow<Map<String, String>> =
-        flowOf(emptyMap())
-
-    override suspend fun getPseudo(userId: String): String? {
-      requestedUserIds += userId
-      try {
-        getGates[userId]?.await()
-      } catch (cancelled: CancellationException) {
-        cancelledUserIds += userId
-        throw cancelled
-      }
-      getFailure?.let { throw it }
-      return if (pseudosByUser.containsKey(userId)) pseudosByUser[userId] else stored
-    }
-
-    var setGate: CompletableDeferred<Unit>? = null
-
-    override suspend fun setPseudo(userId: String, pseudo: String) {
-      saveCount++
-      setGate?.await()
-      setFailure?.let { throw it }
-      stored = pseudo.trim()
-      pseudosByUser[userId] = stored
-    }
   }
 }

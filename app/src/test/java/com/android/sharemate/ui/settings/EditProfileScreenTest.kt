@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.ui.profile.ProfilePhotoError
+import com.android.sharemate.ui.profile.PseudoEditError
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -164,7 +165,7 @@ class EditProfileScreenTest {
 
   @Test
   fun aLoadFailureOffersRetryAndBlocksEditing() {
-    show(EditProfileUiState(pseudo = "Alex", pseudoError = EditProfilePseudoError.LOAD_FAILED))
+    show(EditProfileUiState(pseudo = "Alex", pseudoError = PseudoEditError.LOAD_FAILED))
 
     composeTestRule
         .onNodeWithTag(EditProfileTestTags.PSEUDO_ERROR)
@@ -179,7 +180,7 @@ class EditProfileScreenTest {
   fun aSaveFailureShowsItsMessageAndKeepsTheFieldEditable() {
     show(
         EditProfileUiState(
-            pseudo = "Sam", savedPseudo = "Alex", pseudoError = EditProfilePseudoError.SAVE_FAILED))
+            pseudo = "Sam", savedPseudo = "Alex", pseudoError = PseudoEditError.SAVE_FAILED))
 
     composeTestRule
         .onNodeWithTag(EditProfileTestTags.PSEUDO_ERROR)
@@ -193,9 +194,7 @@ class EditProfileScreenTest {
   fun aTakenPseudoShowsItsSpecificMessage() {
     show(
         EditProfileUiState(
-            pseudo = "Sam",
-            savedPseudo = "Alex",
-            pseudoError = EditProfilePseudoError.PSEUDO_TAKEN))
+            pseudo = "Sam", savedPseudo = "Alex", pseudoError = PseudoEditError.PSEUDO_TAKEN))
 
     composeTestRule
         .onNodeWithTag(EditProfileTestTags.PSEUDO_ERROR)
