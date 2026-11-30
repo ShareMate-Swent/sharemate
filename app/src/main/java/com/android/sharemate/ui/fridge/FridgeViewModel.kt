@@ -710,24 +710,46 @@ class FridgeViewModel(
         } catch (exception: Exception) {
           return Failure(Reason.SCANNER_FAILURE)
         }
-    val barcode =
-        when (scanResult) {
-          is BarcodeScanResult.Found -> scanResult.value.trim().takeIf(String::isNotEmpty)
-          BarcodeScanResult.NotFound -> null
-        } ?: return Failure(Reason.INVALID_BARCODE)
-    return productCatalogRepository.lookupByBarcode(barcode)
+    return when (scanResult) {
+      is BarcodeScanResult.Found -> lookupProductByBarcode(scanResult.value)
+      BarcodeScanResult.NotFound -> Failure(Reason.INVALID_BARCODE)
+    }
+  }
+
+  /**
+   * Looks up [value] in the product catalog, trimmed; a blank one is reported as
+   * [Reason.INVALID_BARCODE] without a lookup.
+   */
+  private suspend fun lookupProductByBarcode(value: String): ProductLookupResult {
+    val barcode = value.trim()
+    return if (barcode.isEmpty()) Failure(Reason.INVALID_BARCODE)
+    else productCatalogRepository.lookupByBarcode(barcode)
   }
 
   /**
    * Suspends until the image is no longer needed; never detach this work from photo confirmation.
    */
-  suspend fun confirmBarcodeImage(imageUri: String): Unit = coroutineScope {
+  suspend fun confirmBarcodeImage(imageUri: String): Unit = fillFrom {
+    lookupProductFromImage(imageUri)
+  }
+
+  /**
+   * Looks up a barcode the camera read live and fills the form like [confirmBarcodeImage].
+   *
+   * @param value The barcode as read; a blank one is reported as [BarcodeLookupError.UNREADABLE].
+   * @throws BarcodeLookupException When the lookup gives no usable product, so the scanner stays
+   *   open with the error.
+   */
+  suspend fun confirmBarcodeValue(value: String): Unit = fillFrom { lookupProductByBarcode(value) }
+
+  /** Fills the form from the product [lookup] finds, or throws its error. */
+  private suspend fun fillFrom(lookup: suspend () -> ProductLookupResult): Unit = coroutineScope {
     val initial = uiState.value
     if (!initial.isAddItemDialogOpen ||
         initial.editingItemId != null ||
         initial.isSaving ||
         initial.isScanningBarcode) {
-      throw CancellationException("Photo confirmation is no longer available")
+      throw CancellationException("Barcode confirmation is no longer available")
     }
     val generation = barcodeDialogGeneration
     val operation = currentCoroutineContext()[Job]
@@ -743,7 +765,7 @@ class FridgeViewModel(
     try {
       val result =
           try {
-            lookupProductFromImage(imageUri)
+            lookup()
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
