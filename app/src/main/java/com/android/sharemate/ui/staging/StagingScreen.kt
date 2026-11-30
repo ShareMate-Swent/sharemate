@@ -96,6 +96,18 @@ object StagingTestTags {
 }
 
 /**
+ * Options for reviewing an existing receipt. [savedPurchase] indicates that the current purchase
+ * review has been confirmed. [savedPreview] overrides the calculated preview when available, and
+ * [onDeleteReceipt] is supplied when deletion is available.
+ */
+data class SavedReceiptState(
+    val savedPurchase: Boolean = false,
+    val savedPreview: PurchasePreview? = null,
+    val confirmationError: String? = null,
+    val onDeleteReceipt: (() -> Unit)? = null,
+)
+
+/**
  * Staging screen where the user reviews scanned items before saving them. [onConfirm] receives the
  * final list; saving it is up to the caller (US-25).
  */
@@ -110,12 +122,10 @@ fun StagingScreen(
     separateSharingStep: Boolean = false,
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
-    savedPurchase: Boolean = false,
-    savedPreview: PurchasePreview? = null,
-    confirmationError: String? = null,
-    onDeleteReceipt: (() -> Unit)? = null,
+    savedReceipt: SavedReceiptState? = null,
 ) {
   val state = viewModel.state.collectAsState().value
+  val savedPurchase = savedReceipt?.savedPurchase == true
   var sharing by rememberSaveable { mutableStateOf(false) }
   val showSharing = state.purchase != null && (state.items.isEmpty() || state.hasSharedCost)
   val stagedPurchase = separateSharingStep && showSharing
@@ -139,10 +149,10 @@ fun StagingScreen(
               title = stringResource(R.string.receipt_share_expense),
               onBack = { sharing = false },
               backTag = StagingTestTags.BACK,
-              actions = { ReceiptDeleteActions(onDeleteReceipt) })
+              actions = { ReceiptDeleteActions(savedReceipt?.onDeleteReceipt) })
           ReceiptProgress(if (savedPurchase) 3 else 2)
           PurchaseReviewContent(
-              savedPreview ?: state.purchasePreview,
+              savedReceipt?.savedPreview ?: state.purchasePreview,
               checkNotNull(state.purchase),
               viewModel::selectPayer,
               viewModel::toggleParticipant,
@@ -186,9 +196,7 @@ fun StagingScreen(
         continueToSharing = stagedPurchase,
         previewContent = previewContent,
         itemActions = itemActions,
-        savedPurchase = savedPurchase,
-        confirmationError = confirmationError,
-        onDeleteReceipt = onDeleteReceipt,
+        savedReceipt = savedReceipt,
     )
   }
   state.draft
@@ -219,10 +227,10 @@ fun StagingContent(
     continueToSharing: Boolean = false,
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
-    savedPurchase: Boolean = false,
-    confirmationError: String? = null,
-    onDeleteReceipt: (() -> Unit)? = null,
+    savedReceipt: SavedReceiptState? = null,
 ) {
+  val savedPurchase = savedReceipt?.savedPurchase == true
+  val confirmationError = savedReceipt?.confirmationError
   var showMissingPrices by remember { mutableStateOf(false) }
   if (!state.hasMissingPrices) showMissingPrices = false
   BoxWithConstraints(
@@ -252,7 +260,7 @@ fun StagingContent(
                     title = stringResource(R.string.staging_title),
                     onBack = onBack,
                     backTag = StagingTestTags.BACK,
-                    actions = { ReceiptDeleteActions(onDeleteReceipt) },
+                    actions = { ReceiptDeleteActions(savedReceipt?.onDeleteReceipt) },
                 )
                 if (continueToSharing) {
                   ReceiptProgress(if (savedPurchase) 3 else 1)

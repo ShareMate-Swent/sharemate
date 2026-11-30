@@ -58,7 +58,13 @@ class StagingScreenTest {
     var deleted = 0
     composeTestRule.setContent {
       MaterialTheme {
-        StagingContent(StagingUiState(), {}, {}, {}, {}, onDeleteReceipt = { deleted++ })
+        StagingContent(
+            StagingUiState(),
+            {},
+            {},
+            {},
+            {},
+            savedReceipt = SavedReceiptState(onDeleteReceipt = { deleted++ }))
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.RECEIPT_MORE).performClick()
@@ -307,8 +313,9 @@ class StagingScreenTest {
             onBack = {},
             actionsEnabled = false,
             separateSharingStep = true,
-            savedPurchase = true,
-            savedPreview = PurchasePreview(189, mapOf("a" to 189L)))
+            savedReceipt =
+                SavedReceiptState(
+                    savedPurchase = true, savedPreview = PurchasePreview(189, mapOf("a" to 189L))))
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.ADD).assertDoesNotExist()
