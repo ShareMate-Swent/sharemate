@@ -378,11 +378,81 @@ class ReceiptHistoryFlowTest {
   }
 
   @Test
+  fun unchangedSavedReceiptRemainsEditableWithoutNotice() {
+    val fixture = WorkflowFixture(draft = false)
+    fixture.open()
+
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsEnabled()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Local title")
+    compose.onNodeWithText("Local title").assertIsDisplayed()
+    assertNoReceiptChangeNotice()
+  }
+
+  @Test
+  fun newerRemoteRevisionLocksSavedReceiptAndWarnsAboutUnsavedChanges() {
+    val remote = MutableStateFlow<List<ReceiptCloudEntry>>(emptyList())
+    val cloud =
+        object : ReceiptCloudRepository {
+          override fun observe(
+              ownerId: String,
+              householdId: String
+          ): Flow<List<ReceiptCloudEntry>> = remote
+        }
+    val fixture = WorkflowFixture(draft = false, receiptCloud = cloud)
+    fixture.open()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Unsaved title")
+    val details = fixture.details()
+    remote.value =
+        listOf(
+            ReceiptCloudEntry(
+                fixture.retained(),
+                details.copy(title = "Remote title", revision = details.revision + 1)))
+
+    val notice = compose.activity.getString(R.string.receipt_reopen_changed_unsaved)
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithText(notice).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText(notice).assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.ADD).assertIsNotEnabled()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
+    compose
+        .onNode(hasTestTag(ReceiptHistoryTestTags.TITLE) and hasSetTextAction())
+        .assertDoesNotExist()
+
+    compose.onNodeWithTag(StagingTestTags.BACK).performClick()
+    fixture.awaitHistory()
+    compose.onNodeWithTag("receipt_save_draft").assertDoesNotExist()
+    fixture.open()
+    compose.onNodeWithText("Remote title").assertIsDisplayed()
+    assertNoReceiptChangeNotice()
+    assertEquals(0, fixture.corrected)
+  }
+
+  @Test
   fun allExcludedSavedReceiptCanBeCorrectedFromBothSaveActions() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true)
     fixture.open()
+    val baseRevision = fixture.details().revision
+    val history =
+        compose.runOnIdle {
+          ViewModelProvider(compose.activity)[
+              "receipt-history_${fixture.viewer}_${fixture.home}",
+              ReceiptHistoryViewModel::class.java]
+        }
     compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("First correction")
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val saved = compose.activity.getString(R.string.receipt_status_saved)
+    compose.waitUntil(10_000) {
+      history.receipts.value.any {
+        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
+      } &&
+          compose
+              .onAllNodesWithTag(ReceiptHistoryTestTags.TITLE)
+              .fetchSemanticsNodes()
+              .isNotEmpty() &&
+          compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertNoReceiptChangeNotice()
     fixture.awaitHistory()
     assertEquals(1, fixture.corrected)
     assertEquals("First correction", fixture.details().title)
@@ -827,6 +897,14 @@ class ReceiptHistoryFlowTest {
     return compose.onNodeWithTag("receipt_card_$id").assertIsDisplayed()
   }
 
+  private fun assertNoReceiptChangeNotice() {
+    listOf(
+            R.string.receipt_reopen_changed,
+            R.string.receipt_reopen_changed_unsaved,
+            R.string.receipt_restored_edits_discarded)
+        .forEach { compose.onNodeWithText(compose.activity.getString(it)).assertDoesNotExist() }
+  }
+
   private inner class WorkflowFixture(
       draft: Boolean,
       seed: Boolean = true,
@@ -837,6 +915,7 @@ class ReceiptHistoryFlowTest {
       allExcluded: Boolean = false,
       membersAvailable: Boolean = true,
       asPeer: Boolean = false,
+      receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
   ) {
     val owner = UUID.randomUUID().toString()
     val viewer = if (asPeer) UUID.randomUUID().toString() else owner
@@ -920,7 +999,7 @@ class ReceiptHistoryFlowTest {
               barcodeScanner = barcodeScanner,
               productCatalogRepository = catalog,
               expenseRepository = expenses,
-              receiptCloudRepository = UnusedReceiptCloud,
+              receiptCloudRepository = receiptCloud,
               profileRepository = profiles.takeIf { purchaseServices })
         }
       }

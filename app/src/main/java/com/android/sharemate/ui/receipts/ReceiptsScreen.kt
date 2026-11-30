@@ -608,7 +608,9 @@ internal fun ReceiptHistoryFlow(
             statusContent = {
               if (baseChanged && !submittedHere) {
                 Text(
-                    stringResource(R.string.receipt_reopen_changed),
+                    stringResource(
+                        if (savedChanges) R.string.receipt_reopen_changed_unsaved
+                        else R.string.receipt_reopen_changed),
                     color = MaterialTheme.colorScheme.error)
               } else if (stagingState.discardedRestoredEdits) {
                 Text(

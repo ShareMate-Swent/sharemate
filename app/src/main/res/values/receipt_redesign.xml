@@ -12,6 +12,7 @@
     <string name="receipt_save_changes_failed">Could not save changes</string>
     <string name="receipt_restored_edits_discarded">This receipt changed. Your unsaved item edits were discarded.</string>
     <string name="receipt_reopen_changed">This receipt changed. Go back and reopen it to edit the latest version.</string>
+    <string name="receipt_reopen_changed_unsaved">This receipt changed. Your unsaved changes will be lost when you go back. Reopen the receipt to edit the latest version.</string>
     <string name="receipt_only_owner_remove_charge">Only the receipt owner can remove its shared charge.</string>
     <string name="receipt_only_owner_restore_charge">Only the receipt owner can restore its shared charge.</string>
     <string name="receipt_sync_retry">Retry</string>
