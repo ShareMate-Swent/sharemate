@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate.ui.photo
 
 import android.content.Context
@@ -41,6 +42,21 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
+/** Asynchronously obtains the CameraX [ProcessCameraProvider] for a context. */
+internal typealias CameraProviderLoader = (Context) -> ListenableFuture<ProcessCameraProvider>
+
+/**
+ * The [CameraProviderLoader] [CameraCapture] uses unless one is passed explicitly.
+ *
+ * It calls CameraX. A screen test provides a fake loader here instead of reaching for static
+ * mocking, which no longer sees CameraX 1.4+ because `ProcessCameraProvider.getInstance` is a
+ * Kotlin companion function.
+ */
+internal val LocalCameraProviderLoader =
+    staticCompositionLocalOf<CameraProviderLoader> {
+      { context -> ProcessCameraProvider.getInstance(context) }
+    }
+
 /**
  * Shows the CameraX viewfinder, a capture button and, when the device has both a back and a front
  * camera, a button that switches between them.
@@ -51,6 +67,8 @@ import kotlin.coroutines.suspendCoroutine
  * @param lens Preferred lens; when the device lacks it, the other lens is used instead.
  * @param onSwitchLens Called when the user asks for the other lens.
  * @param mirrorFrontCamera Save front-camera photos mirrored, like the preview (selfies only).
+ * @param providerLoader Where the CameraX provider comes from; [LocalCameraProviderLoader] by
+ *   default.
  */
 @Composable
 internal fun CameraCapture(
@@ -60,8 +78,7 @@ internal fun CameraCapture(
     lens: CameraLens = CameraLens.BACK,
     onSwitchLens: () -> Unit = {},
     mirrorFrontCamera: Boolean = false,
-    providerLoader: (Context) -> ListenableFuture<ProcessCameraProvider> =
-        ProcessCameraProvider::getInstance,
+    providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
     imageCaptureFactory: () -> ImageCapture = { ImageCapture.Builder().build() },
 ) {
   val context = LocalContext.current
