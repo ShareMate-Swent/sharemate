@@ -55,6 +55,7 @@ import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
+import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
@@ -275,9 +276,14 @@ open class MainActivity : ComponentActivity() {
     FirebaseFunctions.getInstance(FirebasePrivateHouseholdDeletionRepository.REGION)
   }
 
-  private val deletedHouseholdStore by lazy {
-    AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
-  }
+  /**
+   * Creates the store that remembers the households the server confirmed deleted. Tests replace it
+   * with one that answers without leaving the calling thread.
+   */
+  protected open fun createDeletedHouseholdStore(): DeletedHouseholdStore =
+      AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
+
+  private val deletedHouseholdStore by lazy { createDeletedHouseholdStore() }
   private val privateHouseholdDeletionRepository by lazy {
     createPrivateHouseholdDeletionRepository()
   }
