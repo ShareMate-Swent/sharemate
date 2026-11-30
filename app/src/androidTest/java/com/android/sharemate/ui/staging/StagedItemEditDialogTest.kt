@@ -8,11 +8,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.R
@@ -48,6 +52,7 @@ class StagedItemEditDialogTest {
               draft = draft.copy(price = it)
               calls += "price:$it"
             },
+            onCostSharingChange = { draft = draft.copy(includedInExpense = it) },
             onSave = { calls += "save" },
             onCancel = { calls += "cancel" },
         )
@@ -79,6 +84,23 @@ class StagedItemEditDialogTest {
     composeTestRule.onNodeWithTag(StagedItemEditTestTags.CANCEL).performClick()
 
     assertEquals(listOf("name:Oat milk", "quantity:3", "price:2.40", "save", "cancel"), calls)
+  }
+
+  @Test
+  fun blankPriceIsOptionalOnlyWhileTheRowIsPersonal() {
+    draft = StagedItemDraft(null, "Milk", "1", "")
+    setDialog()
+
+    val save = composeTestRule.onNodeWithTag(StagedItemEditTestTags.SAVE)
+    val sharing = composeTestRule.onNodeWithTag(StagedItemEditTestTags.COST_SHARING)
+    val optionalHint = composeTestRule.onNodeWithText(string(R.string.staging_optional_price_hint))
+    save.assertIsNotEnabled()
+    sharing.performScrollTo().performClick()
+    save.assertIsEnabled()
+    optionalHint.performScrollTo().assertIsDisplayed()
+    sharing.performScrollTo().performClick()
+    save.assertIsNotEnabled()
+    optionalHint.assertDoesNotExist()
   }
 
   @Test

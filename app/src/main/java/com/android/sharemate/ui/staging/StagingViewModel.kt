@@ -43,13 +43,14 @@ data class StagingUiState(
     val items: List<StagedItem> = emptyList(),
     val draft: StagedItemDraft? = null,
     val purchase: PurchaseReview? = null,
+    val discardedRestoredEdits: Boolean = false,
 ) {
   val purchasePreview: PurchasePreview?
     get() = purchase?.preview(items)
 
   /** Price totals for the reviewed rows, including rows kept for inventory only. */
   internal val receiptTotals: ReceiptTotals?
-    get() = purchase?.let { ReceiptTotals.from(items) }
+    get() = purchasePreview?.let { ReceiptTotals.from(items, it.totalCents) }
 
   /** The list can be confirmed when it has items and no item dialog is open. */
   val canConfirm: Boolean
@@ -67,11 +68,15 @@ data class StagingUiState(
  * Lets the user review scanned items before they are saved. It neither knows where the items come
  * from nor persists them: [savedState] retains unsaved rows during system recreation, and
  * [confirmedItems] returns them to the coordinator for durable saving.
+ *
+ * For receipt history, supply [receiptRevision] so edits are restored only against the same rows
+ * and durable revision.
  */
 class StagingViewModel(
-    initialItems: List<StagedItem>,
+    private val initialItems: List<StagedItem>,
     purchaseReview: PurchaseReview? = null,
     private val savedState: SavedStateHandle? = null,
+    private val receiptRevision: Long? = null,
 ) : ViewModel() {
   init {
     require(initialItems.map { it.id }.toSet().size == initialItems.size) {
@@ -79,16 +84,28 @@ class StagingViewModel(
     }
   }
 
-  private val mutableState =
-      MutableStateFlow(
-          StagingUiState(
-              items = savedState?.getStagedRows(EDITED_ROWS) ?: initialItems,
-              purchase = purchaseReview))
+  private val mutableState = MutableStateFlow(restoreRows(purchaseReview))
   val state: StateFlow<StagingUiState> = mutableState.asStateFlow()
   private var purchaseMembersInitialized =
       purchaseReview?.members?.isNotEmpty() == true ||
           purchaseReview?.paidBy != null ||
           purchaseReview?.participants?.isNotEmpty() == true
+
+  internal fun matchesReceiptBase(items: List<StagedItem>, revision: Long): Boolean =
+      items == initialItems && revision == receiptRevision
+
+  private fun restoreRows(purchaseReview: PurchaseReview?): StagingUiState {
+    val saved = savedState ?: return StagingUiState(initialItems, purchase = purchaseReview)
+    val edited = saved.getStagedRows(EDITED_ROWS)
+    if (edited == null) return StagingUiState(initialItems, purchase = purchaseReview)
+    if (receiptRevision == null ||
+        (saved.getStagedRows(BASE_ROWS) == initialItems &&
+            saved.get<Long>(BASE_REVISION) == receiptRevision)) {
+      return StagingUiState(edited, purchase = purchaseReview)
+    }
+    clearSavedRows(saved)
+    return StagingUiState(initialItems, purchase = purchaseReview, discardedRestoredEdits = true)
+  }
 
   /**
    * The coordinator supplies current member names through its existing household abstractions.
@@ -273,9 +290,27 @@ class StagingViewModel(
     val previous = state.value.items
     mutableState.update(transform)
     val current = state.value.items
-    if (current != previous) savedState?.setStagedRows(EDITED_ROWS, current)
+    val saved = savedState ?: return
+    if (current == previous) return
+    if (current == initialItems) {
+      clearSavedRows(saved)
+    } else {
+      if (receiptRevision != null && !saved.contains(BASE_ROWS)) {
+        saved.setStagedRows(BASE_ROWS, initialItems)
+        saved[BASE_REVISION] = receiptRevision
+      }
+      saved.setStagedRows(EDITED_ROWS, current)
+    }
+  }
+
+  private fun clearSavedRows(saved: SavedStateHandle) {
+    saved.remove<Any>(EDITED_ROWS)
+    saved.remove<Any>(BASE_ROWS)
+    saved.remove<Long>(BASE_REVISION)
   }
 }
 
 private const val DEFAULT_ADD_QUANTITY = "1"
 private const val EDITED_ROWS = "editedReceiptRows"
+private const val BASE_ROWS = "receiptRowsBeforeEditing"
+private const val BASE_REVISION = "receiptRevisionBeforeEditing"

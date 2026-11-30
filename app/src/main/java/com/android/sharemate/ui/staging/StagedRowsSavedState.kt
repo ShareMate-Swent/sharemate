@@ -6,6 +6,12 @@ import androidx.core.os.bundleOf
 import androidx.lifecycle.SavedStateHandle
 import com.android.sharemate.model.staging.StagedItem
 
+/**
+ * Reads rows stored at [key], or returns null if it is absent. A missing sharing flag defaults to
+ * shared.
+ *
+ * @throws IllegalStateException if a row bundle has no id or name.
+ */
 internal fun SavedStateHandle.getStagedRows(key: String): List<StagedItem>? =
     get<ArrayList<Bundle>>(key)?.map {
       StagedItem(
@@ -16,6 +22,7 @@ internal fun SavedStateHandle.getStagedRows(key: String): List<StagedItem>? =
           includedInExpense = it.getBoolean(INCLUDED_IN_EXPENSE, true))
     }
 
+/** Stores the ordered [items] at [key], including each row's price and cost-sharing choice. */
 internal fun SavedStateHandle.setStagedRows(key: String, items: List<StagedItem>) {
   this[key] =
       ArrayList(

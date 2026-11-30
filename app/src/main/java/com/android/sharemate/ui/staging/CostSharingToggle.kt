@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
 
+/** Toggles cost sharing. [itemName] is used only to identify the row in its accessibility label. */
 @Composable
 internal fun CostSharingToggle(
     included: Boolean,

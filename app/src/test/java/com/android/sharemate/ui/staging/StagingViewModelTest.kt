@@ -67,15 +67,17 @@ class StagingViewModelTest {
   @Test
   fun unavailablePricesOnlyAffectTheirOwnSubtotalAndTheFullTotal() {
     val personal = bread.copy(includedInExpense = false)
-    assertEquals(ReceiptTotals(null, 189, null), ReceiptTotals.from(listOf(milk, personal)))
+    val review = PurchaseReview.forUser("alice", mapOf("alice" to "Alice"))
+    fun totals(vararg items: StagedItem) =
+        StagingUiState(items.toList(), purchase = review).receiptTotals
+
+    assertEquals(ReceiptTotals(null, 189, null), totals(milk, personal))
     assertEquals(
         ReceiptTotals(null, Long.MAX_VALUE, 1),
-        ReceiptTotals.from(
-            listOf(milk.copy(priceCents = Long.MAX_VALUE), personal.copy(priceCents = 1))))
+        totals(milk.copy(priceCents = Long.MAX_VALUE), personal.copy(priceCents = 1)))
     assertEquals(
         ReceiptTotals(null, null, 0),
-        ReceiptTotals.from(
-            listOf(milk.copy(priceCents = Long.MAX_VALUE), bread.copy(priceCents = 1))))
+        totals(milk.copy(priceCents = Long.MAX_VALUE), bread.copy(priceCents = 1)))
   }
 
   @Test

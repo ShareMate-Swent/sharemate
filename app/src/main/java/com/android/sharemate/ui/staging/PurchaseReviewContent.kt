@@ -99,6 +99,7 @@ internal fun PurchaseReviewContent(
   }
 }
 
+/** Formats the amount in CHF. A null [cents] value is shown as "Unavailable". */
 @Composable
 internal fun receiptCost(cents: Long?): String =
     if (cents == null) stringResource(R.string.purchase_total_unavailable)
