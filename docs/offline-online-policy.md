@@ -48,7 +48,7 @@ The four questions of the course are answered here: who wins on the same field (
 
 ### 2.4 Status
 
-- Lifecycle: `ACTIVE` becomes `EATEN` or `DISCARDED`. Both are final. There is no restore: `ACTIVE` exists only at creation. A mistaken tap is prevented by a confirmation step, not corrected by an undo.
+- Lifecycle: `ACTIVE` becomes `EATEN` or `DISCARDED`. Both are final. There is no restore: `ACTIVE` exists only at creation. A mistaken tap cannot be corrected: there is no confirmation step and no undo, which is an accepted limit.
 - Once an item is `EATEN` or `DISCARDED`, a write that changes its status is refused by the rules: it cannot become the other terminal value, and it cannot go back to `ACTIVE`. A write that repeats the stored value is accepted and changes nothing: the rules compare the stored and the new document, and cannot tell "`EATEN` written again" from "status not written". The app never re-sends a status write; only the SDK queue replays it. (An alternative exists and was not chosen: a marker field `statusChangedAt`, written with `serverTimestamp()` only when the status changes, and a rule that accepts a change of that field only while the item is `ACTIVE`. It would also refuse a same-value write and always show which member won, at the cost of one more field, one more rule, and a field every status writer must set. It can be adopted later without changing the rest of this policy.)
 - **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can change only while the item is `ACTIVE`. The later author sees "This item was already marked as eaten/discarded" and the local value reverts. Two members who both mark an item *eaten* both succeed: the second write changes nothing and nobody sees an error.
 - **Explaining a refusal.** Every refusal by the rules reaches the app as the same permission-denied error, whether the item was already marked, deleted, or made personal. After a refused status write, the app reads the item from the server once. A terminal status gives "This item was already marked as eaten/discarded", a missing item gives "This item was deleted" (section 2.5), and a denied read gives "This item is no longer shared with you". If that read fails (for example the connection dropped again), the app shows the generic "could not update" message. The read is never retried.
@@ -195,6 +195,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 | Edit with several fields | One atomic `update()` with the changed fields only | One write, one state, one message; no half-applied edit |
 | Changing the sharing offline | Allowed | The owner is immutable, so the client can predict the outcome; blocking would break "fully usable offline" |
 | Restoring an eaten or discarded item | Not supported | Keeps terminal states final and avoids new conflicts |
+| Confirmation before eaten or discarded | Not required (accepted limit) | No undo exists, so a mistaken tap is final |
 | Quantity | Edit form writes the absolute value; there are no +/- buttons | A form means "set to X"; the last arrival wins |
 | Chat text and user settings offline | Queued, never awaited | Nothing in them needs the server |
 | Incident messages offline | Not supported; online only | The photo goes to Storage, which has no offline queue, and the message is posted only once the photo is confirmed uploaded |
@@ -235,7 +236,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - The chat activity id contains the sender id (`stableActivityId` in `FirebaseChatRepository`), so two members marking the same item eaten leave two messages. It must be made of the household and the activity id (item id and type) only.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
 - The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
-- Eating and discarding do not ask for confirmation, and there is no undo: `FridgeProductCard` calls `onStatusChange` directly, while deletion asks first (`requestRemoval` and `confirmRemoval` in `FridgeScreen`).
 
 **Chat and settings**
 
