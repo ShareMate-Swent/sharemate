@@ -147,6 +147,7 @@ class SettingsScreenTest {
             onRetryLoadPseudo = {},
             onSignOut = {},
             onBack = {},
+            onEditProfile = {},
             onChangePhoto = { photoChanges++ })
       }
     }
