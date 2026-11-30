@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate.ui.photo
 
 import androidx.camera.core.CameraSelector
@@ -10,9 +11,12 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.ViewPort
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.android.sharemate.anyK
+import com.android.sharemate.eqK
 import com.google.common.util.concurrent.SettableFuture
 import java.io.IOException
 import java.util.concurrent.Executor
@@ -220,7 +224,7 @@ class CameraCaptureTest {
   fun frontBindFailureFallsBackToTheBackCameraWithoutAnError() {
     `when`(
             provider.bindToLifecycle(
-                any(), eq(CameraSelector.DEFAULT_FRONT_CAMERA), any(UseCaseGroup::class.java)))
+                anyK(), eqK(CameraSelector.DEFAULT_FRONT_CAMERA), anyK<UseCaseGroup>()))
         .thenThrow(IllegalArgumentException("Unsupported ViewPort"))
     showWithBothLenses(CameraLens.FRONT)
     val (front, back) = bindings()
@@ -235,7 +239,7 @@ class CameraCaptureTest {
     hasCameras(back = true, front = false)
     `when`(
             provider.bindToLifecycle(
-                any(), eq(CameraSelector.DEFAULT_BACK_CAMERA), any(UseCaseGroup::class.java)))
+                anyK(), eqK(CameraSelector.DEFAULT_BACK_CAMERA), anyK<UseCaseGroup>()))
         .thenThrow(IllegalArgumentException("Camera in use"))
     show()
     compose.runOnIdle { future.set(provider) }
@@ -259,6 +263,35 @@ class CameraCaptureTest {
   @Test
   fun providerFailureReportsErrorAndNeverEnablesCapture() {
     show()
+    compose.runOnIdle { future.setException(IOException("Camera unavailable")) }
+    compose.onNodeWithTag(PhotoPickerTestTags.CAPTURE).assertIsNotEnabled()
+    compose.runOnIdle { assertEquals(1, failures) }
+    verifyNoInteractions(provider)
+  }
+
+  /** Shows the camera without passing a loader, so it must take the composition's one. */
+  private fun showWithCompositionLoader() {
+    compose.setContent {
+      MaterialTheme {
+        CompositionLocalProvider(LocalCameraProviderLoader provides { future }) {
+          CameraCapture(true, {}, { failures++ }, imageCaptureFactory = { capture })
+        }
+      }
+    }
+  }
+
+  @Test
+  fun bindsTheProviderOfTheCompositionLoaderWhenNoneIsPassed() {
+    showWithCompositionLoader()
+    compose.runOnIdle { future.set(provider) }
+    compose.onNodeWithTag(PhotoPickerTestTags.CAPTURE).assertIsEnabled()
+    assertEquals(1, bindings().size)
+    assertEquals(0, failures)
+  }
+
+  @Test
+  fun failureOfTheCompositionLoaderReportsErrorAndNeverEnablesCapture() {
+    showWithCompositionLoader()
     compose.runOnIdle { future.setException(IOException("Camera unavailable")) }
     compose.onNodeWithTag(PhotoPickerTestTags.CAPTURE).assertIsNotEnabled()
     compose.runOnIdle { assertEquals(1, failures) }

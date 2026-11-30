@@ -70,6 +70,74 @@ class PhotoPickerViewModelTest {
   }
 
   @Test
+  fun resultReadWithoutPhotoClosesAsConfirmedOnlyOnceItsConsumerSucceeds() = runTest {
+    vm.showCamera()
+    val gate = CompletableDeferred<Unit>()
+    var consumed = 0
+    vm.confirmWithoutPhoto {
+      consumed++
+      gate.await()
+    }
+    advanceUntilIdle()
+    assertTrue(vm.state.value.busy)
+    assertTrue(vm.state.value.visible)
+    // A second read while the first is looked up is ignored.
+    vm.confirmWithoutPhoto { consumed++ }
+    advanceUntilIdle()
+    assertEquals(1, consumed)
+    gate.complete(Unit)
+    advanceUntilIdle()
+    with(vm.state.value) {
+      assertTrue(confirmed)
+      assertFalse(visible)
+      assertFalse(busy)
+      assertNull(selection)
+    }
+    assertEquals(true, saved.get<Boolean>(PhotoPickerViewModel.CONFIRMED_KEY))
+    assertEquals(false, saved.get<Boolean>(PhotoPickerViewModel.VISIBLE_KEY))
+    assertTrue(store.deleted.isEmpty())
+  }
+
+  @Test
+  fun failedResultReadWithoutPhotoKeepsTheCameraOpenAndCanBeRetried() = runTest {
+    vm.showCamera()
+    vm.confirmWithoutPhoto { throw IOException("Product not found") }
+    advanceUntilIdle()
+    with(vm.state.value) {
+      assertTrue(visible)
+      assertTrue(failed)
+      assertTrue(confirmationFailed)
+      assertFalse(confirmed)
+      assertEquals(PhotoPage.CAMERA, page)
+    }
+    vm.showCamera()
+    assertFalse(vm.state.value.failed)
+    vm.confirmWithoutPhoto {}
+    advanceUntilIdle()
+    assertTrue(vm.state.value.confirmed)
+  }
+
+  @Test
+  fun resultReadWithoutPhotoIsIgnoredOnceThePickerIsClosed() = runTest {
+    vm.closePreview()
+    var consumed = false
+    vm.confirmWithoutPhoto { consumed = true }
+    advanceUntilIdle()
+    assertFalse(consumed)
+    assertFalse(vm.state.value.confirmed)
+  }
+
+  @Test
+  fun cancelledResultReadWithoutPhotoIsNotAFailure() = runTest {
+    vm.showCamera()
+    vm.confirmWithoutPhoto { throw CancellationException("Form closed") }
+    advanceUntilIdle()
+    assertFalse(vm.state.value.failed)
+    assertFalse(vm.state.value.confirmed)
+    assertFalse(vm.state.value.busy)
+  }
+
+  @Test
   fun cancellingPickerPreservesPreviousImageWithoutFailure() = runTest {
     vm.open()
     vm.select("content://gallery/first")
