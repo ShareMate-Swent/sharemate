@@ -52,9 +52,9 @@ The four questions of the course are answered here: who wins on the same field (
 ### 2.4 Status
 
 - Lifecycle: `ACTIVE` becomes `EATEN` or `DISCARDED`. Both are final. There is no restore: `ACTIVE` exists only at creation. A mistaken tap is prevented by a confirmation step, not corrected by an undo.
-- Writing the same terminal value twice gives the same state.
-- **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can change only from `ACTIVE`. The later author sees "This item was already marked as eaten/discarded" and the local value reverts.
-- The chat activity message ("X ate it") is posted only for the write that won, after the server confirmed it.
+- Once an item is `EATEN` or `DISCARDED`, any further status write is refused, including one with the same value. The app never re-sends a status write; only the SDK queue replays it.
+- **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can be written only while the item is `ACTIVE`. This holds for the same value too: two members who both mark an item eaten leave one winner and one refusal. The later author sees "This item was already marked as eaten/discarded" and the local value reverts.
+- The chat activity message ("X ate it") is posted only for the write that won, after the server confirmed it. Its id is deterministic (item id and type) and only its sender can rewrite it, so two members can never leave two messages for the same action.
 - Editing another field of an eaten or discarded item is allowed and never changes its status.
 
 ### 2.5 Modified by one member, deleted or hidden by another
@@ -68,9 +68,9 @@ The four questions of the course are answered here: who wins on the same field (
 
 *Delivered in phase 2 (section 8.2). Until then, expenses and settlements are written online only (section 3).*
 
-- A client creates an expense or a settlement with a client-generated id. Replaying the same write must not create a second record. A replay is a write on an existing document, so the rules accept it only if its content is identical to the stored one, as the chat does for activity messages; the creation reuses the create-only marker pattern of `inventorySubmissions`.
+- A client creates an expense or a settlement with a client-generated id. The creation is create-only: the rules never accept an update as a replay, so `createdAt` is checked against `request.time` once and never moves. When the outcome of a creation is uncertain, the client reads the document by its id. If it exists, the creation is done and nothing is rewritten, even if the author has edited or voided it since. If it does not exist and no write is pending, the same id and payload are created again. This follows the create-only marker pattern of `inventorySubmissions`.
 - Balances are always derived from the list of expenses and settlements, on every device, never stored or edited. A balance computed while a write is pending is labelled *provisional*.
-- Expenses store `totalAmountCents` and the list of participants. The equal split is computed from them by one shared function. The order of the members is the order of the participants list stored in the expense (never the household's member order, which changes when someone leaves or returns); the remainder cents go to the first members of that list. Every device reaches the same shares.
+- Expenses store `totalAmountCents` and the list of participants. The equal split is computed from them by one shared function. The order of the members is the order of their user ids, the sort the purchase preview (`PurchaseReview`) already uses and which stays the single implementation; it is never the household's member order, which changes when someone leaves or returns. The remainder cents go to the first members in that order. Every device reaches the same shares.
 - Expenses saved before this change store explicit `shares`; the balance calculator keeps reading them.
 - Only the author (the payer) can edit or void their expense. Only the payer can void their settlement. Voiding sets `voidedAt`; a voided record is excluded from balances and can be restored by the same author.
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
@@ -133,8 +133,8 @@ Validated on the server, never trusted from the client:
 
 - **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
-- **Items:** quantity is an integer from 1 to 9999 (an increment is checked on its result); a status can change only from `ACTIVE`; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
-- **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; a replay is accepted only if identical.
+- **Items:** quantity is an integer from 1 to 9999 (an increment is checked on its result); a status can be written only while the item is `ACTIVE`, so a second write is refused even with the same value; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
+- **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
 - Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
 
 ## 6. Failure behaviour
@@ -163,14 +163,14 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - An edit refused by the server applies nothing and reverts all its fields.
 - Quantity, edit form: the absolute value is written; boundary values 0, 1, 9999 and 10000 (0 and 10000 refused).
 - Quantity, +/- buttons: two `increment(-1)` give -2 in total; a result below 1 or above 9999 is refused; an increment is never re-sent by the application.
-- Status: the first terminal state wins and the later write is refused; writing the same value twice gives the same state; a status cannot change from a terminal state; editing another field never changes the status; the chat activity is posted only for the winning write.
+- Status: the first terminal state wins and the later write is refused; a second status write on a terminal item is refused even with the same value, so two members marking an item eaten leave one winner, one refusal and one chat message; editing another field never changes the status; the chat activity is posted only for the winning write.
 - A write on a deleted item reports "deleted"; deleting twice is safe; an item is never recreated by an edit.
 - An item made personal while another member edits it: the edit is refused and the item disappears from that member's list.
 - A member removed while offline sees the write refused on reconnection.
 - `lastEditedBy` and `lastEditedAt`: refused when the uid is not the caller's or the time is a client time; items without these fields are still readable; a pending item shows an estimated time.
-- Replaying an expense or settlement with the same id creates one record.
+- A creation with an uncertain outcome is resolved by reading the document by id: a finished creation is never rewritten, `createdAt` never moves, and an author's edit or void before the check does not turn it into a rejection.
 - Balances: derived, provisional while pending, invalid records ignored and flagged, voided records excluded, restored records included, expenses with stored `shares` still read.
-- Equal split: remainder distribution in the stored participants order, one participant, many participants, total of 1 cent.
+- Equal split: remainder distribution in user id order, identical to `PurchaseReview`, one participant, many participants, total of 1 cent.
 - Chat: sending does not wait for the server, the pending indicator appears, the order is stable after sync.
 - Settings: writes do not wait for the server; settings that cannot be read fall back to default values, through the single shared function, with its boundary values.
 - Blocked actions are disabled with a message when offline and enabled when online.
