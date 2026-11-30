@@ -66,6 +66,7 @@ private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
  * @param onSuggestRecipes Explicit request action; navigation is owned by the caller.
  * @param onBarcodeScanOpened Called once the add-item form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
+ * @param onBarcodeDetected Looks up a barcode the camera read live.
  */
 @Composable
 fun FridgeScreen(
@@ -102,6 +103,7 @@ fun FridgeScreen(
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
     onSuggestRecipes: () -> Unit = {},
+    onBarcodeDetected: (suspend (String) -> Unit)? = null,
 ) {
   val activeItems = uiState.items.filter { it.status == ItemStatus.ACTIVE }
   val isShared = uiState.fridgeType == FridgeType.SHARED
@@ -268,6 +270,7 @@ fun FridgeScreen(
         onBarcodeImageConfirmed = onBarcodeImageConfirmed,
         personalPhotos = personalPhotos,
         onBarcodeScanOpened = onBarcodeScanOpened,
+        onBarcodeDetected = onBarcodeDetected,
         onDismiss = onDismissAddItem)
   }
   uiState.pendingRemovalItem?.let { item ->
@@ -447,6 +450,7 @@ fun FridgeScreen(
       onExpirationDateChange = viewModel::updateExpirationDate,
       onSaveItem = viewModel::saveItem,
       onBarcodeImageConfirmed = viewModel::confirmBarcodeImage,
+      onBarcodeDetected = viewModel::confirmBarcodeValue,
       onEditItem = viewModel::openEditItemDialog,
       onQuantityChange = viewModel::updateQuantity,
       onSharingChange = viewModel::updateSharing,
