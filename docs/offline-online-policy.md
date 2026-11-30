@@ -156,10 +156,12 @@ Validated on the server, never trusted from the client:
 | Quantity out of range after an increment | Refused by the rules; the author sees why; the local value reverts |
 | Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
+| Chat sender name out of date in the local cache | The rules refuse the message, because its `senderName` must equal the name in the server profile. The app refreshes the profile from the server and tells the user the message was not sent; it does not retry it |
+| Sign-out with pending writes | The SDK keeps the writes of each account apart: they are not sent under another account, and are sent when the same account signs in again. The app never clears the cache |
 
 ## 7. Tests that prove the policy
 
-Each line becomes at least one test, including boundary values. Conflict tests run against the Firebase emulator, with a second writer simulated as the other client.
+Each line becomes at least one test, including boundary values. Conflict tests run against the Firebase emulator, with a second writer simulated as the other client. Firestore rules tests are instrumented tests (`androidTest`) that run against the same emulator.
 
 - An edit writes only the changed fields, in one `update()`; untouched fields are never written.
 - Different fields edited offline are both kept; same field: the last arrival wins.
@@ -173,11 +175,13 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - A write on a deleted item reports "deleted"; deleting twice is safe; an item is never recreated by an edit.
 - An item made personal while another member edits it: the edit is refused and the item disappears from that member's list.
 - A member removed while offline sees the write refused on reconnection.
+- A write queued before a sign-out is not sent under another account, and is sent when the same account signs in again.
 - `lastEditedBy` and `lastEditedAt`: refused when the uid is not the caller's or the time is a client time; items without these fields are still readable; a pending item shows an estimated time.
 - A creation with an uncertain outcome is resolved by reading the document by id: a finished creation is never rewritten, `createdAt` never moves, and an author's edit or void before the check does not turn it into a rejection.
 - Balances: derived, provisional while pending, invalid records ignored and flagged, voided records excluded, restored records included, expenses with stored `shares` still read.
 - Equal split: remainder distribution in user id order, identical to `PurchaseReview`, one participant, many participants, total of 1 cent.
 - Chat: sending does not wait for the server, the pending indicator appears, the order is stable after sync.
+- Chat sender name: a message whose `senderName` differs from the server profile is refused; the app refreshes the profile, reports that the message was not sent, and does not retry it.
 - Settings: writes do not wait for the server; settings that cannot be read fall back to default values, through the single shared function, with its boundary values.
 - Blocked actions are disabled with a message when offline and enabled when online.
 - Connectivity: the banner follows the network state and `isFromCache`; one class decides.
@@ -237,7 +241,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
 - The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
 - The optional +/- buttons do not exist.
-- Check that eating and discarding ask for confirmation, since there is no undo.
+- Eating and discarding do not ask for confirmation, and there is no undo: `FridgeProductCard` calls `onStatusChange` directly, while deletion asks first (`requestRemoval` and `confirmRemoval` in `FridgeScreen`).
 
 **Chat and settings**
 
@@ -249,11 +253,16 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
 - The purchase journal and the `expenseSubmissions` marker must be migrated without losing purchases already pending.
 - Expenses store `shares` today and the ledger parser is strict; the new shape (participants, `voidedAt`, author fields) must stay compatible with existing documents.
-- Balances are shown as offline until a server answer; they must be derived from the cache. This part can be done in phase 1.
+- Balances are already derived from the cache: `FirestoreHouseholdFinanceRepository` publishes cached ledgers with `isSynced` false and the screen says they are waiting for the server. They show as offline only when the cache is empty, which is intended. What remains: `FirestoreHouseholdExpenseRepository` still waits for a server-confirmed snapshot; no class in the app uses it today, so it must follow the same rule before anything does.
 - Settlements are immutable today: there is no void.
 - The UI does not warn when a settlement exceeds the debt.
 
+**Sync status and blocked actions**
+
+- The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in sections 2.3 and 2.5 (quantity limits, deleted, no longer shared) do not exist in the string resources.
+- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the app has no network state to disable an action in advance.
+
 **Infrastructure**
 
-- No explicit Firestore cache configuration exists, and the app has no `Application` class: the configuration needs one place that runs before any Firestore use in the activity and in the workers.
-- There is no single class deciding the offline banner.
+- No explicit Firestore cache configuration exists. The SDK default already keeps a persistent cache on Android, so pending writes survive a restart today. What is missing is an explicit size, defined once as a named constant, and one place that applies it before any Firestore use in the activity and in the workers. The app has no `Application` class for it.
+- There is no single class deciding the offline banner, and the app never reads the Android network state (only WorkManager network constraints exist).
