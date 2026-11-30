@@ -9,7 +9,7 @@ This document is the single source of truth for how ShareMate behaves with and w
 2. **Visible state.** Shared data shows one of: *synced*, *pending* (local write not yet confirmed) or *rejected* (the server refused it). A global banner shows *offline* and *syncing*. A rejection is announced only while the app process is alive; section 6 states the limit.
 3. **One strategy per kind of data.** The table in 2.1 is the only place that says who wins. No feature adds its own exception.
 4. **Block only what needs the network.** An action is disabled offline only if it needs a service outside Firestore, a server arbitration the client cannot do (uniqueness), or a Storage upload (Storage has no offline queue). A disabled action always shows an explanatory message, never a silent button.
-5. **Idempotent retries.** Creating something is written so that replaying it cannot repeat work already done: same id, same payload. An increment is not idempotent, so application code never re-sends one; only the SDK queue replays it (2.3).
+5. **Idempotent retries.** Creating something is written so that replaying it cannot repeat work already done: same id, same payload.
 
 ## 2. Conflict resolution
 
@@ -21,7 +21,6 @@ The four questions of the course are answered here: who wins on the same field (
 |---|---|
 | Item name, expiration date, category | The write that reaches the server last wins, field by field |
 | Item quantity, edit form | The absolute value typed by the user; the write that reaches the server last wins |
-| Item quantity, +/- buttons (optional feature) | `increment(delta)`; deltas add up; refused outside 1 to 9999 |
 | Item status | The first terminal state wins: `ACTIVE` becomes `EATEN` or `DISCARDED`, and both are final |
 | Item sharing | Only the owner changes it; the write that reaches the server last wins |
 | Item deletion | Wins over any concurrent write to the same item |
@@ -36,7 +35,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Two members editing different fields offline: both changes are kept. Two members editing the same field offline: the last arrival wins.
 - The edit is **atomic**. If the server refuses it (item deleted, access lost, value out of range), nothing of it is applied, the author is told, and the local values revert to what the server holds.
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
-- `lastEditedBy` and `lastEditedAt` are set by every change a user makes (form, status, sharing, +/- buttons). The automatic image lookup is not an edit and does not set them. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
+- `lastEditedBy` and `lastEditedAt` are set by every change a user makes (form, status, sharing). The automatic image lookup is not an edit and does not set them. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
 - After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
 - The app does not detect or announce overwrites beyond this.
 
@@ -44,9 +43,7 @@ The four questions of the course are answered here: who wins on the same field (
 
 - A quantity is an integer from 1 to 9999. It never reaches 0: finishing an item is done with *eaten*, *discarded* or *delete*.
 - **Edit form:** sends the absolute value the user typed, only when it changed. Two members changing it offline: the last arrival wins.
-- **+/- buttons (optional feature):** send `increment(+1)` or `increment(-1)`. Two members each using units of 6 eggs offline (-2 and -3) leave 1, not 3 or 4. A result below 1 or above 9999 is refused by the rules; the author sees "The quantity cannot go below 1" or "The quantity cannot go above 9999", and the local value reverts to the server value.
-- When an absolute write and an increment meet, the order of arrival decides. This is accepted and documented.
-- An increment is never re-sent by application code, and the UI offers no "retry" for it. The SDK queue is the only component that replays it.
+- There are no +/- buttons: a quantity changes only through the edit form, so every quantity write is an absolute value.
 - Items saved before the limit of 9999 existed keep their stored value; any change to the quantity must be in range.
 
 ### 2.4 Status
@@ -134,7 +131,7 @@ Validated on the server, never trusted from the client:
 
 - **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
-- **Items:** quantity is an integer from 1 to 9999 (an increment is checked on its result); a status can change only while the item is `ACTIVE`, so a terminal status never changes, and a write that repeats the stored status is accepted and changes nothing; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
+- **Items:** quantity is an integer from 1 to 9999; a status can change only while the item is `ACTIVE`, so a terminal status never changes, and a write that repeats the stored status is accepted and changes nothing; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
 - **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
 - Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
 
@@ -145,7 +142,7 @@ Validated on the server, never trusted from the client:
 | No connection | Writes are queued by the SDK and shown as pending; reads come from the cache |
 | Server refuses a write | State becomes *rejected* with a message; the app does not retry it |
 | App killed with pending writes | The persistent cache keeps them and replays them at the next launch |
-| Retry after an uncertain outcome | Creations: same id and same payload, never a new id. Increments: never re-sent by the app; only the SDK queue replays them |
+| Retry after an uncertain outcome | Creations: same id and same payload, never a new id |
 | Settings cannot be read | Fall back to default values |
 | Invalid record in the ledger | Excluded from balances and flagged; balances are still computed |
 | Deleted while edited | Deletion wins; the editor is notified |
@@ -153,7 +150,6 @@ Validated on the server, never trusted from the client:
 | Eaten by two members (same value) | Both writes are accepted and the second changes nothing; one chat message is left (section 2.4) |
 | The read that explains a refused status write fails | The generic "could not update" message is shown; the read is not retried |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
-| Quantity out of range after an increment | Refused by the rules; the author sees why; the local value reverts |
 | Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
 | Chat sender name out of date in the local cache | The rules refuse the message, because its `senderName` must equal the name in the server profile. The app refreshes the profile from the server and tells the user the message was not sent; it does not retry it |
@@ -167,7 +163,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Different fields edited offline are both kept; same field: the last arrival wins.
 - An edit refused by the server applies nothing and reverts all its fields.
 - Quantity, edit form: the absolute value is written; boundary values 0, 1, 9999 and 10000 (0 and 10000 refused).
-- Quantity, +/- buttons: two `increment(-1)` give -2 in total; a result below 1 or above 9999 is refused; an increment is never re-sent by the application.
 - Status: `ACTIVE` to `EATEN` and `ACTIVE` to `DISCARDED` are allowed; `EATEN` to `DISCARDED`, `DISCARDED` to `EATEN` and a terminal status back to `ACTIVE` are refused; a write that repeats the stored status is accepted and changes nothing; editing another field never changes the status.
 - Status conflict: two clients write different terminal statuses; the first to arrive wins, and the other is refused and reverts to the winner's value.
 - Refusal reason: after a refused status write the app reads the item from the server; a terminal status, a missing item and a denied read each give their own message (already marked, deleted, no longer shared), and a failed read gives the generic message without a retry.
@@ -186,7 +181,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Blocked actions are disabled with a message when offline and enabled when online.
 - Connectivity: the banner follows the network state and `isFromCache`; one class decides.
 - Cache: the configuration is applied before any Firestore use in the activity and in background workers.
-- Firestore rules, allowed and refused cases: author id, timestamps, household membership, amount cap and positivity, author-only edit and void, forbidden field changes, status transitions, quantity range, increments on quantity.
+- Firestore rules, allowed and refused cases: author id, timestamps, household membership, amount cap and positivity, author-only edit and void, forbidden field changes, status transitions, quantity range.
 
 ## 8. Decision records
 
@@ -200,7 +195,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 | Edit with several fields | One atomic `update()` with the changed fields only | One write, one state, one message; no half-applied edit |
 | Changing the sharing offline | Allowed | The owner is immutable, so the client can predict the outcome; blocking would break "fully usable offline" |
 | Restoring an eaten or discarded item | Not supported | Keeps terminal states final and avoids new conflicts |
-| Quantity | Edit form writes the absolute value; optional +/- buttons use `increment` | A form means "set to X", a button means "add or remove one" |
+| Quantity | Edit form writes the absolute value; there are no +/- buttons | A form means "set to X"; the last arrival wins |
 | Chat text and user settings offline | Queued, never awaited | Nothing in them needs the server |
 | Incident messages offline | Not supported; online only | The photo goes to Storage, which has no offline queue, and the message is posted only once the photo is confirmed uploaded |
 
@@ -240,7 +235,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - The chat activity id contains the sender id (`stableActivityId` in `FirebaseChatRepository`), so two members marking the same item eaten leave two messages. It must be made of the household and the activity id (item id and type) only.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
 - The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
-- The optional +/- buttons do not exist.
 - Eating and discarding do not ask for confirmation, and there is no undo: `FridgeProductCard` calls `onStatusChange` directly, while deletion asks first (`requestRemoval` and `confirmRemoval` in `FridgeScreen`).
 
 **Chat and settings**
@@ -259,7 +253,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Sync status and blocked actions**
 
-- The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in sections 2.3 and 2.5 (quantity limits, deleted, no longer shared) do not exist in the string resources.
+- The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in section 2.5 (deleted, no longer shared) do not exist in the string resources.
 - The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the app has no network state to disable an action in advance.
 
 **Infrastructure**
