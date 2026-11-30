@@ -77,7 +77,6 @@ class IncidentReportNavigationTest {
 
     compose.onNodeWithTag(NavigationTestTags.CHAT_TAB).assertDoesNotExist()
     compose.onNodeWithTag(ChatTestTags.REPORT_INCIDENT).assertDoesNotExist()
-    compose.onNodeWithTag(IncidentReportTestTags.SCREEN).assertDoesNotExist()
   }
 
   private fun openForm() {

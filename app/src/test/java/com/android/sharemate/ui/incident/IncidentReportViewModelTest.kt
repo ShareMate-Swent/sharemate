@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.incident
 
-import com.android.sharemate.model.incident.IncidentReportSender
 import com.android.sharemate.ui.incident.IncidentReportRules.MAX_DESCRIPTION_LENGTH
 import java.io.File
 import java.io.IOException
@@ -26,7 +25,7 @@ import org.junit.Test
 class IncidentReportViewModelTest {
   private val photo = IncidentPhotoState(file = File("incident.jpg"))
   private val dispatcher = StandardTestDispatcher()
-  private val sender = FakeSender()
+  private val sender = FakeIncidentReportSender()
 
   @Before
   fun setUp() {
@@ -180,15 +179,4 @@ class IncidentReportViewModelTest {
   private fun TestScope.complete(result: Boolean) = finish { complete(result) }
 
   private fun TestScope.fail(error: Exception) = finish { completeExceptionally(error) }
-
-  /** Records each call and finishes it only when the test calls [finish]. */
-  private class FakeSender : IncidentReportSender {
-    val calls = mutableListOf<Pair<String, File>>()
-    var pending = CompletableDeferred<Boolean>()
-
-    override suspend fun send(description: String, photo: File): Boolean {
-      calls += description to photo
-      return pending.await()
-    }
-  }
 }
