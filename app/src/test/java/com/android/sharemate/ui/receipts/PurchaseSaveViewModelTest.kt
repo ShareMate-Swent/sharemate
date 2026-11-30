@@ -6,6 +6,7 @@ import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptCorrection
+import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
 import java.io.IOException
@@ -26,6 +27,92 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PurchaseSaveViewModelTest {
+  @Test
+  fun excludesPersonalRowsFromExpenseButSavesThemUnderTheSamePurchase() = runTest {
+    val vm = model()
+    val reviewed =
+        purchase.copy(items = rows + StagedItem("personal", "Personal", includedInExpense = false))
+    assertTrue(vm.confirmPurchase(reviewed, members))
+    runCurrent()
+    assertEquals(reviewed.items, inventory.calls.single().items)
+    assertTrue(expenses.calls.isEmpty())
+    confirmInventory()
+    assertEquals(reviewed.totalCents, expenses.calls.single().totalAmountCents)
+  }
+
+  @Test
+  fun allExcludedPurchaseSavesInventoryWithoutAChargeAfterRestart() = runTest {
+    val vm = model()
+    val excluded = rows.map { it.copy(priceCents = null, includedInExpense = false) }
+    assertTrue(vm.confirm(excluded))
+    assertFalse(vm.confirm(excluded))
+    runCurrent()
+    val submitted = inventory.calls.single()
+    assertEquals(excluded, submitted.items)
+    assertNull(submitted.expense)
+    val restored = restart()
+    confirmInventory()
+    assertEquals(submitted, restored.state.value.submission)
+    assertEquals(InventorySavePhase.CONFIRMED, restored.state.value.phase)
+    assertEquals(1, inventory.calls.size)
+    assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun allExcludedCorrectionRetainsRowsAndReplaysWithoutAnInventoryInsert() = runTest {
+    val original = savedOriginal()
+    store.saved = original
+    val vm = model()
+    val excluded = rows.map { it.copy(priceCents = null, includedInExpense = false) }
+    assertFalse(vm.correctInventoryOnly(excluded, members - "alice", "Groceries"))
+    assertFalse(vm.correctInventoryOnly(rows, members, "Groceries"))
+    expenses.correctionFailure = IOException("Offline")
+    assertTrue(vm.correctInventoryOnly(excluded, members, "Groceries"))
+    runCurrent()
+    val correction = checkNotNull(store.correction)
+    assertEquals(original.id, correction.replacement.id)
+    assertEquals(excluded, correction.replacement.items)
+    assertNull(correction.replacement.expense)
+    expenses.correctionFailure = null
+    val restored = restart()
+    runCurrent()
+    assertEquals(listOf(correction, correction), expenses.corrections)
+    assertEquals(correction.confirmedReplacement(), restored.state.value.submission)
+    assertEquals(InventorySavePhase.CONFIRMED, restored.state.value.phase)
+    assertTrue(inventory.calls.isEmpty())
+    assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun peerCannotQueueACorrectionThatRemovesTheSharedCharge() = runTest {
+    val original = savedOriginal()
+    store.saved = original
+    val vm = model(uid = "bob", receipt = original)
+    val excluded = rows.map { it.copy(includedInExpense = false) }
+
+    assertEquals(original, vm.state.value.submission)
+    assertFalse(vm.correctInventoryOnly(excluded, members, "Groceries"))
+    runCurrent()
+    assertEquals(original, store.saved)
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+  }
+
+  @Test
+  fun peerCannotQueueACorrectionThatRestoresTheSharedCharge() = runTest {
+    val original = savedOriginal()
+    val excluded = rows.map { it.copy(includedInExpense = false) }
+    store.saved =
+        InventorySubmission(original.id, "alice", "home", excluded, inventoryConfirmed = true)
+    val vm = model(uid = "bob", receipt = original)
+
+    assertEquals(store.saved, vm.state.value.submission)
+    assertFalse(vm.correctPurchase(purchase, members, "Groceries"))
+    runCurrent()
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+  }
+
   private fun savedOriginal() =
       InventorySubmission(
           "12345678-1234-1234-1234-123456789abc",
@@ -257,15 +344,18 @@ class PurchaseSaveViewModelTest {
   private fun TestScope.model(
       canSave: Boolean = true,
       uid: String = "alice",
-      home: String = "home"
-  ) =
-      InventorySaveViewModel(inventory, store, uid, home, canSave, expenses).also { vm ->
-        ViewModelStore().also {
-          owners += it
-          it.put("save", vm)
-        }
-        runCurrent()
+      home: String = "home",
+      receipt: InventorySubmission? = null,
+  ): InventorySaveViewModel {
+    val journal = receipt?.let { ReceiptSubmissionStore(store, it.id, it.ownerId) } ?: store
+    return InventorySaveViewModel(inventory, journal, uid, home, canSave, expenses).also { vm ->
+      ViewModelStore().also {
+        owners += it
+        it.put("save", vm)
       }
+      runCurrent()
+    }
+  }
 
   private fun TestScope.submit() =
       model().also {
@@ -719,7 +809,7 @@ class PurchaseSaveViewModelTest {
 
     override suspend fun acknowledgeCorrection(correction: ReceiptCorrection) {
       if (this.correction?.operationId != correction.operationId) return
-      save(correction.replacement.withProgress(true, ExpenseProgress.CONFIRMED))
+      save(correction.confirmedReplacement())
       metadata =
           metadata?.copy(title = correction.title, revision = correction.originalRevision + 1)
       this.correction = null

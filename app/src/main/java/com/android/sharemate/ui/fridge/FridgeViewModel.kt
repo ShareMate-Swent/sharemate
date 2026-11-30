@@ -710,12 +710,20 @@ class FridgeViewModel(
         } catch (exception: Exception) {
           return Failure(Reason.SCANNER_FAILURE)
         }
-    val barcode =
-        when (scanResult) {
-          is BarcodeScanResult.Found -> scanResult.value.trim().takeIf(String::isNotEmpty)
-          BarcodeScanResult.NotFound -> null
-        } ?: return Failure(Reason.INVALID_BARCODE)
-    return productCatalogRepository.lookupByBarcode(barcode)
+    return when (scanResult) {
+      is BarcodeScanResult.Found -> lookupProductByBarcode(scanResult.value)
+      BarcodeScanResult.NotFound -> Failure(Reason.INVALID_BARCODE)
+    }
+  }
+
+  /**
+   * Looks up [value] in the product catalog, trimmed; a blank one is reported as
+   * [Reason.INVALID_BARCODE] without a lookup.
+   */
+  private suspend fun lookupProductByBarcode(value: String): ProductLookupResult {
+    val barcode = value.trim()
+    return if (barcode.isEmpty()) Failure(Reason.INVALID_BARCODE)
+    else productCatalogRepository.lookupByBarcode(barcode)
   }
 
   /**
@@ -732,11 +740,7 @@ class FridgeViewModel(
    * @throws BarcodeLookupException When the lookup gives no usable product, so the scanner stays
    *   open with the error.
    */
-  suspend fun confirmBarcodeValue(value: String): Unit = fillFrom {
-    val barcode = value.trim()
-    if (barcode.isEmpty()) Failure(Reason.INVALID_BARCODE)
-    else productCatalogRepository.lookupByBarcode(barcode)
-  }
+  suspend fun confirmBarcodeValue(value: String): Unit = fillFrom { lookupProductByBarcode(value) }
 
   /** Fills the form from the product [lookup] finds, or throws its error. */
   private suspend fun fillFrom(lookup: suspend () -> ProductLookupResult): Unit = coroutineScope {

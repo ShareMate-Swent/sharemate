@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HouseholdMembersNavigationTest {
   @get:Rule(order = 0) val firebase = FirebaseAuthTestRule(startSignedIn = true)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<ImmediateStoreMainActivity>()
 
   private fun openMembers() {
     compose.onNodeWithTag(NavigationTestTags.PROFILE_ENTRY).performClick()
