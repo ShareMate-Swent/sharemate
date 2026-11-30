@@ -52,9 +52,10 @@ The four questions of the course are answered here: who wins on the same field (
 ### 2.4 Status
 
 - Lifecycle: `ACTIVE` becomes `EATEN` or `DISCARDED`. Both are final. There is no restore: `ACTIVE` exists only at creation. A mistaken tap is prevented by a confirmation step, not corrected by an undo.
-- Once an item is `EATEN` or `DISCARDED`, any further status write is refused, including one with the same value. The app never re-sends a status write; only the SDK queue replays it.
-- **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can be written only while the item is `ACTIVE`. This holds for the same value too: two members who both mark an item eaten leave one winner and one refusal. The later author sees "This item was already marked as eaten/discarded" and the local value reverts.
-- The chat activity message ("X ate it") is posted only for the write that won, after the server confirmed it. Its id is deterministic (item id and type) and only its sender can rewrite it, so two members can never leave two messages for the same action.
+- Once an item is `EATEN` or `DISCARDED`, a write that changes its status is refused by the rules: it cannot become the other terminal value, and it cannot go back to `ACTIVE`. A write that repeats the stored value is accepted and changes nothing: the rules compare the stored and the new document, and cannot tell "`EATEN` written again" from "status not written". The app never re-sends a status write; only the SDK queue replays it. (An alternative exists and was not chosen: a marker field `statusChangedAt`, written with `serverTimestamp()` only when the status changes, and a rule that accepts a change of that field only while the item is `ACTIVE`. It would also refuse a same-value write and always show which member won, at the cost of one more field, one more rule, and a field every status writer must set. It can be adopted later without changing the rest of this policy.)
+- **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can change only while the item is `ACTIVE`. The later author sees "This item was already marked as eaten/discarded" and the local value reverts. Two members who both mark an item *eaten* both succeed: the second write changes nothing and nobody sees an error.
+- **Explaining a refusal.** Every refusal by the rules reaches the app as the same permission-denied error, whether the item was already marked, deleted, or made personal. After a refused status write, the app reads the item from the server once. A terminal status gives "This item was already marked as eaten/discarded", a missing item gives "This item was deleted" (section 2.5), and a denied read gives "This item is no longer shared with you". If that read fails (for example the connection dropped again), the app shows the generic "could not update" message. The read is never retried.
+- The chat activity message ("X ate it") is posted only after the server confirmed the status write. Its id is deterministic and does not contain the sender: it is made of the household, the item id and the type, and only the sender of the first message can rewrite it. Two members who both mark an item eaten therefore leave one message: the second member's write is refused, dropped and not retried. The name on the message is that of the member whose app posted first, which can differ from the member whose status write reached the server first.
 - Editing another field of an eaten or discarded item is allowed and never changes its status.
 
 ### 2.5 Modified by one member, deleted or hidden by another
@@ -133,7 +134,7 @@ Validated on the server, never trusted from the client:
 
 - **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
-- **Items:** quantity is an integer from 1 to 9999 (an increment is checked on its result); a status can be written only while the item is `ACTIVE`, so a second write is refused even with the same value; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
+- **Items:** quantity is an integer from 1 to 9999 (an increment is checked on its result); a status can change only while the item is `ACTIVE`, so a terminal status never changes, and a write that repeats the stored status is accepted and changes nothing; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
 - **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
 - Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
 
@@ -148,7 +149,9 @@ Validated on the server, never trusted from the client:
 | Settings cannot be read | Fall back to default values |
 | Invalid record in the ledger | Excluded from balances and flagged; balances are still computed |
 | Deleted while edited | Deletion wins; the editor is notified |
-| Eaten and discarded at the same time | The first to reach the server wins; the later write is refused and its author notified |
+| Eaten and discarded at the same time (different values) | The first to reach the server wins; the later write is refused and its author notified |
+| Eaten by two members (same value) | Both writes are accepted and the second changes nothing; one chat message is left (section 2.4) |
+| The read that explains a refused status write fails | The generic "could not update" message is shown; the read is not retried |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
 | Quantity out of range after an increment | Refused by the rules; the author sees why; the local value reverts |
 | Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
@@ -163,7 +166,10 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - An edit refused by the server applies nothing and reverts all its fields.
 - Quantity, edit form: the absolute value is written; boundary values 0, 1, 9999 and 10000 (0 and 10000 refused).
 - Quantity, +/- buttons: two `increment(-1)` give -2 in total; a result below 1 or above 9999 is refused; an increment is never re-sent by the application.
-- Status: the first terminal state wins and the later write is refused; a second status write on a terminal item is refused even with the same value, so two members marking an item eaten leave one winner, one refusal and one chat message; editing another field never changes the status; the chat activity is posted only for the winning write.
+- Status: `ACTIVE` to `EATEN` and `ACTIVE` to `DISCARDED` are allowed; `EATEN` to `DISCARDED`, `DISCARDED` to `EATEN` and a terminal status back to `ACTIVE` are refused; a write that repeats the stored status is accepted and changes nothing; editing another field never changes the status.
+- Status conflict: two clients write different terminal statuses; the first to arrive wins, and the other is refused and reverts to the winner's value.
+- Refusal reason: after a refused status write the app reads the item from the server; a terminal status, a missing item and a denied read each give their own message (already marked, deleted, no longer shared), and a failed read gives the generic message without a retry.
+- Chat activity: it is posted only after a confirmed status write; its id does not depend on the sender, so two members marking the same item eaten leave one message, and the second sender's write is refused and not retried.
 - A write on a deleted item reports "deleted"; deleting twice is safe; an item is never recreated by an edit.
 - An item made personal while another member edits it: the edit is refused and the item disappears from that member's list.
 - A member removed while offline sees the write refused on reconnection.
@@ -185,6 +191,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 | Decision | Chosen | Why |
 |---|---|---|
 | Concurrent `EATEN` and `DISCARDED` | The first terminal state wins, enforced by the rules | Deterministic, works offline, and avoids two contradictory chat messages |
+| Status write with the same value on a terminal item | Accepted as a harmless no-op (a marker field `statusChangedAt` would make it refusable; not chosen) | The rules compare the stored and the new document, so they cannot tell a repeated write from an untouched field. The marker costs one more field and one more rule, and every status writer must set it |
 | Quantity 0 | Does not exist; the minimum is 1 | Eating or discarding removes the whole item, whatever its quantity |
 | Edit with several fields | One atomic `update()` with the changed fields only | One write, one state, one message; no half-applied edit |
 | Changing the sharing offline | Allowed | The owner is immutable, so the client can predict the outcome; blocking would break "fully usable offline" |
@@ -224,7 +231,9 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 - `updateItem` writes the name, quantity and expiration date on every edit. It must write only the changed fields, like it already does for sharing and category.
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
-- The status rule accepts any transition. It must allow a change only from `ACTIVE`.
+- The status rule accepts any transition. It must allow a status change only from `ACTIVE`; a write that repeats the stored status stays accepted.
+- A refused status write shows one generic message. The app must read the item from the server after the refusal to name the reason (section 2.4).
+- The chat activity id contains the sender id (`stableActivityId` in `FirebaseChatRepository`), so two members marking the same item eaten leave two messages. It must be made of the household and the activity id (item id and type) only.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
 - The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
 - The optional +/- buttons do not exist.
