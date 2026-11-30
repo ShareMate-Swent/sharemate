@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.SavedStateHandle
@@ -205,6 +206,46 @@ class PurchaseBarcodeViewModelTest {
     }
     vm.cancelScan()
     assertNull(vm.error.value)
+  }
+
+  @Test
+  fun liveReadIsLookedUpTrimmedWithoutThePhotoScannerAndOnlyOncePerScan() = runTest {
+    var scans = 0
+    val vm =
+        model(
+            BarcodeScanner {
+              scans++
+              BarcodeScanResult.NotFound
+            })
+    assertNull(vm.readBarcode("123"))
+    assertEquals(0, calls)
+    vm.startScan()
+    val item = checkNotNull(vm.readBarcode("  123 "))
+    assertEquals("Milk", item.name)
+    assertNull(item.priceCents)
+    // The camera keeps reading frames: a second read of the same scan adds no row.
+    assertNull(vm.readBarcode("123"))
+    assertEquals(1, calls)
+    assertEquals(0, scans)
+    vm.startScan()
+    assertNotEquals(item.id, checkNotNull(vm.readBarcode("123")).id)
+  }
+
+  @Test
+  fun blankLiveReadIsUnreadableAndCatalogFailuresAreReportedLikePhotos() = runTest {
+    val vm = model()
+    vm.startScan()
+    assertTrue(runCatching { vm.readBarcode("   ") }.isFailure)
+    assertEquals(PurchaseBarcodeError.UNREADABLE, vm.error.value)
+    assertEquals(0, calls)
+    result = ProductLookupResult.NotFound
+    vm.startScan()
+    assertTrue(runCatching { vm.readBarcode("123") }.isFailure)
+    assertEquals(PurchaseBarcodeError.NOT_FOUND, vm.error.value)
+    result = ProductLookupResult.Found(ProductDetails("123", "Milk", null))
+    vm.startScan()
+    assertNull(vm.error.value)
+    assertNotNull(vm.readBarcode("123"))
   }
 
   @Test
