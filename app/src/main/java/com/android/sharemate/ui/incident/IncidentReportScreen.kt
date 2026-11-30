@@ -17,18 +17,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
+import com.android.sharemate.model.incident.IncidentReportSender
 import com.android.sharemate.ui.components.AppBackButton
 import com.android.sharemate.ui.theme.Dimens
-import java.io.File
 
 /** Stable selectors for the incident report form. */
 object IncidentReportTestTags {
@@ -44,33 +50,43 @@ object IncidentReportTestTags {
   /** Tag for the error shown when the description is too long. */
   const val DESCRIPTION_ERROR = "incident_report_description_error"
 
-  /** Tag for the send button, enabled only when the form is valid. */
+  /** Tag for the send button, enabled only when the form is valid and not being sent. */
   const val SEND = "incident_report_send"
+
+  /** Tag for the error shown when sending failed and the report can be sent again. */
+  const val SEND_ERROR = "incident_report_send_error"
 }
 
 /**
  * The "Report an incident" form opened from the chat: a photo and a description, both required. Its
  * ViewModels are scoped to this navigation entry, so the draft survives rotation and its photo is
- * deleted when the form closes.
+ * deleted when the form closes. The form stays open while the report is sent, and keeps the draft
+ * with a retry if sending fails.
  *
- * @param onBack Called when the user leaves the form.
- * @param onSend Called with the trimmed description and the attached photo when the user sends a
- *   valid report. The photo stays owned by the form and must be read before it closes.
+ * @param sender Sends the report; the photo it receives stays valid until it returns.
+ * @param onBack Called when the user leaves the form. Leaving cancels a report being sent.
+ * @param onSent Called once the report is posted, to close the form. It may be called again after a
+ *   configuration change, so it must do nothing when the form is already closed.
  */
 @Composable
-fun IncidentReportRoute(onBack: () -> Unit, onSend: (description: String, photo: File) -> Unit) {
+fun IncidentReportRoute(sender: IncidentReportSender, onBack: () -> Unit, onSent: () -> Unit) {
   val photoViewModel = incidentPhotoViewModel(INCIDENT_REPORT_PHOTO_KEY)
-  val reportViewModel: IncidentReportViewModel = viewModel()
+  val reportViewModel: IncidentReportViewModel =
+      viewModel(factory = viewModelFactory { initializer { IncidentReportViewModel(sender) } })
   val photo by photoViewModel.state.collectAsStateWithLifecycle()
   val description by reportViewModel.description.collectAsStateWithLifecycle()
+  val status by reportViewModel.status.collectAsStateWithLifecycle()
+  LaunchedEffect(status) { if (status == IncidentSendStatus.SENT) onSent() }
+  val locked = status.locksDraft
   IncidentReportForm(
       description = description,
-      canSend = IncidentReportRules.canSend(description, photo),
+      canSend = !locked && IncidentReportRules.canSend(description, photo),
+      status = status,
       onDescriptionChange = reportViewModel::onDescriptionChange,
-      onSend = { photo.file?.let { onSend(Message.normalizeText(description), it) } },
+      onSend = { photo.file?.let(reportViewModel::send) },
       onBack = onBack,
   ) {
-    IncidentPhotoAttachment(photoViewModel)
+    IncidentPhotoAttachment(photoViewModel, enabled = !locked)
   }
 }
 
@@ -79,6 +95,8 @@ fun IncidentReportRoute(onBack: () -> Unit, onSend: (description: String, photo:
  *
  * @param description The description as typed.
  * @param canSend Whether the send button is enabled; see [IncidentReportRules.canSend].
+ * @param status Where the report is in its sending: locks the description while sending and shows
+ *   an error with a retry after a failure.
  * @param onDescriptionChange Called when the description changes.
  * @param onSend Called when the user presses the enabled send button.
  * @param onBack Called when the user presses the back button.
@@ -89,6 +107,7 @@ fun IncidentReportRoute(onBack: () -> Unit, onSend: (description: String, photo:
 fun IncidentReportForm(
     description: String,
     canSend: Boolean,
+    status: IncidentSendStatus,
     onDescriptionChange: (String) -> Unit,
     onSend: () -> Unit,
     onBack: () -> Unit,
@@ -97,6 +116,7 @@ fun IncidentReportForm(
 ) {
   val colors = MaterialTheme.colorScheme
   val tooLong = IncidentReportRules.isTooLong(description)
+  val locked = status.locksDraft
   Column(
       modifier
           .fillMaxSize()
@@ -126,6 +146,7 @@ fun IncidentReportForm(
         OutlinedTextField(
             value = description,
             onValueChange = onDescriptionChange,
+            enabled = !locked,
             modifier = Modifier.fillMaxWidth().testTag(IncidentReportTestTags.DESCRIPTION),
             label = { Text(stringResource(R.string.incident_report_description)) },
             minLines = IncidentReportLayout.descriptionMinLines,
@@ -148,8 +169,24 @@ fun IncidentReportForm(
                 Modifier.fillMaxWidth()
                     .height(Dimens.buttonHeight)
                     .testTag(IncidentReportTestTags.SEND)) {
-              Text(stringResource(R.string.incident_report_send))
+              Text(
+                  stringResource(
+                      when (status) {
+                        IncidentSendStatus.SENDING -> R.string.incident_report_sending
+                        IncidentSendStatus.FAILED -> R.string.incident_report_retry
+                        else -> R.string.incident_report_send
+                      }))
             }
+        if (status == IncidentSendStatus.FAILED) {
+          Text(
+              stringResource(R.string.incident_report_send_failed),
+              color = colors.error,
+              style = MaterialTheme.typography.bodyMedium,
+              modifier =
+                  Modifier.testTag(IncidentReportTestTags.SEND_ERROR).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                  })
+        }
       }
 }
 
