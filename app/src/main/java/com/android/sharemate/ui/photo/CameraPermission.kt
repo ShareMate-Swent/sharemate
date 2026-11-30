@@ -64,7 +64,10 @@ internal fun rememberCameraPermission(
         denied = !allowed
         if (allowed) granted()
       }
-  DisposableEffect(lifecycle, waitingForSettings) {
+  // Register once and read the latest state on each event: re-registering when the settings open
+  // would replay ON_RESUME while the screen is still resumed, and end the wait before the user
+  // even left.
+  DisposableEffect(lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME && waitingForSettings) {
         waitingForSettings = false

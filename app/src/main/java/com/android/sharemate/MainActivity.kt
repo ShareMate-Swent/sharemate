@@ -55,6 +55,7 @@ import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
+import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
@@ -66,6 +67,7 @@ import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.FridgeImageCache
+import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -112,6 +114,7 @@ import com.android.sharemate.ui.household.DeletePrivateHouseholdViewModel
 import com.android.sharemate.ui.household.HouseholdMembersScreen
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.household.LeaveHouseholdViewModel
+import com.android.sharemate.ui.incident.IncidentReportRoute
 import com.android.sharemate.ui.navigation.AddItemMenuViewModel
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AddItemSheet
@@ -205,9 +208,10 @@ open class MainActivity : ComponentActivity() {
     FirestoreUserProfileRepository(FirebaseFirestore.getInstance())
   }
 
+  private val incidentPhotoRepository by lazy { FirebaseIncidentPhotoRepository.create() }
+
   private val chatRepository: ChatRepository by lazy {
-    FirebaseChatRepository(
-        FirebaseFirestore.getInstance(), FirebaseIncidentPhotoRepository.create())
+    FirebaseChatRepository(FirebaseFirestore.getInstance(), incidentPhotoRepository)
   }
   private val pendingActivityStore by lazy { AndroidPendingFridgeActivityStore(applicationContext) }
 
@@ -275,9 +279,14 @@ open class MainActivity : ComponentActivity() {
     FirebaseFunctions.getInstance(FirebasePrivateHouseholdDeletionRepository.REGION)
   }
 
-  private val deletedHouseholdStore by lazy {
-    AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
-  }
+  /**
+   * Creates the store that remembers the households the server confirmed deleted. Tests replace it
+   * with one that answers without leaving the calling thread.
+   */
+  protected open fun createDeletedHouseholdStore(): DeletedHouseholdStore =
+      AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
+
+  private val deletedHouseholdStore by lazy { createDeletedHouseholdStore() }
   private val privateHouseholdDeletionRepository by lazy {
     createPrivateHouseholdDeletionRepository()
   }
@@ -535,8 +544,30 @@ open class MainActivity : ComponentActivity() {
                           ChatScreen(
                               chatViewModel,
                               householdName = household.name,
-                              memberCount = household.memberIds.size)
+                              memberCount = household.memberIds.size,
+                              onReportIncident = {
+                                navController.navigate(ChildRoutes.INCIDENT_REPORT) {
+                                  launchSingleTop = true
+                                }
+                              })
                         }
+                    composable(ChildRoutes.INCIDENT_REPORT) {
+                      IncidentReportRoute(
+                          sender =
+                              ChatIncidentReportSender(
+                                  incidentPhotoRepository,
+                                  chatRepository,
+                                  household.id,
+                                  session.uid,
+                                  session.displayName
+                                      ?: getString(R.string.chat_default_sender_name)),
+                          onBack = { navController.popBackStack() },
+                          // Pops only this form, so a second call after rotation does nothing.
+                          onSent = {
+                            navController.popBackStack(
+                                ChildRoutes.INCIDENT_REPORT, inclusive = true)
+                          })
+                    }
                   }
                   composable(
                       TopLevelDestination.SETTINGS.route,

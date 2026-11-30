@@ -145,3 +145,35 @@ test("namespaced backups prevent a peer draft from blocking correction or deleti
   assert.deepEqual((await db.doc(backupPath(other.localId)).get()).data(), peerDraft);
   await db.doc(backupPath(other.localId)).delete();
 });
+
+test("only the receipt owner can remove and restore a shared charge", async () => {
+  const payload = await seed("remove-charge");
+  await db.doc(`users/${author.localId}/receiptBackups/remove-charge`).set({
+    ownerId: author.localId, householdId: homeId, draft: false,
+  });
+  const { id, householdId } = payload.originalExpense;
+  const ledger = home.collection("expenses").doc(id);
+  const correction = {
+    ...payload,
+    ownerId: author.localId,
+    receipt: { id, householdId },
+    expense: null,
+    rows: payload.originalRows.map(row => ({ ...row, includedInExpense: false })),
+  };
+
+  assert.equal((await call(correction, other)).error?.status, "PERMISSION_DENIED");
+  assert.deepEqual((await ledger.get()).data(), decodeExpense(payload.originalExpense));
+  assert.deepEqual((await call(correction)).result, { operationId: payload.operationId });
+  assert.equal((await ledger.get()).exists, false);
+
+  const restore = {
+    ...payload, ownerId: author.localId, operationId: "restore-charge",
+    originalExpense: null, originalRows: correction.rows,
+    originalTitle: correction.title, originalRevision: 1,
+  };
+  assert.equal((await call(restore, other)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await ledger.get()).exists, false);
+  const ownerRestore = { ...restore, expense: { ...restore.expense, paidBy: author.localId } };
+  assert.deepEqual((await call(ownerRestore)).result, { operationId: restore.operationId });
+  assert.deepEqual((await ledger.get()).data(), decodeExpense(ownerRestore.expense));
+});
