@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class MainActivityAuthTest {
   @get:Rule(order = 0) val firebase = FirebaseAuthTestRule()
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<ImmediateStoreMainActivity>()
 
   @Test
   fun loginRevealsApplicationAndSignoutReturnsToWelcome() {
