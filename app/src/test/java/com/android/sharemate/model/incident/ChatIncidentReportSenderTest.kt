@@ -5,6 +5,8 @@ import com.android.sharemate.model.chat.ChatRepository
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,11 +35,13 @@ class ChatIncidentReportSenderTest {
   }
 
   @Test
-  fun aFailedUploadIsNotPosted() = runTest {
+  fun aFailedOrStuckUploadIsNotPosted() = runTest {
     photos.result = Result.failure(IOException("offline"))
-
     assertFalse(sender.send("Leak", photo))
 
+    photos.stuck = true
+    assertFalse(sender.send("Leak", photo))
+    assertEquals(UPLOAD_TIMEOUT_MS, currentTime)
     assertTrue(chat.posts.isEmpty())
   }
 
@@ -52,10 +56,14 @@ class ChatIncidentReportSenderTest {
 
   private inner class FakePhotos : IncidentPhotoRepository {
     var result: Result<IncidentPhotoReference> = Result.success(reference)
+    var stuck = false
     val uploads = mutableListOf<Triple<String, String, File>>()
 
     override suspend fun upload(householdId: String, expectedAuthorId: String, source: File) =
-        result.also { uploads += Triple(householdId, expectedAuthorId, source) }
+        result.also {
+          uploads += Triple(householdId, expectedAuthorId, source)
+          if (stuck) awaitCancellation()
+        }
 
     override suspend fun load(reference: IncidentPhotoReference) = error("Not used")
 
