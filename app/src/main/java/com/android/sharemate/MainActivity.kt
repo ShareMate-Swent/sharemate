@@ -538,7 +538,8 @@ open class MainActivity : ComponentActivity() {
                                               session.displayName
                                                   ?: getString(R.string.chat_default_sender_name),
                                               profileRepository,
-                                              profilePhotoBucket)
+                                              profilePhotoBucket,
+                                              incidentPhotoRepository)
                                         }
                                       })
                           ChatScreen(
