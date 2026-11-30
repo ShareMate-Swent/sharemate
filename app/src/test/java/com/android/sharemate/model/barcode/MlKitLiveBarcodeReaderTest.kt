@@ -2,6 +2,7 @@
 package com.android.sharemate.model.barcode
 
 import androidx.camera.core.ImageProxy
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanner as MlKitClient
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -97,6 +98,25 @@ class MlKitLiveBarcodeReaderTest {
     read(reader())
     assertEquals(listOf(LiveBarcodeRead.Failed(creation), LiveBarcodeRead.Failed(call)), results)
     assertEquals(listOf<Exception>(creation, call), logged)
+    verify(frame, times(2)).close()
+  }
+
+  @Test
+  fun aFrameStillBeingReadWhenTheReaderClosesIsNeitherReportedNorLogged() {
+    for (outcome in
+        listOf<(TaskCompletionSource<List<Barcode>>) -> Unit>(
+            { it.setException(IllegalStateException("Client closed")) },
+            { it.setResult(listOf(barcode("123"))) })) {
+      val pending = TaskCompletionSource<List<Barcode>>()
+      `when`(client.process(image)).thenReturn(pending.task)
+      val reader = reader()
+      reader.read(frame) { results += it }
+      reader.close()
+      outcome(pending)
+      ShadowLooper.idleMainLooper()
+    }
+    assertTrue(results.isEmpty())
+    assertTrue(logged.isEmpty())
     verify(frame, times(2)).close()
   }
 

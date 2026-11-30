@@ -25,8 +25,8 @@ interface LiveBarcodeReader {
   /**
    * Reads one camera frame and closes it once done, so the camera can send the next one.
    *
-   * @param onResult Called once with the outcome of the frame. A closed reader closes the frame
-   *   without calling it.
+   * @param onResult Called once with the outcome of the frame, unless the reader is closed before
+   *   the outcome is known: the frame is then closed without calling it.
    */
   fun read(frame: ImageProxy, onResult: (LiveBarcodeRead) -> Unit)
 
@@ -39,9 +39,9 @@ class MlKitLiveBarcodeReader
 internal constructor(
     private val clientFactory: () -> MlKitBarcodeClient,
     private val imageFactory: (ImageProxy) -> InputImage?,
-    private val logFailure: (Exception) -> Unit = ::logReadFailure,
+    private val logFailure: (Exception) -> Unit,
 ) : LiveBarcodeReader {
-  constructor() : this(MlKitBarcodeScanner::createBarcodeClient, ::inputImageOf)
+  constructor() : this(MlKitBarcodeScanner::createBarcodeClient, ::inputImageOf, ::logReadFailure)
 
   private val client = lazy(clientFactory)
   @Volatile private var closed = false
@@ -64,10 +64,12 @@ internal constructor(
         }
     task
         .addOnSuccessListener { barcodes ->
+          if (closed) return@addOnSuccessListener
           val value = barcodes.firstNotNullOfOrNull { it.rawValue?.trim()?.ifEmpty { null } }
           onResult(value?.let(LiveBarcodeRead::Found) ?: LiveBarcodeRead.Empty)
         }
-        .addOnFailureListener { error -> fail(error, onResult) }
+        // A failure caused by closing the reader is expected: neither logged nor reported.
+        .addOnFailureListener { error -> if (!closed) fail(error, onResult) }
         .addOnCompleteListener { frame.close() }
   }
 
