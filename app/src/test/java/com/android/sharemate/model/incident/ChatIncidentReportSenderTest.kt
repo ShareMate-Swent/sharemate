@@ -10,7 +10,6 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -35,7 +34,7 @@ class ChatIncidentReportSenderTest {
   }
 
   @Test
-  fun aFailedOrStuckUploadIsNotPosted() = runTest {
+  fun aFailedOrStuckUploadIsNotPostedAndTheRetryUploadsAgain() = runTest {
     photos.result = Result.failure(IOException("offline"))
     assertFalse(sender.send("Leak", photo))
 
@@ -43,15 +42,36 @@ class ChatIncidentReportSenderTest {
     assertFalse(sender.send("Leak", photo))
     assertEquals(UPLOAD_TIMEOUT_MS, currentTime)
     assertTrue(chat.posts.isEmpty())
+
+    photos.stuck = false
+    photos.result = Result.success(reference)
+    assertTrue(sender.send("Leak", photo))
+    assertEquals(3, photos.uploads.size)
+    assertEquals(1, chat.posts.size)
   }
 
   @Test
-  fun aRefusedPostFails() = runTest {
+  fun aRefusedPostIsRetriedWithoutUploadingThePhotoAgain() = runTest {
     chat.result = null
-
     assertFalse(sender.send("Leak", photo))
 
-    assertSame(reference, chat.posts.single().last())
+    chat.result = "message-id"
+    assertTrue(sender.send("Leak", photo))
+
+    assertEquals(1, photos.uploads.size)
+    assertEquals(listOf(reference, reference), chat.posts.map { it.last() })
+  }
+
+  @Test
+  fun aReplacedPhotoIsUploadedBeforeTheRetry() = runTest {
+    chat.result = null
+    assertFalse(sender.send("Leak", photo))
+
+    val replacement = File("replacement.jpg")
+    chat.result = "message-id"
+    assertTrue(sender.send("Leak", replacement))
+
+    assertEquals(listOf(photo, replacement), photos.uploads.map { it.third })
   }
 
   private inner class FakePhotos : IncidentPhotoRepository {
