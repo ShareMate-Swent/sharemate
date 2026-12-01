@@ -22,6 +22,7 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ExpirationDates
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
@@ -334,10 +335,10 @@ class FridgeEditTest {
           items.value.map {
             if (it.id == itemId)
                 it.copy(
-                    name = edit.name,
-                    quantity = edit.quantity,
-                    category = edit.category,
-                    expirationDate = edit.expirationDate)
+                    name = edit.name.valueOr(it.name),
+                    quantity = edit.quantity.valueOr(it.quantity),
+                    category = edit.category.valueOr(it.category),
+                    expirationDate = edit.expirationDate.valueOr(it.expirationDate))
             else it
           }
       return ItemWrite.Queued(editConfirmation ?: CompletableDeferred(Result.success(Unit)))
@@ -358,3 +359,6 @@ class FridgeEditTest {
         error("Unexpected status change")
   }
 }
+
+private fun <T> FieldEdit<T>.valueOr(current: T): T =
+    if (this is FieldEdit.Changed) value else current
