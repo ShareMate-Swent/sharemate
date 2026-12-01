@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val TAG = "FridgeViewModel"
+private const val ITEM_NAME_SEPARATOR = ", "
 private const val OWNER_NAMES_FAILURE_MESSAGE = "Owner names"
 private const val ACTIVITY_SEND_FAILURE_MESSAGE = "Fridge activity message could not be sent"
 private const val FRIDGE_SYNC_FAILURE_MESSAGE = "Unable to observe confirmed fridge items"
@@ -348,6 +349,8 @@ class FridgeViewModel(
         }
         val current = activeItem(uiState.value.items, item.id) ?: item
         personalPhotos?.prepareRemoval(current)
+        // A photo still waiting for the add of this item would outlive it in Storage.
+        itemCreation.cancelFollowUp(item.id)
         when (val write = itemRepository.deleteItemQueued(item.id)) {
           is ItemWrite.Rejected -> {
             if (write.cause is CancellationException) throw write.cause
@@ -1110,8 +1113,14 @@ class FridgeViewModel(
     mutableUiState.update { it.copy(pendingStatusIds = emptySet()) }
   }
 
+  // Several adds can be refused together on reconnection: their names share one notice, so a
+  // later refusal never replaces the explanation of an earlier one.
   private fun reportCreationFailure(name: String) {
-    mutableUiState.update { it.copy(editSyncError = FridgeEditSyncError(name, isCreation = true)) }
+    mutableUiState.update { state ->
+      val earlier = state.editSyncError?.takeIf { it.isCreation }?.itemName
+      val names = listOfNotNull(earlier, name).joinToString(ITEM_NAME_SEPARATOR)
+      state.copy(editSyncError = FridgeEditSyncError(names, isCreation = true))
+    }
   }
 
   private fun reportEditSyncError(name: String) {

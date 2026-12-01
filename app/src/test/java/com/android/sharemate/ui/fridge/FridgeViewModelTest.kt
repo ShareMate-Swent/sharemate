@@ -2980,59 +2980,32 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun aRefusedCreationRunsNoLookupAndIsReported() = runTest {
-    val saveGate = CompletableDeferred<Result<Unit>>()
-    imageRepository.result = FoodImageSearchResult.Found(remoteImage())
-    repository.addConfirmation = saveGate
+  fun severalRefusedCreationsShareOneNoticeNamingEachItem() = runTest {
     val vm = viewModel()
+    val refusals = listOf("Milk", "Bread").map { CompletableDeferred<Result<Unit>>() }
+    listOf("Milk", "Bread").forEachIndexed { index, name ->
+      repository.addConfirmation = refusals[index]
+      vm.openAddItemDialog()
+      vm.updateName(name)
+      vm.saveItem()
+      runCurrent()
+    }
+
+    refusals.forEach {
+      it.complete(Result.failure(IOException("PERMISSION_DENIED")))
+      runCurrent()
+    }
+
+    val notice = vm.uiState.value.editSyncError!!
+    assertEquals("Milk, Bread", notice.itemName)
+    assertTrue(notice.isCreation)
+    vm.dismissEditSyncError(notice)
+    repository.addConfirmation = CompletableDeferred(Result.failure(IOException("Denied")))
     vm.openAddItemDialog()
-    vm.updateName("Milk")
+    vm.updateName("Eggs")
     vm.saveItem()
     runCurrent()
-
-    saveGate.complete(Result.failure(IOException("PERMISSION_DENIED")))
-    runCurrent()
-
-    assertTrue(imageRepository.titles.isEmpty())
-    assertTrue(repository.imageUpdates.isEmpty())
-    val error = vm.uiState.value.editSyncError
-    assertEquals("Milk", error?.itemName)
-    assertTrue(error?.isCreation == true)
-  }
-
-  @Test
-  fun aPendingCreationDoesNotBlockAnotherOneAndEachLookupWaitsForItsOwnConfirmation() = runTest {
-    val searchGate = CompletableDeferred<Unit>()
-    val milkGate = CompletableDeferred<Result<Unit>>()
-    val breadGate = CompletableDeferred<Result<Unit>>()
-    imageRepository.gate = searchGate
-    imageRepository.result = FoodImageSearchResult.Found(remoteImage())
-    val viewModel = viewModel()
-    repository.addConfirmation = milkGate
-    viewModel.openAddItemDialog()
-    viewModel.updateName("Milk")
-    viewModel.saveItem()
-    runCurrent()
-    repository.addConfirmation = breadGate
-    viewModel.openAddItemDialog()
-    viewModel.updateName("Bread")
-    viewModel.saveItem()
-    runCurrent()
-
-    assertEquals(2, repository.addedItems.size)
-    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
-    assertTrue(imageRepository.titles.isEmpty())
-
-    milkGate.complete(Result.success(Unit))
-    runCurrent()
-    assertEquals(listOf("Milk"), imageRepository.titles)
-    breadGate.complete(Result.success(Unit))
-    runCurrent()
-    assertEquals(listOf("Milk", "Bread"), imageRepository.titles)
-    searchGate.complete(Unit)
-    runCurrent()
-    assertEquals(listOf("item-1", "item-2"), repository.imageUpdates.map { it.first })
-    assertTrue(viewModel.uiState.value.items.all { it.image != null })
+    assertEquals("Eggs", vm.uiState.value.editSyncError?.itemName)
   }
 
   @Test

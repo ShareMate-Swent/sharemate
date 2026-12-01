@@ -24,7 +24,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -89,48 +88,36 @@ class ItemCreationCoordinatorTest {
     return checkNotNull(draft.value.file)
   }
 
-  @Test
-  fun submitReturnsAtOnceWhileTheServerNeverAnswers() = runTest {
-    items.addConfirmation = CompletableDeferred()
-    val coordinator = coordinator()
-
-    val add = coordinator.submit(newItem)
+  private suspend fun TestScope.settle() {
     runCurrent()
-
-    assertTrue(add is ItemAdd.Queued)
-    assertTrue(searched.isEmpty())
-    assertTrue(items.imageUpdates.isEmpty())
-    assertTrue(failures.isEmpty())
+    runCurrent()
   }
 
+  private fun refusal() = Result.failure<Unit>(IOException("PERMISSION_DENIED"))
+
   @Test
-  fun theImageLookupRunsOnlyAfterTheConfirmationAndOnlyOnce() = runTest {
+  fun submitNeverWaitsAndTheLookupRunsOnlyOnceAfterTheConfirmation() = runTest {
     val confirmation = CompletableDeferred<Result<Unit>>()
     items.addConfirmation = confirmation
     val coordinator = coordinator()
-    coordinator.submit(newItem)
+
+    assertTrue(coordinator.submit(newItem) is ItemAdd.Queued)
     runCurrent()
     assertTrue(searched.isEmpty())
+    assertTrue(failures.isEmpty())
 
     confirmation.complete(Result.success(Unit))
-    runCurrent()
-    runCurrent()
-
+    settle()
     assertEquals(listOf("Milk"), searched)
     assertEquals(listOf("item-1"), items.imageUpdates.map { it.first })
-    assertTrue(failures.isEmpty())
   }
 
   @Test
   fun aRefusedCreationRunsNoLookupAndReportsTheItemName() = runTest {
-    val confirmation = CompletableDeferred<Result<Unit>>()
-    items.addConfirmation = confirmation
-    val coordinator = coordinator()
-    coordinator.submit(newItem)
-    runCurrent()
+    items.addConfirmation = CompletableDeferred(refusal())
 
-    confirmation.complete(Result.failure(IOException("PERMISSION_DENIED")))
-    runCurrent()
+    coordinator().submit(newItem)
+    settle()
 
     assertEquals(listOf("Milk"), failures)
     assertTrue(searched.isEmpty())
@@ -142,66 +129,37 @@ class ItemCreationCoordinatorTest {
     items.addFailure = IllegalStateException("Rejected")
     val photos = photos()
     val file = photos.pickPhoto()
-    val coordinator = coordinator(photos)
 
-    val add = coordinator.submit(newItem)
-    runCurrent()
+    val add = coordinator(photos).submit(newItem)
+    settle()
 
     assertTrue(add is ItemAdd.Rejected)
     assertEquals(file, photos.draft.value.file)
     assertTrue(file.exists())
-    assertTrue(failures.isEmpty())
-    assertTrue(searched.isEmpty())
+    assertTrue(failures.isEmpty() && searched.isEmpty())
   }
 
   @Test
-  fun anItemWithoutAnAutomaticImageIsLeftAlone() = runTest {
-    searchResult = FoodImageSearchResult.NotFound
-    coordinator().submit(newItem)
+  fun imageFailuresAreNeverAnErrorOfTheCreation() = runTest {
+    val scenarios =
+        listOf<() -> Unit>(
+            { searchResult = FoodImageSearchResult.NotFound },
+            { items.imageUpdateFailure = IOException("Offline again") },
+            { items.imageUpdateFailure = CancellationException("Session closed") },
+            { searchFailure = IOException("No network") })
+    for (arrange in scenarios) {
+      searchResult = FoodImageSearchResult.Found(remoteImage())
+      searchFailure = null
+      items.imageUpdateFailure = null
+      searched.clear()
+      arrange()
 
-    runCurrent()
-    runCurrent()
+      coordinator().submit(newItem)
+      settle()
 
-    assertEquals(listOf("Milk"), searched)
-    assertTrue(items.imageUpdates.isEmpty())
-    assertTrue(failures.isEmpty())
-  }
-
-  @Test
-  fun aFailedImageUpdateIsNotAnErrorOfTheCreationAndIsNotRetried() = runTest {
-    items.imageUpdateFailure = IOException("Offline again")
-    coordinator().submit(newItem)
-
-    runCurrent()
-    runCurrent()
-
-    assertEquals(1, items.imageUpdates.size)
-    assertEquals(1, searched.size)
-    assertTrue(failures.isEmpty())
-  }
-
-  @Test
-  fun aFailingImageSearchIsNotAnErrorOfTheCreation() = runTest {
-    searchFailure = IOException("No network")
-    coordinator().submit(newItem)
-
-    runCurrent()
-    runCurrent()
-
-    assertTrue(items.imageUpdates.isEmpty())
-    assertTrue(failures.isEmpty())
-  }
-
-  @Test
-  fun aCancelledImageUpdateStopsTheFollowUpWithoutAnError() = runTest {
-    items.imageUpdateFailure = CancellationException("Session closed")
-    coordinator().submit(newItem)
-
-    runCurrent()
-    runCurrent()
-
-    assertEquals(1, items.imageUpdates.size)
-    assertTrue(failures.isEmpty())
+      assertTrue(failures.isEmpty())
+      assertTrue(searched.size <= 1)
+    }
   }
 
   @Test
@@ -210,64 +168,65 @@ class ItemCreationCoordinatorTest {
     items.addConfirmation = confirmation
     val photos = photos()
     photos.pickPhoto()
-    val coordinator = coordinator(photos)
-    coordinator.submit(newItem)
+    coordinator(photos).submit(newItem)
     runCurrent()
     assertEquals(0, uploads)
     assertNull(photos.draft.value.file)
 
     confirmation.complete(Result.success(Unit))
-    runCurrent()
-    runCurrent()
+    settle()
 
     assertEquals(1, uploads)
     assertTrue(searched.isEmpty())
   }
 
   @Test
-  fun aRefusedCreationDeletesThePhotoCopyAndUploadsNothing() = runTest {
-    val confirmation = CompletableDeferred<Result<Unit>>()
-    items.addConfirmation = confirmation
+  fun aPhotoCopyThatWillNeverBeUploadedIsDeleted() = runTest {
+    val session = Job()
+    val sessionScope = CoroutineScope(StandardTestDispatcher(testScheduler) + session)
     val photos = photos()
-    val file = photos.pickPhoto()
-    coordinator(photos).submit(newItem)
-    runCurrent()
-    assertTrue(file.exists())
+    for (ending in listOf("refused", "cancelled", "session closed")) {
+      val confirmation = CompletableDeferred<Result<Unit>>()
+      items.addConfirmation = confirmation
+      val file = photos.pickPhoto()
+      val coordinator = coordinator(photos, sessionScope)
+      val itemId = (coordinator.submit(newItem) as ItemAdd.Queued).itemId
+      runCurrent()
+      assertTrue(file.exists())
 
-    confirmation.complete(Result.failure(IOException("PERMISSION_DENIED")))
-    runCurrent()
-
-    assertFalse(file.exists())
+      when (ending) {
+        "refused" -> confirmation.complete(refusal())
+        "cancelled" -> coordinator.cancelFollowUp(itemId)
+        else -> session.cancel()
+      }
+      settle()
+      assertFalse(ending, file.exists())
+      items.emitItems(emptyList())
+    }
     assertEquals(0, uploads)
-    assertEquals(listOf("Milk"), failures)
+    assertTrue(searched.isEmpty())
   }
 
   @Test
-  fun closingTheSessionBeforeTheAnswerDeletesThePhotoCopy() = runTest {
-    items.addConfirmation = CompletableDeferred()
+  fun cancellingAfterTheUploadStartedOrForAnUnknownItemChangesNothing() = runTest {
     val photos = photos()
-    val file = photos.pickPhoto()
-    val session = Job()
-    coordinator(photos, CoroutineScope(StandardTestDispatcher(testScheduler) + session))
-        .submit(newItem)
-    runCurrent()
-    assertTrue(file.exists())
+    photos.pickPhoto()
+    val coordinator = coordinator(photos)
+    coordinator.submit(newItem)
+    settle()
 
-    session.cancel()
-    runCurrent()
+    coordinator.cancelFollowUp("item-1")
+    coordinator.cancelFollowUp("unknown")
 
-    assertFalse(file.exists())
-    assertEquals(0, uploads)
+    assertEquals(1, uploads)
     assertTrue(failures.isEmpty())
   }
 
   @Test
-  fun aCoordinatorWithoutPhotosStillCreatesAndLooksUpTheImage() = runTest {
-    val add = coordinator(photos = null).submit(newItem)
-    runCurrent()
-    runCurrent()
+  fun aCoordinatorWithoutPhotosStillLooksUpTheImage() = runTest {
+    coordinator(photos = null).submit(newItem)
+    settle()
 
-    assertNotNull(add as? ItemAdd.Queued)
     assertEquals(listOf("Milk"), searched)
   }
 

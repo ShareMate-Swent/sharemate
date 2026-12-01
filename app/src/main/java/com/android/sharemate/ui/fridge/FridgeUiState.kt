@@ -121,6 +121,7 @@ enum class FridgeFormError {
 /**
  * Each rejection is a distinct event, even when the item name is unchanged.
  *
+ * @property itemName The item, or for a refused creation the names of every item refused together.
  * @property isCreation True when the server refused the creation of the item, not an edit of it.
  */
 class FridgeEditSyncError(val itemName: String, val isCreation: Boolean = false)

@@ -302,30 +302,6 @@ class ManualItemCreationTest {
   }
 
   @Test
-  fun aCreationRefusedLaterIsExplainedOnTheFridge() {
-    val confirmation = CompletableDeferred<Result<Unit>>()
-    val repository = TestItemRepository().apply { addConfirmation = confirmation }
-    val viewModel = showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
-    composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
-    Espresso.closeSoftKeyboard()
-    composeTestRule.onNodeWithTag(C.Tag.fridge_save_item).performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      !viewModel.uiState.value.isAddItemDialogOpen
-    }
-
-    composeTestRule.runOnIdle {
-      confirmation.complete(Result.failure(IllegalStateException("Server denied")))
-    }
-
-    composeTestRule
-        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
-        .assertIsDisplayed()
-        .assertTextEquals(
-            composeTestRule.activity.getString(R.string.fridge_add_sync_failed, "Milk"))
-  }
-
-  @Test
   fun failedSaveRetainsTheFormAndAllowsRetry() {
     val repository = TestItemRepository().apply { returnNullOnAdd = true }
     val viewModel = showManualEntryScreen(repository)
@@ -375,7 +351,8 @@ class ManualItemCreationTest {
 
   @Test
   fun creationClosesTheFormAtOnceWhileTheServerHasNotAnswered() {
-    val repository = TestItemRepository().apply { addConfirmation = CompletableDeferred() }
+    val confirmation = CompletableDeferred<Result<Unit>>()
+    val repository = TestItemRepository().apply { addConfirmation = confirmation }
     val viewModel = showManualEntryScreen(repository)
     composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
@@ -392,7 +369,14 @@ class ManualItemCreationTest {
       assertEquals(1, repository.submissions.size)
       assertEquals(6, repository.submissions.single().quantity)
       assertEquals(6, viewModel.uiState.value.items.single().quantity)
+      confirmation.complete(Result.failure(IllegalStateException("Server denied")))
     }
+    // A refusal after the form closed is explained on the fridge.
+    composeTestRule
+        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .assertIsDisplayed()
+        .assertTextEquals(
+            composeTestRule.activity.getString(R.string.fridge_add_sync_failed, "Milk"))
   }
 
   @Test

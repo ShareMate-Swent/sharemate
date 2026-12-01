@@ -293,6 +293,26 @@ class FridgePersonalPhotoTest {
   }
 
   @Test
+  fun deletingAnItemWhoseAddIsPendingNeverUploadsItsPhoto() = runTest {
+    val save = CompletableDeferred<Result<Unit>>()
+    items.addConfirmation = save
+    selectPhoto()
+    viewModel.saveItem()
+    runCurrent()
+    viewModel.requestRemoval(viewModel.uiState.value.items.single().id)
+    viewModel.confirmRemoval()
+    runCurrent()
+
+    save.complete(Result.success(Unit))
+    runCurrent()
+
+    assertEquals(listOf("item-1"), items.queuedDeletionIds)
+    assertEquals(0, uploaded)
+    assertEquals(0, automaticLookups)
+    assertFalse(selected.exists())
+  }
+
+  @Test
   fun personalPhotoAndOwnershipSurviveAtomicSharingAndOrdinaryEdits() = runTest {
     selectPhoto()
     viewModel.updateSharing(ItemSharing.PERSONAL)

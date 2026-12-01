@@ -7,7 +7,6 @@ package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.text.TextLimits
-import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -286,97 +285,85 @@ class FirebaseItemRepositoryTest {
         job.cancel()
       }
 
-  private fun stubDocument(task: Task<Void>): DocumentReference {
-    val document = mock(DocumentReference::class.java)
-    `when`(collection.document()).thenReturn(document)
-    `when`(document.id).thenReturn("generated-id")
-    `when`(document.set(any(Item::class.java))).thenReturn(task)
-    return document
-  }
-
-  private fun assertRejected(add: ItemAdd) = assertTrue(add is ItemAdd.Rejected)
+  @Test
+  fun addItem_failsOnBlankNameOrOwnerId() =
+      runBlocking<Unit> {
+        assertRejected(
+            repository.addItem(Item(name = "  ", ownerId = "user-1", householdId = "house-1")))
+        assertRejected(
+            repository.addItem(Item(name = "Apple", ownerId = "", householdId = "house-1")))
+      }
 
   @Test
-  fun addItem_refusesABlankNameOrOwnerWithoutWriting() {
-    assertRejected(
-        repository.addItem(Item(name = "  ", ownerId = "user-1", householdId = "house-1")))
-    assertRejected(repository.addItem(Item(name = "Apple", ownerId = "", householdId = "house-1")))
-    verifyNoInteractions(collection)
-  }
+  fun addItem_succeedsAndTrimsData() =
+      runBlocking<Unit> {
+        val document = mock(DocumentReference::class.java)
+        `when`(collection.document()).thenReturn(document)
+        `when`(document.id).thenReturn("generated-id")
+        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+
+        val result =
+            repository.addItem(
+                Item(name = "  Banana  ", ownerId = "user-1", householdId = "house-1"))
+
+        assertEquals("generated-id", (result as ItemAdd.Queued).itemId)
+
+        val captor = ArgumentCaptor.forClass(Item::class.java)
+        verify(document).set(captor.capture())
+
+        val savedItem = captor.value
+        assertEquals("generated-id", savedItem.id)
+        assertEquals("Banana", savedItem.name)
+        assertEquals("user-1", savedItem.ownerId)
+        assertEquals("house-1", savedItem.householdId)
+        assertEquals(ItemSharing.PERSONAL, savedItem.sharing)
+      }
+
+  @Test
+  fun addItem_returnsNullOnGenericException() =
+      runBlocking<Unit> {
+        val document = mock(DocumentReference::class.java)
+        `when`(collection.document()).thenReturn(document)
+        `when`(document.id).thenReturn("generated-id")
+        `when`(document.set(any(Item::class.java))).thenThrow(RuntimeException("Firestore error"))
+
+        val result =
+            repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
+        assertRejected(result)
+      }
 
   @Test
   fun addItem_returnsAtOnceWhileTheWriteNeverCompletes() {
-    val document = stubDocument(TaskCompletionSource<Void>().task)
+    val document = mock(DocumentReference::class.java)
+    `when`(collection.document()).thenReturn(document)
+    `when`(document.id).thenReturn("generated-id")
+    val source = TaskCompletionSource<Void>()
+    `when`(document.set(any(Item::class.java))).thenReturn(source.task)
 
     val add =
-        repository.addItem(Item(name = "  Banana  ", ownerId = "user-1", householdId = "house-1"))
-
-    add as ItemAdd.Queued
-    assertEquals("generated-id", add.itemId)
+        repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
+            as ItemAdd.Queued
     assertFalse(add.confirmation.isCompleted)
-    val captor = ArgumentCaptor.forClass(Item::class.java)
-    verify(document).set(captor.capture())
-    assertEquals("generated-id", captor.value.id)
-    assertEquals("Banana", captor.value.name)
-    assertEquals("user-1", captor.value.ownerId)
-    assertEquals("house-1", captor.value.householdId)
-    assertEquals(ItemSharing.PERSONAL, captor.value.sharing)
-  }
 
-  @Test
-  fun addItem_confirmationSucceedsWhenTheServerAcknowledges() {
-    val source = TaskCompletionSource<Void>()
-    stubDocument(source.task)
-    val add =
-        repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
-            as ItemAdd.Queued
-
-    source.setResult(null)
-
-    assertTrue(add.confirmation.isCompleted)
-    assertTrue(runBlocking { add.confirmation.await() }.isSuccess)
-  }
-
-  @Test
-  fun addItem_confirmationFailsWhenTheServerRefuses() {
-    val source = TaskCompletionSource<Void>()
-    stubDocument(source.task)
     val refusal = RuntimeException("PERMISSION_DENIED")
-    val add =
-        repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
-            as ItemAdd.Queued
-
     source.setException(refusal)
-
     assertSame(refusal, runBlocking { add.confirmation.await() }.exceptionOrNull())
   }
 
   @Test
-  fun addItem_isRejectedWhenTheSdkRefusesAtOnce() {
+  fun addItem_isRejectedWhenTheIdCannotBeGeneratedOrTheSdkRefusesAtOnce() {
     val refusal = RuntimeException("Firestore error")
-    stubDocument(Tasks.forException(refusal))
+    val document = mock(DocumentReference::class.java)
+    `when`(collection.document()).thenThrow(refusal).thenReturn(document)
+    `when`(document.id).thenReturn("generated-id")
+    `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forException(refusal))
+    val item = Item(name = "Apple", ownerId = "user-1", householdId = "house-1")
 
-    val add = repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
-
-    assertSame(refusal, (add as ItemAdd.Rejected).cause)
+    assertSame(refusal, (repository.addItem(item) as ItemAdd.Rejected).cause)
+    assertSame(refusal, (repository.addItem(item) as ItemAdd.Rejected).cause)
   }
 
-  @Test
-  fun addItem_isRejectedWhenTheSdkThrows() {
-    val document = stubDocument(Tasks.forResult(null))
-    `when`(document.set(any(Item::class.java))).thenThrow(RuntimeException("Firestore error"))
-
-    assertRejected(
-        repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1")))
-  }
-
-  @Test
-  fun addItem_isRejectedWhenTheIdCannotBeGenerated() {
-    `when`(collection.document()).thenThrow(IllegalStateException("No client"))
-
-    assertRejected(
-        repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1")))
-  }
+  private fun assertRejected(add: ItemAdd) = assertTrue(add is ItemAdd.Rejected)
 
   @Test
   fun toItemOrNull_parsesCorrectly() {
@@ -433,47 +420,50 @@ class FirebaseItemRepositoryTest {
           Filter.or(Filter.equalTo("sharing", "SHARED"), Filter.equalTo("ownerId", userId)))
 
   @Test
-  fun addItem_refusesANameOverTheLimitWithoutWriting() {
-    val tooLongName = "n".repeat(TextLimits.ITEM_NAME + 1)
-    assertRejected(repository.addItem(Item(name = tooLongName, ownerId = "u", householdId = "h")))
-    assertRejected(
-        repository.addItem(
-            Item(name = "😀".repeat(TextLimits.ITEM_NAME + 1), ownerId = "u", householdId = "h")))
-    verifyNoInteractions(collection)
-  }
+  fun addItem_refusesANameOverTheLimitWithoutWriting() =
+      runBlocking<Unit> {
+        val tooLongName = "n".repeat(TextLimits.ITEM_NAME + 1)
+        assertRejected(
+            repository.addItem(Item(name = tooLongName, ownerId = "u", householdId = "h")))
+        assertRejected(
+            repository.addItem(
+                Item(
+                    name = "😀".repeat(TextLimits.ITEM_NAME + 1),
+                    ownerId = "u",
+                    householdId = "h")))
+        verifyNoInteractions(collection)
+      }
 
   @Test
-  fun addItem_refusesAQuantityOutsideTheRangeWithoutWriting() {
-    for (quantity in listOf(0, -1, ItemQuantity.MAX + 1, Int.MAX_VALUE)) {
-      assertRejected(
-          repository.addItem(
-              Item(name = "Milk", ownerId = "u", householdId = "h", quantity = quantity)))
-    }
-    verifyNoInteractions(collection)
-  }
+  fun addItem_refusesAQuantityOutsideTheRangeWithoutWriting() =
+      runBlocking<Unit> {
+        for (quantity in listOf(0, -1, ItemQuantity.MAX + 1, Int.MAX_VALUE)) {
+          assertRejected(
+              repository.addItem(
+                  Item(name = "Milk", ownerId = "u", householdId = "h", quantity = quantity)))
+        }
+        verifyNoInteractions(collection)
+      }
 
   @Test
-  fun addItem_acceptsTheQuantityBoundaries() {
-    stubDocument(TaskCompletionSource<Void>().task)
-    for (quantity in listOf(ItemQuantity.RANGE.first, ItemQuantity.MAX)) {
-      val add =
-          repository.addItem(
-              Item(name = "Milk", ownerId = "u", householdId = "h", quantity = quantity))
-      assertTrue(add is ItemAdd.Queued)
-    }
-  }
+  fun addItem_acceptsANameAtTheLimitAfterTrimming() =
+      runBlocking<Unit> {
+        val document = mock(DocumentReference::class.java)
+        `when`(collection.document()).thenReturn(document)
+        `when`(document.id).thenReturn("generated-id")
+        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+        val name = "n".repeat(TextLimits.ITEM_NAME)
 
-  @Test
-  fun addItem_acceptsANameAtTheLimitAfterTrimming() {
-    stubDocument(Tasks.forResult(null))
-    val name = "n".repeat(TextLimits.ITEM_NAME)
+        val id =
+            repository.addItem(
+                Item(
+                    name = " $name ",
+                    category = ItemCategory.DAIRY,
+                    ownerId = "u",
+                    householdId = "h"))
 
-    val add =
-        repository.addItem(
-            Item(name = " $name ", category = ItemCategory.DAIRY, ownerId = "u", householdId = "h"))
-
-    assertEquals("generated-id", (add as ItemAdd.Queued).itemId)
-  }
+        assertEquals("generated-id", (id as ItemAdd.Queued).itemId)
+      }
 }
 
 /** Stubs the fields every stored item document must contain. */

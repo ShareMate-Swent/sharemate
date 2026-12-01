@@ -70,21 +70,32 @@ class OwnershipDisplayEmulatorTest {
       directory.publishOwnName(home.id, bob, "Bob")
     }
     val bobId = runBlocking {
-      items.added(
-          Item(name = "Oats", ownerId = bob, householdId = home.id, sharing = ItemSharing.PERSONAL))
+      idOf(
+          items.addItem(
+              Item(
+                  name = "Oats",
+                  ownerId = bob,
+                  householdId = home.id,
+                  sharing = ItemSharing.PERSONAL)))
     }
     val sharedId = runBlocking {
-      items.added(
-          Item(name = "Bread", ownerId = bob, householdId = home.id, sharing = ItemSharing.SHARED))
+      idOf(
+          items.addItem(
+              Item(
+                  name = "Bread",
+                  ownerId = bob,
+                  householdId = home.id,
+                  sharing = ItemSharing.SHARED)))
     }
     FirebaseEmulator.signInAs("card-alice")
     val aliceId = runBlocking {
-      items.added(
-          Item(
-              name = "Milk",
-              ownerId = alice,
-              householdId = home.id,
-              sharing = ItemSharing.PERSONAL))
+      idOf(
+          items.addItem(
+              Item(
+                  name = "Milk",
+                  ownerId = alice,
+                  householdId = home.id,
+                  sharing = ItemSharing.PERSONAL)))
     }
     lateinit var vm: FridgeViewModel
     compose.runOnUiThread {
@@ -136,8 +147,9 @@ class OwnershipDisplayEmulatorTest {
           .document(owner)
           .set(mapOf(UserProfileFields.DISPLAY_NAME to "Private pseudo"))
           .await()
-      FirebaseItemRepository(firestore)
-          .added(Item(name = "Milk", ownerId = owner, householdId = home.id))
+      idOf(
+          FirebaseItemRepository(firestore)
+              .addItem(Item(name = "Milk", ownerId = owner, householdId = home.id)))
     }
     lateinit var vm: FridgeViewModel
     compose.runOnUiThread {
@@ -186,9 +198,9 @@ class OwnershipDisplayEmulatorTest {
   }
 }
 
-/** Creates [item] and returns its id once the server has confirmed the creation. */
-private suspend fun ItemRepository.added(item: Item): String {
-  val add = addItem(item) as ItemAdd.Queued
+/** The id of a new item once the server has confirmed its creation. */
+private suspend fun idOf(add: ItemAdd): String {
+  add as ItemAdd.Queued
   add.confirmation.await().getOrThrow()
   return add.itemId
 }

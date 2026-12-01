@@ -11,6 +11,7 @@ import com.android.sharemate.model.item.ItemRepository
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -48,6 +49,7 @@ class ItemCreationCoordinator(
     private val scope: CoroutineScope,
     private val onSyncFailure: (itemName: String) -> Unit,
 ) {
+  private val followUps = mutableMapOf<String, Job>()
 
   /**
    * Submits [item] and returns right away, whatever the connectivity. On [ItemAdd.Queued] the photo
@@ -63,17 +65,32 @@ class ItemCreationCoordinator(
     return add
   }
 
-  private fun follow(add: ItemAdd.Queued, name: String, photo: File?) {
-    scope.launch {
-      val result = awaitConfirmation(add, photo)
-      if (result.isSuccess) attachImage(add.itemId, name, photo)
-      else reportRefusal(name, photo, result.exceptionOrNull())
-    }
+  /**
+   * Skips the image lookup or photo upload that still waits for the add of [itemId], because the
+   * item is being deleted: it would only leave a photo in Storage that nobody can reach. The photo
+   * copy is deleted. Has no effect once the upload has started: its removal is then handled by
+   * [PersonalPhotoController.prepareRemoval]. Call it from the main thread, like [submit].
+   */
+  fun cancelFollowUp(itemId: String) {
+    followUps.remove(itemId)?.cancel()
   }
 
+  private fun follow(add: ItemAdd.Queued, name: String, photo: File?) {
+    val job =
+        scope.launch {
+          val result = awaitConfirmation(add, photo)
+          if (result.isSuccess) attachImage(add.itemId, name, photo)
+          else reportRefusal(name, photo, result.exceptionOrNull())
+        }
+    followUps[add.itemId] = job
+    job.invokeOnCompletion { followUps.remove(add.itemId) }
+  }
+
+  // Checks for cancellation before ownership of the photo passes to the upload, which follows
+  // without suspending.
   private suspend fun awaitConfirmation(add: ItemAdd.Queued, photo: File?): Result<Unit> =
       try {
-        add.confirmation.await()
+        add.confirmation.await().also { currentCoroutineContext().ensureActive() }
       } catch (cancelled: CancellationException) {
         discard(photo)
         throw cancelled
