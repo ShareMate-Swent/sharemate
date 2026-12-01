@@ -16,7 +16,10 @@ class ShareMateApplication : Application() {
       return
     }
     FirestoreCacheConfigurator(FirebaseFirestore.getInstance()) { error ->
-          Log.e("FirestoreCache", "Could not configure persistent cache; using SDK defaults", error)
+          Log.e(
+              "FirestoreCache",
+              "Could not configure persistent cache; keeping existing Firestore settings",
+              error)
         }
         .configure()
   }

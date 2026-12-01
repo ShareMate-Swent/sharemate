@@ -13,7 +13,7 @@ internal const val FIRESTORE_CACHE_SIZE_BYTES = 100L * 1024 * 1024
  *
  * The size is an approximate cleanup threshold. Firestore may remove older cached documents after
  * reaching it, but never pending writes. If settings are rejected because the instance was already
- * used, the failure is logged and the SDK's default persistent cache remains available.
+ * used, the failure is logged and the existing Firestore settings remain in place.
  */
 class FirestoreCacheConfigurator(
     private val firestore: FirebaseFirestore,
