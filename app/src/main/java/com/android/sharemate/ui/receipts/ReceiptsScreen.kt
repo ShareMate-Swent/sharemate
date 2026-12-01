@@ -1024,7 +1024,6 @@ internal fun ReceiptScanFlow(
           onBack = leaveReview,
           actionsEnabled = editable && barcodePhotoState?.busy != true,
           separateSharingStep = true,
-          savedReceipt = null,
           onConfirmPurchase =
               purchaseReview?.let { review ->
                 { purchase ->

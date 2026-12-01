@@ -18,6 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -299,7 +302,7 @@ class StagingScreenTest {
   }
 
   @Test
-  fun savedReceiptCanShowItsStoredSharesWithoutAnotherSave() {
+  fun confirmedReceiptShowsItsShareWithoutAnotherSave() {
     val vm =
         StagingViewModel(
             listOf(milk),
@@ -313,13 +316,16 @@ class StagingScreenTest {
             onBack = {},
             actionsEnabled = false,
             separateSharingStep = true,
-            savedReceipt =
-                SavedReceiptState(
-                    savedPurchase = true, savedPreview = PurchasePreview(189, mapOf("a" to 189L))))
+            savedReceipt = SavedReceiptState(savedPurchase = true))
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.ADD).assertDoesNotExist()
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    composeTestRule
+        .onNode(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(3f, 0f..3f, 2)))
+        .assertIsDisplayed()
     composeTestRule.onNodeWithTag("staging_share_a").assertIsDisplayed()
     composeTestRule.onNodeWithTag("staging_payer_b").assertIsNotEnabled()
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertDoesNotExist()
