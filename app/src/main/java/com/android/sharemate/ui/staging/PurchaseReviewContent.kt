@@ -60,7 +60,7 @@ internal fun PurchaseReviewContent(
             checked = uid in review.participants,
             onCheckedChange = { onParticipant(uid) },
             enabled = enabled,
-            modifier = Modifier.testTag("staging_participant_$uid"),
+            modifier = Modifier.testTag(StagingTestTags.participant(uid)),
         )
         Text(
             name.ifBlank { uid },
@@ -71,7 +71,7 @@ internal fun PurchaseReviewContent(
           Text(
               stringResource(R.string.staging_price, Prices.format(it)),
               color = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.testTag("staging_share_$uid"),
+              modifier = Modifier.testTag(StagingTestTags.share(uid)),
           )
         }
       }

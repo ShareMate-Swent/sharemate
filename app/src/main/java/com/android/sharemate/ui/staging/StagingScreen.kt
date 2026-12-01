@@ -97,6 +97,10 @@ object StagingTestTags {
   fun delete(id: String) = "staging_delete_$id"
 
   fun costSharing(id: String) = "staging_share_cost_$id"
+
+  fun participant(id: String) = "staging_participant_$id"
+
+  fun share(id: String) = "staging_share_$id"
 }
 
 /**

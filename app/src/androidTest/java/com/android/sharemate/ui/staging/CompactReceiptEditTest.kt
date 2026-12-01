@@ -44,11 +44,11 @@ class CompactReceiptEditTest {
 
     val confirm = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM)
     confirm.performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("staging_participant_alice").performClick()
-    composeTestRule.onNodeWithTag("staging_participant_bob").performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.participant("alice")).performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.participant("bob")).performClick()
     val share = composeTestRule.activity.getString(R.string.staging_price, "9.00")
-    composeTestRule.onNodeWithTag("staging_share_alice").assertTextEquals(share)
-    composeTestRule.onNodeWithTag("staging_share_bob").assertTextEquals(share)
+    composeTestRule.onNodeWithTag(StagingTestTags.share("alice")).assertTextEquals(share)
+    composeTestRule.onNodeWithTag(StagingTestTags.share("bob")).assertTextEquals(share)
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsEnabled()
 
     composeTestRule.onNodeWithTag(StagingTestTags.BACK).performClick()

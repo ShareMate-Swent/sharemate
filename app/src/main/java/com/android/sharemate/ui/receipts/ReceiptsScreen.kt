@@ -317,13 +317,18 @@ internal fun ReceiptHistoryFlow(
               Modifier.align(androidx.compose.ui.Alignment.Center))
         }
       } else {
-        var title by rememberSaveable(id) { mutableStateOf(receipt.details?.title.orEmpty()) }
+        var titleEdit by rememberSaveable(id) { mutableStateOf<ReceiptTitleEdit?>(null) }
         var savingReview by remember { mutableStateOf(false) }
         var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
         var showExitChoice by rememberSaveable(id) { mutableStateOf(false) }
         val receiptRevision = receipt.details?.revision ?: 0L
+        val initialRevision = remember(id) { receiptRevision }
         val initialItems = remember(id) { receipt.submission.items }
         val initialTitle = remember(id) { receipt.details?.title.orEmpty() }
+        val discardedTitleEdit =
+            titleEdit?.let { it.baseRevision != initialRevision || it.baseTitle != initialTitle } ==
+                true
+        val title = titleEdit?.title?.takeUnless { discardedTitleEdit } ?: initialTitle
         val initialPaidBy =
             remember(id) {
               receipt.submission.expense?.paidBy
@@ -418,7 +423,8 @@ internal fun ReceiptHistoryFlow(
         val stagingState by staging.state.collectAsStateWithLifecycle()
         val baseChanged =
             !receipt.submission.draft &&
-                !staging.matchesReceiptBase(receipt.submission.items, receiptRevision)
+                (!staging.matchesReceiptBase(receipt.submission.items, receiptRevision) ||
+                    initialTitle != receipt.details?.title.orEmpty())
         fun correctionTarget() = purchaseSave?.takeIf { it.matchesReceiptBase(receipt) }
 
         val chargeOwnerError =
@@ -580,7 +586,9 @@ internal fun ReceiptHistoryFlow(
               Column {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it.take(80) },
+                    onValueChange = {
+                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                    },
                     label = { Text(stringResource(R.string.receipt_title_label)) },
                     placeholder = { Text(stringResource(R.string.receipt_title_example)) },
                     singleLine = true,
@@ -612,7 +620,7 @@ internal fun ReceiptHistoryFlow(
                         if (savedChanges) R.string.receipt_reopen_changed_unsaved
                         else R.string.receipt_reopen_changed),
                     color = MaterialTheme.colorScheme.error)
-              } else if (stagingState.discardedRestoredEdits) {
+              } else if (stagingState.discardedRestoredEdits || discardedTitleEdit) {
                 Text(
                     stringResource(R.string.receipt_restored_edits_discarded),
                     color = MaterialTheme.colorScheme.error)
@@ -777,6 +785,12 @@ internal fun ReceiptHistoryFlow(
         }
   }
 }
+
+private data class ReceiptTitleEdit(
+    val baseRevision: Long,
+    val baseTitle: String,
+    val title: String
+) : java.io.Serializable
 
 /** Briefly shows the saved confirmation before returning to receipt history. */
 private const val RECEIPT_SUCCESS_MESSAGE_MILLIS = 900L

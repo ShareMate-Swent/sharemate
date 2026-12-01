@@ -6,11 +6,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -695,7 +697,10 @@ class ReceiptHistoryFlowTest {
     assertEquals("Weekend groceries", fixture.details().title)
     fixture.open()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    compose.onNodeWithTag("staging_participant_${fixture.owner}").performScrollTo().performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.participant(fixture.owner))
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     fixture.backAndKeep()
     assertTrue(fixture.retained().draft)
@@ -897,6 +902,35 @@ class ReceiptHistoryFlowTest {
     return compose.onNodeWithTag("receipt_card_$id").assertIsDisplayed()
   }
 
+  @Test
+  fun recreatedEditorUsesTheNewTitleAfterRemoteRename() {
+    val remote = MutableStateFlow<List<ReceiptCloudEntry>>(emptyList())
+    val cloud =
+        object : ReceiptCloudRepository {
+          override fun observe(ownerId: String, householdId: String) = remote
+        }
+    val restoration = StateRestorationTester(compose)
+    val fixture = WorkflowFixture(draft = false, receiptCloud = cloud, restoration = restoration)
+    fixture.open()
+    val title = compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE)
+    title.performTextReplacement("Unsaved title")
+    val details = fixture.details()
+    remote.value =
+        listOf(
+            ReceiptCloudEntry(
+                fixture.retained(),
+                details.copy(title = "Remote title", revision = details.revision + 1)))
+    val warning = compose.activity.getString(R.string.receipt_reopen_changed_unsaved)
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    restoration.emulateSavedInstanceStateRestore()
+
+    title.assertTextContains("Remote title")
+    compose.onNodeWithText("Unsaved title").assertDoesNotExist()
+  }
+
   private fun assertNoReceiptChangeNotice() {
     listOf(
             R.string.receipt_reopen_changed,
@@ -916,6 +950,7 @@ class ReceiptHistoryFlowTest {
       membersAvailable: Boolean = true,
       asPeer: Boolean = false,
       receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
+      restoration: StateRestorationTester? = null,
   ) {
     val owner = UUID.randomUUID().toString()
     val viewer = if (asPeer) UUID.randomUUID().toString() else owner
@@ -989,7 +1024,7 @@ class ReceiptHistoryFlowTest {
                             listOf(UserProfile(viewer, "Sam")).filter { asPeer })
                 else flow { kotlinx.coroutines.awaitCancellation() }
           }
-      compose.setContent {
+      val content: @Composable () -> Unit = {
         MaterialTheme {
           ReceiptsScreen(
               items,
@@ -1003,6 +1038,7 @@ class ReceiptHistoryFlowTest {
               profileRepository = profiles.takeIf { purchaseServices })
         }
       }
+      if (restoration == null) compose.setContent(content) else restoration.setContent(content)
     }
 
     fun awaitHistory() {
