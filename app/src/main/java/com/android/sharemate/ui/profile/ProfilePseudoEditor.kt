@@ -9,8 +9,6 @@ import com.android.sharemate.model.user.trimPseudoPadding
 import com.android.sharemate.model.user.validatePseudo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /** Why the pseudo could not be loaded or saved; a load failure blocks saving until retried. */
@@ -65,12 +63,11 @@ class ProfilePseudoEditor(
     private val scope: CoroutineScope,
     private val onChanged: (PseudoEditState) -> Unit,
 ) {
-  private val mutableState = MutableStateFlow(PseudoEditState())
-  private var currentUserId: String? = null
-
   /** The state as of now. */
-  val state: PseudoEditState
-    get() = mutableState.value
+  var state = PseudoEditState()
+    private set
+
+  private var currentUserId: String? = null
 
   /**
    * Starts editing the pseudo of [userId]: clears the previous user's pseudo, then loads this
@@ -148,7 +145,8 @@ class ProfilePseudoEditor(
   }
 
   private fun update(transform: (PseudoEditState) -> PseudoEditState) {
-    onChanged(mutableState.updateAndGet(transform))
+    state = transform(state)
+    onChanged(state)
   }
 }
 

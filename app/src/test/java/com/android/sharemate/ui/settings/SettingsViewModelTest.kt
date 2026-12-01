@@ -328,6 +328,19 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun theSavePseudoRuleIsTheSharedOneWhateverTheSettingsErrorIs() {
+    val changed = SettingsUiState(pseudo = "New", savedPseudo = "Old")
+
+    assertTrue(changed.canSavePseudo)
+    assertFalse(changed.copy(pseudo = "Old").canSavePseudo)
+    assertFalse(changed.copy(isLoadingPseudo = true).canSavePseudo)
+    assertFalse(changed.copy(isSavingPseudo = true).canSavePseudo)
+    assertFalse(changed.copy(pseudoError = SettingsPseudoError.LOAD_FAILED).canSavePseudo)
+    assertTrue(changed.copy(pseudoError = SettingsPseudoError.SAVE_FAILED).canSavePseudo)
+    assertTrue(changed.copy(pseudoError = SettingsPseudoError.PSEUDO_TAKEN).canSavePseudo)
+  }
+
+  @Test
   fun savingThePseudoGoesThroughTheEditorAndShowsItAsSaved() = runTest {
     val viewModel = createViewModel()
     advanceUntilIdle()

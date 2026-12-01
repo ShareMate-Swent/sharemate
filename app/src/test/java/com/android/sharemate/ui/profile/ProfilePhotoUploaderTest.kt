@@ -47,7 +47,9 @@ class ProfilePhotoUploaderTest {
 
   /** An uploader on the test scope, set to [userId] unless it is null. */
   private fun createUploader(userId: String? = USER): ProfilePhotoUploader =
-      ProfilePhotoUploader(photos, files, scope, onUploaded = { uploads++ }) { reported += it }
+      ProfilePhotoUploader(photos, files, scope, dispatcher, onUploaded = { uploads++ }) {
+            reported += it
+          }
           .also { uploader -> userId?.let(uploader::switchUser) }
 
   @Test
@@ -207,7 +209,113 @@ class ProfilePhotoUploaderTest {
     assertNull(uploader.state.error)
   }
 
+  @Test
+  fun aFailedPhotoOfOneUserIsNotRetriedAsTheNextUser() = runTest {
+    val uploader = createUploader()
+    photos.next = { Result.failure(IllegalStateException("offline")) }
+    uploader.change("content://a", fromCamera = false)
+    advanceUntilIdle()
+    assertEquals(ProfilePhotoError.UPLOAD_FAILED, uploader.state.error)
+
+    uploader.switchUser(OTHER_USER)
+    uploader.retry()
+    advanceUntilIdle()
+
+    assertEquals(listOf(USER to File("copy-a")), photos.uploads)
+    assertEquals(listOf(File("copy-a")), files.deleted)
+    assertEquals(PhotoUploadState(), uploader.state)
+    assertEquals(0, uploads)
+  }
+
+  @Test
+  fun anUploadRunningAtAnAccountSwitchIsCancelledAndNeverRefreshesTheNewUser() = runTest {
+    val uploader = createUploader()
+    photos.next = { CompletableDeferred<Result<String>>().await() }
+    uploader.change("content://a", fromCamera = false)
+    advanceUntilIdle()
+    assertTrue(uploader.state.isUploading)
+
+    uploader.switchUser(OTHER_USER)
+    advanceUntilIdle()
+
+    assertEquals(listOf("upload cancelled", "delete copy-a"), events)
+    assertEquals(PhotoUploadState(), uploader.state)
+    assertEquals(0, uploads)
+  }
+
+  @Test
+  fun theCancelledUploadOfAPreviousUserDoesNotEndTheUploadOfTheNewUser() = runTest {
+    val uploader = createUploader()
+    photos.next = { CompletableDeferred<Result<String>>().await() }
+    uploader.change("content://a", fromCamera = false)
+    advanceUntilIdle()
+
+    uploader.switchUser(OTHER_USER)
+    val newUserUpload = CompletableDeferred<Result<String>>()
+    photos.next = { newUserUpload.await() }
+    uploader.change("content://b", fromCamera = false)
+    advanceUntilIdle()
+
+    assertTrue(uploader.state.isUploading)
+    assertEquals(OTHER_USER to File("copy-b"), photos.uploads.last())
+
+    newUserUpload.complete(Result.success("url"))
+    advanceUntilIdle()
+
+    assertFalse(uploader.state.isUploading)
+    assertEquals(1, uploads)
+    assertEquals(listOf(File("copy-a"), File("copy-b")), files.deleted)
+  }
+
+  @Test
+  fun aPhotoCopiedAfterAnAccountSwitchIsDeletedAndNeverUploaded() = runTest {
+    val uploader = createUploader()
+    val gate = CompletableDeferred<Unit>()
+    files.copyGate = gate
+    launch { uploader.change("content://a", fromCamera = false) }
+    advanceUntilIdle()
+
+    uploader.switchUser(OTHER_USER)
+    gate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf(File("copy-a")), files.deleted)
+    assertTrue(photos.uploads.isEmpty())
+    assertEquals(PhotoUploadState(), uploader.state)
+  }
+
+  @Test
+  fun switchingToTheSameUserKeepsAFailedPhotoForRetry() = runTest {
+    val uploader = createUploader()
+    photos.next = { Result.failure(IllegalStateException("offline")) }
+    uploader.change("content://a", fromCamera = false)
+    advanceUntilIdle()
+
+    uploader.switchUser(USER)
+    photos.next = { Result.success("url") }
+    uploader.retry()
+    advanceUntilIdle()
+
+    assertEquals(2, photos.uploads.size)
+    assertEquals(1, uploads)
+    assertNull(uploader.state.error)
+  }
+
+  @Test
+  fun aPhotoPickedBeforeAnyUserIsKeptForTheFirstUser() = runTest {
+    val uploader = createUploader(userId = null)
+    uploader.change("content://a", fromCamera = false)
+
+    uploader.switchUser(USER)
+    uploader.retry()
+    advanceUntilIdle()
+
+    assertEquals(listOf(USER to File("copy-a")), photos.uploads)
+    assertEquals(1, uploads)
+  }
+
   private companion object {
     const val USER = "user-1"
+    const val OTHER_USER = "user-2"
   }
 }
