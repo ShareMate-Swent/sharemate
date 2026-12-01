@@ -92,7 +92,11 @@ data class SettingsUiState(
   val canSavePseudo: Boolean
     get() =
         PseudoEditState(
-                pseudo, savedPseudo, isLoadingPseudo, isSavingPseudo, pseudoError?.toEditError())
+                pseudo = pseudo,
+                savedPseudo = savedPseudo,
+                isLoading = isLoadingPseudo,
+                isSaving = isSavingPseudo,
+                error = pseudoError?.toEditError())
             .canSave
 }
 
