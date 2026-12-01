@@ -136,9 +136,8 @@ class OwnershipDisplayEmulatorTest {
           .document(owner)
           .set(mapOf(UserProfileFields.DISPLAY_NAME to "Private pseudo"))
           .await()
-      checkNotNull(
-          FirebaseItemRepository(firestore)
-              .addItem(Item(name = "Milk", ownerId = owner, householdId = home.id)))
+      FirebaseItemRepository(firestore)
+          .added(Item(name = "Milk", ownerId = owner, householdId = home.id))
     }
     lateinit var vm: FridgeViewModel
     compose.runOnUiThread {

@@ -86,8 +86,8 @@ class FirebaseItemRepositoryEmulatorTest {
       await(firestore.enableNetwork())
       confirm(add.asWrite())
 
-      val stored = await(firestore.collection(FirestoreCollections.ITEMS).get(Source.SERVER))
-      assertEquals(listOf(add.itemId), stored.documents.map { it.id })
+      assertEquals(
+          listOf(add.itemId), repository.getFridgeItemsFromServer(homeId, owner).map { it.id })
     } finally {
       await(firestore.enableNetwork())
     }
