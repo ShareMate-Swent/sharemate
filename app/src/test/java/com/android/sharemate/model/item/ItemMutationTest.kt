@@ -37,31 +37,69 @@ class ItemMutationTest {
   }
 
   @Test
-  fun editOnlyWritesEditableFieldsIncludingExplicitNulls() = runBlocking {
-    val fields =
-        mapOf("name" to "Milk", "quantity" to 2, "category" to null, "expirationDate" to null)
+  fun editWritesOnlyTheChangedFieldsAndTrimsTheName() = runBlocking {
+    val fields = mapOf("name" to "Milk")
     `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
-    val result = repository.updateItem("item", ItemEdit(" Milk ", 2, null, null))
+    val result = repository.updateItem("item", ItemEdit(name = FieldEdit.Changed(" Milk ")))
     assertTrue((result as ItemWrite.Queued).confirmation.await().isSuccess)
     verify(document).update(fields)
     verifyNoMoreInteractions(document)
   }
 
   @Test
-  fun optionalSharingIsWrittenAtomicallyWithOrdinaryFieldsAndLegacyCleanup() = runBlocking {
+  fun eachFieldAloneIsTheOnlyOneWritten() {
+    val expiry = Date(1_900_000_000_000)
+    val cases =
+        mapOf(
+            ItemEdit(quantity = FieldEdit.Changed(7)) to mapOf("quantity" to 7),
+            ItemEdit(category = FieldEdit.Changed(ItemCategory.DAIRY)) to
+                mapOf("category" to "DAIRY"),
+            ItemEdit(category = FieldEdit.Changed(null)) to mapOf("category" to null),
+            ItemEdit(expirationDate = FieldEdit.Changed(expiry)) to
+                mapOf("expirationDate" to expiry),
+            ItemEdit(expirationDate = FieldEdit.Changed(null)) to mapOf("expirationDate" to null))
+    for ((edit, fields) in cases) {
+      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+      assertTrue(repository.updateItem("item", edit) is ItemWrite.Queued)
+      verify(document).update(fields)
+    }
+    verifyNoMoreInteractions(document)
+  }
+
+  @Test
+  fun severalChangedFieldsAreWrittenInOneUpdate() = runBlocking {
+    val expiry = Date(1_900_000_000_000)
+    val fields =
+        mapOf(
+            "name" to "Apple", "quantity" to 3, "category" to "FRUITS", "expirationDate" to expiry)
+    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+    val result =
+        repository.updateItem(
+            "item",
+            ItemEdit(
+                FieldEdit.Changed("Apple"),
+                FieldEdit.Changed(3),
+                FieldEdit.Changed(ItemCategory.FRUITS),
+                FieldEdit.Changed(expiry)))
+    assertTrue((result as ItemWrite.Queued).confirmation.await().isSuccess)
+    verify(document).update(fields)
+    verifyNoMoreInteractions(document)
+  }
+
+  @Test
+  fun anEditWithNoChangeIsRejectedAndNothingIsSent() {
+    assertTrue(repository.updateItem("item", ItemEdit()) is ItemWrite.Rejected)
+    verifyNoInteractions(document)
+  }
+
+  @Test
+  fun sharingIsWrittenWithTheLegacyCleanupAndRefusalsAreReported() = runBlocking {
     for (sharing in ItemSharing.values()) {
-      val fields =
-          mapOf(
-              "name" to "Milk",
-              "quantity" to 2,
-              "category" to null,
-              "expirationDate" to null,
-              "sharing" to sharing.name,
-              "shared" to FieldValue.delete())
+      val fields = mapOf("sharing" to sharing.name, "shared" to FieldValue.delete())
       val pending = TaskCompletionSource<Void>()
       `when`(document.update(fields)).thenReturn(pending.task)
       val write =
-          repository.updateItem("item", ItemEdit(" Milk ", 2, null, null, sharing))
+          repository.updateItem("item", ItemEdit(sharing = FieldEdit.Changed(sharing)))
               as ItemWrite.Queued
       assertFalse(write.confirmation.isCompleted)
       val denied = IllegalStateException("Permission denied")
@@ -119,28 +157,15 @@ class ItemMutationTest {
   }
 
   @Test
-  fun editWritesReplacementCategoryAndExpiryWithoutReplacingDocument() = runBlocking {
-    val expiry = Date(1_900_000_000_000)
-    val fields =
-        mapOf(
-            "name" to "Apple", "quantity" to 3, "category" to "FRUITS", "expirationDate" to expiry)
-    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
-    val result = repository.updateItem("item", ItemEdit("Apple", 3, ItemCategory.FRUITS, expiry))
-    assertTrue((result as ItemWrite.Queued).confirmation.await().isSuccess)
-    verify(document).update(fields)
-    verifyNoMoreInteractions(document)
-  }
-
-  @Test
   fun invalidEditsAndIdsAreRejectedBeforeWriting() {
     for (quantity in listOf(0, -1, Int.MIN_VALUE)) {
-      assertTrue(
-          repository.updateItem("item", ItemEdit("Milk", quantity, null, null))
-              is ItemWrite.Rejected)
+      assertTrue(repository.updateItem("item", quantityEdit(quantity)) is ItemWrite.Rejected)
     }
-    assertTrue(repository.updateItem("item", ItemEdit(" ", 1, null, null)) is ItemWrite.Rejected)
+    assertTrue(
+        repository.updateItem("item", ItemEdit(name = FieldEdit.Changed(" ")))
+            is ItemWrite.Rejected)
     for (id in listOf("", " ", "collection/id")) {
-      assertTrue(repository.updateItem(id, ItemEdit("Milk", 1, null, null)) is ItemWrite.Rejected)
+      assertTrue(repository.updateItem(id, quantityEdit(1)) is ItemWrite.Rejected)
       assertTrue(repository.setItemStatus(id, ItemStatus.ACTIVE) is ItemWrite.Rejected)
       assertTrue(repository.deleteItemQueued(id) is ItemWrite.Rejected)
     }
@@ -213,16 +238,16 @@ class ItemMutationTest {
             sharing = ItemSharing.PERSONAL)
     val sharedItem = Item("shared", "Bread", "owner", "home", sharing = ItemSharing.SHARED)
     fake.emitItems(listOf(personalItem, sharedItem))
-    assertTrue(fake.updateItem("personal", ItemEdit(" Milk ", 4, null, null)) is ItemWrite.Queued)
+    assertTrue(fake.updateItem("personal", quantityEdit(4)) is ItemWrite.Queued)
     for (status in ItemStatus.values()) {
       assertTrue(fake.setItemStatus("personal", status) is ItemWrite.Queued)
       assertEquals(
-          listOf(personalItem.copy(quantity = 4, category = null, status = status), sharedItem),
+          listOf(personalItem.copy(quantity = 4, status = status), sharedItem),
           fake.getFridgeItems("home", "owner").first())
     }
-    assertTrue(fake.updateItem("missing", ItemEdit("Milk", 1, null, null)) is ItemWrite.Rejected)
+    assertTrue(fake.updateItem("missing", quantityEdit(1)) is ItemWrite.Rejected)
     assertTrue(fake.setItemStatus("missing", ItemStatus.EATEN) is ItemWrite.Rejected)
-    assertTrue(fake.updateItem("personal", ItemEdit("Milk", 0, null, null)) is ItemWrite.Rejected)
+    assertTrue(fake.updateItem("personal", quantityEdit(0)) is ItemWrite.Rejected)
     assertNull(fake.addItem(personalItem.copy(quantity = -1)))
     assertTrue(fake.deleteItemQueued("personal") is ItemWrite.Queued)
     assertEquals(listOf(sharedItem), fake.getFridgeItems("home", "owner").first())
@@ -244,16 +269,15 @@ class ItemMutationTest {
     val tooLongName = "n".repeat(TextLimits.ITEM_NAME + 1)
 
     assertTrue(
-        repository.updateItem("item", ItemEdit(tooLongName, 1, null, null)) is ItemWrite.Rejected)
+        repository.updateItem("item", ItemEdit(name = FieldEdit.Changed(tooLongName)))
+            is ItemWrite.Rejected)
     verifyNoInteractions(document)
   }
 
   @Test
   fun editsWithAQuantityOutsideTheRangeAreRejectedBeforeWriting() {
     for (quantity in listOf(0, -1, ItemQuantity.MAX + 1, Int.MAX_VALUE)) {
-      assertTrue(
-          repository.updateItem("item", ItemEdit("Milk", quantity, null, null))
-              is ItemWrite.Rejected)
+      assertTrue(repository.updateItem("item", quantityEdit(quantity)) is ItemWrite.Rejected)
     }
     verifyNoInteractions(document)
   }
@@ -269,36 +293,23 @@ class ItemMutationTest {
               "expirationDate" to null)
       `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
 
-      assertTrue(
-          repository.updateItem("item", ItemEdit("Milk", quantity, null, null)) is ItemWrite.Queued)
+      assertTrue(repository.updateItem("item", quantityEdit(quantity)) is ItemWrite.Queued)
       verify(document).update(fields)
     }
   }
 
-  @Test
-  fun editsWithANameAtTheLimitAreSubmittedTrimmedWithTheCategoryName() {
-    val name = "n".repeat(TextLimits.ITEM_NAME)
-    val fields =
-        mapOf("name" to name, "quantity" to 1, "category" to "DAIRY", "expirationDate" to null)
-    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
-
-    val result = repository.updateItem("item", ItemEdit(" $name ", 1, ItemCategory.DAIRY, null))
-
-    assertTrue(result is ItemWrite.Queued)
-    verify(document).update(fields)
-  }
+  private fun quantityEdit(quantity: Int) = ItemEdit(quantity = FieldEdit.Changed(quantity))
 
   @Test
-  fun editsThatKeepTheCategoryDoNotWriteIt() {
-    // The stored category may be older free text; leaving it out keeps it as it is.
-    val fields = mapOf("name" to "Milk", "quantity" to 1, "expirationDate" to null)
+  fun aLegacyQuantityAboveTheLimitStaysEditableWhenItsQuantityIsUntouched() {
+    val fields = mapOf("name" to "Milk")
     `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
 
-    val result =
-        repository.updateItem(
-            "item", ItemEdit("Milk", 1, ItemCategory.OTHER, null, updatesCategory = false))
-
-    assertTrue(result is ItemWrite.Queued)
+    assertTrue(
+        repository.updateItem("item", ItemEdit(name = FieldEdit.Changed("Milk")))
+            is ItemWrite.Queued)
+    assertTrue(
+        repository.updateItem("item", quantityEdit(ItemQuantity.MAX + 1)) is ItemWrite.Rejected)
     verify(document).update(fields)
   }
 }

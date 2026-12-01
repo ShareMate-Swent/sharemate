@@ -78,7 +78,8 @@ class ItemSharingTest {
     val personal = Item("personal", "Milk", "owner", "home", sharing = ItemSharing.PERSONAL)
     fake.emitItems(listOf(personal))
     assertTrue(
-        fake.updateItem(personal.id, ItemEdit("Oat milk", 2, null, null)) is ItemWrite.Queued)
+        fake.updateItem(personal.id, ItemEdit(name = FieldEdit.Changed("Oat milk")))
+            is ItemWrite.Queued)
     assertTrue(fake.setItemStatus(personal.id, ItemStatus.EATEN) is ItemWrite.Queued)
     assertEquals(
         personal.copy(name = "Oat milk", quantity = 2, status = ItemStatus.EATEN),
