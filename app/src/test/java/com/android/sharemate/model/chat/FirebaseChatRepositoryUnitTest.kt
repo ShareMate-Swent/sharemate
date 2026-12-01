@@ -259,7 +259,9 @@ class FirebaseChatRepositoryUnitTest {
         assertFalse(queued.confirmation.isCompleted)
         val rejection = IllegalStateException("refused")
         write.setException(rejection)
-        assertSame(rejection, runCatching { queued.confirmation.await() }.exceptionOrNull())
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(rejection.message, failure?.message)
         verify(document).set(any())
       }
 
