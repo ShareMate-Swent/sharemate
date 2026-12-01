@@ -44,10 +44,12 @@ class FridgePendingIndicatorTest {
 
     val badge = compose.onNodeWithTag(C.Tag.fridge_pending_prefix + item.id)
     badge.assertDoesNotExist()
-    compose.runOnIdle { indicators.update(setOf(item.id)) }
-    scope.testScheduler.runCurrent()
-    scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
-    scope.testScheduler.runCurrent()
+    compose.runOnIdle {
+      indicators.update(setOf(item.id))
+      scope.testScheduler.runCurrent()
+      scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+      scope.testScheduler.runCurrent()
+    }
     compose.waitForIdle()
     compose.waitUntil(5_000) {
       compose
@@ -62,6 +64,6 @@ class FridgePendingIndicatorTest {
 
     compose.runOnIdle { indicators.update(emptySet()) }
     badge.assertDoesNotExist()
-    scope.cancel()
+    compose.runOnIdle { scope.cancel() }
   }
 }
