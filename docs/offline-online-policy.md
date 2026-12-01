@@ -222,7 +222,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Items**
 
-- `updateItem` writes the name, quantity and expiration date on every edit. It must write only the changed fields, like it already does for sharing and category.
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - The status rule accepts any transition. It must allow a change only from `ACTIVE`.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.

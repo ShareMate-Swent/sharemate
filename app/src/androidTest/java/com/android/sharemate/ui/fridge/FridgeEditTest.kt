@@ -33,6 +33,7 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.fullItemEdit
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
@@ -156,7 +157,8 @@ class FridgeEditTest {
     compose.runOnIdle {
       val date = ExpirationDates.toDate(LocalDate.of(2026, 12, 31))
       assertEquals(
-          listOf(item.id to ItemEdit("Cheese", 4, ItemCategory.MEAT_FISH, date)), repository.edits)
+          listOf(item.id to fullItemEdit("Cheese", 4, ItemCategory.MEAT_FISH, date)),
+          repository.edits)
       assertEquals(
           listOf(
               item.copy(
