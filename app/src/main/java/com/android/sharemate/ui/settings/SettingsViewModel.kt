@@ -13,6 +13,7 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.image.PersonalPhotoFiles
+import com.android.sharemate.model.incident.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.ui.profile.ProfilePhotoError
@@ -140,6 +141,7 @@ class SettingsViewModel(
           photoFiles,
           viewModelScope,
           Dispatchers.Main.immediate,
+          UPLOAD_TIMEOUT_MS,
           onUploaded = authRepository::refreshSession) { upload ->
             mutableState.update {
               it.copy(isUploadingPhoto = upload.isUploading, photoError = upload.error)

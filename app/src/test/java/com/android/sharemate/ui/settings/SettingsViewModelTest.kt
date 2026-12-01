@@ -11,6 +11,7 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
+import com.android.sharemate.model.incident.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.ui.profile.FakeAuthRepository
 import com.android.sharemate.ui.profile.FakePersonalPhotoFiles
 import com.android.sharemate.ui.profile.FakeProfilePhotoRepository
@@ -22,8 +23,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -406,13 +409,30 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun aPhotoUploadThatNeverEndsFailsAfterTheSharedTimeout() = runTest {
+    val viewModel = createViewModel()
+    advanceUntilIdle()
+    photos.next = { CompletableDeferred<Result<String>>().await() }
+
+    viewModel.changePhoto("content://a", fromCamera = false)
+    advanceTimeBy(UPLOAD_TIMEOUT_MS - 1)
+    runCurrent()
+    assertTrue(viewModel.state.value.isUploadingPhoto)
+
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(ProfilePhotoError.UPLOAD_FAILED, viewModel.state.value.photoError)
+    assertFalse(viewModel.state.value.isUploadingPhoto)
+  }
+
+  @Test
   fun clearingTheViewModelStopsAnUploadAndDeletesItsCopy() = runTest {
     val store = ViewModelStore()
     val viewModel = createViewModel().also { store.put("settings", it) }
     advanceUntilIdle()
     photos.next = { CompletableDeferred<Result<String>>().await() }
     viewModel.changePhoto("content://a", fromCamera = false)
-    advanceUntilIdle()
+    runCurrent()
 
     store.clear()
     advanceUntilIdle()

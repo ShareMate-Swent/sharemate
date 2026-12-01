@@ -10,8 +10,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -47,9 +49,10 @@ class ProfilePhotoUploaderTest {
 
   /** An uploader on the test scope, set to [userId] unless it is null. */
   private fun createUploader(userId: String? = USER): ProfilePhotoUploader =
-      ProfilePhotoUploader(photos, files, scope, dispatcher, onUploaded = { uploads++ }) {
-            reported += it
-          }
+      ProfilePhotoUploader(
+              photos, files, scope, dispatcher, TIMEOUT_MS, onUploaded = { uploads++ }) {
+                reported += it
+              }
           .also { uploader -> userId?.let(uploader::switchUser) }
 
   @Test
@@ -122,16 +125,16 @@ class ProfilePhotoUploaderTest {
     val uploader = createUploader()
     photos.next = { CompletableDeferred<Result<String>>().await() }
     uploader.change("content://a", fromCamera = false)
-    advanceUntilIdle()
+    runCurrent()
 
     uploader.change("content://b", fromCamera = false)
     uploader.retry()
-    advanceUntilIdle()
+    runCurrent()
     assertEquals(1, files.copies.size)
     assertEquals(1, photos.uploads.size)
 
     uploader.close()
-    advanceUntilIdle()
+    runCurrent()
     assertEquals(listOf("upload cancelled", "delete copy-a"), events)
     assertNull(uploader.state.error)
     assertFalse(uploader.state.isUploading)
@@ -146,9 +149,9 @@ class ProfilePhotoUploaderTest {
 
     val first = launch { uploader.change("content://a", fromCamera = false) }
     val second = launch { uploader.change("content://b", fromCamera = false) }
-    advanceUntilIdle()
+    runCurrent()
     gate.complete(Unit)
-    advanceUntilIdle()
+    runCurrent()
 
     assertEquals(listOf(USER to File("copy-a")), photos.uploads)
     assertEquals(listOf(File("copy-b")), files.deleted)
@@ -232,11 +235,11 @@ class ProfilePhotoUploaderTest {
     val uploader = createUploader()
     photos.next = { CompletableDeferred<Result<String>>().await() }
     uploader.change("content://a", fromCamera = false)
-    advanceUntilIdle()
+    runCurrent()
     assertTrue(uploader.state.isUploading)
 
     uploader.switchUser(OTHER_USER)
-    advanceUntilIdle()
+    runCurrent()
 
     assertEquals(listOf("upload cancelled", "delete copy-a"), events)
     assertEquals(PhotoUploadState(), uploader.state)
@@ -248,19 +251,19 @@ class ProfilePhotoUploaderTest {
     val uploader = createUploader()
     photos.next = { CompletableDeferred<Result<String>>().await() }
     uploader.change("content://a", fromCamera = false)
-    advanceUntilIdle()
+    runCurrent()
 
     uploader.switchUser(OTHER_USER)
     val newUserUpload = CompletableDeferred<Result<String>>()
     photos.next = { newUserUpload.await() }
     uploader.change("content://b", fromCamera = false)
-    advanceUntilIdle()
+    runCurrent()
 
     assertTrue(uploader.state.isUploading)
     assertEquals(OTHER_USER to File("copy-b"), photos.uploads.last())
 
     newUserUpload.complete(Result.success("url"))
-    advanceUntilIdle()
+    runCurrent()
 
     assertFalse(uploader.state.isUploading)
     assertEquals(1, uploads)
@@ -314,8 +317,55 @@ class ProfilePhotoUploaderTest {
     assertEquals(1, uploads)
   }
 
+  @Test
+  fun anUploadThatNeverEndsFailsAtTheTimeoutKeepsTheCopyAndCanBeRetried() = runTest {
+    val uploader = createUploader()
+    photos.next = { CompletableDeferred<Result<String>>().await() }
+    uploader.change("content://a", fromCamera = false)
+
+    advanceTimeBy(TIMEOUT_MS - 1)
+    runCurrent()
+    assertTrue(uploader.state.isUploading)
+    assertNull(uploader.state.error)
+
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(ProfilePhotoError.UPLOAD_FAILED, uploader.state.error)
+    assertFalse(uploader.state.isUploading)
+    assertEquals(listOf("upload cancelled"), events)
+    assertTrue(files.deleted.isEmpty())
+    assertEquals(0, uploads)
+
+    photos.next = { Result.success("url") }
+    uploader.retry()
+    advanceUntilIdle()
+    assertEquals(listOf(USER to File("copy-a"), USER to File("copy-a")), photos.uploads)
+    assertEquals(listOf(File("copy-a")), files.deleted)
+    assertNull(uploader.state.error)
+    assertEquals(1, uploads)
+  }
+
+  @Test
+  fun anUploadThatEndsJustBeforeTheTimeoutSucceeds() = runTest {
+    val uploader = createUploader()
+    val finish = CompletableDeferred<Result<String>>()
+    photos.next = { finish.await() }
+    uploader.change("content://a", fromCamera = false)
+
+    advanceTimeBy(TIMEOUT_MS - 1)
+    runCurrent()
+    finish.complete(Result.success("url"))
+    runCurrent()
+
+    assertNull(uploader.state.error)
+    assertFalse(uploader.state.isUploading)
+    assertEquals(1, uploads)
+    assertEquals(listOf(File("copy-a")), files.deleted)
+  }
+
   private companion object {
     const val USER = "user-1"
     const val OTHER_USER = "user-2"
+    const val TIMEOUT_MS = 30_000L
   }
 }

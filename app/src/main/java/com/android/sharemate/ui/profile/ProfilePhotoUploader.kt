@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What a [ProfilePhotoUploader] knows about the photo being changed.
@@ -27,8 +28,8 @@ data class PhotoUploadState(
  * Changes the signed-in user's profile photo, for the screens that let them do it.
  *
  * A new photo is copied into a private file, then uploaded with [ProfilePhotoRepository]. A failed
- * upload keeps the copy so [retry] uploads the same photo again; the copy is deleted once uploaded,
- * replaced by a newer photo, when the user changes, or on [close].
+ * or timed-out upload keeps the copy so [retry] uploads the same photo again; the copy is deleted
+ * once uploaded, replaced by a newer photo, when the user changes, or on [close].
  *
  * A photo only ever goes to the user it was picked for: when [switchUser] gets another user, the
  * upload in progress is cancelled, the copy is deleted and the state is reset, so a failed photo of
@@ -39,6 +40,9 @@ data class PhotoUploadState(
  * @param scope Runs the uploads; cancelled with its owner.
  * @param cleanupDispatcher Runs the deletion of a copy once its upload has stopped; it must outlive
  *   [scope], which is cancelled with its owner.
+ * @param uploadTimeoutMillis Longest wait for one upload. Offline or on a very slow network the
+ *   Storage SDK keeps retrying for minutes without failing, so an upload that takes longer is
+ *   cancelled and reported as [ProfilePhotoError.UPLOAD_FAILED], and [retry] uploads the same copy.
  * @param onUploaded Called once after each successful upload, to refresh the session.
  * @param onChanged Called with the new state after every change.
  */
@@ -47,6 +51,7 @@ class ProfilePhotoUploader(
     private val photoFiles: PersonalPhotoFiles,
     private val scope: CoroutineScope,
     private val cleanupDispatcher: CoroutineDispatcher,
+    private val uploadTimeoutMillis: Long,
     private val onUploaded: () -> Unit,
     private val onChanged: (PhotoUploadState) -> Unit,
 ) {
@@ -144,7 +149,8 @@ class ProfilePhotoUploader(
 
   private suspend fun uploadSucceeded(userId: String, photo: File): Boolean =
       try {
-        profilePhotoRepository.upload(userId, photo).isSuccess
+        withTimeoutOrNull(uploadTimeoutMillis) { profilePhotoRepository.upload(userId, photo) }
+            ?.isSuccess == true
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
