@@ -3,6 +3,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
+import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -26,6 +28,7 @@ import org.junit.rules.ExternalResource
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.MockedStatic
 import org.mockito.Mockito.*
+import org.robolectric.Shadows.shadowOf
 
 private const val TEST_EMAIL = "student@example.org"
 
@@ -148,6 +151,9 @@ class FirebaseAuthTestRule(
     // Robolectric does not run the content provider that normally initializes WorkManager.
     WorkManagerTestInitHelper.initializeTestWorkManager(
         ApplicationProvider.getApplicationContext<Context>())
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    shadowOf(app.packageManager)
+        .addActivityIfNotPresent(ComponentName(app, ImmediateStoreMainActivity::class.java))
     firebase = mockStatic(FirebaseAuth::class.java)
     firebase.`when`<FirebaseAuth> { FirebaseAuth.getInstance() }.thenReturn(auth)
     firestore = mockStatic(FirebaseFirestore::class.java)

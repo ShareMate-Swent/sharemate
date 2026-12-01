@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.SavedStateHandle
@@ -26,7 +27,9 @@ enum class PurchaseBarcodeError {
   NO_DETAILS
 }
 
-/** Resolves one photo handoff per deliberate scan; catalog prices are never purchase prices. */
+/**
+ * Resolves one photo or live read per deliberate scan; catalog prices are never purchase prices.
+ */
 class PurchaseBarcodeViewModel(
     private val scanner: BarcodeScanner,
     private val catalog: ProductCatalogRepository,
@@ -47,7 +50,18 @@ class PurchaseBarcodeViewModel(
   }
 
   /** Null means this handoff was replayed, cancelled or superseded, and must not append a row. */
-  suspend fun read(uri: String): StagedItem? {
+  suspend fun read(uri: String): StagedItem? = resolve {
+    (scanner.scan(uri) as? BarcodeScanResult.Found)?.value
+  }
+
+  /**
+   * Looks up a barcode the camera read live, with the same rules as [read].
+   *
+   * @return The row to append, or null when this scan was replayed, cancelled or superseded.
+   */
+  suspend fun readBarcode(value: String): StagedItem? = resolve { value }
+
+  private suspend fun resolve(barcodeOf: suspend () -> String?): StagedItem? {
     val token = saved.get<String>(SESSION) ?: return null
     if (busy || saved.get<String>(COMPLETED) == token) return null
     busy = true
@@ -55,7 +69,7 @@ class PurchaseBarcodeViewModel(
     try {
       val item =
           withTimeout(LOOKUP_TIMEOUT_MS) {
-            val barcode = (scanner.scan(uri) as? BarcodeScanResult.Found)?.value?.trim()
+            val barcode = barcodeOf()?.trim()
             if (barcode.isNullOrEmpty()) throw LookupFailure(PurchaseBarcodeError.UNREADABLE)
             when (val result = catalog.lookupByBarcode(barcode)) {
               is ProductLookupResult.Found -> {

@@ -1,8 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate.ui.incident
 
 import android.Manifest
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -36,6 +36,8 @@ import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
 import com.android.sharemate.model.image.PersonalPhotoFiles
 import com.android.sharemate.model.image.PersonalPhotoRepository
 import com.android.sharemate.model.image.TemporaryPhotoStore
+import com.android.sharemate.ui.photo.CameraProviderLoader
+import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.PhotoSource
@@ -97,43 +99,36 @@ class IncidentPhotoAttachmentTest {
             any(ImageCapture.OutputFileOptions::class.java),
             any(Executor::class.java),
             any(ImageCapture.OnImageSavedCallback::class.java))
-    mockStatic(ProcessCameraProvider::class.java).use { providers ->
-      providers
-          .`when`<com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider>> {
-            ProcessCameraProvider.getInstance(any(Context::class.java))
+    mockConstruction(ImageCapture.Builder::class.java) { builder, _ ->
+          `when`(builder.build()).thenReturn(capture)
+        }
+        .use {
+          render(providerLoader = { Futures.immediateFuture(provider) })
+          compose.onNodeWithTag(IncidentPhotoTags.SELECT).performClick()
+          compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().performClick()
+          compose.onNodeWithTag(PhotoPickerTestTags.VIEWFINDER).assertIsDisplayed()
+          compose
+              .onNodeWithTag(PhotoPickerTestTags.CAPTURE)
+              .assertIsEnabled()
+              .performScrollTo()
+              .performClick()
+          compose.onNodeWithTag(PhotoPickerTestTags.PREVIEW).assertIsDisplayed()
+          compose.runOnIdle {
+            assertEquals(1, picker.permissionRequests)
+            assertTrue(camera.state.value.selection?.source == PhotoSource.CAMERA)
+            assertNull(vm.state.value.file) // Nothing is attached before confirmation.
           }
-          .thenReturn(Futures.immediateFuture(provider))
-      mockConstruction(ImageCapture.Builder::class.java) { builder, _ ->
-            `when`(builder.build()).thenReturn(capture)
+          confirm()
+          compose.onNodeWithTag(IncidentPhotoTags.PREVIEW).assertIsDisplayed()
+          compose.runOnIdle {
+            val attachment = checkNotNull(vm.state.value.file)
+            assertTrue(attachment.exists())
+            assertEquals(
+                listOf(255, 216), attachment.readBytes().take(2).map { it.toInt() and 255 })
+            assertFalse(File(Uri.parse(checkNotNull(source.lastCapture)).path!!).exists())
           }
-          .use {
-            render()
-            compose.onNodeWithTag(IncidentPhotoTags.SELECT).performClick()
-            compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().performClick()
-            compose.onNodeWithTag(PhotoPickerTestTags.VIEWFINDER).assertIsDisplayed()
-            compose
-                .onNodeWithTag(PhotoPickerTestTags.CAPTURE)
-                .assertIsEnabled()
-                .performScrollTo()
-                .performClick()
-            compose.onNodeWithTag(PhotoPickerTestTags.PREVIEW).assertIsDisplayed()
-            compose.runOnIdle {
-              assertEquals(1, picker.permissionRequests)
-              assertTrue(camera.state.value.selection?.source == PhotoSource.CAMERA)
-              assertNull(vm.state.value.file) // Nothing is attached before confirmation.
-            }
-            confirm()
-            compose.onNodeWithTag(IncidentPhotoTags.PREVIEW).assertIsDisplayed()
-            compose.runOnIdle {
-              val attachment = checkNotNull(vm.state.value.file)
-              assertTrue(attachment.exists())
-              assertEquals(
-                  listOf(255, 216), attachment.readBytes().take(2).map { it.toInt() and 255 })
-              assertFalse(File(Uri.parse(checkNotNull(source.lastCapture)).path!!).exists())
-            }
-            assertTextDraft()
-          }
-    }
+          assertTextDraft()
+        }
   }
 
   @Test
@@ -338,18 +333,25 @@ class IncidentPhotoAttachmentTest {
   private fun importError() =
       context.getString(R.string.incident_photo_invalid, PersonalPhotoRepository.MAX_MEBIBYTES)
 
-  private fun render(draft: IncidentPhotoViewModel = vm) {
+  /** [providerLoader] replaces CameraX's provider for tests that open the camera. */
+  private fun render(
+      draft: IncidentPhotoViewModel = vm,
+      providerLoader: CameraProviderLoader? = null,
+  ) {
     compose.setContent {
-      CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-        MaterialTheme {
-          Column {
-            var description by remember { mutableStateOf("Broken fridge shelf") }
-            OutlinedTextField(
-                description, { description = it }, modifier = Modifier.testTag("draft"))
-            IncidentPhotoAttachment(draft, picker = camera)
+      CompositionLocalProvider(
+          LocalActivityResultRegistryOwner provides picker,
+          LocalCameraProviderLoader provides
+              (providerLoader ?: LocalCameraProviderLoader.current)) {
+            MaterialTheme {
+              Column {
+                var description by remember { mutableStateOf("Broken fridge shelf") }
+                OutlinedTextField(
+                    description, { description = it }, modifier = Modifier.testTag("draft"))
+                IncidentPhotoAttachment(draft, picker = camera)
+              }
+            }
           }
-        }
-      }
     }
   }
 
