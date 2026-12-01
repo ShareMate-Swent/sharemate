@@ -329,9 +329,11 @@ class FirebaseItemRepositoryEmulatorTest {
     assertDenied(doc.update("householdId", "another-household"))
     assertDenied(doc.update("name", ""))
     assertTrue(repository.updateItem(id, ItemEdit("Apple", 0, null, null)) is ItemWrite.Rejected)
-    assertAddDenied(
+    // Refused before submission, so the rules are never asked.
+    assertTrue(
         repository.addItem(
-            Item(name = "Apple", ownerId = owner, quantity = 0, householdId = homeId)))
+            Item(name = "Apple", ownerId = owner, quantity = 0, householdId = homeId))
+            is ItemAdd.Rejected)
     assertDenied(
         document("invalid")
             .set(Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId)))
