@@ -231,6 +231,38 @@ class InventorySaveViewModel(
     return true
   }
 
+  /** Corrects a private receipt without creating a shared expense. */
+  fun correctPrivateReceipt(items: List<StagedItem>, title: String): Boolean {
+    val current = state.value
+    val original = current.submission ?: return false
+    if (!canSave ||
+        expenses == null ||
+        original.draft ||
+        original.expense != null ||
+        original.ownerId != userId ||
+        itemSharing != ItemSharing.PERSONAL ||
+        current.phase != InventorySavePhase.CONFIRMED ||
+        current.correctionPending ||
+        items.any { it.priceCents == null })
+        return false
+    val replacement =
+        try {
+          InventorySubmission(
+              original.id, original.ownerId, householdId, items, sharing = ItemSharing.PERSONAL)
+        } catch (_: IllegalArgumentException) {
+          return false
+        }
+    launchCorrection(
+        ReceiptCorrection(
+            UUID.randomUUID().toString(),
+            original,
+            replacement,
+            normalizeReceiptTitle(title),
+            originalTitle,
+            originalRevision))
+    return true
+  }
+
   private fun launchCorrection(correction: ReceiptCorrection) {
     val token = ++generation
     activeCorrection = correction

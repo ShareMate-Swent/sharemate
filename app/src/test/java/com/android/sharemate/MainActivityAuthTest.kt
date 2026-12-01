@@ -41,6 +41,8 @@ class MainActivityAuthTest {
     verify(firebase.auth).signInWithEmailAndPassword("student@example.org", "secret")
     compose.onNodeWithTag(NavigationTestTags.PROFILE_ENTRY).performClick()
     compose.onNodeWithText(compose.activity.getString(R.string.auth_sign_out)).performClick()
+    // Signing out also purges the account's photo cache off the main thread.
+    awaitDisplayed(AuthTestTags.WELCOME)
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertDoesNotExist()
     compose.onNodeWithTag(AuthTestTags.WELCOME).assertIsDisplayed()
     verify(firebase.pushTokenDocument()).delete()
@@ -52,7 +54,14 @@ class MainActivityAuthTest {
   fun sessionWithoutEmailUsesDefaultActivitySenderName() {
     firebase.setSession("trusted-student-id", email = null)
 
+    // This rule resolves the household lookup immediately after the session changes.
+    awaitDisplayed(NavigationTestTags.FRIDGE_TAB)
+    awaitDisplayed(C.Tag.fridge_empty)
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed()
     compose.onNodeWithTag(C.Tag.fridge_title).assertIsDisplayed()
+  }
+
+  private fun awaitDisplayed(tag: String) {
+    compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithTag(tag).isDisplayed() }
   }
 }
