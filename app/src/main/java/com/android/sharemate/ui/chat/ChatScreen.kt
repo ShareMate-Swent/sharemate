@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
@@ -109,6 +110,10 @@ fun ChatScreen(
     onReportIncident: (() -> Unit)? = null,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  LifecycleResumeEffect(viewModel) {
+    val stopObserving = viewModel.observeSendFailures()
+    onPauseOrDispose { stopObserving() }
+  }
   ChatContent(
       state = state,
       currentUserId = viewModel.userId,

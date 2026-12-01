@@ -232,7 +232,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Chat and settings**
 
-- Sending a text message waits for the server (`set(...).await()` in the chat repository). It must be queued, with a sending indicator.
+- The chat sending indicator and estimated-time label for pending text messages are tracked in [#531](https://github.com/ShareMate-Swent/sharemate/issues/531).
 - User settings writes (expiry reminders) wait for the server. They must be queued.
 
 **Finances (phase 2)**

@@ -40,6 +40,7 @@ import com.android.sharemate.R
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.ui.theme.Dimens
 import java.text.DateFormat
@@ -51,6 +52,7 @@ import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -341,12 +343,12 @@ class ChatScreenTest {
               senderId: String,
               senderName: String,
               text: String
-          ): String? {
+          ): QueuedChatMessage? {
             sent += text
-            return "id"
+            return QueuedChatMessage("id", CompletableDeferred(Unit))
           }
         }
-    val viewModel = ChatViewModel(repository, "h", "me", "Alex")
+    val viewModel = ChatViewModel(repository, "h", "me", "Alex", ChatSendFailures())
     composeTestRule.setContent { ChatScreen(viewModel) }
     composeTestRule.onNodeWithText("Hi").assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("yo")
@@ -690,7 +692,7 @@ class ChatScreenTest {
 
   @Test
   fun screenPassesHouseholdToHeader() {
-    val viewModel = ChatViewModel(EmptyChatRepository, "h", "me", "Alex")
+    val viewModel = ChatViewModel(EmptyChatRepository, "h", "me", "Alex", ChatSendFailures())
     composeTestRule.setContent {
       ChatScreen(viewModel, householdName = "Casa Rosa", memberCount = 3)
     }
@@ -720,7 +722,7 @@ class ChatScreenTest {
         senderId: String,
         senderName: String,
         text: String
-    ): String? = null
+    ): QueuedChatMessage? = null
 
     override suspend fun sendActivity(
         householdId: String,

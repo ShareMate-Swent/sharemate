@@ -7,6 +7,7 @@ package com.android.sharemate
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -102,6 +104,7 @@ import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AuthViewModel
 import com.android.sharemate.ui.auth.CredentialManagerGoogleSignIn
 import com.android.sharemate.ui.chat.ChatScreen
+import com.android.sharemate.ui.chat.ChatSendFailures
 import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
@@ -332,6 +335,16 @@ open class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        chatSendFailures.hasRefusals.collect { pending ->
+          if (!pending) return@collect
+          chatSendFailures.deliverPending(FirebaseAuth.getInstance().currentUser?.uid) {
+            Toast.makeText(applicationContext, R.string.chat_send_error, Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+    }
+    lifecycleScope.launch {
       authRepository.session.collectLatest { session ->
         if (session != null) {
           val cache = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
@@ -537,6 +550,7 @@ open class MainActivity : ComponentActivity() {
                                               session.uid,
                                               session.displayName
                                                   ?: getString(R.string.chat_default_sender_name),
+                                              chatSendFailures,
                                               profileRepository,
                                               profilePhotoBucket)
                                         }
@@ -771,6 +785,8 @@ open class MainActivity : ComponentActivity() {
   }
 
   private companion object {
+    val chatSendFailures = ChatSendFailures()
+
     const val PENDING_DEEP_LINK_URI = "pending_deep_link_uri"
     var processImageCache: FridgeImageCache? = null
 

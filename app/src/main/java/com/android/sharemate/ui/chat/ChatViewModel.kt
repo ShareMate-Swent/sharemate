@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
  * @property messages The household's messages, oldest first.
  * @property isLoading Whether the first snapshot has not arrived yet.
  * @property draft The text being typed.
- * @property isSending Whether a message is being sent.
+ * @property isSending Whether a message is being submitted locally.
  * @property error Whether loading or sending last failed.
  * @property memberPhotos Profile photo URL of each household member who has a supported one, by
  *   uid.
@@ -51,6 +51,7 @@ enum class ChatError {
  * optional: messages never wait for them, and a profile failure only leaves the photos out. Photos
  * from sources ShareMate does not support are dropped (see [supportedPhotoUrl]).
  *
+ * @param sendFailures Routes server refusals even after this screen leaves the back stack.
  * @param profileRepository Source of the members' photos; null shows no photos.
  * @param photoBucket Storage bucket of uploaded profile photos; null keeps Google photos only.
  */
@@ -59,11 +60,13 @@ class ChatViewModel(
     private val householdId: String,
     val userId: String,
     private val userName: String,
+    private val sendFailures: ChatSendFailures,
     private val profileRepository: UserProfileRepository? = null,
     private val photoBucket: String? = null,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(ChatUiState())
   val state: StateFlow<ChatUiState> = mutableState.asStateFlow()
+  private var draftRevision = 0L
 
   init {
     viewModelScope.launch {
@@ -110,6 +113,7 @@ class ChatViewModel(
 
   /** Updates the draft, cut to [Message.MAX_TEXT_LENGTH], and clears a previous send error. */
   fun onDraftChange(text: String) {
+    draftRevision++
     mutableState.update {
       it.copy(
           draft = text.take(Message.MAX_TEXT_LENGTH),
@@ -117,19 +121,29 @@ class ChatViewModel(
     }
   }
 
-  /** Sends the draft if it is valid and no message is being sent; keeps it if sending fails. */
+  internal fun observeSendFailures(): () -> Unit =
+      sendFailures.observe(userId, householdId) {
+        mutableState.update { it.copy(error = ChatError.SEND_FAILED) }
+      }
+
+  /**
+   * Submits a valid draft, keeping it if the request cannot be queued. Once queued, a later refusal
+   * is reported separately and leaves the current draft alone.
+   */
   fun send() {
     val current = mutableState.value
     if (!current.canSend) return
     val text = current.draft
+    val submittedRevision = draftRevision
     mutableState.update { it.copy(isSending = true, error = null) }
     viewModelScope.launch {
       try {
-        val id = chatRepository.sendMessage(householdId, userId, userName, text)
+        val write = chatRepository.sendMessage(householdId, userId, userName, text)
         mutableState.update {
-          if (id == null) it.copy(error = ChatError.SEND_FAILED)
-          else it.copy(draft = if (it.draft == text) "" else it.draft)
+          if (write == null) it.copy(error = ChatError.SEND_FAILED)
+          else it.copy(draft = if (draftRevision == submittedRevision) "" else it.draft)
         }
+        if (write != null) sendFailures.track(userId, householdId, write)
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
