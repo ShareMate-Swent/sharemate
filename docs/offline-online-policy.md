@@ -226,7 +226,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - The status rule accepts any transition. It must allow a change only from `ACTIVE`.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
-- The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
 - The optional +/- buttons do not exist.
 - Check that eating and discarding ask for confirmation, since there is no undo.
 

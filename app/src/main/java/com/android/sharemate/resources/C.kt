@@ -60,6 +60,8 @@ object C {
     fun fridgeItemActions(itemId: String) = fridge_item_actions_prefix + itemId
 
     const val fridge_item_prefix = "fridge_item_"
+    /** Test tag prefix for an item's delayed pending badge. */
+    const val fridge_pending_prefix = "fridge_pending_"
     const val fridge_image = "fridge_image"
     const val fridge_image_loading = "fridge_image_loading"
     const val fridge_image_placeholder = "fridge_image_placeholder"
