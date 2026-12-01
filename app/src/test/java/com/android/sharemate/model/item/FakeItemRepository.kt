@@ -23,7 +23,7 @@ class FakeItemRepository : ItemRepository {
   var returnNullOnAdd = false
   var addFailure: Exception? = null
   var readFailure: Exception? = null
-  var addGate: CompletableDeferred<Unit>? = null
+  var addConfirmation: CompletableDeferred<Result<Unit>>? = null
   val deletedItemIds = mutableListOf<String>()
   val queuedDeletionIds = mutableListOf<String>()
   var deleteConfirmation: CompletableDeferred<Result<Unit>>? = null
@@ -94,15 +94,16 @@ class FakeItemRepository : ItemRepository {
         .distinctUntilChanged()
   }
 
-  override suspend fun addItem(item: Item): String? {
+  override fun addItem(item: Item): ItemAdd {
     addedItems += item
-    addGate?.await()
-    addFailure?.let { throw it }
+    addFailure?.let {
+      return ItemAdd.Rejected(it)
+    }
     if (returnNullOnAdd || item.name.isBlank() || item.ownerId.isBlank() || item.quantity <= 0)
-        return null
+        return ItemAdd.Rejected(IllegalArgumentException("Invalid item"))
     val itemId = "item-${++nextId}"
     items.value += item.copy(id = itemId)
-    return itemId
+    return ItemAdd.Queued(itemId, addConfirmation ?: CompletableDeferred(Result.success(Unit)))
   }
 
   override suspend fun updateItemImageIfAbsent(
@@ -128,16 +129,6 @@ class FakeItemRepository : ItemRepository {
       }
     }
     return result
-  }
-
-  override suspend fun deleteItem(itemId: String): Boolean {
-    deletedItemIds += itemId
-    deleteGate?.await()
-    deleteFailure?.let { throw it }
-    if (returnFalseOnDelete) return false
-    val existed = items.value.any { it.id == itemId }
-    if (emitOnDelete) items.value = items.value.filterNot { it.id == itemId }
-    return existed
   }
 
   fun emitItems(updatedItems: List<Item>) {

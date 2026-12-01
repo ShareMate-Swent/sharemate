@@ -87,20 +87,20 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
                   Filter.equalTo(ItemFields.SHARING, ItemSharing.SHARED.name),
                   Filter.equalTo(ItemFields.OWNER_ID, userId))))
 
-  override suspend fun addItem(item: Item): String? {
-    if (item.name.isBlank() || item.ownerId.isBlank() || item.quantity !in ItemQuantity.RANGE) {
-      return null
+  override fun addItem(item: Item): ItemAdd {
+    invalidFields(item.name, item.quantity)?.let {
+      return ItemAdd.Rejected(it)
     }
-    if (!itemNameFits(item.name)) return null
+    if (item.ownerId.isBlank()) return ItemAdd.Rejected(IllegalArgumentException(OWNER_REQUIRED))
     return try {
       val document = items.document()
       val savedItem = item.copy(id = document.id, name = item.name.trim())
-      document.set(savedItem).await()
-      document.id
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (_: Exception) {
-      null
+      when (val write = submit(document.id) { document.set(savedItem) }) {
+        is ItemWrite.Queued -> ItemAdd.Queued(document.id, write.confirmation)
+        is ItemWrite.Rejected -> ItemAdd.Rejected(write.cause)
+      }
+    } catch (failure: Exception) {
+      ItemAdd.Rejected(failure)
     }
   }
 
@@ -206,21 +206,9 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     }
   }
 
-  override suspend fun deleteItem(itemId: String): Boolean {
-    return when (val write = deleteItemQueued(itemId)) {
-      is ItemWrite.Rejected -> false
-      is ItemWrite.Queued -> write.confirmation.await().isSuccess
-    }
-  }
-
   override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite {
-    if (edit.name.isBlank() || edit.quantity !in ItemQuantity.RANGE) {
-      return ItemWrite.Rejected(
-          IllegalArgumentException(
-              "A name and a quantity from 1 to ${ItemQuantity.MAX} are required"))
-    }
-    if (!itemNameFits(edit.name)) {
-      return ItemWrite.Rejected(IllegalArgumentException("Name is too long"))
+    invalidFields(edit.name, edit.quantity)?.let {
+      return ItemWrite.Rejected(it)
     }
     val fields =
         mutableMapOf<String, Any?>(
@@ -361,6 +349,19 @@ private fun DocumentSnapshot.getItemImageOrNull(): ItemImage? {
 
 private fun Map<*, *>.optionalImageString(key: String): String? =
     (this[key] as? String)?.takeIf { it.isNotBlank() }
+
+private const val OWNER_REQUIRED = "An owner is required"
+private const val NAME_TOO_LONG = "Name is too long"
+
+/** Why [name] and [quantity] cannot be written to an item, or null when they can. */
+private fun invalidFields(name: String, quantity: Int): IllegalArgumentException? =
+    when {
+      name.isBlank() || quantity !in ItemQuantity.RANGE ->
+          IllegalArgumentException(
+              "A name and a quantity from 1 to ${ItemQuantity.MAX} are required")
+      !itemNameFits(name) -> IllegalArgumentException(NAME_TOO_LONG)
+      else -> null
+    }
 
 /** The trimmed [name] is within [TextLimits.ITEM_NAME], as `firestore.rules` also requires. */
 private fun itemNameFits(name: String): Boolean = !name.trim().exceeds(TextLimits.ITEM_NAME)

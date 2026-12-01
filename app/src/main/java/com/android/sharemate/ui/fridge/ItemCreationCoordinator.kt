@@ -1,0 +1,114 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+package com.android.sharemate.ui.fridge
+
+import android.util.Log
+import com.android.sharemate.model.image.FoodImageSelector
+import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
+import com.android.sharemate.model.item.ItemImage
+import com.android.sharemate.model.item.ItemImageUpdateResult
+import com.android.sharemate.model.item.ItemRepository
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+private const val TAG = "ItemCreationCoordinator"
+private const val ADD_REJECTED_MESSAGE = "The new item was rejected before submission"
+private const val ADD_REFUSED_MESSAGE = "The server refused the new item"
+private const val IMAGE_LOOKUP_FAILED_MESSAGE = "The automatic image of a new item failed"
+
+/**
+ * Submits a new item and carries out what follows it, without ever making the form wait for the
+ * server.
+ *
+ * The item is submitted at once, offline too, and the caller closes the form on [ItemAdd.Queued].
+ * In the background this class then awaits the server's answer:
+ * - success: the personal photo taken from the form is uploaded, or else an automatic image is
+ *   looked up. Both read the item on the server, so they only run once the add is confirmed;
+ * - refusal: nothing else runs, the photo copy is deleted and [onSyncFailure] is told the item name
+ *   (the snapshot listeners roll the item back by themselves).
+ *
+ * Nothing is retried: the item id and payload never change, and the image work runs at most once.
+ * If the process dies before the answer, the SDK replays the write but this follow-up is lost, so
+ * the item stays without an image.
+ *
+ * @param items Where the item is written and its image attached.
+ * @param foodImageSelector Chooses the automatic image of an item without a personal photo.
+ * @param personalPhotos Holder of the form's photo draft, or null when photos are unavailable.
+ * @param scope Scope of the background follow-up; cancelling it stops waiting for the server.
+ * @param onSyncFailure Called with the item name when the server refuses the item.
+ */
+class ItemCreationCoordinator(
+    private val items: ItemRepository,
+    private val foodImageSelector: FoodImageSelector,
+    private val personalPhotos: PersonalPhotoController?,
+    private val scope: CoroutineScope,
+    private val onSyncFailure: (itemName: String) -> Unit,
+) {
+
+  /**
+   * Submits [item] and returns right away, whatever the connectivity. On [ItemAdd.Queued] the photo
+   * draft is taken over and the follow-up starts; on [ItemAdd.Rejected] nothing starts and the
+   * draft stays in the form.
+   */
+  fun submit(item: Item): ItemAdd {
+    val add = items.addItem(item)
+    when (add) {
+      is ItemAdd.Rejected -> Log.w(TAG, ADD_REJECTED_MESSAGE, add.cause)
+      is ItemAdd.Queued -> follow(add, item.name, personalPhotos?.takeDraft())
+    }
+    return add
+  }
+
+  private fun follow(add: ItemAdd.Queued, name: String, photo: File?) {
+    scope.launch {
+      val result = awaitConfirmation(add, photo)
+      if (result.isSuccess) attachImage(add.itemId, name, photo)
+      else reportRefusal(name, photo, result.exceptionOrNull())
+    }
+  }
+
+  private suspend fun awaitConfirmation(add: ItemAdd.Queued, photo: File?): Result<Unit> =
+      try {
+        add.confirmation.await()
+      } catch (cancelled: CancellationException) {
+        discard(photo)
+        throw cancelled
+      }
+
+  private suspend fun attachImage(itemId: String, name: String, photo: File?) {
+    if (photo != null && personalPhotos != null) personalPhotos.attachCreated(itemId, name, photo)
+    else lookUpImage(itemId, name)
+  }
+
+  private suspend fun lookUpImage(itemId: String, name: String) {
+    try {
+      val image = ItemImage.fromSelection(foodImageSelector.selectAutomatic(name)) ?: return
+      currentCoroutineContext().ensureActive()
+      logIfFailed(items.updateItemImageIfAbsent(itemId, name, image))
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      Log.w(TAG, IMAGE_LOOKUP_FAILED_MESSAGE, failure)
+    }
+  }
+
+  private fun logIfFailed(result: ItemImageUpdateResult) {
+    if (result !is ItemImageUpdateResult.Error) return
+    if (result.cause is CancellationException) throw result.cause
+    Log.w(TAG, IMAGE_LOOKUP_FAILED_MESSAGE, result.cause)
+  }
+
+  private fun reportRefusal(name: String, photo: File?, cause: Throwable?) {
+    Log.w(TAG, ADD_REFUSED_MESSAGE, cause)
+    discard(photo)
+    onSyncFailure(name)
+  }
+
+  private fun discard(photo: File?) {
+    if (photo != null) personalPhotos?.discard(photo)
+  }
+}

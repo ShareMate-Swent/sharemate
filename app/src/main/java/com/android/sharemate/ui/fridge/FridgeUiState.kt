@@ -118,8 +118,12 @@ enum class FridgeFormError {
   SAVE_FAILED,
 }
 
-/** Each rejection is a distinct event, even when the item name is unchanged. */
-class FridgeEditSyncError(val itemName: String)
+/**
+ * Each rejection is a distinct event, even when the item name is unchanged.
+ *
+ * @property isCreation True when the server refused the creation of the item, not an edit of it.
+ */
+class FridgeEditSyncError(val itemName: String, val isCreation: Boolean = false)
 
 class FridgeStatusError(val itemName: String, val isSyncFailure: Boolean)
 

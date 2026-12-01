@@ -26,10 +26,9 @@ import com.android.sharemate.model.item.ExpiryStatuses
 import com.android.sharemate.model.item.FridgeAccessDeniedException
 import com.android.sharemate.model.item.FridgeSyncSnapshot
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
-import com.android.sharemate.model.item.ItemImage
-import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
@@ -101,7 +100,7 @@ class FridgeViewModel(
     private val itemRepository: ItemRepository,
     private val userId: String,
     private val householdId: String,
-    private val foodImageSelector: FoodImageSelector,
+    foodImageSelector: FoodImageSelector,
     private val barcodeScanner: BarcodeScanner,
     private val productCatalogRepository: ProductCatalogRepository,
     photoStorage: PersonalPhotoRepository? = null,
@@ -141,6 +140,14 @@ class FridgeViewModel(
           PersonalPhotoController(
               itemRepository, photoStorage, photoFiles, viewModelScope, photoCache)
       else null
+
+  private val itemCreation =
+      ItemCreationCoordinator(
+          itemRepository,
+          foodImageSelector,
+          personalPhotos,
+          viewModelScope,
+          ::reportCreationFailure)
 
   val uiState = mutableUiState.asStateFlow()
 
@@ -993,62 +1000,24 @@ class FridgeViewModel(
             expirationDate = expirationDate,
             category = state.itemCategory,
             sharing = if (supportsSharing) state.itemSharing else ItemSharing.PERSONAL)
-    mutableUiState.update { it.copy(isSaving = true, formError = null) }
-    viewModelScope.launch {
-      try {
-        currentCoroutineContext().ensureActive()
-        val itemId = itemRepository.addItem(draftItem)
-        if (itemId.isNullOrBlank()) {
-          mutableUiState.update {
-            it.copy(isSaving = false, formError = FridgeFormError.SAVE_FAILED)
-          }
-        } else {
-          mutableUiState.update {
-            it.resetItemFields()
-                .copy(
-                    isSaving = false,
-                    isAddItemDialogOpen = false,
-                    // Kept here, as the form may close while its host is being recreated.
-                    addButtonItemSaved = it.addButtonMethod != null,
-                    barcodeValue = null,
-                    barcodeScanFailed = false,
-                    formError = null)
-          }
-          val photos = personalPhotos
-          val photo = photos?.takeDraft()
-          if (photos != null && photo != null) photos.attachCreated(itemId, name, photo)
-          else enrichItemImage(itemId, name)
-        }
-      } catch (exception: CancellationException) {
-        mutableUiState.update { it.copy(isSaving = false) }
-        throw exception
-      } catch (exception: Exception) {
-        mutableUiState.update { it.copy(isSaving = false, formError = FridgeFormError.SAVE_FAILED) }
-      }
+    when (itemCreation.submit(draftItem)) {
+      is ItemAdd.Rejected ->
+          mutableUiState.update { it.copy(formError = FridgeFormError.SAVE_FAILED) }
+      is ItemAdd.Queued -> closeFormAfterCreation()
     }
   }
 
-  private fun enrichItemImage(itemId: String, savedName: String) {
-    // The navigation entry retains this scope across tabs. Session teardown clears it, cancelling
-    // all lookups (and their network calls). Nothing resumes after process death.
-    viewModelScope.launch {
-      try {
-        val image =
-            ItemImage.fromSelection(foodImageSelector.selectAutomatic(savedName)) ?: return@launch
-        currentCoroutineContext().ensureActive()
-        // Inventory flows own the image update. Never copy a stale item into UI state or retry
-        // creation, including when the transaction ignores the result or fails.
-        when (val result = itemRepository.updateItemImageIfAbsent(itemId, savedName, image)) {
-          ItemImageUpdateResult.Updated,
-          ItemImageUpdateResult.Ignored -> Unit
-          is ItemImageUpdateResult.Error ->
-              if (result.cause is CancellationException) throw result.cause
-        }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        // Enrichment is optional; an already successful creation stays successful.
-      }
+  /** The item is submitted: the form closes at once, and the snapshot shows the pending item. */
+  private fun closeFormAfterCreation() {
+    mutableUiState.update {
+      it.resetItemFields()
+          .copy(
+              isAddItemDialogOpen = false,
+              // Kept here, as the form may close while its host is being recreated.
+              addButtonItemSaved = it.addButtonMethod != null,
+              barcodeValue = null,
+              barcodeScanFailed = false,
+              formError = null)
     }
   }
 
@@ -1139,6 +1108,10 @@ class FridgeViewModel(
     latestStatusWrites.clear()
     barcodeScanner.close()
     mutableUiState.update { it.copy(pendingStatusIds = emptySet()) }
+  }
+
+  private fun reportCreationFailure(name: String) {
+    mutableUiState.update { it.copy(editSyncError = FridgeEditSyncError(name, isCreation = true)) }
   }
 
   private fun reportEditSyncError(name: String) {

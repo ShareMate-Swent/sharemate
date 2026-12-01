@@ -37,6 +37,7 @@ import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -873,9 +874,7 @@ class FridgeScreenTest {
 
     override fun deleteItemQueued(itemId: String): ItemWrite = error("Not used in this test")
 
-    override suspend fun addItem(item: Item): String? = error("Not used in this test.")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Not used in this test.")
+    override fun addItem(item: Item): ItemAdd = error("Not used in this test.")
   }
 
   private companion object {

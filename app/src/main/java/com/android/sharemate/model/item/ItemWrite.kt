@@ -46,3 +46,17 @@ sealed interface ItemWrite {
 
   data class Rejected(val cause: Exception) : ItemWrite
 }
+
+/**
+ * Submission of a new item. [Queued] means the SDK accepted the document under [itemId], not that
+ * the server approved it: observe the item flows to display it and [Queued.confirmation] to learn
+ * of a refusal. The id and the payload are fixed at submission, so a replay of the write after a
+ * restart can never create a second item. [Rejected] means nothing was submitted.
+ */
+sealed interface ItemAdd {
+  /** The write was accepted by the SDK; [confirmation] completes once the server answers. */
+  data class Queued(val itemId: String, val confirmation: Deferred<Result<Unit>>) : ItemAdd
+
+  /** Nothing was submitted: the item was invalid or the SDK refused it at once. */
+  data class Rejected(val cause: Exception) : ItemAdd
+}

@@ -1561,28 +1561,6 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun barcodeScanIsRejectedWhileAnItemIsBeingSaved() = runTest {
-    val saveGate = CompletableDeferred<Unit>()
-    repository.addGate = saveGate
-    val vm = viewModel()
-    vm.openAddItemDialog()
-    vm.updateName("Milk")
-    vm.saveItem()
-    runCurrent()
-    assertTrue(vm.uiState.value.isSaving)
-
-    vm.scanBarcodeImage("content://images/barcode")
-    runCurrent()
-
-    assertTrue(barcodeScanner.scannedUris.isEmpty())
-    assertFalse(vm.uiState.value.isScanningBarcode)
-    assertFalse(vm.uiState.value.barcodeScanFailed)
-
-    saveGate.complete(Unit)
-    runCurrent()
-  }
-
-  @Test
   fun cancelledAndDetachedRemovalConfirmationsNeverReportFailure() = runTest {
     for (clear in listOf(false, true)) {
       val confirmation = CompletableDeferred<Result<Unit>>()
@@ -2599,9 +2577,8 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun pendingSavePreventsDuplicateWritesAndDraftChanges() = runTest {
-    val gate = CompletableDeferred<Unit>()
-    repository.addGate = gate
+  fun aSecondSaveAfterTheFormClosedWritesNothing() = runTest {
+    repository.addConfirmation = CompletableDeferred()
     val viewModel = viewModel()
     runCurrent()
     viewModel.openAddItemDialog()
@@ -2609,24 +2586,13 @@ class FridgeViewModelTest {
     viewModel.updateQuantity("6")
     viewModel.saveItem()
     viewModel.saveItem()
-    viewModel.updateName("Bread")
-    viewModel.updateQuantity("9")
-    viewModel.dismissAddItemDialog()
     runCurrent()
 
     assertEquals(1, repository.addedItems.size)
-    assertTrue(viewModel.uiState.value.isSaving)
-    assertTrue(viewModel.uiState.value.isAddItemDialogOpen)
-    assertEquals("Milk", viewModel.uiState.value.itemName)
-    assertEquals("6", viewModel.uiState.value.itemQuantity)
     assertEquals(6, repository.addedItems.single().quantity)
-
-    gate.complete(Unit)
-    runCurrent()
-    assertEquals(1, viewModel.uiState.value.items.size)
     assertFalse(viewModel.uiState.value.isSaving)
-    assertEquals(1, repository.addedItems.size)
-    assertEquals(6, viewModel.uiState.value.items.single().quantity)
+    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
+    assertEquals(1, viewModel.uiState.value.items.size)
   }
 
   @Test
@@ -2985,12 +2951,12 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun creationIsNotTimedOutAndLookupStartsOnlyAfterSuccessfulSave() = runTest {
+  fun creationNeverWaitsForTheServerAndLookupStartsOnlyAfterConfirmation() = runTest {
     val searchGate = CompletableDeferred<Unit>()
-    val saveGate = CompletableDeferred<Unit>()
+    val saveGate = CompletableDeferred<Result<Unit>>()
     imageRepository.gate = searchGate
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
-    repository.addGate = saveGate
+    repository.addConfirmation = saveGate
     val vm = viewModel()
     vm.openAddItemDialog()
     vm.updateName("Milk")
@@ -2998,13 +2964,13 @@ class FridgeViewModelTest {
     runCurrent()
     advanceTimeBy(IMAGE_LOOKUP_TIMEOUT_MS * 2)
     runCurrent()
-    assertTrue(vm.uiState.value.isSaving)
+    assertFalse(vm.uiState.value.isAddItemDialogOpen)
+    assertFalse(vm.uiState.value.isSaving)
+    assertEquals(1, vm.uiState.value.items.size)
     assertTrue(imageRepository.titles.isEmpty())
     assertFalse(imageRepository.cancelled)
-    assertNull(repository.addedItems.single().image)
-    saveGate.complete(Unit)
+    saveGate.complete(Result.success(Unit))
     runCurrent()
-    assertFalse(vm.uiState.value.isSaving)
     assertEquals(listOf("Milk"), imageRepository.titles)
     assertNull(vm.uiState.value.items.single().image)
     searchGate.complete(Unit)
@@ -3014,44 +2980,55 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun pendingCreationPreventsDuplicatesButLookupAllowsAnotherCreation() = runTest {
-    val searchGate = CompletableDeferred<Unit>()
-    val saveGate = CompletableDeferred<Unit>()
-    imageRepository.gate = searchGate
+  fun aRefusedCreationRunsNoLookupAndIsReported() = runTest {
+    val saveGate = CompletableDeferred<Result<Unit>>()
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
-    repository.addGate = saveGate
-    val viewModel = viewModel()
-    viewModel.openAddItemDialog()
-    viewModel.updateName("Milk")
-    viewModel.saveItem()
-    viewModel.saveItem()
-    assertTrue(viewModel.uiState.value.isSaving)
+    repository.addConfirmation = saveGate
+    val vm = viewModel()
+    vm.openAddItemDialog()
+    vm.updateName("Milk")
+    vm.saveItem()
     runCurrent()
-    viewModel.saveItem()
-    viewModel.updateName("Bread")
-    viewModel.dismissAddItemDialog()
+
+    saveGate.complete(Result.failure(IOException("PERMISSION_DENIED")))
     runCurrent()
 
     assertTrue(imageRepository.titles.isEmpty())
-    assertEquals(1, repository.addedItems.size)
-    assertTrue(viewModel.uiState.value.isSaving)
-    assertTrue(viewModel.uiState.value.isAddItemDialogOpen)
-    assertEquals("Milk", viewModel.uiState.value.itemName)
+    assertTrue(repository.imageUpdates.isEmpty())
+    val error = vm.uiState.value.editSyncError
+    assertEquals("Milk", error?.itemName)
+    assertTrue(error?.isCreation == true)
+  }
 
+  @Test
+  fun aPendingCreationDoesNotBlockAnotherOneAndEachLookupWaitsForItsOwnConfirmation() = runTest {
+    val searchGate = CompletableDeferred<Unit>()
+    val milkGate = CompletableDeferred<Result<Unit>>()
+    val breadGate = CompletableDeferred<Result<Unit>>()
+    imageRepository.gate = searchGate
+    imageRepository.result = FoodImageSearchResult.Found(remoteImage())
+    val viewModel = viewModel()
+    repository.addConfirmation = milkGate
+    viewModel.openAddItemDialog()
+    viewModel.updateName("Milk")
     viewModel.saveItem()
-    saveGate.complete(Unit)
     runCurrent()
-    assertEquals(listOf("Milk"), imageRepository.titles)
-    assertEquals(1, repository.addedItems.size)
-    assertEquals(1, viewModel.uiState.value.items.size)
-    assertFalse(viewModel.uiState.value.isSaving)
+    repository.addConfirmation = breadGate
     viewModel.openAddItemDialog()
     viewModel.updateName("Bread")
     viewModel.saveItem()
     runCurrent()
-    assertEquals(listOf("Milk", "Bread"), imageRepository.titles)
+
     assertEquals(2, repository.addedItems.size)
     assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
+    assertTrue(imageRepository.titles.isEmpty())
+
+    milkGate.complete(Result.success(Unit))
+    runCurrent()
+    assertEquals(listOf("Milk"), imageRepository.titles)
+    breadGate.complete(Result.success(Unit))
+    runCurrent()
+    assertEquals(listOf("Milk", "Bread"), imageRepository.titles)
     searchGate.complete(Unit)
     runCurrent()
     assertEquals(listOf("item-1", "item-2"), repository.imageUpdates.map { it.first })
@@ -3242,27 +3219,6 @@ class FridgeViewModelTest {
     runCurrent()
     assertEquals(1, repository.addedItems.size)
     assertTrue(repository.imageUpdates.isEmpty())
-  }
-
-  @Test
-  fun saveCancellationIsPropagatedWithoutReportingAnError() = runTest {
-    val cancellation = CancellationException("Save cancelled")
-    repository.addFailure = cancellation
-    val viewModel = viewModel()
-    viewModel.openAddItemDialog()
-    viewModel.updateName("Milk")
-    viewModel.saveItem()
-    val saveJob = viewModel.viewModelScope.coroutineContext.job.children.last()
-    var completionCause: Throwable? = null
-    saveJob.invokeOnCompletion { completionCause = it }
-    runCurrent()
-
-    assertTrue(saveJob.isCancelled)
-    assertSame(cancellation, completionCause)
-    assertTrue(viewModel.uiState.value.items.isEmpty())
-    assertNull(viewModel.uiState.value.formError)
-    assertFalse(viewModel.uiState.value.isSaving)
-    assertEquals("Milk", viewModel.uiState.value.itemName)
   }
 
   private fun remoteImage() =

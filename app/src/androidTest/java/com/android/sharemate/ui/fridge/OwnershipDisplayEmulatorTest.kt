@@ -70,32 +70,21 @@ class OwnershipDisplayEmulatorTest {
       directory.publishOwnName(home.id, bob, "Bob")
     }
     val bobId = runBlocking {
-      checkNotNull(
-          items.addItem(
-              Item(
-                  name = "Oats",
-                  ownerId = bob,
-                  householdId = home.id,
-                  sharing = ItemSharing.PERSONAL)))
+      items.added(
+          Item(name = "Oats", ownerId = bob, householdId = home.id, sharing = ItemSharing.PERSONAL))
     }
     val sharedId = runBlocking {
-      checkNotNull(
-          items.addItem(
-              Item(
-                  name = "Bread",
-                  ownerId = bob,
-                  householdId = home.id,
-                  sharing = ItemSharing.SHARED)))
+      items.added(
+          Item(name = "Bread", ownerId = bob, householdId = home.id, sharing = ItemSharing.SHARED))
     }
     FirebaseEmulator.signInAs("card-alice")
     val aliceId = runBlocking {
-      checkNotNull(
-          items.addItem(
-              Item(
-                  name = "Milk",
-                  ownerId = alice,
-                  householdId = home.id,
-                  sharing = ItemSharing.PERSONAL)))
+      items.added(
+          Item(
+              name = "Milk",
+              ownerId = alice,
+              householdId = home.id,
+              sharing = ItemSharing.PERSONAL))
     }
     lateinit var vm: FridgeViewModel
     compose.runOnUiThread {
@@ -196,4 +185,11 @@ class OwnershipDisplayEmulatorTest {
         memberNameRepository = FirebaseMemberNameRepository(firestore),
         currentUserDisplayName = null)
   }
+}
+
+/** Creates [item] and returns its id once the server has confirmed the creation. */
+private suspend fun ItemRepository.added(item: Item): String {
+  val add = addItem(item) as ItemAdd.Queued
+  add.confirmation.await().getOrThrow()
+  return add.itemId
 }

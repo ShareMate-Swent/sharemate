@@ -145,7 +145,10 @@ fun FridgeScreen(
         }
       }
       Text(
-          stringResource(R.string.fridge_edit_sync_failed, error.itemName),
+          stringResource(
+              if (error.isCreation) R.string.fridge_add_sync_failed
+              else R.string.fridge_edit_sync_failed,
+              error.itemName),
           color = MaterialTheme.colorScheme.error,
           modifier =
               Modifier.padding(horizontal = Dimens.screenHorizontalPadding)

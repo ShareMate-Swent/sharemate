@@ -265,9 +265,9 @@ class FridgePersonalPhotoTest {
 
   @Test
   fun savesBeforeUploadAndShowsTheAttachedReferenceFromInventory() = runTest {
-    val save = CompletableDeferred<Unit>()
+    val save = CompletableDeferred<Result<Unit>>()
     val transfer = CompletableDeferred<Unit>()
-    items.addGate = save
+    items.addConfirmation = save
     upload = {
       transfer.await()
       Result.success(reference)
@@ -276,10 +276,10 @@ class FridgePersonalPhotoTest {
     viewModel.saveItem()
     runCurrent()
     assertEquals(0, uploaded)
-    save.complete(Unit)
+    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
+    save.complete(Result.success(Unit))
     runCurrent()
     assertEquals(1, uploaded)
-    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
     val saved = viewModel.uiState.value.items.single()
     assertNull(saved.image)
     transfer.complete(Unit)

@@ -92,7 +92,7 @@ class ItemSharingTest {
     `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
     for (sharing in ItemSharing.values()) {
       val item = Item(name = "Milk", ownerId = "owner", householdId = "home", sharing = sharing)
-      assertEquals("item", repository.addItem(item))
+      assertEquals("item", (repository.addItem(item) as ItemAdd.Queued).itemId)
     }
     val captor = ArgumentCaptor.forClass(Item::class.java)
     verify(document, times(2)).set(captor.capture())

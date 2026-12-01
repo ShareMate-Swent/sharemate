@@ -284,26 +284,21 @@ class ItemSharingFormTest {
   }
 
   @Test
-  fun savingBlocksSelectionDismissalAndDuplicateSubmission() = runTest {
+  fun aSubmittedCreationClosesTheFormAndBlocksDuplicateSubmission() = runTest {
     val vm = vm()
     vm.updateSharing(ItemSharing.SHARED)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
     vm.openAddItemDialog()
     vm.updateName("Milk")
     vm.updateSharing(ItemSharing.PERSONAL)
-    repository.addGate = CompletableDeferred()
+    repository.addConfirmation = CompletableDeferred()
     vm.saveItem()
     runCurrent()
-    assertTrue(vm.uiState.value.isSaving)
-    vm.updateSharing(ItemSharing.SHARED)
-    vm.dismissAddItemDialog()
-    vm.saveItem()
-    assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
-    assertTrue(vm.uiState.value.isAddItemDialogOpen)
-    assertEquals(1, repository.addedItems.size)
-    repository.addGate!!.complete(Unit)
-    runCurrent()
+    assertFalse(vm.uiState.value.isSaving)
     assertFalse(vm.uiState.value.isAddItemDialogOpen)
+    vm.saveItem()
+    assertEquals(1, repository.addedItems.size)
+    assertEquals(ItemSharing.PERSONAL, repository.addedItems.single().sharing)
   }
 
   @Test

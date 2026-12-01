@@ -44,12 +44,13 @@ interface ItemRepository {
   suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item>
 
   /**
-   * Adds a new item. [Item.householdId] is required; [Item.sharing] tells whether it is private to
-   * its owner or shared with the household.
-   *
-   * @return The generated item ID, or null on error.
+   * Adds a new item, returning after SDK submission, including offline. [Item.householdId] is
+   * required; [Item.sharing] tells whether it is private to its owner or shared with the household.
+   * The id is generated locally. An invalid item (blank name or owner, name too long, quantity
+   * outside [ItemQuantity.RANGE]) is [ItemAdd.Rejected] before anything is submitted. Never retried
+   * by the app: the id and the payload do not change, so a replay creates no second item.
    */
-  suspend fun addItem(item: Item): String?
+  fun addItem(item: Item): ItemAdd
 
   /**
    * Atomically creates the reviewed inventory rows and a private immutable submission marker.
@@ -76,9 +77,6 @@ interface ItemRepository {
       image: ItemImage
   ): ItemImageUpdateResult
 
-  /** Deletes a specific item. */
-  suspend fun deleteItem(itemId: String): Boolean
-
   /**
    * Atomically updates editable fields, including an optional sharing change. Never transfers
    * ownership or household association; omitted sharing preserves the current persisted value.
@@ -97,7 +95,7 @@ interface ItemRepository {
 
   /**
    * Permanently deletes, returning after SDK submission even offline. Missing documents are an
-   * idempotent delete. [deleteItem] remains the legacy server-confirmed Boolean operation.
+   * idempotent delete.
    */
   fun deleteItemQueued(itemId: String): ItemWrite
 }
