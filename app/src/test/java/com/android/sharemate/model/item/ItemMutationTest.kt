@@ -285,12 +285,7 @@ class ItemMutationTest {
   @Test
   fun editsAtTheQuantityBoundsAreSubmitted() {
     for (quantity in listOf(ItemQuantity.MIN, ItemQuantity.MAX)) {
-      val fields =
-          mapOf(
-              "name" to "Milk",
-              "quantity" to quantity,
-              "category" to null,
-              "expirationDate" to null)
+      val fields = mapOf("quantity" to quantity)
       `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
 
       assertTrue(repository.updateItem("item", quantityEdit(quantity)) is ItemWrite.Queued)

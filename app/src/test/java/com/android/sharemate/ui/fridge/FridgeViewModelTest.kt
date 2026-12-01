@@ -35,6 +35,7 @@ import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.FridgeAccessDeniedException
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemImageUpdateResult
@@ -1290,6 +1291,7 @@ class FridgeViewModelTest {
     assertFalse(vm.uiState.value.isAddItemDialogOpen)
     vm.cancelRemoval()
     vm.openEditItemDialog(milk.id)
+    vm.updateName("Oat milk")
     vm.requestRemoval(milk.id)
     assertNull(vm.uiState.value.pendingRemovalItem)
     listOf(listOf(bread), listOf(milk.copy(status = ItemStatus.EATEN))).forEach { changed ->
@@ -2801,6 +2803,36 @@ class FridgeViewModelTest {
     vm.saveItem()
     runCurrent()
     assertEquals(FieldEdit.Changed(null), repository.edits.last().second.category)
+  }
+
+  @Test
+  fun editWithNothingChangedSendsNothingAndClosesTheDialog() = runTest {
+    repository.emitItems(listOf(milk))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.openEditItemDialog(milk.id)
+    vm.saveItem()
+    runCurrent()
+
+    assertTrue(repository.edits.isEmpty())
+    assertFalse(vm.uiState.value.isAddItemDialogOpen)
+    assertNull(vm.uiState.value.editingItemId)
+    assertNull(vm.uiState.value.formError)
+  }
+
+  @Test
+  fun editSendsOnlyTheFieldsTheUserChanged() = runTest {
+    repository.emitItems(listOf(milk))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.openEditItemDialog(milk.id)
+    vm.updateQuantity("5")
+    vm.saveItem()
+    runCurrent()
+
+    assertEquals(ItemEdit(quantity = FieldEdit.Changed(5)), repository.edits.single().second)
   }
 
   @Test

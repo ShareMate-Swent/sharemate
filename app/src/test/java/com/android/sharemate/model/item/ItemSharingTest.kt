@@ -82,7 +82,7 @@ class ItemSharingTest {
             is ItemWrite.Queued)
     assertTrue(fake.setItemStatus(personal.id, ItemStatus.EATEN) is ItemWrite.Queued)
     assertEquals(
-        personal.copy(name = "Oat milk", quantity = 2, status = ItemStatus.EATEN),
+        personal.copy(name = "Oat milk", status = ItemStatus.EATEN),
         fake.getFridgeItems("home", "owner").first().single())
     assertTrue(fake.deleteItemQueued(personal.id) is ItemWrite.Queued)
     assertTrue(fake.getFridgeItems("home", "owner").first().isEmpty())
