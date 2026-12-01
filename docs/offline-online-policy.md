@@ -62,6 +62,7 @@ The four questions of the course are answered here: who wins on the same field (
 - **Deletion wins.** A write to an item that no longer exists is refused by the server. The author is told "This item was deleted", and the local copy disappears.
 - Deleting a missing item is a harmless no-op, so deleting twice is safe.
 - **Made personal while edited.** If the owner changes a shared item to personal while another member edits it offline, that edit is refused (permission denied). The author sees "This item is no longer shared with you", and the item disappears from their list, as for a deletion.
+- **Edit of an item that became `EATEN` or `DISCARDED`.** The rules refuse a second status write on a finished item, but they do not refuse other edits of it (name, quantity, category, expiration, sharing). If a member changes such an item offline, for example from shared to personal, after another member ate it, the edit is accepted when it arrives. No write is refused, so nobody is told, and the item leaves the active list because of its status. This is the current behaviour (it could be changed to refuse every edit of a finished item, and an issue can be created if the team wants it).
 - Item deletion is final: there is no trash.
 
 ### 2.6 Expenses and settlements: an append-only ledger
