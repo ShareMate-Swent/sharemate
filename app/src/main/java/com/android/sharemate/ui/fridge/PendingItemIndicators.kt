@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.fridge
 
+import android.os.SystemClock
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -10,9 +11,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Tracks pending item writes and delays each visible card's indicator independently. */
-class PendingItemIndicators(private val scope: CoroutineScope) {
+/**
+ * Tracks pending item writes and delays each card independently. Must be used from the main thread.
+ */
+class PendingItemIndicators(
+    private val scope: CoroutineScope,
+    private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+) {
   private var pendingIds = emptySet<String>()
+  private val pendingSince = mutableMapOf<String, Long>()
   private val observedIds = mutableSetOf<String>()
   private val timers = mutableMapOf<String, Job>()
   private val mutableVisibleIds = MutableStateFlow<Set<String>>(emptySet())
@@ -23,8 +30,12 @@ class PendingItemIndicators(private val scope: CoroutineScope) {
   /** Reconciles flags from the latest Firestore snapshot. */
   fun update(ids: Set<String>) {
     val removed = pendingIds - ids
+    (ids - pendingIds).forEach { pendingSince[it] = nowMillis() }
     pendingIds = ids
-    removed.forEach(::clear)
+    removed.forEach {
+      pendingSince.remove(it)
+      clear(it)
+    }
     (ids intersect observedIds).forEach(::schedule)
   }
 
@@ -42,9 +53,14 @@ class PendingItemIndicators(private val scope: CoroutineScope) {
 
   private fun schedule(id: String) {
     if (id !in pendingIds || id in timers || id in mutableVisibleIds.value) return
+    val remaining = SYNC_INDICATOR_DELAY_MS - (nowMillis() - (pendingSince[id] ?: nowMillis()))
+    if (remaining <= 0) {
+      mutableVisibleIds.update { it + id }
+      return
+    }
     timers[id] =
         scope.launch {
-          delay(SYNC_INDICATOR_DELAY_MS)
+          delay(remaining)
           mutableVisibleIds.update { it + id }
           timers.remove(id)
         }

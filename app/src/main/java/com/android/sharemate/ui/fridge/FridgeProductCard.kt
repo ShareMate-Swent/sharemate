@@ -176,7 +176,7 @@ fun FridgeItem(
           ) {
             Icon(
                 Icons.Default.Schedule,
-                contentDescription = pendingLabel,
+                contentDescription = null,
                 modifier = Modifier.size(Dimens.iconSmall))
             Text(pendingLabel, style = MaterialTheme.typography.labelSmall)
           }

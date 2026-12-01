@@ -175,6 +175,7 @@ class FridgeViewModel(
   // failed transiently stays claimed and is retried by the next ViewModel's replay.
   private val inFlightActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
+  /** Pending write badges observed by the visible fridge cards. */
   val pendingItemIndicators = PendingItemIndicators(viewModelScope)
   private var barcodeDialogGeneration = 0L
   private var barcodeScanJob: Job? = null
@@ -298,6 +299,7 @@ class FridgeViewModel(
         throw exception
       } catch (exception: Exception) {
         Log.w(TAG, FRIDGE_SYNC_FAILURE_MESSAGE, exception)
+        pendingItemIndicators.update(emptySet())
       }
     }
   }

@@ -32,6 +32,7 @@ import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.FridgeAccessDeniedException
+import com.android.sharemate.model.item.FridgeSyncSnapshot
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemImage
@@ -54,6 +55,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakePseudoRepository
 import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.navigation.AddItemMethod
 import java.io.IOException
 import java.time.LocalDate
@@ -137,6 +139,48 @@ class FridgeViewModelTest {
           type = MessageType.EATEN,
           itemName = "Milk",
       )
+
+  @Test
+  fun syncSnapshotDrivesPendingBadgeAndConfirmationClearsIt() = runTest {
+    val vm = viewModel()
+    vm.pendingItemIndicators.observe(milk.id)
+    repository.emitItems(listOf(milk))
+    repository.emitSync(emptyList(), setOf(milk.id))
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertEquals(setOf(milk.id), vm.pendingItemIndicators.visibleIds.value)
+
+    repository.emitSync(listOf(milk))
+    runCurrent()
+    assertTrue(vm.pendingItemIndicators.visibleIds.value.isEmpty())
+  }
+
+  @Test
+  fun syncListenerFailureClearsStalePendingBadge() = runTest {
+    val fail = CompletableDeferred<Unit>()
+    val syncItems =
+        object : ItemRepository by repository {
+          override fun observeFridgeSync(
+              householdId: String,
+              userId: String
+          ): Flow<FridgeSyncSnapshot> = flow {
+            emit(FridgeSyncSnapshot(emptyList(), setOf(milk.id)))
+            fail.await()
+            throw IOException("Listener failed")
+          }
+        }
+    val vm = viewModel(items = syncItems)
+    vm.pendingItemIndicators.observe(milk.id)
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertEquals(setOf(milk.id), vm.pendingItemIndicators.visibleIds.value)
+
+    fail.complete(Unit)
+    runCurrent()
+    assertTrue(vm.pendingItemIndicators.visibleIds.value.isEmpty())
+  }
 
   @Test
   fun activeViewExcludesHistoryAndPreservesSortingAndCombinedFilters() = runTest {

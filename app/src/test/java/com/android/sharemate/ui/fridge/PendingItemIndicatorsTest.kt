@@ -15,7 +15,7 @@ import org.junit.Test
 class PendingItemIndicatorsTest {
   @Test
   fun pendingAppearsAtDelayAndConfirmationClearsIt() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope)
+    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.observe("one")
     indicators.update(setOf("one"))
     runCurrent()
@@ -31,7 +31,7 @@ class PendingItemIndicatorsTest {
 
   @Test
   fun fastConfirmationAndRejectionNeverShowAnIndicator() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope)
+    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.observe("one")
     indicators.update(setOf("one"))
     runCurrent()
@@ -44,11 +44,12 @@ class PendingItemIndicatorsTest {
 
   @Test
   fun itemsHaveIndependentTimersAndLeavingCardCancelsItsTimer() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope)
-    indicators.update(setOf("one", "two"))
+    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    indicators.update(setOf("one"))
     indicators.observe("one")
     runCurrent()
     advanceTimeBy(SYNC_INDICATOR_DELAY_MS / 2)
+    indicators.update(setOf("one", "two"))
     indicators.observe("two")
     runCurrent()
     advanceTimeBy(SYNC_INDICATOR_DELAY_MS - SYNC_INDICATOR_DELAY_MS / 2)
@@ -60,5 +61,21 @@ class PendingItemIndicatorsTest {
     assertEquals(setOf("one"), indicators.visibleIds.value)
     indicators.unobserve("one")
     assertTrue(indicators.visibleIds.value.isEmpty())
+  }
+
+  @Test
+  fun returningCardShowsAnOldPendingWriteImmediately() = runTest {
+    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    indicators.update(setOf("one"))
+    indicators.observe("one")
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertEquals(setOf("one"), indicators.visibleIds.value)
+
+    indicators.unobserve("one")
+    assertTrue(indicators.visibleIds.value.isEmpty())
+    indicators.observe("one")
+    assertEquals(setOf("one"), indicators.visibleIds.value)
   }
 }

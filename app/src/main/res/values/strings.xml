@@ -5,7 +5,6 @@
     <string name="purchase_members_loading">Loading household members…</string>
     <string name="purchase_save_success">Inventory saved and expense confirmed.</string>
     <string name="purchase_save_pending">Inventory saved. Waiting for expense confirmation.</string>
-    <string name="fridge_item_sync_pending">Sync pending</string>
     <string name="purchase_save_unknown">Inventory saved. Expense outcome unknown; retrying safely when connected.</string>
     <string name="purchase_save_rejected">Inventory saved. Expense attempt rejected. Check your membership and retry; an earlier attempt may have succeeded.</string>
     <string name="app_name">ShareMate</string>
@@ -250,6 +249,7 @@
     <string name="fridge_remove_failed">Could not delete the item. Please try again.</string>
     <string name="fridge_remove_sync_failed">Deletion of %1$s could not sync. The item may reappear.</string>
     <string name="fridge_item_sharing">Item sharing</string>
+    <string name="fridge_item_sync_pending">Sync pending</string>
     <string name="fridge_item_shared">Shared</string>
     <string name="fridge_item_personal">Personal</string>
     <string name="fridge_sharing_owner_only">Only the owner can change sharing.</string>
