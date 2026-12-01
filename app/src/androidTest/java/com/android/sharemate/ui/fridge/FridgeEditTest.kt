@@ -267,7 +267,9 @@ class FridgeEditTest {
     compose.runOnIdle {
       assertFalse(first.isCompleted)
       assertFalse(second.isCompleted)
-      assertEquals(listOf("Cheese", "Yogurt"), repository.edits.map { it.second.name })
+      assertEquals(
+          listOf(FieldEdit.Changed("Cheese"), FieldEdit.Changed("Yogurt")),
+          repository.edits.map { it.second.name })
       assertEquals(item.copy(name = "Yogurt"), repository.items.value.first())
       assertEquals(otherItem, repository.items.value.last())
     }
