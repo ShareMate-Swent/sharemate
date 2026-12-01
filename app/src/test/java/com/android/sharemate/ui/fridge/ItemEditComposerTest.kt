@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
+import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.ItemCategory
@@ -16,6 +17,7 @@ import org.junit.Test
 class ItemEditComposerTest {
   private val openedState =
       FridgeUiState(
+          fridgeType = FridgeType.SHARED,
           itemName = "Milk",
           originalItemName = "Milk",
           itemQuantity = "2",

@@ -11,6 +11,7 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
@@ -150,7 +151,9 @@ class FridgeTextLimitsTest {
     vm.updateName(vm.uiState.value.itemName)
     vm.saveItem()
     runCurrent()
-    assertEquals("n".repeat(TextLimits.ITEM_NAME), items.edits.single().second.name)
+    assertEquals(
+        "n".repeat(TextLimits.ITEM_NAME),
+        (items.edits.single().second.name as FieldEdit.Changed).value)
     assertNull(vm.uiState.value.formError)
   }
 
@@ -223,7 +226,7 @@ class FridgeTextLimitsTest {
     vm.updateQuantity(ItemQuantity.MAX.toString())
     vm.saveItem()
     runCurrent()
-    assertEquals(ItemQuantity.MAX, items.edits.single().second.quantity)
+    assertEquals(FieldEdit.Changed(ItemQuantity.MAX), items.edits.single().second.quantity)
   }
 
   private fun legacy(name: String = "Old", category: ItemCategory? = null) =

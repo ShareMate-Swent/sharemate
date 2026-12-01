@@ -31,6 +31,7 @@ import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.FridgeAccessDeniedException
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
@@ -2787,21 +2788,19 @@ class FridgeViewModelTest {
     vm.saveItem()
     runCurrent()
     // Untouched, so an older free-text category read as Other is not overwritten.
-    assertFalse(repository.edits.last().second.updatesCategory)
+    assertEquals(FieldEdit.Unchanged, repository.edits.last().second.category)
 
     vm.openEditItemDialog(milk.id)
     vm.updateCategory(ItemCategory.DAIRY)
     vm.saveItem()
     runCurrent()
-    assertTrue(repository.edits.last().second.updatesCategory)
-    assertEquals(ItemCategory.DAIRY, repository.edits.last().second.category)
+    assertEquals(FieldEdit.Changed(ItemCategory.DAIRY), repository.edits.last().second.category)
 
     vm.openEditItemDialog(milk.id)
     vm.updateCategory(null)
     vm.saveItem()
     runCurrent()
-    assertTrue(repository.edits.last().second.updatesCategory)
-    assertNull(repository.edits.last().second.category)
+    assertEquals(FieldEdit.Changed(null), repository.edits.last().second.category)
   }
 
   @Test
