@@ -11,7 +11,7 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
-import com.android.sharemate.model.incident.UPLOAD_TIMEOUT_MS
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.ui.profile.FakeAuthRepository
 import com.android.sharemate.ui.profile.FakePersonalPhotoFiles
 import com.android.sharemate.ui.profile.FakeProfilePhotoRepository

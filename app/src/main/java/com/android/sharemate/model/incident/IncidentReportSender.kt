@@ -2,6 +2,7 @@
 package com.android.sharemate.model.incident
 
 import com.android.sharemate.model.chat.ChatRepository
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import java.io.File
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,8 +39,3 @@ class ChatIncidentReportSender(
     return chat.sendIncident(householdId, senderId, senderName, description, reference) != null
   }
 }
-
-/**
- * Longest wait for the photo upload before the report fails: enough for 5 MiB on a slow network.
- */
-const val UPLOAD_TIMEOUT_MS = 30_000L
