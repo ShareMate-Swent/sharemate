@@ -392,6 +392,27 @@ class ChatScreenTest {
   }
 
   @Test
+  fun anIncidentCardRequestsItsPhotoAgainOnceTheChatDropsIt() {
+    val requested = mutableListOf<IncidentPhotoReference>()
+    var photos by
+        mutableStateOf(
+            mapOf<String, IncidentPhotoLoad>(INCIDENT_PHOTO.path to IncidentPhotoLoad.Loaded(PNG)))
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(isLoading = false, messages = listOf(incident()), incidentPhotos = photos),
+          "me",
+          {},
+          {},
+          onLoadIncidentPhoto = { requested += it })
+    }
+
+    composeTestRule.runOnIdle { photos = emptyMap() }
+
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(INCIDENT_PHOTO, INCIDENT_PHOTO), requested)
+  }
+
+  @Test
   fun aPhotoThatCannotBeLoadedShowsAPlaceholder() {
     show(
         ChatUiState(

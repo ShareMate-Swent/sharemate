@@ -333,7 +333,8 @@ internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
 /**
  * An incident: an alert card in the error colours, with an alert icon, the photo, the description,
  * the reporter's name and the time. Own incidents sit on the right, the others' on the left. The
- * photo is requested with [onLoadPhoto] when the card is first shown.
+ * photo is requested with [onLoadPhoto] when the card is first shown, and again if the chat dropped
+ * it from memory.
  *
  * @param senderLabel Reporter's name, disambiguated if needed.
  * @param photo The photo's loading state, or null when the message has no photo reference.
@@ -347,7 +348,7 @@ internal fun IncidentCard(
     onLoadPhoto: (IncidentPhotoReference) -> Unit,
 ) {
   val reference = message.incidentPhoto
-  LaunchedEffect(reference) { reference?.let(onLoadPhoto) }
+  LaunchedEffect(reference, photo) { reference?.let(onLoadPhoto) }
   val colors = MaterialTheme.colorScheme
   Box(
       Modifier.fillMaxWidth(),

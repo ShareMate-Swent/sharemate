@@ -28,7 +28,8 @@ import kotlinx.coroutines.launch
  * @property error Whether loading or sending last failed.
  * @property memberPhotos Profile photo URL of each household member who has a supported one, by
  *   uid.
- * @property incidentPhotos Incident photos requested by the chat, by Storage path.
+ * @property incidentPhotos Incident photos requested by the chat, by Storage path, oldest change
+ *   first. At most [ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS] are kept downloaded.
  */
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
@@ -128,7 +129,9 @@ class ChatViewModel(
 
   /**
    * Downloads the incident photo at [reference] once, when its card is first shown. A failure is
-   * kept, so the card shows a placeholder instead of retrying while it scrolls in and out.
+   * kept, so the card shows a placeholder instead of retrying while it scrolls in and out. Only the
+   * [MAX_LOADED_INCIDENT_PHOTOS] most recently downloaded photos stay in memory; an older one is
+   * dropped and downloaded again if its card is shown again.
    */
   fun loadIncidentPhoto(reference: IncidentPhotoReference) {
     val path = reference.path
@@ -155,7 +158,13 @@ class ChatViewModel(
   }
 
   private fun setIncidentPhoto(path: String, load: IncidentPhotoLoad) {
-    mutableState.update { it.copy(incidentPhotos = it.incidentPhotos + (path to load)) }
+    mutableState.update { state ->
+      // Moved to the end, so the photo just set is the newest and never the one dropped.
+      val photos = state.incidentPhotos - path + (path to load)
+      val loaded = photos.filterValues { it is IncidentPhotoLoad.Loaded }.keys
+      val dropped = loaded.take((loaded.size - MAX_LOADED_INCIDENT_PHOTOS).coerceAtLeast(0))
+      state.copy(incidentPhotos = photos - dropped.toSet())
+    }
   }
 
   /** Updates the draft, cut to [Message.MAX_TEXT_LENGTH], and clears a previous send error. */
@@ -188,5 +197,13 @@ class ChatViewModel(
         mutableState.update { it.copy(isSending = false) }
       }
     }
+  }
+
+  companion object {
+    /**
+     * Most incident photos kept downloaded at once. A photo is at most 5 MiB, so this bounds the
+     * memory of a long chat history while keeping the cards on screen loaded.
+     */
+    const val MAX_LOADED_INCIDENT_PHOTOS = 8
   }
 }

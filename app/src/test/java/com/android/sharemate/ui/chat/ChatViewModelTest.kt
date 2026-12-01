@@ -350,6 +350,44 @@ class ChatViewModelTest {
   }
 
   @Test
+  fun onlyTheMostRecentPhotosStayLoadedAndADroppedOneIsDownloadedAgain() {
+    val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1)))
+    val vm = ChatViewModel(repository, "h1", "u1", "Alex", incidentPhotoRepository = photos)
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    val kept = vm.state.value.incidentPhotos
+    assertEquals(ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS, kept.size)
+    assertTrue(references.drop(1).all { kept[it.path] is IncidentPhotoLoad.Loaded })
+    assertEquals(null, kept[references.first().path])
+
+    vm.loadIncidentPhoto(references.first())
+
+    assertTrue(vm.state.value.incidentPhotos[references.first().path] is IncidentPhotoLoad.Loaded)
+    assertEquals(null, vm.state.value.incidentPhotos[references[1].path])
+    assertEquals(references + references.first(), photos.loads)
+  }
+
+  @Test
+  fun failedPhotosAreKeptBesideTheLoadedOnes() {
+    val vm = viewModel()
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    assertEquals(references.size, vm.state.value.incidentPhotos.size)
+  }
+
+  @Test
   fun withoutAPhotoSourceIncidentPhotosFail() {
     val vm = viewModel()
 
