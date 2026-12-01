@@ -45,15 +45,18 @@ internal data class MessageItem(
 /** A member shown in the chat header. */
 internal data class ChatParticipant(val senderId: String, val senderName: String)
 
-/** Whether [this] is shown as a bubble, as opposed to a fridge activity chip. */
+/**
+ * Whether [this] is shown as a text bubble, as opposed to a fridge activity chip or an incident
+ * card, which carry the sender's name themselves.
+ */
 internal val Message.isBubble: Boolean
-  get() = type == MessageType.TEXT || type == MessageType.INCIDENT
+  get() = type == MessageType.TEXT
 
 /**
  * Builds the chat rows from [messages] (oldest first): a [DaySeparator] before each new day, and
  * runs of consecutive bubbles from the same other member, which show the name on their first
- * message and the avatar on their last. A fridge activity or a new day ends a run. A message
- * without timestamp is still being sent, so it belongs to [today].
+ * message and the avatar on their last. A fridge activity, an incident or a new day ends a run. A
+ * message without timestamp is still being sent, so it belongs to [today].
  */
 internal fun buildChatItems(
     messages: List<Message>,
@@ -80,7 +83,7 @@ internal fun buildChatItems(
       items += DaySeparator(days[index], message.id)
     }
     val own = message.isSentBy(currentUserId)
-    // Activities carry the name in their text and never show an avatar.
+    // Activities and incidents carry the name themselves and never show an avatar.
     val grouped = !own && message.isBubble
     items +=
         MessageItem(
