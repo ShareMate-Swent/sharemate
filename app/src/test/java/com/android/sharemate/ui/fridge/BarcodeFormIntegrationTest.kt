@@ -261,6 +261,64 @@ class BarcodeFormIntegrationTest {
     assertEquals(1, scanned.size)
   }
 
+  @Test
+  fun liveBarcodeIsLookedUpTrimmedWithoutThePhotoScannerAndFillsOnlyTheName() = runTest {
+    vm.confirmBarcodeValue(" 0012345678905 ")
+    assertTrue(scanned.isEmpty())
+    assertEquals(listOf("0012345678905"), lookedUp)
+    assertEquals("Milk — Farm", vm.uiState.value.itemName)
+    assertEquals("0012345678905", vm.uiState.value.barcodeValue)
+    assertManualFieldsPreserved()
+    assertFalse(vm.uiState.value.isScanningBarcode)
+    assertNull(vm.uiState.value.barcodeLookupError)
+    assertTrue(items.addedItems.isEmpty())
+  }
+
+  @Test
+  fun blankLiveBarcodeIsUnreadableWithoutACatalogLookup() = runTest {
+    try {
+      vm.confirmBarcodeValue("   ")
+      fail("A blank barcode cannot be looked up")
+    } catch (_: BarcodeLookupException) {}
+    assertEquals(BarcodeLookupError.UNREADABLE, vm.uiState.value.barcodeLookupError)
+    assertTrue(lookedUp.isEmpty())
+    assertEquals("Manual food", vm.uiState.value.itemName)
+  }
+
+  @Test
+  fun failedLiveLookupKeepsTheBarcodeFormAndCanBeRetried() = runTest {
+    vm.dismissAddItemDialog()
+    vm.openAddItemDialog(fromAddButton = AddItemMethod.BARCODE)
+    lookup = { ProductLookupResult.NotFound }
+    try {
+      vm.confirmBarcodeValue("0012345678905")
+      fail("The product is not in the catalog")
+    } catch (_: BarcodeLookupException) {}
+    assertEquals(BarcodeLookupError.NOT_FOUND, vm.uiState.value.barcodeLookupError)
+    assertFalse(vm.uiState.value.closeOnBarcodeCancel)
+    assertTrue(vm.uiState.value.isAddItemDialogOpen)
+    lookup = { throw IOException("Offline") }
+    try {
+      vm.confirmBarcodeValue("0012345678905")
+      fail("The catalog is unreachable")
+    } catch (_: BarcodeLookupException) {}
+    assertEquals(BarcodeLookupError.LOOKUP_FAILED, vm.uiState.value.barcodeLookupError)
+    lookup = { found("Milk", null) }
+    vm.confirmBarcodeValue("0012345678905")
+    assertNull(vm.uiState.value.barcodeLookupError)
+    assertEquals("Milk", vm.uiState.value.itemName)
+  }
+
+  @Test
+  fun liveBarcodeIsRejectedOnceTheFormIsClosed() = runTest {
+    vm.dismissAddItemDialog()
+    try {
+      vm.confirmBarcodeValue("0012345678905")
+      fail("The form is closed")
+    } catch (_: CancellationException) {}
+    assertTrue(lookedUp.isEmpty())
+  }
+
   private suspend fun assertFailure(expected: BarcodeLookupError) {
     try {
       vm.confirmBarcodeImage("file:///same-photo")

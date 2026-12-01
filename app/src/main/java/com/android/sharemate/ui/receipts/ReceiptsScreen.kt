@@ -53,6 +53,7 @@ import com.android.sharemate.model.receipt.ReceiptPhotoReader
 import com.android.sharemate.model.receipt.ReceiptReader
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptSubmissionStore
+import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
 import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
@@ -322,6 +323,7 @@ internal fun ReceiptHistoryFlow(
       } else {
         var title by rememberSaveable(id) { mutableStateOf(receipt.details?.title.orEmpty()) }
         var savingReview by remember { mutableStateOf(false) }
+        var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
         var showExitChoice by rememberSaveable(id) { mutableStateOf(false) }
         val initialItems = remember(id) { receipt.submission.items }
         val initialTitle = remember(id) { receipt.details?.title.orEmpty() }
@@ -413,6 +415,23 @@ internal fun ReceiptHistoryFlow(
           purchaseReview?.let { staging.updatePurchaseMembers(it.members, it.membersAvailable) }
         }
         val stagingState by staging.state.collectAsStateWithLifecycle()
+        val chargeOwnerError =
+            if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
+                true)
+                if (stagingState.hasSharedCost) R.string.receipt_only_owner_restore_charge
+                else R.string.receipt_only_owner_remove_charge
+            else null
+        val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
+        val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
+          val accepted =
+              purchaseReview
+                  ?.takeIf { it.membersAvailable }
+                  ?.let { review ->
+                    purchaseSave?.correctInventoryOnly(items, review.members, title)
+                  } == true
+          correctionRefused = !accepted
+          accepted
+        }
         val savedChanges =
             (title.trim() != initialTitle ||
                 stagingState.items != initialItems ||
@@ -478,8 +497,14 @@ internal fun ReceiptHistoryFlow(
                     savingReview = false
                   }
                 }
+              } else if (!savingReview && correctInventoryOnly(items)) {
+                submittedHere = true
               }
             },
+            confirmationError =
+                if (correctionRefused)
+                    stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
+                else null,
             onBack = leaveReview,
             onDeleteReceipt =
                 if (receipt.submission.ownerId != userId) null
@@ -501,9 +526,10 @@ internal fun ReceiptHistoryFlow(
             separateSharingStep = true,
             savedPurchase = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
             onConfirmPurchase =
-                purchaseReview?.let { review ->
+                sharingReview?.let { review ->
                   { purchase ->
                     if (!savingReview && review.membersAvailable) {
+                      correctionRefused = false
                       savingReview = true
                       reviewScope.launch {
                         try {
@@ -574,6 +600,9 @@ internal fun ReceiptHistoryFlow(
               }
             },
             statusContent = {
+              if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
+                Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
+              }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
                     onClick = onRetryMembers,
@@ -599,7 +628,10 @@ internal fun ReceiptHistoryFlow(
         if (showExitChoice) {
           ReceiptExitDialog(
               busy = savingReview,
-              failed = editFailed,
+              failed = editFailed || correctionRefused,
+              errorMessage =
+                  chargeOwnerError?.takeIf { correctionRefused }?.let { stringResource(it) }
+                      ?: stringResource(R.string.receipt_exit_failed),
               title =
                   if (receipt.submission.draft && freshScan)
                       stringResource(R.string.receipt_exit_title)
@@ -613,6 +645,7 @@ internal fun ReceiptHistoryFlow(
                       stringResource(R.string.receipt_discard)
                   else stringResource(R.string.receipt_discard_changes),
               onSaveDraft = {
+                correctionRefused = false
                 savingReview = true
                 reviewScope.launch {
                   try {
@@ -633,9 +666,11 @@ internal fun ReceiptHistoryFlow(
                                   currentPurchase?.participants.orEmpty() != initialParticipants)
                           if (purchaseChanged || title.trim() != initialTitle) {
                             val accepted =
-                                if (!sharedHousehold)
-                                    purchaseSave?.correctPrivateReceipt(currentItems, title) == true
-                                else
+                                if (!sharedHousehold) {
+                                  purchaseSave?.correctPrivateReceipt(currentItems, title) == true
+                                } else if (!staging.state.value.hasSharedCost) {
+                                  correctInventoryOnly(currentItems)
+                                } else
                                     currentPurchase
                                         ?.takeIf { it.membersAvailable }
                                         ?.let { review ->
@@ -644,6 +679,7 @@ internal fun ReceiptHistoryFlow(
                                                 purchase, review.members, title) == true
                                           }
                                         } == true
+                            correctionRefused = !accepted
                             if (accepted) {
                               submittedHere = true
                               showExitChoice = false

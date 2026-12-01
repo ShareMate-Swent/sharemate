@@ -42,16 +42,12 @@ internal fun ReceiptExitDialog(
     onSaveDraft: () -> Unit,
     onDiscard: () -> Unit,
     onDismiss: () -> Unit,
+    errorMessage: String = stringResource(R.string.receipt_exit_failed),
 ) {
   AlertDialog(
       onDismissRequest = { if (!busy) onDismiss() },
       title = { Text(title) },
-      text = {
-        if (failed)
-            Text(
-                stringResource(R.string.receipt_exit_failed),
-                color = MaterialTheme.colorScheme.error)
-      },
+      text = { if (failed) Text(errorMessage, color = MaterialTheme.colorScheme.error) },
       confirmButton = {
         TextButton(
             onClick = onSaveDraft,

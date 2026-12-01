@@ -16,8 +16,8 @@ import org.robolectric.RobolectricTestRunner
 /** Exercises the real activity, repository, ViewModel and gate without contacting Firebase. */
 @RunWith(RobolectricTestRunner::class)
 class MainActivityAuthTest {
-  @get:Rule(order = 0) val firebase = FirebaseAuthTestRule(pendingHouseholdLookup = true)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 0) val firebase = FirebaseAuthTestRule()
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<ImmediateStoreMainActivity>()
 
   @Test
   fun loginRevealsApplicationAndSignoutReturnsToWelcome() {
@@ -27,8 +27,9 @@ class MainActivityAuthTest {
     compose.onNodeWithTag(AuthTestTags.EMAIL).performTextInput("student@example.org")
     compose.onNodeWithTag(AuthTestTags.PASSWORD).performTextInput("secret")
     compose.onNodeWithTag(AuthTestTags.SUBMIT).performScrollTo().performClick()
-    resolveHouseholdAndAwaitFridge()
-    compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed().assertIsSelected()
+    val fridgeTab = compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB)
+    compose.waitUntil(5_000) { fridgeTab.isDisplayed() }
+    fridgeTab.assertIsSelected()
     compose
         .onNodeWithTag(C.Tag.fridge_title)
         .assertIsDisplayed()

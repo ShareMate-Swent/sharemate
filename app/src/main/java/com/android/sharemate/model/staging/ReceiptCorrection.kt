@@ -23,14 +23,18 @@ data class ReceiptCorrection(
     require(!original.draft && !replacement.draft)
     require(
         replacement.expense != null ||
+            replacement.allRowsExcluded ||
             (original.expense == null &&
                 original.sharing == ItemSharing.PERSONAL &&
                 replacement.sharing == ItemSharing.PERSONAL))
   }
 
-  /** Private receipts have no shared expense to acknowledge. */
-  val confirmedReplacement: InventorySubmission
-    get() =
-        if (replacement.expense == null) replacement
-        else replacement.withProgress(true, ExpenseProgress.CONFIRMED)
+  /** The replacement after the correction has updated inventory and any shared ledger entry. */
+  fun confirmedReplacement(): InventorySubmission =
+      if (replacement.expense == null && replacement.sharing == ItemSharing.PERSONAL) replacement
+      else
+          replacement.withProgress(
+              true,
+              if (replacement.expense == null) ExpenseProgress.QUEUED
+              else ExpenseProgress.CONFIRMED)
 }

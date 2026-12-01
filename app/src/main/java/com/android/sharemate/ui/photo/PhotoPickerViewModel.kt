@@ -167,18 +167,31 @@ class PhotoPickerViewModel(
     }
     runOperation {
       store.validate(selection.uri)
-      try {
-        consume?.invoke(selection)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (failure: Exception) {
-        mutableState.update { it.copy(confirmationFailed = true) }
-        throw failure
-      }
-      savedState[CONFIRMED_KEY] = true
-      savedState[VISIBLE_KEY] = false
-      mutableState.update { it.copy(confirmed = true, visible = false) }
+      finishConfirmation { consume?.invoke(selection) }
     }
+  }
+
+  /**
+   * Confirms a result read without a photo, such as a barcode read live by the camera. Like
+   * [confirm], the picker closes as confirmed once [consume] succeeds; when it throws, the picker
+   * stays open and reports a confirmation failure.
+   */
+  fun confirmWithoutPhoto(consume: suspend () -> Unit) {
+    if (state.value.visible) runOperation { finishConfirmation(consume) }
+  }
+
+  private suspend fun finishConfirmation(consume: suspend () -> Unit) {
+    try {
+      consume()
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      mutableState.update { it.copy(confirmationFailed = true) }
+      throw failure
+    }
+    savedState[CONFIRMED_KEY] = true
+    savedState[VISIBLE_KEY] = false
+    mutableState.update { it.copy(confirmed = true, visible = false) }
   }
 
   fun reset() {

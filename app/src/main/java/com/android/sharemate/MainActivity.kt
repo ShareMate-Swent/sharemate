@@ -54,14 +54,20 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
+import com.android.sharemate.model.household.DeletedHouseholdStore
+import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
+import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
 import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.FridgeImageCache
+import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -73,10 +79,9 @@ import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
-import com.android.sharemate.model.recipes.FakeRecipeRepository
+import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
-import com.android.sharemate.model.recipes.RecipeRequestResult
-import com.android.sharemate.model.recipes.RecipeSuggestion
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -105,9 +110,11 @@ import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.household.AuthHouseholdGate
+import com.android.sharemate.ui.household.DeletePrivateHouseholdViewModel
 import com.android.sharemate.ui.household.HouseholdMembersScreen
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.household.LeaveHouseholdViewModel
+import com.android.sharemate.ui.incident.IncidentReportRoute
 import com.android.sharemate.ui.navigation.AddItemMenuViewModel
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AddItemSheet
@@ -201,9 +208,10 @@ open class MainActivity : ComponentActivity() {
     FirestoreUserProfileRepository(FirebaseFirestore.getInstance())
   }
 
+  private val incidentPhotoRepository by lazy { FirebaseIncidentPhotoRepository.create() }
+
   private val chatRepository: ChatRepository by lazy {
-    FirebaseChatRepository(
-        FirebaseFirestore.getInstance(), FirebaseIncidentPhotoRepository.create())
+    FirebaseChatRepository(FirebaseFirestore.getInstance(), incidentPhotoRepository)
   }
   private val pendingActivityStore by lazy { AndroidPendingFridgeActivityStore(applicationContext) }
 
@@ -231,24 +239,29 @@ open class MainActivity : ComponentActivity() {
         lazy { FirebaseMessaging.getInstance() })
   }
 
-  /** Temporary source allowed by #341; #338 can replace it here without changing the UI. */
-  protected open fun createRecipeRepository(): RecipeRepository =
-      FakeRecipeRepository(
-          RecipeRequestResult.Success(
-              listOf(
-                  RecipeSuggestion(
-                      "demo-soup", getString(R.string.recipes_demo_title), null, 2, 1))))
+  /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
+  protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository =
+      FirebaseRecipeRepository(
+          { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
+          RecipeIngredientProvider(itemRepository),
+          householdId,
+          userId)
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */
   @Composable
   private fun recipesViewModel(
       navController: NavHostController,
-      entry: NavBackStackEntry
+      entry: NavBackStackEntry,
+      session: AuthSession,
+      household: Household,
   ): RecipesViewModel {
     val owner = remember(entry) { navController.getBackStackEntry(navController.graph.id) }
     return viewModel(
         viewModelStoreOwner = owner,
-        factory = viewModelFactory { initializer { RecipesViewModel(createRecipeRepository()) } })
+        factory =
+            viewModelFactory {
+              initializer { RecipesViewModel(createRecipeRepository(session.uid, household.id)) }
+            })
   }
 
   protected open fun createFoodImageSelector() = FoodImageSelector(CommonsFoodImageRepository())
@@ -260,6 +273,23 @@ open class MainActivity : ComponentActivity() {
               FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)))
 
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
+  /** Creates the repository that deletes a private household on the server. */
+  protected open fun createPrivateHouseholdDeletionRepository():
+      PrivateHouseholdDeletionRepository = FirebasePrivateHouseholdDeletionRepository {
+    FirebaseFunctions.getInstance(FirebasePrivateHouseholdDeletionRepository.REGION)
+  }
+
+  /**
+   * Creates the store that remembers the households the server confirmed deleted. Tests replace it
+   * with one that answers without leaving the calling thread.
+   */
+  protected open fun createDeletedHouseholdStore(): DeletedHouseholdStore =
+      AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
+
+  private val deletedHouseholdStore by lazy { createDeletedHouseholdStore() }
+  private val privateHouseholdDeletionRepository by lazy {
+    createPrivateHouseholdDeletionRepository()
+  }
   private val expenseRepository by lazy {
     FirebaseExpenseSubmissionRepository(
         FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION))
@@ -335,12 +365,14 @@ open class MainActivity : ComponentActivity() {
             householdRepository,
             profileRepository,
             profilePhotoRepository,
+            deletedHouseholdStore,
             googleTokenProvider = { googleSignIn.getIdToken(this@MainActivity) },
             modifier =
                 Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container }) {
                 session,
                 household,
-                onMembershipChanged ->
+                onMembershipChanged,
+                onHouseholdDeleted ->
               val navController = rememberNavController()
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
@@ -424,7 +456,7 @@ open class MainActivity : ComponentActivity() {
                       deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.FRIDGE)) { entry ->
                         val fridgeViewModel = fridgeViewModel(entry, session, household)
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          val recipes = recipesViewModel(navController, entry)
+                          val recipes = recipesViewModel(navController, entry, session, household)
                           FridgeScreen(
                               viewModel = fridgeViewModel,
                               onSuggestRecipes = {
@@ -447,7 +479,7 @@ open class MainActivity : ComponentActivity() {
                       TopLevelDestination.RECIPES.route,
                       deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.RECIPES)) { entry ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          RecipesScreen(recipesViewModel(navController, entry), isDemo = true)
+                          RecipesScreen(recipesViewModel(navController, entry, session, household))
                         }
                       }
                   composable(
@@ -458,8 +490,7 @@ open class MainActivity : ComponentActivity() {
                               itemRepository,
                               session.uid,
                               household.id,
-                              household.type ==
-                                  com.android.sharemate.model.household.FridgeType.SHARED,
+                              household.type == FridgeType.SHARED,
                               showBalances = household.canViewBalances(session.uid),
                               onOpenBalances = { navController.navigate(BALANCES_ROUTE) },
                               expenseRepository = expenseRepository,
@@ -513,8 +544,33 @@ open class MainActivity : ComponentActivity() {
                           ChatScreen(
                               chatViewModel,
                               householdName = household.name,
-                              memberCount = household.memberIds.size)
+                              memberCount = household.memberIds.size,
+                              onReportIncident = {
+                                navController.navigate(ChildRoutes.INCIDENT_REPORT) {
+                                  launchSingleTop = true
+                                }
+                              })
                         }
+                    composable(ChildRoutes.INCIDENT_REPORT) {
+                      IncidentReportRoute(
+                          // One sender per form, so a retry can reuse the uploaded photo.
+                          sender =
+                              remember(household.id, session.uid) {
+                                ChatIncidentReportSender(
+                                    incidentPhotoRepository,
+                                    chatRepository,
+                                    household.id,
+                                    session.uid,
+                                    session.displayName
+                                        ?: getString(R.string.chat_default_sender_name))
+                              },
+                          onBack = { navController.popBackStack() },
+                          // Pops only this form, so a second call after rotation does nothing.
+                          onSent = {
+                            navController.popBackStack(
+                                ChildRoutes.INCIDENT_REPORT, inclusive = true)
+                          })
+                    }
                   }
                   composable(
                       TopLevelDestination.SETTINGS.route,
@@ -531,7 +587,22 @@ open class MainActivity : ComponentActivity() {
                                             }
                                       }
                                     })
+                        val deleteViewModel: DeletePrivateHouseholdViewModel =
+                            viewModel(
+                                key = "delete_private_household_${household.id}",
+                                factory =
+                                    viewModelFactory {
+                                      initializer {
+                                        DeletePrivateHouseholdViewModel(
+                                            household.id,
+                                            privateHouseholdDeletionRepository,
+                                            authRepository)
+                                      }
+                                    })
                         val leaveState by leaveViewModel.state.collectAsStateWithLifecycle()
+                        val deleteState by deleteViewModel.state.collectAsStateWithLifecycle()
+                        // Leaving a private household deletes it; a shared one is only left.
+                        val deletesOnLeave = household.type == FridgeType.PRIVATE
                         val settingsViewModel: SettingsViewModel =
                             viewModel(
                                 key = "settings_${session.uid}_${household.id}",
@@ -552,11 +623,22 @@ open class MainActivity : ComponentActivity() {
                         val photoCamera = profilePhotoCamera()
                         SettingsScreen(
                             state = settingsState,
-                            leaveState = leaveState,
-                            onLeaveHousehold = leaveViewModel::requestLeave,
-                            onCancelLeave = leaveViewModel::cancel,
-                            onConfirmLeave = leaveViewModel::confirmLeave,
-                            onLeft = onMembershipChanged,
+                            leaveState = if (deletesOnLeave) deleteState else leaveState,
+                            onLeaveHousehold =
+                                if (deletesOnLeave) deleteViewModel::requestDelete
+                                else leaveViewModel::requestLeave,
+                            onCancelLeave =
+                                if (deletesOnLeave) deleteViewModel::cancel
+                                else leaveViewModel::cancel,
+                            onConfirmLeave =
+                                if (deletesOnLeave) deleteViewModel::confirmDelete
+                                else leaveViewModel::confirmLeave,
+                            onLeft =
+                                if (deletesOnLeave) {
+                                  { onHouseholdDeleted(household.id) }
+                                } else {
+                                  onMembershipChanged
+                                },
                             onShowMembers = {
                               navController.navigate(ChildRoutes.HOUSEHOLD_MEMBERS) {
                                 launchSingleTop = true

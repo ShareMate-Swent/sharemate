@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.incident
 
 import androidx.compose.foundation.layout.Arrangement
@@ -51,11 +52,15 @@ object IncidentPhotoTags {
  * confirmed file for submission. Use one picker per draft; multiple attachments in the same
  * ViewModelStore require independent draft ViewModels and pickers. Dismissing the picker never
  * removes the confirmed attachment. No upload or incident form is introduced here.
+ *
+ * @param enabled False while the host reads the photo (for example during an upload), so the photo
+ *   can be neither replaced nor removed.
  */
 @Composable
 fun IncidentPhotoAttachment(
     viewModel: IncidentPhotoViewModel,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     picker: PhotoPickerViewModel = photoPickerViewModel(INCIDENT_PICKER_KEY),
 ) {
   val draft by viewModel.state.collectAsStateWithLifecycle()
@@ -70,7 +75,7 @@ fun IncidentPhotoAttachment(
   Column(modifier, verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     TextButton(
         onClick = picker::open,
-        enabled = !draft.importing && !selection.busy,
+        enabled = enabled && !draft.importing && !selection.busy,
         modifier = Modifier.testTag(IncidentPhotoTags.SELECT)) {
           Text(
               stringResource(
@@ -85,7 +90,7 @@ fun IncidentPhotoAttachment(
           modifier = Modifier.size(Dimens.attachmentPreviewSize).testTag(IncidentPhotoTags.PREVIEW))
       TextButton(
           onClick = viewModel::remove,
-          enabled = !draft.importing,
+          enabled = enabled && !draft.importing,
           modifier = Modifier.testTag(IncidentPhotoTags.REMOVE)) {
             Text(stringResource(R.string.incident_photo_remove))
           }

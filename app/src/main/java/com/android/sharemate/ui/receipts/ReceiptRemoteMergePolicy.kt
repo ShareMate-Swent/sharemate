@@ -27,7 +27,11 @@ class ReceiptRemoteMergePolicy {
         local.sharing == ItemSharing.PERSONAL &&
             local.expense == null &&
             localDetails?.savedAtMillis != null
-    if (local.draft || (!confirmedPrivate && local.expenseProgress != ExpenseProgress.CONFIRMED))
+    val confirmedInventoryOnly = local.expense == null && local.inventoryConfirmed
+    if (local.draft ||
+        (!confirmedPrivate &&
+            !confirmedInventoryOnly &&
+            local.expenseProgress != ExpenseProgress.CONFIRMED))
         return false
     return localDetails == null || entry.details.revision > localDetails.revision
   }
