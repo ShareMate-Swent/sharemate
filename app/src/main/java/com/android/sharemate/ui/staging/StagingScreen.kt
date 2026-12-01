@@ -100,7 +100,8 @@ object StagingTestTags {
  *
  * @property savedPurchase whether this screen has confirmed a correction and should show step 3.
  * @property confirmationError the message shown when a correction could not start, if any.
- * @property onDeleteReceipt opens deletion for the receipt owner. Null when deletion is unavailable.
+ * @property onDeleteReceipt opens deletion for the receipt owner. Null when deletion is
+ *   unavailable.
  */
 data class SavedReceiptState(
     val savedPurchase: Boolean = false,
