@@ -94,38 +94,39 @@ class FirebaseItemRepositoryEmulatorTest {
   }
 
   @Test
-  fun anItemRefusedByTheRulesAfterReconnectionDisappearsFromTheObservedList() = runBlocking {
-    val privateHome =
-        HouseholdRepositoryFirestore(firestore)
-            .createHousehold("Private", owner, FridgeType.PRIVATE)
-    await(firestore.disableNetwork())
-    try {
-      // Valid locally, but the server refuses a shared item in a private fridge.
-      val add =
-          repository.addItem(
-              Item(
-                  name = "Cheese",
-                  ownerId = owner,
-                  householdId = privateHome.id,
-                  sharing = ItemSharing.SHARED)) as ItemAdd.Queued
-      withTimeout(10_000) {
-        repository.getFridgeItems(privateHome.id, owner).first { items ->
-          items.any { it.id == add.itemId }
+  fun anItemRefusedByTheRulesAfterReconnectionDisappearsFromTheObservedList() =
+      runBlocking<Unit> {
+        val privateHome =
+            HouseholdRepositoryFirestore(firestore)
+                .createHousehold("Private", owner, FridgeType.PRIVATE)
+        await(firestore.disableNetwork())
+        try {
+          // Valid locally, but the server refuses a shared item in a private fridge.
+          val add =
+              repository.addItem(
+                  Item(
+                      name = "Cheese",
+                      ownerId = owner,
+                      householdId = privateHome.id,
+                      sharing = ItemSharing.SHARED)) as ItemAdd.Queued
+          withTimeout(10_000) {
+            repository.getFridgeItems(privateHome.id, owner).first { items ->
+              items.any { it.id == add.itemId }
+            }
+          }
+
+          await(firestore.enableNetwork())
+          assertWriteDenied(add.asWrite())
+
+          withTimeout(10_000) {
+            repository.getFridgeItems(privateHome.id, owner).first { items ->
+              items.none { it.id == add.itemId }
+            }
+          }
+        } finally {
+          await(firestore.enableNetwork())
         }
       }
-
-      await(firestore.enableNetwork())
-      assertWriteDenied(add.asWrite())
-
-      withTimeout(10_000) {
-        repository.getFridgeItems(privateHome.id, owner).first { items ->
-          items.none { it.id == add.itemId }
-        }
-      }
-    } finally {
-      await(firestore.enableNetwork())
-    }
-  }
 
   @Test
   fun serverInventoryReadRequiresNetworkEvenWithWarmCache() = runBlocking {
