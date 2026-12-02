@@ -274,6 +274,10 @@
     <string name="chat_default_sender_name">Member</string>
     <string name="chat_activity_eaten">%1$s ate %2$s</string>
     <string name="chat_activity_thrown">%1$s threw away %2$s</string>
+    <string name="chat_incident_title">Incident reported</string>
+    <string name="chat_incident_reporter">Reported by %1$s</string>
+    <string name="chat_incident_photo">Photo of the incident</string>
+    <string name="chat_incident_photo_unavailable">Photo unavailable</string>
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
     <string name="chat_header_subtitle">%1$s · %2$s</string>

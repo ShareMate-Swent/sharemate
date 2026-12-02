@@ -35,6 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
+import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.ui.photo.findActivity
 import com.android.sharemate.ui.theme.Dimens
 import java.time.ZonedDateTime
@@ -81,6 +83,15 @@ object ChatTestTags {
   /** Tag for fridge activity badges. */
   const val ACTIVITY = "chat_activity"
 
+  /** Tag for an incident alert card. */
+  const val INCIDENT = "chat_incident"
+
+  /** Tag for the photo of an incident card, once downloaded. */
+  const val INCIDENT_PHOTO = "chat_incident_photo"
+
+  /** Tag for the placeholder shown when an incident photo cannot be loaded. */
+  const val INCIDENT_PHOTO_PLACEHOLDER = "chat_incident_photo_placeholder"
+
   /** Tag for the label before the first message of a day. */
   const val DAY_SEPARATOR = "chat_day_separator"
 
@@ -117,7 +128,8 @@ fun ChatScreen(
       modifier = modifier,
       householdName = householdName,
       memberCount = memberCount,
-      onReportIncident = onReportIncident)
+      onReportIncident = onReportIncident,
+      onLoadIncidentPhoto = viewModel::loadIncidentPhoto)
 }
 
 /**
@@ -132,6 +144,8 @@ fun ChatScreen(
  * @param memberCount Number of household members, shown under the title when positive.
  * @param clock Current local date and time zone; read again when the date or the zone changes.
  * @param onReportIncident Opens the "Report an incident" form; null hides its button.
+ * @param onLoadIncidentPhoto Called when an incident card with a photo is first shown, to download
+ *   it into [ChatUiState.incidentPhotos].
  */
 @Composable
 fun ChatContent(
@@ -144,6 +158,7 @@ fun ChatContent(
     memberCount: Int = 0,
     clock: () -> ZonedDateTime = { ZonedDateTime.now() },
     onReportIncident: (() -> Unit)? = null,
+    onLoadIncidentPhoto: (IncidentPhotoReference) -> Unit = {},
 ) {
   ResizeWindowForKeyboard()
   val defaultName = stringResource(R.string.chat_default_sender_name)
@@ -178,6 +193,8 @@ fun ChatContent(
                 messages = state.messages,
                 currentUserId = currentUserId,
                 memberPhotos = state.memberPhotos,
+                incidentPhotos = state.incidentPhotos,
+                onLoadIncidentPhoto = onLoadIncidentPhoto,
                 defaultName = defaultName,
                 disambiguators = disambiguators,
                 clock = clock)
@@ -230,6 +247,8 @@ private fun MessageList(
     messages: List<Message>,
     currentUserId: String,
     memberPhotos: Map<String, String>,
+    incidentPhotos: Map<String, IncidentPhotoLoad>,
+    onLoadIncidentPhoto: (IncidentPhotoReference) -> Unit,
     defaultName: String,
     disambiguators: Map<String, Int>,
     clock: () -> ZonedDateTime,
@@ -263,10 +282,19 @@ private fun MessageList(
               val message = item.message
               val name = displaySenderName(message.senderName, defaultName)
               val label = chatSenderLabel(name, disambiguators[message.senderId])
-              if (message.isBubble) {
-                MessageRow(item, label, name, memberPhotos[message.senderId])
-              } else {
-                ActivityChip(message, item.own, label)
+              when {
+                message.isBubble -> MessageRow(item, label, name, memberPhotos[message.senderId])
+                message.type == MessageType.INCIDENT ->
+                    IncidentCard(
+                        message,
+                        item.own,
+                        label,
+                        photo =
+                            message.incidentPhoto?.let {
+                              incidentPhotos[it.path] ?: IncidentPhotoLoad.Loading
+                            },
+                        onLoadPhoto = onLoadIncidentPhoto)
+                else -> ActivityChip(message, item.own, label)
               }
             }
           }

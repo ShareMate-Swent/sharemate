@@ -52,6 +52,19 @@ data class StagingUiState(
   internal val receiptTotals: ReceiptTotals?
     get() = purchasePreview?.let { ReceiptTotals.from(items, it.totalCents) }
 
+  /** Total for receipts without a sharing preview, if every row has a price and the sum fits. */
+  val totalCents: Long?
+    get() {
+      if (items.isEmpty()) return null
+      var total = 0L
+      for (item in items) {
+        val price = item.priceCents ?: return null
+        if (Long.MAX_VALUE - total < price) return null
+        total += price
+      }
+      return total
+    }
+
   /** The list can be confirmed when it has items and no item dialog is open. */
   val canConfirm: Boolean
     get() = items.isNotEmpty() && draft == null && !hasMissingPrices

@@ -171,9 +171,11 @@ class ReceiptHistoryFlowTest {
     }
 
     val saved = compose.activity.getString(R.string.receipt_status_saved)
-    val pending = compose.activity.getString(R.string.inventory_save_pending)
+    val pending = compose.activity.getString(R.string.receipt_badge_pending)
+    val offline = compose.activity.getString(R.string.receipt_badge_offline)
     historyCard(savedId, 2).assert(hasText(saved))
-    historyCard(pendingId, 2).assert(hasText(pending)).performClick()
+    // Connectivity varies on the emulator; either compact pending badge must remain unsaved.
+    historyCard(pendingId, 2).assert(hasText(pending) or hasText(offline)).performClick()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     historyCard(savedId, 2).performClick()
@@ -660,23 +662,58 @@ class ReceiptHistoryFlowTest {
   }
 
   @Test
+  fun deletionIsIgnoredWhileAReceiptCorrectionIsSubmitting() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    val finishCorrection = CompletableDeferred<Unit>()
+    fixture.finishCorrection = finishCorrection
+    fixture.open()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.TITLE)
+        .performTextReplacement("Corrected groceries")
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.waitUntil(10_000) { fixture.corrected == 1 }
+
+    try {
+      confirmReceiptDeletion()
+      compose.onNodeWithText("Milk").assertIsDisplayed()
+      assertEquals(0, fixture.deleted)
+    } finally {
+      finishCorrection.complete(Unit)
+    }
+
+    fixture.awaitHistory()
+    assertEquals("Corrected groceries", fixture.details().title)
+  }
+
+  @Test
   fun failedDeletionKeepsReceiptOpenAndCanBeRetried() {
     val fixture = WorkflowFixture(draft = false)
+    val finishDeletion = CompletableDeferred<Unit>()
+    fixture.finishDeletion = finishDeletion
     fixture.failFirstDeletion = true
     fixture.open()
-    repeat(2) { attempt ->
-      compose.onNodeWithContentDescription("More receipt actions").performClick()
-      compose.onNodeWithText("Delete receipt").performClick()
-      compose.onNodeWithText("Delete").performClick()
-      compose.waitUntil(10_000) { fixture.deleted == attempt + 1 }
-      if (attempt == 0) {
-        compose.onNodeWithText("Milk").assertIsDisplayed()
-        assertEquals(fixture.id, fixture.retained().id)
-      }
+    confirmReceiptDeletion()
+    compose.waitUntil(10_000) { fixture.deleted == 1 }
+    try {
+      confirmReceiptDeletion()
+      compose.onNodeWithText("Milk").assertIsDisplayed()
+      assertEquals(1, fixture.deleted)
+    } finally {
+      finishDeletion.complete(Unit)
     }
+    compose.waitUntil(10_000) {
+      compose
+          .onAllNodesWithText(compose.activity.getString(R.string.receipt_save_changes_failed))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertEquals(fixture.id, fixture.retained().id)
+
+    confirmReceiptDeletion()
     compose.waitUntil(10_000) {
       compose.onAllNodesWithText("No receipts yet").fetchSemanticsNodes().isNotEmpty()
     }
+    assertEquals(2, fixture.deleted)
     assertTrue(
         runBlocking { fixture.store.loadById(fixture.owner, fixture.home, fixture.id) } == null)
   }
@@ -880,6 +917,14 @@ class ReceiptHistoryFlowTest {
     }
   }
 
+  private fun confirmReceiptDeletion() {
+    compose.onNodeWithTag(StagingTestTags.RECEIPT_MORE).performClick()
+    compose.onNodeWithTag(StagingTestTags.RECEIPT_DELETE).performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.receipt_delete_confirm))
+        .performClick()
+  }
+
   private fun waitForBalance(label: String) {
     val balance = compose.onNodeWithText(label)
     compose.waitUntil(10_000) { balance.isDisplayed() }
@@ -960,8 +1005,10 @@ class ReceiptHistoryFlowTest {
     var recorded = 0
     var corrected = 0
     var failFirstCorrection = false
+    var finishCorrection: CompletableDeferred<Unit>? = null
     var deleted = 0
     var failFirstDeletion = false
+    var finishDeletion: CompletableDeferred<Unit>? = null
 
     init {
       if (seed)
@@ -1004,12 +1051,14 @@ class ReceiptHistoryFlowTest {
 
             override suspend fun correctReceipt(correction: ReceiptCorrection) {
               corrected++
+              finishCorrection?.await()
               if (failFirstCorrection && corrected == 1)
                   throw java.io.IOException("Connection lost")
             }
 
             override suspend fun deleteReceipt(householdId: String, id: String) {
               deleted++
+              finishDeletion?.await()
               if (failFirstDeletion && deleted == 1) throw java.io.IOException("Offline")
             }
           }
