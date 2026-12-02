@@ -3,14 +3,18 @@ package com.android.sharemate.model.finance
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.*
 import androidx.work.ListenableWorker.Result
-import androidx.work.WorkerParameters
-import androidx.work.workDataOf
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.Mockito.*
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
@@ -20,21 +24,49 @@ class ManualDebtWorkerTest {
   private var signedIn: String? = debtor
   private var failure: Exception? = null
 
-  private fun worker(amount: Long = 5000): ManualDebtWorker {
-    val parameters = mock(WorkerParameters::class.java)
-    `when`(parameters.inputData)
-        .thenReturn(
-            workDataOf(
-                FinanceFields.ID to "manual-debt-123",
-                FinanceFields.HOUSEHOLD_ID to "home",
-                FinanceFields.PAID_BY to "inge",
-                FinanceFields.PAYER_ID to debtor,
-                FinanceFields.TOTAL_AMOUNT_CENTS to amount))
-    return ManualDebtWorker(
-        ApplicationProvider.getApplicationContext<Context>(), parameters, { signedIn }) {
-          received += it
-          failure?.let { throw it }
-        }
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val factory =
+      object : WorkerFactory() {
+        override fun createWorker(context: Context, name: String, params: WorkerParameters) =
+            ManualDebtWorker(context, params, { signedIn }) {
+              received += it
+              failure?.let { throw it }
+            }
+      }
+
+  private fun worker(amount: Long = 5000): ManualDebtWorker =
+      TestListenableWorkerBuilder<ManualDebtWorker>(context)
+          .setInputData(
+              workDataOf(
+                  FinanceFields.ID to "manual-debt-123",
+                  FinanceFields.HOUSEHOLD_ID to "home",
+                  FinanceFields.PAID_BY to "inge",
+                  FinanceFields.PAYER_ID to debtor,
+                  FinanceFields.TOTAL_AMOUNT_CENTS to amount))
+          .setWorkerFactory(factory)
+          .build()
+
+  @Test
+  fun persistsWhileOfflineAndUploadsWhenTheNetworkConstraintIsMet() = runTest {
+    val configuration = Configuration.Builder().setWorkerFactory(factory).build()
+    WorkManagerTestInitHelper.initializeTestWorkManager(context, configuration)
+    val queue = WorkManagerManualDebtQueue(context)
+    val expense = SharedExpense("manual-debt-offline", "home", "inge", 5000, mapOf(debtor to 5000L))
+
+    withContext(Dispatchers.Default) {
+      withTimeout(10_000) {
+        queue.enqueue(expense)
+        assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
+        assertTrue(received.isEmpty())
+        val workerTag = ManualDebtWorker::class.java.name
+        val work =
+            WorkManager.getInstance(context).getWorkInfosByTagFlow(workerTag).first().single()
+        assertEquals(WorkInfo.State.ENQUEUED, work.state)
+        checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
+        queue.observe("home", debtor).first { it == ManualDebtStatus.RECORDED }
+        assertEquals(listOf(expense), received)
+      }
+    }
   }
 
   @Test

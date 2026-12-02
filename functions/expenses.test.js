@@ -167,6 +167,7 @@ test("retains historical shares but revokes caller access before checking replay
 });
 
 test("records one manual debt for the authenticated debtor, including concurrent replay", async () => {
+  await household.update({ memberIds: [author.localId, payer.localId] });
   const debt = purchase("manual-debt-example", {
     paidBy: payer.localId, shares: { [author.localId]: "1000" },
   });
@@ -182,7 +183,7 @@ test("records one manual debt for the authenticated debtor, including concurrent
   assert.equal((await expenses.doc(debt.id).get()).exists, false);
   const before = (await expenses.get()).size;
   for (const answer of await Promise.all([record(debt, author), record(debt, author)])) {
-    assert.deepEqual(answer.result, debt);
+    assert.deepEqual(answer.result, debt, JSON.stringify(answer));
   }
   assert.equal((await expenses.get()).size, before + 1);
   assert.deepEqual((await expenses.doc(debt.id).get()).data(), {
