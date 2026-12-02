@@ -798,15 +798,13 @@ class InventorySaveFlowTest {
 
     override fun getFridgeItems(householdId: String, userId: String) = flowOf(emptyList<Item>())
 
-    override suspend fun addItem(item: Item): String? = error("Unexpected single-item save")
+    override fun addItem(item: Item): ItemAdd = error("Unexpected single-item save")
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
         expectedName: String,
         image: ItemImage
     ): ItemImageUpdateResult = error("Unexpected image update")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Unexpected deletion")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("Unexpected edit")
 

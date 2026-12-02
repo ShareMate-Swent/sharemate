@@ -167,7 +167,6 @@ cases, and `recipe-rate-limit.test.js` with local Auth/Firestore emulators for r
 transaction contention, UTC rollover, UID isolation and client-rule enforcement.
 Per-UID protection does not impose an overall project budget across multiple accounts.
 
-
 ### Recipe details (#346)
 
 `getRecipeDetails` uses the real Spoonacular information endpoint, the existing

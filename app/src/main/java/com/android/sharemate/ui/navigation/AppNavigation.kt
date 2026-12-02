@@ -1,7 +1,9 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
 
 import android.content.Intent
+import android.util.Log
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -21,15 +23,31 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.android.sharemate.model.household.FridgeType
 import kotlinx.coroutines.delay
 
+private const val TAG = "AppNavigation"
+
 /**
- * Opens the app link [intent] in a fridge of [type]. A link to a screen this fridge does not offer,
- * such as the chat of a private fridge, has no route in the graph, so it opens the fridge instead
- * of leaving the user on the current tab. Every other link is handled by Navigation as before.
+ * Opens [intent] in the current household. Calls [onHouseholdMismatch] for links to a different
+ * household. A link to a screen unavailable in [type], such as a private fridge's chat, opens the
+ * fridge.
  */
-internal fun NavController.openDeepLink(intent: Intent, type: FridgeType) {
+internal fun NavController.openDeepLink(
+    intent: Intent,
+    type: FridgeType,
+    householdId: String? = null,
+    onHouseholdMismatch: () -> Unit = {},
+) {
+  val linkedHousehold = intent.data?.getQueryParameter(AppDeepLinks.HOUSEHOLD_PARAMETER)
+  if (linkedHousehold != null && linkedHousehold != householdId) {
+    Log.w(TAG, "Ignoring a notification link for a different household")
+    onHouseholdMismatch()
+    return
+  }
   val target = AppDeepLinks.destinationOf(intent.dataString)
-  if (target != null && !target.isAvailableIn(type)) selectTab(TopLevelDestination.FRIDGE)
-  else handleDeepLink(intent)
+  if (target != null && !target.isAvailableIn(type)) {
+    selectTab(TopLevelDestination.FRIDGE)
+  } else if (!handleDeepLink(intent)) {
+    Log.w(TAG, "No destination matched the app deep link")
+  }
 }
 
 /**

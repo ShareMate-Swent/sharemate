@@ -10,7 +10,7 @@ const { reserveRecipeDetail, detailBudgetRefs } = require("./recipe-detail-budge
 const projectId = process.env.GCLOUD_PROJECT;
 assert.ok(projectId?.startsWith("demo-") && process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
 const app = initializeApp({ projectId }, "details-" + randomUUID());
-const db = getFirestore(app); const users = []; const refs = [];
+const db = getFirestore(app); db.settings({ useBigInt: true }); const users = []; const refs = [];
 after(async () => { await Promise.all(refs.map(ref => ref.delete())); await Promise.all(users.map(uid => getAuth(app).deleteUser(uid))); await deleteApp(app); });
 test("real membership, reservation concurrency and client denial use emulator-only data", async () => {
   const auth = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`,
@@ -33,10 +33,10 @@ test("real membership, reservation concurrency and client denial use emulator-on
   await assert.rejects(getRecipeDetails(db, account.uid, data, () => "test", http), { code: "permission-denied" });
   assert.equal(calls, 1);
   const first = (await budgets[0].get()).data();
-  const now = () => first.lastAcceptedAt + 2000;
+  const now = () => Number(first.lastAcceptedAt) + 2000;
   const concurrent = await Promise.allSettled(Array.from({ length: 6 }, () => reserveRecipeDetail(db, account.uid, now)));
   assert.equal(concurrent.filter(r => r.status === "fulfilled").length, 1);
-  assert.equal((await budgets[0].get()).data().count, new Date(now()).toISOString().slice(0,10) === first.day ? 2 : 1);
+  assert.equal(Number((await budgets[0].get()).data().count), new Date(now()).toISOString().slice(0,10) === first.day ? 2 : 1);
   // The REST client cannot read or write the Admin-only budget collection under existing rules.
   const path = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${budgets[0].path}`;
   for (const method of ["GET", "PATCH"]) {

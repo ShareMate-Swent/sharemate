@@ -248,7 +248,7 @@ class ItemMutationTest {
     assertTrue(fake.updateItem("missing", quantityEdit(1)) is ItemWrite.Rejected)
     assertTrue(fake.setItemStatus("missing", ItemStatus.EATEN) is ItemWrite.Rejected)
     assertTrue(fake.updateItem("personal", quantityEdit(0)) is ItemWrite.Rejected)
-    assertNull(fake.addItem(personalItem.copy(quantity = -1)))
+    assertTrue(fake.addItem(personalItem.copy(quantity = -1)) is ItemAdd.Rejected)
     assertTrue(fake.deleteItemQueued("personal") is ItemWrite.Queued)
     assertEquals(listOf(sharedItem), fake.getFridgeItems("home", "owner").first())
     assertTrue(fake.deleteItemQueued("personal") is ItemWrite.Queued)

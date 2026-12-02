@@ -3,7 +3,8 @@
 
 ## Scope and architecture
 
-The feature starts independently from `main` at `d09b0fbd`. #338/#342 and service PR
+The feature starts independently from `main` at `d09b0fbd` and incorporates the
+subsequent `main` snapshot `f9a39e90` before delivery. #338/#342 and service PR
 #489 are integrated in main. It does not include the pending ranking/options/expiry
 PRs #493 (`85774e52`), #498 (`e53b4bf5`) or #558 (`d18c8e7c`). Their effective
 compatibility is validated separately, not by importing their changes into this PR.
@@ -60,6 +61,11 @@ The author approved this separate policy during implementation:
 Limits are centralized in `recipe-detail-budget.js:DETAIL_POLICY`. Suggestions keep
 exactly their existing 10/day/UID and 30-second policy. Detail opening immediately
 after suggestions is possible because the collections/allowances are separate.
+
+The detail limiter accepts exact safe integers read either as Number or BigInt,
+matching the composition root's `useBigInt: true` Firestore setting. Lossy integer
+values and string coercions fail closed. Both the unit regression and the real
+Firestore emulator test exercise this runtime representation.
 
 The shared account remains at risk: a maximum of 60 base detail points plus up to
 11 suggestion points per active UID/day can exceed the account's actual allowance,
@@ -133,7 +139,14 @@ from an offline cache. Loaded state is cleared with its user/household/destinati
 
 ## Acceptance criteria and verification map
 
-Final execution results and exact counts are recorded in the delivery report.
+Targeted recipe/navigation tests: 95 passing on the feature branch; 132 passing
+in the separate dependency integration. Full debug JVM suites: 2,224 and 2,261
+passing respectively, with no failures, errors or skips. Node.js 22 unit suites:
+86 on the feature branch and 92 with dependencies. Auth/Firestore integration:
+6 passing, including the detail test in production BigInt-read mode.
+
+Exact commands, build/check results and coverage limitations are recorded in the
+delivery report.
 No row below implies that a real-provider manual test occurred.
 
 | Criterion | Implementation | Evidence / release boundary |
@@ -155,7 +168,7 @@ No row below implies that a real-provider manual test occurred.
 
 Read-only live metadata confirmed `suggestRecipes` ACTIVE on Node.js 22, bound to
 SPOONACULAR_API_KEY version 1; version 1 is ENABLED. `getRecipeDetails` is not deployed.
-The existing emulator is connected. No production request, secret access, deployment,
+The existing emulator is connected. No production request, secret-value read, deployment,
 APK installation, emulator reset, source-site opening or manual verification was
 performed by this implementation task.
 
@@ -171,6 +184,14 @@ not deploy rules or replace suggestRecipes. Confirm the function's ACTIVE state 
 binding afterward. Build the Android app from the reviewed source with
 `./gradlew assembleDebug`; installation/relaunch on the personal emulator needs to
 be coordinated to preserve its manual session.
+
+A separate pre-existing integration finding remains outside #346: the suggestion
+limiter validates stored counters with Number-only predicates while the deployed
+composition root configures BigInt reads. A deterministic probe of the current
+helper rejects an otherwise eligible existing BigInt budget as `internal`. Its
+policy and implementation have been left unchanged as requested; review and fix
+that issue separately before relying on repeat real suggestion loads. No live
+provider call was made to reproduce it.
 
 The author must then sign in, use an authorized household and real ingredients,
 request suggestions, open a real recipe, check available quantities/steps/source,

@@ -134,3 +134,18 @@ test("optional bounds cap total steps while preserving original numbers and orde
   assert.equal(mapped.partial,true); assert.equal(mapped.sections.length,1);
   assert.equal(mapped.sections[0].steps.length,250); assert.equal(mapped.sections[0].steps[249].text,"Step 249");
 });
+
+
+test("production BigInt counter reads preserve exact quota enforcement and reject coercion", async () => {
+  const now=Date.parse("2030-01-01T12:00:00Z"); const db=store();
+  const [user,project]=detailBudgetRefs(db,"alice");
+  for (const ref of [user,project]) db.values.set(ref.path,{day:"2030-01-01",count:1n,lastAcceptedAt:BigInt(now-2000)});
+  await reserveRecipeDetail(db,"alice",()=>now);
+  assert.equal(db.values.get(user.path).count,2); assert.equal(db.values.get(project.path).count,2);
+  for (const invalid of ["1",9007199254740992n,-1n]) {
+    db.values.set(user.path,{day:"2030-01-01",count:invalid,lastAcceptedAt:BigInt(now)});
+    await assert.rejects(reserveRecipeDetail(db,"alice",()=>now+2000),{code:"internal"});
+  }
+  db.values.set(user.path,{day:"2030-01-01",count:1n,lastAcceptedAt:9007199254740992n});
+  await assert.rejects(reserveRecipeDetail(db,"alice",()=>now+2000),{code:"internal"});
+});
