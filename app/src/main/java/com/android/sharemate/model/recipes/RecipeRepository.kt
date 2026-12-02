@@ -14,6 +14,10 @@ data class RecipeSuggestion(
 sealed interface RecipeRequestResult {
   data class Success(val recipes: List<RecipeSuggestion>) : RecipeRequestResult
 
+  data object EmptyInventory : RecipeRequestResult
+
+  data class Failure(val failure: RecipeFailure) : RecipeRequestResult
+
   data object Offline : RecipeRequestResult
 
   data object ServiceError : RecipeRequestResult

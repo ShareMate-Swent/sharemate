@@ -21,6 +21,8 @@ fun receiptConnectivity(context: Context): Flow<Boolean?> =
           }
           val stateLock = Any()
           var receivedCallback = false
+          var latestNetwork: Network? = null
+          var latestLost = false
           fun publishCallback(connected: Boolean) {
             synchronized(stateLock) {
               receivedCallback = true
@@ -29,22 +31,46 @@ fun receiptConnectivity(context: Context): Flow<Boolean?> =
           }
           val callback =
               object : ConnectivityManager.NetworkCallback() {
-                override fun onLost(network: Network) = publishCallback(false)
+                override fun onAvailable(network: Network) {
+                  synchronized(stateLock) {
+                    latestNetwork = network
+                    latestLost = false
+                    receivedCallback = true
+                  }
+                }
+
+                override fun onLost(network: Network) {
+                  synchronized(stateLock) {
+                    if (latestNetwork == null || latestNetwork == network) {
+                      latestNetwork = network
+                      latestLost = true
+                      publishCallback(false)
+                    }
+                  }
+                }
 
                 override fun onCapabilitiesChanged(
                     network: Network,
                     capabilities: NetworkCapabilities
-                ) =
-                    publishCallback(
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                ) {
+                  synchronized(stateLock) {
+                    if (latestNetwork == null || (latestNetwork == network && !latestLost)) {
+                      latestNetwork = network
+                      publishCallback(
+                          capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                    }
+                  }
+                }
               }
           manager.registerDefaultNetworkCallback(callback)
           // Seed the initial state only; callback arguments are authoritative after registration.
           // onAvailable is followed by onCapabilitiesChanged, so it needs no synchronous query.
-          val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+          val initialNetwork = manager.activeNetwork
+          val capabilities = manager.getNetworkCapabilities(initialNetwork)
           synchronized(stateLock) {
             // A callback may arrive while the initial snapshot is being read.
             if (!receivedCallback) {
+              latestNetwork = initialNetwork
               trySend(
                   capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
             }

@@ -62,7 +62,13 @@ fun RecipeCard(
           },
       shape = MaterialTheme.shapes.medium,
       elevation = CardDefaults.cardElevation(defaultElevation = Dimens.cardElevation)) {
-        RecipeImage(data.title, data.id, data.imageUrl, imageLoader, allowRetry = false)
+        RecipeImage(
+            data.title,
+            data.id,
+            data.imageUrl,
+            imageLoader,
+            allowRetry = false,
+            allowDiskCache = false)
         Column(
             Modifier.padding(Dimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {

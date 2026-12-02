@@ -107,7 +107,8 @@ class RecipesPresentationTest {
     compose
         .onNodeWithTag(RecipesTestTags.EMPTY)
         .assertIsDisplayed()
-        .assertTextEquals("No recipes found for these ingredients.")
+        .assertTextEquals(
+            "No matching recipes found. You can change the available ingredients in your fridge.")
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
@@ -123,7 +124,7 @@ class RecipesPresentationTest {
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
     compose
         .onNodeWithTag(RecipesTestTags.ERROR)
-        .assertTextEquals("Recipes could not be loaded. Please try again.")
+        .assertTextEquals("The recipe service is temporarily unavailable.")
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertHasClickAction().performClick()
     compose.runOnIdle {
@@ -182,7 +183,7 @@ class RecipesPresentationTest {
     }
     compose
         .onNodeWithTag(RecipesTestTags.ERROR)
-        .assertTextEquals("Recipes could not be loaded. Please try again.")
+        .assertTextEquals("The recipe service is temporarily unavailable.")
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
   }
 

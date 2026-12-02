@@ -1,12 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
-import java.io.IOException
-import java.net.URI
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -35,29 +30,30 @@ internal constructor(
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
-        val names = ingredients()
-        coroutineContext.ensureActive()
-        if (names.isEmpty()) RecipeRequestResult.Success(emptyList())
-        else {
-          val response = request(names)
+        kotlinx.coroutines.withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) {
+          val names = ingredients()
           coroutineContext.ensureActive()
-          RecipeRequestResult.Success(decode(response))
+          if (names.isEmpty()) RecipeRequestResult.EmptyInventory
+          else {
+            val response = request(names)
+            coroutineContext.ensureActive()
+            try {
+              RecipeRequestResult.Success(decode(response))
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (_: Exception) {
+              RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+            }
+          }
         }
+      } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+        coroutineContext.ensureActive()
+        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
         coroutineContext.ensureActive()
-        val offline =
-            when (failure) {
-              is IOException,
-              is FirebaseNetworkException -> true
-              is FirebaseFunctionsException ->
-                  failure.code == FirebaseFunctionsException.Code.UNAVAILABLE
-              is FirebaseFirestoreException ->
-                  failure.code == FirebaseFirestoreException.Code.UNAVAILABLE
-              else -> false
-            }
-        if (offline) RecipeRequestResult.Offline else RecipeRequestResult.ServiceError
+        RecipeRequestResult.Failure(firebaseRecipeFailure(failure))
       }
 
   private fun decode(response: Any?): List<RecipeSuggestion> {
@@ -69,12 +65,11 @@ internal constructor(
           val row = value as? Map<*, *> ?: error("Invalid recipe")
           val id = row["id"] as? String ?: error("Missing recipe ID")
           val title = row["title"] as? String ?: error("Missing title")
-          require(id.isNotBlank() && id.length <= 128 && title.isNotBlank() && title.length <= 200)
+          require(isRecipeDetailId(id) && title.isNotBlank() && title.length <= 200)
           val image =
               row["imageUrl"]?.let {
-                require(it is String && it.length <= 2048)
-                require(URI(it).scheme == "https" && !URI(it).host.isNullOrBlank())
-                it
+                require(it is String)
+                recipeHttpsUrl(it) ?: error("Invalid image")
               }
           RecipeSuggestion(
               id,

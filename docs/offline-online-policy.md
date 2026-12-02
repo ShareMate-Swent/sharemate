@@ -1,3 +1,4 @@
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
 # Offline and online policy
 
@@ -103,7 +104,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Incident message (photo and description) | The photo goes to Storage, and the message is posted only once the photo is confirmed uploaded | Disabled with an explanation. By decision, incident messages are not made available offline |
 | Image lookup for an item | External web service and a server transaction | Automatic and best effort: the item is saved without an image. Where the user starts a search: "Needs a connection" |
 | Product lookup by barcode | External web service | "Needs a connection"; the product can still be entered by hand |
-| Recipes | Reads the server | "You are offline" |
+| Live recipe suggestions and all recipe details | Need the callable/provider; ingredients and instructions have no authorized offline cache | Explicit offline feedback; dated metadata-only previews from the last successful batch can be read. See [recipe recovery policy](issue-347-recipe-recovery.md). |
 | Receipt cloud backup (receipt and photo) | Transaction and Storage upload | Runs as a background job when the connection returns; the user never waits for it |
 | Write an expense or a settlement | Until phase 2 (section 8.2) | "Needs a connection"; balances stay readable from the cache |
 

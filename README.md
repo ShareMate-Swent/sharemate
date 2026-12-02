@@ -1,3 +1,4 @@
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <!-- Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com> -->
 
 # ShareMate
@@ -47,3 +48,5 @@ Add / edit of ...
 ## Naming convention of branches : 
 
 feature/feature-name, bugfix/issue-number, documentation/issue-number, etc...
+
+Recipe failure/recovery architecture and the limited offline preview policy are documented in [#347 recovery notes](docs/issue-347-recipe-recovery.md).

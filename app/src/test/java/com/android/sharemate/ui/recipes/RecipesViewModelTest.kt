@@ -25,7 +25,15 @@ class RecipesViewModelTest {
   }
 
   private fun model(repository: RecipeRepository) =
-      RecipesViewModel(repository).also { store.put("recipes", it) }
+      RecipesViewModel(
+              repository,
+              clock =
+                  object : RecipeClock {
+                    override fun wallTimeMillis() = 1234L
+
+                    override fun elapsedTimeMillis() = dispatcher.scheduler.currentTime
+                  })
+          .also { store.put("recipes", it) }
 
   @Test
   fun noRequestUntilExplicitActionAndLoadingUntilCompletion() = runTest {
@@ -46,7 +54,7 @@ class RecipesViewModelTest {
     pending.complete(RecipeRequestResult.Success(listOf(soup)))
     runCurrent()
     assertEquals(
-        RecipesUiState.Success(listOf(RecipeCardData("soup", "Soup", null, 2, 1))),
+        RecipesUiState.Success(listOf(RecipeCardData("soup", "Soup", null, 2, 1)), 1234L),
         vm.uiState.value)
   }
 
@@ -61,7 +69,7 @@ class RecipesViewModelTest {
             })
     vm.requestRecipes()
     advanceUntilIdle()
-    assertEquals(RecipesUiState.Success(emptyList()), vm.uiState.value)
+    assertEquals(RecipesUiState.Success(emptyList(), 1234L), vm.uiState.value)
     assertEquals(1, calls)
   }
 
@@ -90,7 +98,7 @@ class RecipesViewModelTest {
   fun unexpectedRepositoryFailureIsNotThrownToTheScreen() = runTest {
     val vm = model(RecipeRepository { throw IllegalStateException("Broken repository") })
     vm.requestRecipes()
-    assertEquals(RecipesUiState.Error(RecipesErrorReason.SERVICE), vm.uiState.value)
+    assertEquals(RecipesUiState.Error(RecipesErrorReason.UNKNOWN), vm.uiState.value)
   }
 
   @Test
@@ -109,7 +117,7 @@ class RecipesViewModelTest {
     store.clear()
     runCurrent()
     assertTrue(cancelled)
-    assertEquals(RecipesUiState.Loading, vm.uiState.value)
+    assertEquals(RecipesUiState.Idle, vm.uiState.value)
   }
 
   @Test
@@ -117,11 +125,11 @@ class RecipesViewModelTest {
     val vm = model(RecipeRepository { throw CancellationException("Cancelled") })
     vm.requestRecipes()
     runCurrent()
-    assertEquals(RecipesUiState.Loading, vm.uiState.value)
+    assertEquals(RecipesUiState.Idle, vm.uiState.value)
   }
 
   @Test
-  fun eachPressCallsRepositoryOnceAndObsoleteNonCooperativeResponseCannotWin() = runTest {
+  fun duplicatePressCoalescesAndCancelledObsoleteNonCooperativeResponseCannotWin() = runTest {
     var calls = 0
     val oldResponse = CompletableDeferred<RecipeRequestResult>()
     val latestResponse = CompletableDeferred<RecipeRequestResult>()
@@ -133,6 +141,10 @@ class RecipesViewModelTest {
               else latestResponse.await()
             })
     vm.requestRecipes()
+    vm.requestRecipes()
+    assertEquals(1, calls)
+    vm.connectivityChanged(false)
+    vm.connectivityChanged(true)
     vm.requestRecipes()
     assertEquals(2, calls)
     latestResponse.complete(RecipeRequestResult.Success(listOf(soup)))

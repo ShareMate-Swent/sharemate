@@ -1,10 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
-import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
-import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +28,17 @@ internal constructor(private val request: suspend (String) -> Any?) : RecipeDeta
         return RecipeDetailResult.Failure(RecipeDetailFailure.INVALID_ID)
     val response =
         try {
-          request(recipeId).also { coroutineContext.ensureActive() }
+          kotlinx.coroutines
+              .withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) { request(recipeId) }
+              .also { coroutineContext.ensureActive() }
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+          coroutineContext.ensureActive()
+          return RecipeDetailResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
           coroutineContext.ensureActive()
-          return RecipeDetailResult.Failure(detailFailure(e))
+          return RecipeDetailResult.Failure(firebaseRecipeFailure(e))
         }
     return try {
       RecipeDetailResult.Success(
@@ -48,22 +50,3 @@ internal constructor(private val request: suspend (String) -> Any?) : RecipeDeta
     }
   }
 }
-
-private fun detailFailure(error: Exception): RecipeDetailFailure =
-    when (error) {
-      is IOException,
-      is FirebaseNetworkException -> RecipeDetailFailure.OFFLINE
-      is FirebaseFunctionsException ->
-          when (error.code) {
-            FirebaseFunctionsException.Code.UNAUTHENTICATED -> RecipeDetailFailure.AUTHENTICATION
-            FirebaseFunctionsException.Code.PERMISSION_DENIED -> RecipeDetailFailure.ACCESS
-            FirebaseFunctionsException.Code.INVALID_ARGUMENT -> RecipeDetailFailure.INVALID_ID
-            FirebaseFunctionsException.Code.NOT_FOUND -> RecipeDetailFailure.NOT_FOUND
-            FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> RecipeDetailFailure.QUOTA
-            FirebaseFunctionsException.Code.DATA_LOSS -> RecipeDetailFailure.MALFORMED
-            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> RecipeDetailFailure.CONFIGURATION
-            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED -> RecipeDetailFailure.TIMEOUT
-            else -> RecipeDetailFailure.SERVICE
-          }
-      else -> RecipeDetailFailure.SERVICE
-    }

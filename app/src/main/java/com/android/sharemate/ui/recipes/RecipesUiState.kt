@@ -20,10 +20,7 @@ data class RecipeCardData(
 }
 
 /** Presentation reasons supplied by the caller; no network or offline policy is defined here. */
-enum class RecipesErrorReason {
-  OFFLINE,
-  SERVICE,
-}
+typealias RecipesErrorReason = com.android.sharemate.model.recipes.RecipeFailureReason
 
 /** Explicit request states. [Success] with an empty list renders the empty state. */
 sealed interface RecipesUiState {
@@ -32,7 +29,28 @@ sealed interface RecipesUiState {
 
   data object Loading : RecipesUiState
 
-  data class Success(val recipes: List<RecipeCardData>) : RecipesUiState
+  data object EmptyInventory : RecipesUiState
 
-  data class Error(val reason: RecipesErrorReason) : RecipesUiState
+  data class Success(val recipes: List<RecipeCardData>, val retrievedAtMillis: Long? = null) :
+      RecipesUiState
+
+  data class Refreshing(val previous: Success) : RecipesUiState
+
+  data class Previews(
+      val snapshot: com.android.sharemate.model.recipes.RecipePreviewSnapshot,
+      val offline: Boolean,
+      val failure: com.android.sharemate.model.recipes.RecipeFailure? = null
+  ) : RecipesUiState
+
+  data class Error(
+      val failure: com.android.sharemate.model.recipes.RecipeFailure,
+      val previous: Success? = null
+  ) : RecipesUiState {
+    constructor(
+        reason: RecipesErrorReason
+    ) : this(com.android.sharemate.model.recipes.RecipeFailure(reason))
+
+    val reason: RecipesErrorReason
+      get() = failure.reason
+  }
 }

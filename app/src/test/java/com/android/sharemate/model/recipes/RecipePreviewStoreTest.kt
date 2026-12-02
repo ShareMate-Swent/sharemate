@@ -1,0 +1,254 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
+package com.android.sharemate.model.recipes
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class RecipePreviewStoreTest {
+  private val context
+    get() = RuntimeEnvironment.getApplication()
+
+  private val saved =
+      RecipePreviewSnapshot(
+          listOf(RecipePreview("12", "Rice", "https://example.org/rice.jpg")), 123456L)
+
+  @Test
+  fun storesOnlyExemptFieldsAndSurvivesAProcessCoordinatorRestart() = runTest {
+    val first =
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
+    first.write(saved)
+    val json =
+        JSONObject(
+            context
+                .getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+                .getString("snapshot", null)!!)
+    assertEquals(setOf("version", "retrievedAtMillis", "recipes"), json.keys().asSequence().toSet())
+    assertEquals(
+        setOf("id", "title", "imageUrl"),
+        json.getJSONArray("recipes").getJSONObject(0).keys().asSequence().toSet())
+    val restarted =
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
+    assertEquals(saved, restarted.read())
+  }
+
+  @Test
+  fun successfulEmptyResponseReplacesPreviousBatchAndKeepsItsTime() = runTest {
+    val store =
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
+    store.write(saved)
+    val empty = RecipePreviewSnapshot(emptyList(), 223456L)
+    store.write(empty)
+    assertEquals(empty, store.read())
+  }
+
+  @Test
+  fun userAndHouseholdSwitchesRejectOldReadersAndLateWriters() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val first = cache.bind("alice", "home")
+    first.write(saved)
+    val otherUser = cache.bind("bob", "home")
+    assertNull(otherUser.read())
+    first.write(saved)
+    assertNull(first.read())
+    assertNull(otherUser.read())
+    otherUser.write(saved.copy(retrievedAtMillis = 333L))
+    val otherHome = cache.bind("bob", "other-home")
+    assertNull(otherHome.read())
+    assertNull(cache.bind("alice", "home").read())
+  }
+
+  @Test
+  fun signOutAndKnownAccessLossClearPersistentDataAndDoNotResurrectIt() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val store = cache.bind("alice", "home")
+    store.write(saved)
+    store.clear()
+    assertNull(store.read())
+    store.write(saved)
+    cache.invalidate().join()
+    store.write(saved)
+    assertNull(
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+  }
+
+  @Test
+  fun staleHouseholdDisposalCannotInvalidateTheNewIdentity() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    cache.bind("alice", "home").write(saved)
+    val current = cache.bind("alice", "other-home")
+    current.write(saved.copy(retrievedAtMillis = 555L))
+    cache.invalidate("alice", "home").join()
+    assertEquals(555L, current.read()!!.retrievedAtMillis)
+  }
+
+  @Test
+  fun corruptOrUnapprovedFieldsAreEvictedInsteadOfDisplayed() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val store = cache.bind("alice", "home")
+    store.write(saved)
+    val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+    val valid = prefs.getString("snapshot", null)!!
+    for (raw in
+        listOf(
+            "broken",
+            JSONObject(valid).put("version", 1.5).toString(),
+            JSONObject(valid).put("retrievedAtMillis", "123").toString(),
+            JSONObject(valid).put("ingredients", "not permitted").toString(),
+            "{\"version\":1}")) {
+      prefs.edit().putString("snapshot", raw).commit()
+      assertNull(store.read())
+      assertFalse(prefs.contains("snapshot"))
+    }
+  }
+
+  @Test
+  fun corruptPreferenceTypesAreEvictedWithoutCrashingIdentityCleanup() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val store = cache.bind("alice", "home")
+    store.write(saved)
+    val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+    prefs.edit().putInt("scope", 123).commit()
+    assertNull(store.read())
+    store.write(saved)
+    prefs.edit().putInt("snapshot", 123).commit()
+    assertNull(store.read())
+    assertFalse(prefs.contains("snapshot"))
+    store.write(saved)
+    prefs.edit().putInt("scope", 123).commit()
+    cache.sessionChanged("alice").join()
+    assertFalse(prefs.contains("snapshot"))
+  }
+
+  @Test
+  fun invalidWritesCannotReplaceAValidBoundedSnapshot() = runTest {
+    val store =
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
+    store.write(saved)
+    val invalid =
+        listOf(
+            saved.copy(recipes = List(11) { RecipePreview((it + 1).toString(), "Rice", null) }),
+            saved.copy(recipes = listOf(saved.recipes[0], saved.recipes[0])),
+            saved.copy(recipes = listOf(RecipePreview("../12", "Rice", null))),
+            saved.copy(recipes = listOf(RecipePreview("12", "Rice", "file:///private"))),
+            saved.copy(retrievedAtMillis = -1))
+    for (snapshot in invalid) {
+      try {
+        store.write(snapshot)
+        fail("Invalid snapshot accepted")
+      } catch (_: IllegalArgumentException) {}
+      assertEquals(saved, store.read())
+    }
+  }
+
+  @Test
+  fun noPreviewAccessIsBoundToAnUnknownIdentity() {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    for ((user, home) in listOf("" to "home", "alice" to "")) {
+      try {
+        cache.bind(user, home)
+        fail("Unknown identity accepted")
+      } catch (_: IllegalArgumentException) {}
+    }
+  }
+
+  @Test
+  fun newestQueuedWriteWinsEvenWhenTheOlderParentIsCancelled() = runTest {
+    val identity = RecipePreviewIdentity()
+    val store = SharedPreferencesRecipePreviews(context, identity).bind("alice", "home")
+    identity.io.lock()
+    val old = launch(start = CoroutineStart.UNDISPATCHED) { store.write(saved) }
+    val latest =
+        launch(start = CoroutineStart.UNDISPATCHED) {
+          store.write(saved.copy(retrievedAtMillis = 777L))
+        }
+    old.cancel()
+    identity.io.unlock()
+    old.join()
+    latest.join()
+    assertEquals(777L, store.read()!!.retrievedAtMillis)
+  }
+
+  @Test
+  fun identityBarrierDoesNotWaitForQueuedDiskWorkAndOldWritesCannotReappear() = runTest {
+    val identity = RecipePreviewIdentity()
+    val cache = SharedPreferencesRecipePreviews(context, identity)
+    val old = cache.bind("alice", "home")
+    old.write(saved)
+    identity.io.lock()
+    val writer = launch(start = CoroutineStart.UNDISPATCHED) { old.write(saved) }
+    val removal = cache.invalidate()
+    val current = cache.bind("bob", "other-home")
+    identity.io.unlock()
+    writer.join()
+    removal.join()
+    assertNull(current.read())
+    assertNull(old.read())
+  }
+
+  @Test
+  fun restoredSessionKeepsSameUserButClearsSwitchBeforeAnyHouseholdBind() = runTest {
+    SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+        .bind("alice", "home")
+        .write(saved)
+    val restored = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    restored.sessionChanged("alice").join()
+    assertEquals(saved, restored.bind("alice", "home").read())
+    restored.sessionChanged("bob").join()
+    assertNull(
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+    val unbound = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    unbound.bind("alice", "home").write(saved)
+    SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).sessionChanged(null).join()
+    assertNull(
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+  }
+
+  @Test
+  fun authoritativeMembershipRemovalInvalidatesLiveHandlesAndDiskBeforeAndAfterBind() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val store = cache.bind("alice", "home")
+    store.write(saved)
+    val invalidated = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val observer =
+        launch(start = CoroutineStart.UNDISPATCHED) {
+          store.invalidations.collect { invalidated.complete(Unit) }
+        }
+    cache.membershipChanged("alice", emptySet()).join()
+    invalidated.await()
+    assertNull(store.read())
+    assertNull(cache.bind("alice", "home").read())
+    assertNull(
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+    cache.membershipChanged("alice", setOf("home")).join()
+    val allowed = cache.bind("alice", "home")
+    allowed.write(saved)
+    assertEquals(saved, allowed.read())
+    observer.cancel()
+    SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+        .membershipChanged("alice", emptySet())
+        .join()
+    assertNull(
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+  }
+}

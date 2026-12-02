@@ -42,9 +42,21 @@ internal fun openRecipeSource(context: Context, url: String): Boolean {
 }
 
 @Composable
-fun RecipeDetailScreen(viewModel: RecipeDetailViewModel, onBack: () -> Unit) {
+fun RecipeDetailScreen(
+    viewModel: RecipeDetailViewModel,
+    onBack: () -> Unit,
+    onSignIn: () -> Unit = onBack,
+    onAccess: () -> Unit = onBack
+) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
-  RecipeDetailContent(state, onBack, viewModel::retry)
+  val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
+  RecipeDetailContent(
+      state,
+      onBack,
+      viewModel::retry,
+      remainingMillis = remaining,
+      onSignIn = onSignIn,
+      onAccess = onAccess)
 }
 
 /** Scrollable text-only provider content; missing data never receives invented defaults. */
@@ -55,6 +67,9 @@ internal fun RecipeDetailContent(
     onRetry: () -> Unit,
     onSource: ((String) -> Boolean)? = null,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
+    remainingMillis: Long = 0,
+    onSignIn: () -> Unit = onBack,
+    onAccess: () -> Unit = onBack,
 ) {
   val context = LocalContext.current
   var sourceFailed by remember(state) { mutableStateOf(false) }
@@ -68,18 +83,22 @@ internal fun RecipeDetailContent(
               Modifier.testTag(RecipeDetailTags.LOADING).semantics {
                 liveRegion = LiveRegionMode.Polite
               })
-      is RecipeDetailUiState.Error -> {
-        Text(
-            stringResource(detailErrorResource(state.reason)),
-            modifier =
-                Modifier.testTag(RecipeDetailTags.ERROR).semantics {
-                  liveRegion = LiveRegionMode.Polite
-                })
-        if (state.reason.retryable)
-            TextButton(onClick = onRetry, modifier = Modifier.testTag(RecipeDetailTags.RETRY)) {
-              Text(stringResource(R.string.recipe_detail_retry))
-            }
+      RecipeDetailUiState.NotLoaded -> {
+        Text(stringResource(R.string.recipes_details_not_loaded))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag(RecipeDetailTags.RETRY)) {
+          Text(stringResource(R.string.recipes_load_details))
+        }
       }
+      is RecipeDetailUiState.Error ->
+          RecipeFailureContent(
+              state.failure,
+              remainingMillis,
+              onRetry,
+              onSignIn,
+              onAccess,
+              RecipeDetailTags.ERROR,
+              RecipeDetailTags.RETRY,
+              detail = true)
       is RecipeDetailUiState.Success -> {
         val recipe = state.recipe
         Column(
@@ -156,19 +175,6 @@ internal fun RecipeDetailContent(
   }
 }
 
-private fun detailErrorResource(reason: RecipeDetailFailure): Int =
-    when (reason) {
-      RecipeDetailFailure.AUTHENTICATION -> R.string.recipe_detail_authentication
-      RecipeDetailFailure.ACCESS -> R.string.recipe_detail_access
-      RecipeDetailFailure.INVALID_ID,
-      RecipeDetailFailure.NOT_FOUND -> R.string.recipe_detail_unavailable
-      RecipeDetailFailure.OFFLINE -> R.string.recipe_detail_offline
-      RecipeDetailFailure.QUOTA -> R.string.recipe_detail_quota
-      RecipeDetailFailure.CONFIGURATION -> R.string.recipe_detail_configuration
-      RecipeDetailFailure.MALFORMED -> R.string.recipe_detail_malformed
-      RecipeDetailFailure.SERVICE,
-      RecipeDetailFailure.TIMEOUT -> R.string.recipe_detail_service
-    }
 /** Stable identifiers for detail content and user recovery actions. */
 object RecipeDetailTags {
   /** Navigate to the preserved suggestions. */

@@ -95,7 +95,7 @@ class RecipeDetailViewModelTest {
     departed.leave()
     late.complete(RecipeDetailResult.Success(detailFixture()))
     runCurrent()
-    assertEquals(RecipeDetailUiState.Loading, departed.uiState.value)
+    assertEquals(RecipeDetailUiState.NotLoaded, departed.uiState.value)
   }
 
   @Test
@@ -117,10 +117,10 @@ class RecipeDetailViewModelTest {
     assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.MALFORMED), wrong.uiState.value)
     val throwing = model { throw IllegalStateException("private") }
     throwing.open("12")
-    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.SERVICE), throwing.uiState.value)
+    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.UNKNOWN), throwing.uiState.value)
     val cancellation = model { throw CancellationException("cancel") }
     cancellation.open("12")
     runCurrent()
-    assertEquals(RecipeDetailUiState.Loading, cancellation.uiState.value)
+    assertEquals(RecipeDetailUiState.NotLoaded, cancellation.uiState.value)
   }
 }

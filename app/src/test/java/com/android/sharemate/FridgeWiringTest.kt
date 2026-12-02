@@ -88,6 +88,10 @@ class FridgeWiringTest {
     resolve()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_ENTRY).performClick()
     compose.onNodeWithText(compose.activity.getString(R.string.auth_sign_out)).performClick()
+    // Sign-out first awaits asynchronous preview deletion; drain it before observing auth UI.
+    compose.waitUntil(5000) {
+      compose.onAllNodesWithTag(AuthTestTags.WELCOME).fetchSemanticsNodes().size == 1
+    }
     compose.onNodeWithTag(AuthTestTags.WELCOME).assertExists()
     compose.onNodeWithTag(C.Tag.fridge_type).assertDoesNotExist()
     compose.waitUntil { firebase.removedListeners == listOf("student-home") }
