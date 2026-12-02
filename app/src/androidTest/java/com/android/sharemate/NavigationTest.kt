@@ -12,9 +12,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.notifications.AndroidNotificationPublisher
+import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.notifications.push.PushNotificationFormatter
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.chat.ChatTestTags
@@ -29,6 +31,7 @@ import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -93,6 +96,16 @@ class MainActivityTest : TestCase() {
             .isNotEmpty()
       }
       composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
+      composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+
+      val scenario = composeTestRule.activityRule.scenario
+      scenario.moveToState(Lifecycle.State.STARTED)
+      assertFalse(ForegroundChat.isShowing(uid, householdId))
+      scenario.moveToState(Lifecycle.State.RESUMED)
+      composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+
+      composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
+      composeTestRule.waitUntil(5_000) { !ForegroundChat.isShowing(uid, householdId) }
     } finally {
       manager.activeNotifications
           .filter { it.tag == notification.key }

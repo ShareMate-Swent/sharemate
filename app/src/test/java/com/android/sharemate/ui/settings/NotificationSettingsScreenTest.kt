@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.ui.settings
 
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.R
 import com.android.sharemate.model.user.ExpirationPreferences
+import com.android.sharemate.notifications.AppNotificationType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -50,6 +52,11 @@ class NotificationSettingsScreenTest {
             isSystemAllowed = systemAllowed,
             onBack = { backClicks++ },
             onOpenSystemSettings = { systemSettingsClicks++ },
+            onNotificationTypesChange = { types, enabled ->
+              val disabled = state.disabledTypes
+              state =
+                  state.copy(disabledTypes = if (enabled) disabled - types else disabled + types)
+            },
             onSoonDaysChange = { soonChanges += it },
             onSoonRepeatChange = { soonRepeatChanges += it },
             onExpiredRepeatChange = { expiredRepeatChanges += it },
@@ -73,6 +80,46 @@ class NotificationSettingsScreenTest {
           R.plurals.notification_settings_days, count, count)
 
   private fun tag(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
+
+  @Test
+  fun categoriesStartOnAndChatHasNoExpander() {
+    show(NotificationSettingsUiState(loadFailed = true))
+
+    NotificationSection.entries.forEach {
+      tag(NotificationSettingsTestTags.sectionSwitch(it)).assertIsOn()
+    }
+    composeTestRule
+        .onNodeWithTag(NotificationSettingsTestTags.sectionExpand(NotificationSection.CHAT))
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun groceriesSupportsAPartialChoiceAndAMasterSwitch() {
+    show()
+    val master = NotificationSettingsTestTags.sectionSwitch(NotificationSection.GROCERIES)
+    val expand = NotificationSettingsTestTags.sectionExpand(NotificationSection.GROCERIES)
+    val item = NotificationSettingsTestTags.typeSwitch(AppNotificationType.ITEM_ADDED)
+    val receipt = NotificationSettingsTestTags.typeSwitch(AppNotificationType.RECEIPT_ADDED)
+
+    tag(expand).performClick()
+    tag(item).assertIsOn().performClick()
+    tag(item).assertIsOff()
+    tag(receipt).assertIsOn()
+    tag(expand).performClick()
+    composeTestRule.onNodeWithTag(item).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(string(R.string.notification_settings_enabled_count, 1, 2))
+        .performScrollTo()
+        .assertIsDisplayed()
+
+    tag(master).assertIsOn().performClick()
+    tag(expand).performClick()
+    tag(item).assertIsOff()
+    tag(receipt).assertIsOff()
+    tag(master).assertIsOff().performClick()
+    tag(item).assertIsOn()
+    tag(receipt).assertIsOn()
+  }
 
   @Test
   fun backArrowLeavesTheSubPage() {

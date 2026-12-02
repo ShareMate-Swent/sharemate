@@ -5,6 +5,8 @@ package com.android.sharemate.notifications.push
 
 import android.util.Log
 import com.android.sharemate.notifications.AndroidNotificationPublisher
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -22,6 +24,13 @@ class PushMessagingService : FirebaseMessagingService() {
       val notification = PushNotificationFormatter(resources).format(data, userId)
       if (notification == null) {
         Log.w(TAG, "Ignoring malformed household push")
+        return
+      }
+      val disabledTypes =
+          LocalNotificationPreferencesRepository(applicationContext).disabledTypes(userId)
+      if (notification.type in disabledTypes) return
+      if (notification.type == AppNotificationType.CHAT_MESSAGE &&
+          ForegroundChat.isShowing(userId, data.getValue(PushNotificationFormatter.HOUSEHOLD_ID))) {
         return
       }
       AndroidNotificationPublisher.from(applicationContext).publish(notification)

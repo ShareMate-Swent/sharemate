@@ -11,6 +11,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.android.sharemate.notifications.AppNotificationChannel
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationPermission
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -63,6 +65,57 @@ class PushMessagingServiceTest {
     assertEquals(
         "sharemate://app/chat?householdId=home",
         shadowOf(posted.contentIntent).savedIntent.dataString)
+  }
+
+  @Test
+  fun allPushTypesHonorTheirOwnToggle() {
+    val preferences = LocalNotificationPreferencesRepository(context)
+    val pushes =
+        mapOf(
+            AppNotificationType.CHAT_MESSAGE to chat,
+            AppNotificationType.FOOD_EATEN to
+                (chat + mapOf("type" to "FOOD_EATEN", "count" to "2")),
+            AppNotificationType.ITEM_ADDED to
+                (chat + mapOf("type" to "ITEM_ADDED", "itemName" to "Milk")),
+            AppNotificationType.RECEIPT_ADDED to
+                (chat + mapOf("type" to "RECEIPT_ADDED", "count" to "2")))
+
+    for ((type, payload) in pushes) {
+      preferences.setEnabled("alice", setOf(type), false)
+      receiveChatPushAs("alice", payload)
+      assertTrue("Muted $type was posted", postedNotifications.isEmpty())
+
+      preferences.setEnabled("alice", setOf(type), true)
+      receiveChatPushAs("alice", payload)
+      assertEquals(type.channel.id, postedNotifications.single().channelId)
+      context.getSystemService(NotificationManager::class.java).cancelAll()
+    }
+  }
+
+  @Test
+  fun aMuteForAnotherAccountDoesNotSilenceChat() {
+    LocalNotificationPreferencesRepository(context)
+        .setEnabled("bob", setOf(AppNotificationType.CHAT_MESSAGE), false)
+
+    receiveChatPushAs("alice")
+    assertEquals(AppNotificationChannel.CHAT.id, postedNotifications.single().channelId)
+  }
+
+  @Test
+  fun onlyTheVisibleHouseholdChatIsSilentUntilItCloses() {
+    val hideChat = ForegroundChat.show("alice", "home")
+    try {
+      receiveChatPushAs("alice")
+      assertTrue(postedNotifications.isEmpty())
+
+      receiveChatPushAs("alice", chat + ("householdId" to "another-home"))
+      assertEquals(1, postedNotifications.size)
+    } finally {
+      hideChat()
+    }
+
+    receiveChatPushAs("alice")
+    assertEquals(2, postedNotifications.size)
   }
 
   @Test

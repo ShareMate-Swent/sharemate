@@ -12,6 +12,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.notifications.AppNotificationChannel
 import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationRecipient
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.TopLevelDestination
@@ -25,6 +26,7 @@ class ExpirationNotificationSourceTest {
   private val today = LocalDate.of(2026, 10, 15)
   private val repository = FakeItemRepository()
   private val preferences = FakeExpirationPreferencesRepository()
+  private val notificationPreferences = FakeNotificationPreferencesRepository()
   private var recipient: NotificationRecipient? = NotificationRecipient("alice", "home")
   private val formattedSummaries = mutableListOf<ExpirationSummary>()
   private val source =
@@ -32,6 +34,7 @@ class ExpirationNotificationSourceTest {
           itemRepository = repository,
           recipientProvider = { recipient },
           preferencesProvider = ExpirationPreferencesProvider(preferences),
+          notificationPreferences = notificationPreferences,
           formatter = { summary ->
             formattedSummaries += summary
             NotificationText("title", "${summary.expired.size}/${summary.expiringSoon.size}")
@@ -70,6 +73,18 @@ class ExpirationNotificationSourceTest {
     assertEquals("title", notification.title)
     assertEquals("1/2", notification.text)
     assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE, "home"), notification.deepLink)
+  }
+
+  @Test
+  fun aMutedExpiryTypeSkipsBothUpcomingAndExpiredReminders() = runTest {
+    repository.emitItems(listOf(sharedItem("old", -1), sharedItem("soon", 2)))
+    notificationPreferences.setEnabled("alice", setOf(AppNotificationType.EXPIRATION), false)
+
+    assertTrue(source.dueNotifications().isEmpty())
+    assertTrue(repository.requestedHouseholdIds.isEmpty())
+
+    notificationPreferences.setEnabled("alice", setOf(AppNotificationType.EXPIRATION), true)
+    assertEquals("1/1", source.dueNotifications().single().text)
   }
 
   @Test

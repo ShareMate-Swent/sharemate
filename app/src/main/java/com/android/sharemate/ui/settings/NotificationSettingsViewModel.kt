@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
@@ -8,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.NotificationPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,34 +25,36 @@ import kotlinx.coroutines.launch
  * @property preferences The user's current reminder preferences, as last reported by the store.
  * @property isLoaded True only while the preferences are being observed and have been reported at
  *   least once. It is false before the first report, and again as soon as the observation fails or
- *   is restarted by a retry, until the restarted observation reports. The screen never shows
- *   defaults that are about to be replaced, and no change is accepted when nothing would show it.
- * @property loadFailed Whether the preferences could not be read, at the start or later; the
- *   controls stay hidden until a retry succeeds, so nothing is saved on top of values the user
- *   never saw. It is never true together with [isLoaded].
+ *   is restarted by a retry, until the restarted observation reports.
+ * @property loadFailed Whether expiry preferences could not be read. The expiry timing controls
+ *   stay hidden until a retry succeeds. It is never true together with [isLoaded].
  * @property saveFailed Whether the last change was refused and could not be saved.
+ * @property disabledTypes The notification types muted for this account on this device.
  */
 data class NotificationSettingsUiState(
     val preferences: ExpirationPreferences = ExpirationPreferences(),
     val isLoaded: Boolean = false,
     val loadFailed: Boolean = false,
     val saveFailed: Boolean = false,
+    val disabledTypes: Set<AppNotificationType> = emptySet(),
 )
 
 /**
- * Reads and updates the expiration reminder preferences of one user.
+ * Reads and updates account notification switches and expiration reminder preferences.
  *
- * The screen only shows what the store reports. The store reports a change as soon as it is made
- * locally, before the server confirms it, even without a connection, and reports the previous value
- * again if the change is refused. This view model therefore never keeps edits of its own, so a late
- * report cannot undo a newer edit. Each change saves only its own value, so it cannot overwrite
- * another one either.
+ * For expiration timing, the screen only shows what the store reports. The store reports a change
+ * as soon as it is made locally, before the server confirms it, even without a connection, and
+ * reports the previous value again if the change is refused. This view model therefore never keeps
+ * edits of its own, so a late report cannot undo a newer edit. Each change saves only its own
+ * value, so it cannot overwrite another one either.
  *
  * @param repository where the preferences are read and saved.
+ * @param notificationPreferences where this device's notification switches are saved.
  * @param userId the user whose preferences are edited.
  */
 class NotificationSettingsViewModel(
     private val repository: ExpirationPreferencesRepository,
+    private val notificationPreferences: NotificationPreferencesRepository,
     private val userId: String,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(NotificationSettingsUiState())
@@ -61,6 +66,7 @@ class NotificationSettingsViewModel(
 
   init {
     require(userId.isNotBlank()) { "A real user ID is required" }
+    mutableState.update { it.copy(disabledTypes = notificationPreferences.disabledTypes(userId)) }
     load()
   }
 
@@ -88,6 +94,12 @@ class NotificationSettingsViewModel(
             mutableState.update { it.copy(isLoaded = false, loadFailed = true) }
           }
         }
+  }
+
+  /** Applies a group toggle in one write, or updates an individual type. */
+  fun setNotificationTypesEnabled(types: Set<AppNotificationType>, enabled: Boolean) {
+    notificationPreferences.setEnabled(userId, types, enabled)
+    mutableState.update { it.copy(disabledTypes = notificationPreferences.disabledTypes(userId)) }
   }
 
   /** Saves the "expiring soon" window, brought into its allowed range. */
