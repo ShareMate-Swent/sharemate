@@ -26,6 +26,7 @@ import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -346,9 +347,7 @@ class FridgeEditTest {
       return ItemWrite.Queued(editConfirmation ?: CompletableDeferred(Result.success(Unit)))
     }
 
-    override suspend fun addItem(item: Item): String? = error("Editing must never add an item")
-
-    override suspend fun deleteItem(itemId: String) = error("Unexpected deletion")
+    override fun addItem(item: Item): ItemAdd = error("Editing must never add an item")
 
     override fun deleteItemQueued(itemId: String) = error("Unexpected deletion")
 

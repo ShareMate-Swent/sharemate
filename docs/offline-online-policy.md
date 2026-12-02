@@ -234,7 +234,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - The status rule accepts any transition, and there is no `statusChangedAt` marker. The rule must allow a status change only from `ACTIVE`, and every status writer must set the marker with the server time, so a repeated status is refused too.
 - A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
 - The chat activity id contains the sender id (`stableActivityId` in `FirebaseChatRepository`), so two members marking the same item eaten leave two messages. It must be made of the household and the activity id (item id and type) only.
-- `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.
 
 **Chat and settings**
 

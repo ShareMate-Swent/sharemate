@@ -37,6 +37,7 @@ import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -342,6 +343,42 @@ class FridgeScreenTest {
     composeRule.runOnIdle { assertEquals(emptyList<FridgeRemovalSyncError>(), dismissed) }
     composeRule.mainClock.advanceTimeBy(200)
     composeRule.runOnIdle { assertEquals(listOf(error), dismissed) }
+  }
+
+  @Test
+  fun editAndCreationRefusalsAreShownTogetherAndDismissedIndependently() {
+    val edit = FridgeEditSyncError("Cheese")
+    val creation = FridgeCreationSyncError("Bread, Eggs")
+    val dismissedEdits = mutableListOf<FridgeEditSyncError>()
+    val dismissedCreations = mutableListOf<FridgeCreationSyncError>()
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState =
+                FridgeUiState(
+                    editSyncError = edit,
+                    creationSyncError = creation,
+                    fridgeType = FridgeType.SHARED),
+            onDismissEditSyncError = { dismissedEdits += it },
+            onDismissCreationSyncError = { dismissedCreations += it },
+            expiryStatuses = emptyMap())
+      }
+    }
+    composeRule.mainClock.advanceTimeBy(100)
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .assertTextEquals(testApplication.getString(R.string.fridge_edit_sync_failed, "Cheese"))
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_creation_sync_error)
+        .assertTextEquals(testApplication.getString(R.string.fridge_add_sync_failed, "Bread, Eggs"))
+
+    composeRule.mainClock.advanceTimeBy(9_000)
+
+    composeRule.runOnIdle {
+      assertEquals(listOf(edit), dismissedEdits)
+      assertEquals(listOf(creation), dismissedCreations)
+    }
   }
 
   @Test
@@ -873,9 +910,7 @@ class FridgeScreenTest {
 
     override fun deleteItemQueued(itemId: String): ItemWrite = error("Not used in this test")
 
-    override suspend fun addItem(item: Item): String? = error("Not used in this test.")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Not used in this test.")
+    override fun addItem(item: Item): ItemAdd = error("Not used in this test.")
   }
 
   private companion object {
