@@ -69,6 +69,7 @@ import com.android.sharemate.ui.photo.photoPickerViewModel
 import com.android.sharemate.ui.staging.PurchasePreview
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.PurchaseReviewContent
+import com.android.sharemate.ui.staging.SavedReceiptState
 import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
@@ -501,30 +502,35 @@ internal fun ReceiptHistoryFlow(
                 submittedHere = true
               }
             },
-            confirmationError =
-                if (correctionRefused)
-                    stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
-                else null,
             onBack = leaveReview,
-            onDeleteReceipt =
-                if (receipt.submission.ownerId != userId) null
-                else {
-                  {
-                    if (!savingReview && purchaseState?.phase != InventorySavePhase.SUBMITTING) {
-                      savingReview = true
-                      reviewScope.launch {
-                        try {
-                          if (history.deleteReceipt(receipt.submission.id))
-                              nav.popBackStack(RECEIPTS_ROUTE, false)
-                        } finally {
-                          savingReview = false
-                        }
-                      }
-                    }
-                  }
-                },
             separateSharingStep = true,
-            savedPurchase = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
+            savedReceipt =
+                SavedReceiptState(
+                    savedPurchase =
+                        submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
+                    confirmationError =
+                        if (correctionRefused)
+                            stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
+                        else null,
+                    onDeleteReceipt =
+                        if (receipt.submission.ownerId != userId) null
+                        else {
+                          {
+                            if (!savingReview &&
+                                purchaseState?.phase != InventorySavePhase.SUBMITTING) {
+                              savingReview = true
+                              reviewScope.launch {
+                                try {
+                                  if (history.deleteReceipt(receipt.submission.id))
+                                      nav.popBackStack(RECEIPTS_ROUTE, false)
+                                } finally {
+                                  savingReview = false
+                                }
+                              }
+                            }
+                          }
+                        },
+                ),
             onConfirmPurchase =
                 sharingReview?.let { review ->
                   { purchase ->

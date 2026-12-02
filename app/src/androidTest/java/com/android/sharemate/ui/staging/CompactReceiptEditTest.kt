@@ -26,7 +26,13 @@ class CompactReceiptEditTest {
     var deleted = 0
     composeTestRule.setContent {
       ShareMateTheme(darkTheme = true) {
-        StagingContent(StagingUiState(), {}, {}, {}, {}, onDeleteReceipt = { deleted++ })
+        StagingContent(
+            StagingUiState(),
+            {},
+            {},
+            {},
+            {},
+            savedReceipt = SavedReceiptState(onDeleteReceipt = { deleted++ }))
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.RECEIPT_MORE).performClick()
