@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.image.PersonalPhotoFiles
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.ui.profile.ProfilePhotoError
@@ -14,6 +15,7 @@ import com.android.sharemate.ui.profile.ProfilePhotoUploader
 import com.android.sharemate.ui.profile.ProfilePseudoEditor
 import com.android.sharemate.ui.profile.PseudoEditError
 import com.android.sharemate.ui.profile.PseudoEditState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -48,7 +50,13 @@ data class EditProfileUiState(
   /** Whether the current pseudo can be saved. */
   val canSavePseudo: Boolean
     get() =
-        PseudoEditState(pseudo, savedPseudo, isLoadingPseudo, isSavingPseudo, pseudoError).canSave
+        PseudoEditState(
+                pseudo = pseudo,
+                savedPseudo = savedPseudo,
+                isLoading = isLoadingPseudo,
+                isSaving = isSavingPseudo,
+                error = pseudoError)
+            .canSave
 }
 
 /**
@@ -83,6 +91,8 @@ class EditProfileViewModel(
           profilePhotoRepository,
           photoFiles,
           viewModelScope,
+          Dispatchers.Main.immediate,
+          UPLOAD_TIMEOUT_MS,
           onUploaded = authRepository::refreshSession) { upload ->
             mutableState.update {
               it.copy(isUploadingPhoto = upload.isUploading, photoError = upload.error)

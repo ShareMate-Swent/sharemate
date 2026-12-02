@@ -13,16 +13,16 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.image.PersonalPhotoFiles
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.user.PseudoRepository
-import com.android.sharemate.model.user.trimPseudoPadding
-import com.android.sharemate.model.user.validatePseudo
 import com.android.sharemate.ui.profile.ProfilePhotoError
 import com.android.sharemate.ui.profile.ProfilePhotoUploader
 import com.android.sharemate.ui.profile.ProfilePseudoEditor
 import com.android.sharemate.ui.profile.PseudoEditError
 import com.android.sharemate.ui.profile.PseudoEditState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,14 +89,16 @@ data class SettingsUiState(
     val isUploadingPhoto: Boolean = false,
     val photoError: ProfilePhotoError? = null,
 ) {
-  /** Whether the current pseudo can be saved. */
+  /** Whether the current pseudo can be saved, by the rule of [PseudoEditState.canSave]. */
   val canSavePseudo: Boolean
     get() =
-        validatePseudo(pseudo) == null &&
-            !isLoadingPseudo &&
-            pseudoError != SettingsPseudoError.LOAD_FAILED &&
-            !isSavingPseudo &&
-            pseudo.trimPseudoPadding() != savedPseudo
+        PseudoEditState(
+                pseudo = pseudo,
+                savedPseudo = savedPseudo,
+                isLoading = isLoadingPseudo,
+                isSaving = isSavingPseudo,
+                error = pseudoError?.toEditError())
+            .canSave
 }
 
 /**
@@ -138,6 +140,8 @@ class SettingsViewModel(
           profilePhotoRepository,
           photoFiles,
           viewModelScope,
+          Dispatchers.Main.immediate,
+          UPLOAD_TIMEOUT_MS,
           onUploaded = authRepository::refreshSession) { upload ->
             mutableState.update {
               it.copy(isUploadingPhoto = upload.isUploading, photoError = upload.error)
@@ -272,6 +276,13 @@ private fun SettingsUiState.withPseudoEdit(edit: PseudoEditState) =
         isSavingPseudo = edit.isSaving,
         pseudoError = edit.error?.toSettingsError(),
     )
+
+private fun SettingsPseudoError.toEditError() =
+    when (this) {
+      SettingsPseudoError.LOAD_FAILED -> PseudoEditError.LOAD_FAILED
+      SettingsPseudoError.SAVE_FAILED -> PseudoEditError.SAVE_FAILED
+      SettingsPseudoError.PSEUDO_TAKEN -> PseudoEditError.PSEUDO_TAKEN
+    }
 
 private fun PseudoEditError.toSettingsError() =
     when (this) {
