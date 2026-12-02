@@ -10,6 +10,7 @@ import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeout
 
-private const val RESULT_ORDER = "resultOrder"
+private const val MAX_UPLOAD_ATTEMPTS = 5
 private const val UPLOAD_TIMEOUT_MS = 60_000L
 
 private fun queueName(householdId: String, debtorId: String) =
@@ -32,14 +33,14 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
       workManager
           .getWorkInfosForUniqueWorkFlow(queueName(householdId, debtorId))
           .map { work ->
-            if (work.any { !it.state.isFinished }) {
-              ManualDebtStatus.PENDING
-            } else {
-              when (work.maxByOrNull { it.outputData.getLong(RESULT_ORDER, 0) }?.state) {
-                WorkInfo.State.SUCCEEDED -> ManualDebtStatus.RECORDED
-                WorkInfo.State.FAILED -> ManualDebtStatus.FAILED
-                else -> ManualDebtStatus.IDLE
-              }
+            // KEEP retains unfinished work and replaces it only after that work finishes.
+            when (work.singleOrNull()?.state) {
+              WorkInfo.State.SUCCEEDED -> ManualDebtStatus.RECORDED
+              WorkInfo.State.FAILED -> ManualDebtStatus.FAILED
+              WorkInfo.State.BLOCKED,
+              WorkInfo.State.ENQUEUED,
+              WorkInfo.State.RUNNING -> ManualDebtStatus.PENDING
+              else -> ManualDebtStatus.IDLE
             }
           }
           .distinctUntilChanged()
@@ -97,21 +98,27 @@ internal constructor(
     val debtor = inputData.getString(PAYER_ID) ?: return Result.failure()
     val amount = inputData.getLong(TOTAL_AMOUNT_CENTS, 0)
     if (amount <= 0 || debtor == creditor) return Result.failure()
-    if (currentUserId() != debtor) return Result.retry()
+    if (currentUserId() != debtor) return retryOrFail()
     val expense = SharedExpense(id, household, creditor, amount, mapOf(debtor to amount))
     return try {
       withTimeout(UPLOAD_TIMEOUT_MS) { record(expense) }
-      Result.success(workDataOf(RESULT_ORDER to System.currentTimeMillis()))
+      Result.success()
     } catch (_: TimeoutCancellationException) {
-      Result.retry()
+      retryOrFail()
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (rejected: ExpenseRejectedException) {
       if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
-          Result.retry()
-      else Result.failure(workDataOf(RESULT_ORDER to System.currentTimeMillis()))
+          retryOrFail()
+      else Result.failure()
+    } catch (unavailable: FirebaseFunctionsException) {
+      if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) Result.failure()
+      else retryOrFail()
     } catch (_: Exception) {
-      Result.retry()
+      retryOrFail()
     }
   }
+
+  private fun retryOrFail(): Result =
+      if (runAttemptCount < MAX_UPLOAD_ATTEMPTS - 1) Result.retry() else Result.failure()
 }

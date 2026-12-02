@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.os.ConfigurationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
@@ -167,13 +168,23 @@ class SettlementFlowEmulatorTest {
           .isNotEmpty()
     }
     compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
-    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
     compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
     compose.onNodeWithText("Inge").performClick()
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("50,00")
     screenshot("manual-debt-dialog", dialog = true)
+    val locale =
+        checkNotNull(ConfigurationCompat.getLocales(compose.activity.resources.configuration)[0])
+    val debtLabel =
+        compose.activity.getString(
+            R.string.balances_you_owe, "Inge", formatFinanceAmount(5000, locale))
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithText(debtLabel).assertExists()
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    screenshot("manual-debt-confirmation", dialog = true)
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
-    awaitText("You owe Inge", substring = true)
+    awaitText(debtLabel)
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("50.00", substring = true)
     awaitText(compose.activity.getString(R.string.manual_debt_recorded))
     screenshot("manual-debt-balance")

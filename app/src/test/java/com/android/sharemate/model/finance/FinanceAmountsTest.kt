@@ -7,6 +7,18 @@ import org.junit.Test
 
 class FinanceAmountsTest {
   @Test
+  fun parsesGroupedExpenseAmountsAndRejectsInvalidAmounts() {
+    val swiss = java.util.Locale.forLanguageTag("de-CH")
+    val us = java.util.Locale.US
+    assertEquals(100050L, FinanceAmounts.parseExpenseCents("1,000.50", us))
+    assertEquals(100000L, FinanceAmounts.parseExpenseCents("1'000", swiss))
+    assertEquals(5000L, FinanceAmounts.parseExpenseCents("50,00", us))
+    assertNull(FinanceAmounts.parseExpenseCents("12,34.50", us))
+    assertNull(FinanceAmounts.parseExpenseCents("1,000.555", us))
+    assertNull(FinanceAmounts.parseExpenseCents("1,000,000.01", us))
+  }
+
+  @Test
   fun positiveAmountsAreConvertedExactlyWithoutFloatingPointRounding() {
     val examples =
         mapOf(

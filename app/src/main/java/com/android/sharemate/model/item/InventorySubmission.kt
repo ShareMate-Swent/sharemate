@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.item
 
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.text.TextLimits
@@ -32,7 +33,7 @@ class InventorySubmission(
   init {
     require(expenseProgress == ExpenseProgress.QUEUED || inventoryConfirmed)
     expense?.let {
-      require(it.totalAmountCents <= 100_000_000L)
+      require(it.totalAmountCents <= FinanceAmounts.MAX_EXPENSE_CENTS)
       var remaining = it.totalAmountCents
       items.forEach { row ->
         if (!row.includedInExpense) return@forEach

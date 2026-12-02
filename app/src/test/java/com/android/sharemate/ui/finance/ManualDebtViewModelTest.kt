@@ -3,6 +3,7 @@ package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.finance.*
+import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
@@ -63,7 +64,7 @@ class ManualDebtViewModelTest {
         stored.value = ManualDebtStatus.RECORDED
         runCurrent()
         assertEquals(ManualDebtStatus.RECORDED, model.state.value)
-        assertTrue(model.submit("inge", MAX_MANUAL_DEBT_CENTS))
+        assertTrue(model.submit("inge", MAX_EXPENSE_CENTS))
       }
 
   @Test
@@ -73,7 +74,7 @@ class ManualDebtViewModelTest {
         assertFalse(model.submit("alice", 1))
         assertFalse(model.submit("", 1))
         assertFalse(model.submit("inge", 0))
-        assertFalse(model.submit("inge", MAX_MANUAL_DEBT_CENTS + 1))
+        assertFalse(model.submit("inge", MAX_EXPENSE_CENTS + 1))
         assertTrue(queued.isEmpty())
         failSave = true
         assertTrue(model.submit("inge", 1))

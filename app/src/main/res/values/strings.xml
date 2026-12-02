@@ -340,9 +340,10 @@
     <string name="manual_debt_recipient">I owe</string>
     <string name="manual_debt_amount">Amount (%1$s)</string>
     <string name="manual_debt_invalid">Enter a positive amount up to %1$s with at most two decimal places.</string>
+    <string name="manual_debt_review">Review debt</string>
     <string name="manual_debt_save">Save debt</string>
     <string name="manual_debt_saving">Saving debt on this device…</string>
     <string name="manual_debt_pending">Debt queued. It will appear in your balance after syncing.</string>
     <string name="manual_debt_recorded">Debt saved.</string>
-    <string name="manual_debt_failed">Could not save the debt. Check the household and try again.</string>
+    <string name="manual_debt_failed">Could not confirm the debt. Check your balance before trying again.</string>
 </resources>

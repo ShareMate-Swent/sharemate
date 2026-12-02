@@ -7,6 +7,7 @@ import androidx.work.*
 import androidx.work.ListenableWorker.Result
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -46,9 +47,10 @@ class ManualDebtWorkerTest {
           FinanceFields.PAYER_ID to debtor,
           FinanceFields.TOTAL_AMOUNT_CENTS to amount)
 
-  private fun worker(input: Data = debtInput()): ManualDebtWorker =
+  private fun worker(input: Data = debtInput(), attempt: Int = 0): ManualDebtWorker =
       TestListenableWorkerBuilder<ManualDebtWorker>(context)
           .setInputData(input)
+          .setRunAttemptCount(attempt)
           .setWorkerFactory(factory)
           .build()
 
@@ -83,6 +85,8 @@ class ManualDebtWorkerTest {
         checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
         queue.observe("home", debtor).first { it == ManualDebtStatus.RECORDED }
         assertEquals(listOf(expense), received)
+        queue.enqueue(secondDebt)
+        assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
       }
     }
   }
@@ -91,12 +95,21 @@ class ManualDebtWorkerTest {
   fun retriesTheSameDebtAfterALostResponse() = runTest {
     failure = IllegalStateException("Response lost")
     assertEquals(Result.retry(), worker().doWork())
+    assertEquals(Result.retry(), worker(attempt = 3).doWork())
+    assertEquals(Result.failure(), worker(attempt = 4).doWork())
     failure = null
     val committed = worker().doWork()
     assertTrue(committed is Result.Success)
-    assertEquals(2, received.size)
-    assertEquals(received[0], received[1])
-    assertEquals(mapOf(debtor to 5000L), received[1].shares)
+    assertEquals(4, received.size)
+    assertEquals(1, received.distinct().size)
+    assertEquals(mapOf(debtor to 5000L), received.last().shares)
+  }
+
+  @Test
+  fun missingCallableFailsOnTheFirstAttempt() = runTest {
+    failure = FirebaseFunctionsException("Missing", FirebaseFunctionsException.Code.NOT_FOUND)
+    assertEquals(Result.failure(), worker().doWork())
+    assertEquals(1, received.size)
   }
 
   @Test
@@ -105,6 +118,7 @@ class ManualDebtWorkerTest {
     assertEquals(Result.retry(), worker().doWork())
     signedIn = null
     assertEquals(Result.retry(), worker().doWork())
+    assertEquals(Result.failure(), worker(attempt = 4).doWork())
     assertTrue(received.isEmpty())
   }
 

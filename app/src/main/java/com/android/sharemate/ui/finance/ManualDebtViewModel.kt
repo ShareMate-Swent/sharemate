@@ -3,6 +3,8 @@ package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
+import com.android.sharemate.model.finance.FinanceFields.MANUAL_DEBT_ID_PREFIX
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.SharedExpense
@@ -10,8 +12,6 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-
-internal const val MAX_MANUAL_DEBT_CENTS = 100_000_000L
 
 /** Coordinates manual submissions within one account and household. */
 internal class ManualDebtViewModel(
@@ -43,11 +43,11 @@ internal class ManualDebtViewModel(
         saving.value ||
         recipient.isBlank() ||
         recipient == debtorId ||
-        amountCents !in 1..MAX_MANUAL_DEBT_CENTS)
+        amountCents !in 1..MAX_EXPENSE_CENTS)
         return false
     val expense =
         SharedExpense(
-            "manual-debt-${operationId()}",
+            "$MANUAL_DEBT_ID_PREFIX${operationId()}",
             householdId,
             recipient,
             amountCents,

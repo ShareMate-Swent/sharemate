@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.lifecycle.Lifecycle
@@ -524,7 +525,7 @@ open class MainActivity : ComponentActivity() {
                         }
                       }
                   composable(BALANCES_ROUTE) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val context = LocalContext.current
                     val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
                     BalancesRoute(
                         financeRepository,

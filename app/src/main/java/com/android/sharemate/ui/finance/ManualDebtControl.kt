@@ -16,17 +16,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.FinanceAmounts
+import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
 
+/** Semantics tags for entering and confirming a manual debt. */
 internal object ManualDebtTestTags {
   const val OPEN = "manual_debt_open"
   const val RECIPIENT = "manual_debt_recipient"
   const val AMOUNT = "manual_debt_amount"
+  const val REVIEW = "manual_debt_review"
   const val CONFIRM = "manual_debt_confirm"
 }
 
+/** Shows the debt action and queue status for [model], using [recipients] as ID-to-name options. */
 @Composable
 internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<String, String>) {
   val status by model.state.collectAsStateWithLifecycle()
@@ -68,6 +72,10 @@ internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<Strin
   }
 }
 
+/**
+ * Lets the user choose from [recipients] and review the amount before calling [onConfirm] with the
+ * recipient ID and cents. [enabled] gates saving and [onDismiss] closes the form without saving.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ManualDebtDialog(
@@ -81,8 +89,32 @@ internal fun ManualDebtDialog(
   var expanded by remember { mutableStateOf(false) }
   val recipient = recipientId?.takeIf(recipients::containsKey)
   val locale = LocalConfiguration.current.locales[0]
-  val cents =
-      FinanceAmounts.parseCents(amount.replace(',', '.'))?.takeIf { it <= MAX_MANUAL_DEBT_CENTS }
+  val cents = FinanceAmounts.parseExpenseCents(amount, locale)
+  var reviewing by rememberSaveable { mutableStateOf(false) }
+  if (reviewing && recipient != null && cents != null) {
+    AlertDialog(
+        onDismissRequest = { reviewing = false },
+        title = { Text(stringResource(R.string.manual_debt_review)) },
+        text = {
+          Text(
+              stringResource(
+                  R.string.balances_you_owe,
+                  recipients.getValue(recipient),
+                  formatFinanceAmount(cents, locale)))
+        },
+        confirmButton = {
+          TextButton(
+              enabled = enabled,
+              onClick = { onConfirm(recipient, cents) },
+              modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
+                Text(stringResource(R.string.manual_debt_save))
+              }
+        },
+        dismissButton = {
+          TextButton(onClick = { reviewing = false }) { Text(stringResource(R.string.cancel)) }
+        })
+    return
+  }
   AlertDialog(
       onDismissRequest = onDismiss,
       title = { Text(stringResource(R.string.manual_debt_add)) },
@@ -126,7 +158,7 @@ internal fun ManualDebtDialog(
                   Text(
                       stringResource(
                           R.string.manual_debt_invalid,
-                          formatFinanceAmount(MAX_MANUAL_DEBT_CENTS, locale)))
+                          formatFinanceAmount(MAX_EXPENSE_CENTS, locale)))
                 }
               })
         }
@@ -134,9 +166,9 @@ internal fun ManualDebtDialog(
       confirmButton = {
         TextButton(
             enabled = enabled && recipient != null && cents != null,
-            onClick = { if (recipient != null && cents != null) onConfirm(recipient, cents) },
-            modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
-              Text(stringResource(R.string.manual_debt_save))
+            onClick = { reviewing = true },
+            modifier = Modifier.testTag(ManualDebtTestTags.REVIEW)) {
+              Text(stringResource(R.string.manual_debt_review))
             }
       },
       dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
