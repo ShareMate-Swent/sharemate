@@ -3,7 +3,15 @@
 package com.android.sharemate.model.chat
 
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * A text message submitted to the local Firestore queue. [confirmation] completes normally when the
+ * server accepts the message, or exceptionally when it refuses it. It can stay pending while
+ * offline. The SDK owns the write and can replay it after a restart; this handle is process-local.
+ */
+class QueuedChatMessage(val id: String, val confirmation: Deferred<Unit>)
 
 /** Access to the group chat of a shared household. */
 interface ChatRepository {
@@ -11,15 +19,17 @@ interface ChatRepository {
   fun observeMessages(householdId: String): Flow<List<Message>>
 
   /**
-   * Sends [text] as [senderId]; returns the new message id after acknowledgement, or null if
-   * invalid or failed. The cached profile name is preferred; [senderName] is used on a cache miss.
+   * Queues [text] as [senderId] and returns after local submission. Returns null if validation or
+   * submission fails. Observe the message stream for local display and the returned confirmation
+   * for a later refusal. The cached profile name is preferred; [senderName] is used on a cache
+   * miss.
    */
   suspend fun sendMessage(
       householdId: String,
       senderId: String,
       senderName: String,
       text: String
-  ): String?
+  ): QueuedChatMessage?
 
   /**
    * Posts a fridge activity ([type] EATEN or THROWN) on [itemName] done by [senderId]; returns the
