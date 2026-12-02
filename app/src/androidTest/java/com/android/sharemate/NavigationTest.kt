@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
+import android.app.NotificationManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.notifications.AndroidNotificationPublisher
+import com.android.sharemate.notifications.push.PushNotificationFormatter
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.chat.ChatTestTags
 import com.android.sharemate.ui.navigation.AddItemMethod
@@ -20,7 +24,11 @@ import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.receipts.ReceiptDashboardTestTags
 import com.android.sharemate.ui.recipes.RecipesTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
+import com.android.sharemate.utils.FirebaseEmulator
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +50,53 @@ class MainActivityTest : TestCase() {
           .onAllNodes(hasTestTag(NavigationTestTags.FRIDGE_TAB))
           .fetchSemanticsNodes()
           .isNotEmpty()
+    }
+  }
+
+  @Test
+  fun tappingAPublishedNotificationOpensTheChat() {
+    val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
+    val householdId = runBlocking {
+      withTimeout(10_000) {
+        checkNotNull(
+                HouseholdRepositoryFirestore(FirebaseEmulator.firestore).getHouseholdForUser(uid))
+            .id
+      }
+    }
+    val activity = composeTestRule.activity
+    val notification =
+        checkNotNull(
+            PushNotificationFormatter(activity.resources)
+                .format(
+                    mapOf(
+                        "type" to "CHAT_MESSAGE",
+                        "householdId" to householdId,
+                        "recipientId" to uid,
+                        "eventId" to UUID.randomUUID().toString(),
+                        "senderName" to "Inès",
+                        "text" to "Is there still milk?"),
+                    uid))
+    val manager = activity.getSystemService(NotificationManager::class.java)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsSelected()
+    try {
+      AndroidNotificationPublisher.from(activity).publish(notification)
+      composeTestRule.waitUntil(5_000) {
+        manager.activeNotifications.any { it.tag == notification.key }
+      }
+      val posted = manager.activeNotifications.single { it.tag == notification.key }
+      posted.notification.contentIntent.send()
+      composeTestRule.waitUntil(10_000) {
+        composeTestRule
+            .onAllNodes(hasTestTag(ChatTestTags.SCREEN))
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      }
+      composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
+    } finally {
+      manager.activeNotifications
+          .filter { it.tag == notification.key }
+          .forEach { manager.cancel(it.tag, it.id) }
     }
   }
 

@@ -370,6 +370,10 @@ open class MainActivity : ComponentActivity() {
         } else {
           intent.takeIf(Intent::isAppDeepLink)
         }
+    // The household gate handles notification links after authenticating and loading membership.
+    // Remove the original URI so the NavHost cannot consume it automatically when setting its
+    // graph.
+    if (intent.isAppDeepLink()) setIntent(Intent(intent).setAction(null).setData(null))
     NotificationChannelRegistrar.from(applicationContext).registerAll()
     NotificationScheduler.schedule(applicationContext)
     setContent {
@@ -392,7 +396,13 @@ open class MainActivity : ComponentActivity() {
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
                 deepLinkIntent?.let {
-                  navController.openDeepLink(it, household.type)
+                  navController.openDeepLink(it, household.type, household.id) {
+                    Toast.makeText(
+                            this@MainActivity,
+                            R.string.notification_other_household,
+                            Toast.LENGTH_SHORT)
+                        .show()
+                  }
                   if (pendingDeepLinkIntent === it) pendingDeepLinkIntent = null
                 }
               }
@@ -815,8 +825,11 @@ open class MainActivity : ComponentActivity() {
 
   public override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    setIntent(intent)
-    if (intent.isAppDeepLink()) pendingDeepLinkIntent = intent
+    if (intent.isAppDeepLink()) {
+      pendingDeepLinkIntent = intent
+    } else {
+      setIntent(intent)
+    }
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
