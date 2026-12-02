@@ -59,13 +59,7 @@ class MainActivityTest : TestCase() {
   @Test
   fun tappingAPublishedNotificationOpensTheChat() {
     val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
-    val householdId = runBlocking {
-      withTimeout(10_000) {
-        checkNotNull(
-                HouseholdRepositoryFirestore(FirebaseEmulator.firestore).getHouseholdForUser(uid))
-            .id
-      }
-    }
+    val householdId = householdIdFor(uid)
     val activity = composeTestRule.activity
     val notification =
         checkNotNull(
@@ -97,19 +91,35 @@ class MainActivityTest : TestCase() {
       }
       composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
       composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
-
-      val scenario = composeTestRule.activityRule.scenario
-      scenario.moveToState(Lifecycle.State.STARTED)
-      assertFalse(ForegroundChat.isShowing(uid, householdId))
-      scenario.moveToState(Lifecycle.State.RESUMED)
-      composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
-
-      composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
-      composeTestRule.waitUntil(5_000) { !ForegroundChat.isShowing(uid, householdId) }
     } finally {
       manager.activeNotifications
           .filter { it.tag == notification.key }
           .forEach { manager.cancel(it.tag, it.id) }
+    }
+  }
+
+  @Test
+  fun chatPresenceFollowsTheActivityAndDestinationLifecycle() {
+    val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
+    val householdId = householdIdFor(uid)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+
+    val scenario = composeTestRule.activityRule.scenario
+    scenario.moveToState(Lifecycle.State.STARTED)
+    assertFalse(ForegroundChat.isShowing(uid, householdId))
+    scenario.moveToState(Lifecycle.State.RESUMED)
+    composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
+    composeTestRule.waitUntil(5_000) { !ForegroundChat.isShowing(uid, householdId) }
+  }
+
+  private fun householdIdFor(uid: String): String = runBlocking {
+    withTimeout(10_000) {
+      checkNotNull(
+              HouseholdRepositoryFirestore(FirebaseEmulator.firestore).getHouseholdForUser(uid))
+          .id
     }
   }
 
