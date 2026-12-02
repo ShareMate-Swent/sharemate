@@ -255,8 +255,8 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 **Sync status and blocked actions**
 
 - The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in section 2.5 (deleted, no longer shared) do not exist in the string resources.
-- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the app has no network state to disable an action in advance.
+- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the only network state the app reads is the one of the receipts screen (`receiptConnectivity`), so no action is disabled in advance.
 
 **Infrastructure**
 
-- There is no single class deciding the offline banner, and the app never reads the Android network state (only WorkManager network constraints exist).
+- There is no single class deciding the offline banner, and only the receipts screen reads the Android network state (`receiptConnectivity`), for its own badges.
