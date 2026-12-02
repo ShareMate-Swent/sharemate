@@ -7,9 +7,12 @@ import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.model.profile.ProfilePhotoPaths
 import com.android.sharemate.model.profile.UserProfile
 import com.android.sharemate.model.profile.UserProfileRepository
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -406,7 +409,98 @@ class ChatViewModelTest {
     assertTrue(vm.state.value.memberPhotos.isEmpty())
   }
 
+  @Test
+  fun loadsAnIncidentPhotoOnceWhenItsCardIsShown() {
+    val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1, 2)))
+    val vm =
+        ChatViewModel(repository, "h1", "u1", "Alex", failures, incidentPhotoRepository = photos)
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    val load = vm.state.value.incidentPhotos[INCIDENT_PHOTO.path]
+    assertEquals(listOf<Byte>(1, 2), (load as IncidentPhotoLoad.Loaded).bytes.toList())
+    assertEquals(listOf(INCIDENT_PHOTO), photos.loads)
+  }
+
+  @Test
+  fun aPhotoThatCannotBeLoadedStaysFailedWithoutRetrying() {
+    val photos = FakeIncidentPhotos(Result.failure(IllegalStateException("offline")))
+    val vm =
+        ChatViewModel(repository, "h1", "u1", "Alex", failures, incidentPhotoRepository = photos)
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    assertEquals(IncidentPhotoLoad.Failed, vm.state.value.incidentPhotos[INCIDENT_PHOTO.path])
+    assertEquals(1, photos.loads.size)
+  }
+
+  @Test
+  fun onlyTheMostRecentPhotosStayLoadedAndADroppedOneIsDownloadedAgain() {
+    val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1)))
+    val vm = ChatViewModel(repository, "h1", "u1", "Alex", incidentPhotoRepository = photos)
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    val kept = vm.state.value.incidentPhotos
+    assertEquals(ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS, kept.size)
+    assertTrue(references.drop(1).all { kept[it.path] is IncidentPhotoLoad.Loaded })
+    assertEquals(null, kept[references.first().path])
+
+    vm.loadIncidentPhoto(references.first())
+
+    assertTrue(vm.state.value.incidentPhotos[references.first().path] is IncidentPhotoLoad.Loaded)
+    assertEquals(null, vm.state.value.incidentPhotos[references[1].path])
+    assertEquals(references + references.first(), photos.loads)
+  }
+
+  @Test
+  fun failedPhotosAreKeptBesideTheLoadedOnes() {
+    val vm = viewModel()
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    assertEquals(references.size, vm.state.value.incidentPhotos.size)
+  }
+
+  @Test
+  fun withoutAPhotoSourceIncidentPhotosFail() {
+    val vm = viewModel()
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    assertEquals(IncidentPhotoLoad.Failed, vm.state.value.incidentPhotos[INCIDENT_PHOTO.path])
+  }
+
+  /** Answers every download with [result] and records what was requested. */
+  private class FakeIncidentPhotos(private val result: Result<ByteArray>) :
+      IncidentPhotoRepository {
+    val loads = mutableListOf<IncidentPhotoReference>()
+
+    override suspend fun load(reference: IncidentPhotoReference) =
+        result.also { loads += reference }
+
+    override suspend fun upload(householdId: String, expectedAuthorId: String, source: File) =
+        error("Not used")
+
+    override suspend fun exists(reference: IncidentPhotoReference) = error("Not used")
+  }
+
   private companion object {
+    val INCIDENT_PHOTO =
+        IncidentPhotoReference.forUpload(
+            "h1", "u2", UUID.fromString("12345678-1234-1234-1234-123456789abc"))
     const val BUCKET = "sharemate.appspot.com"
     const val GOOGLE_PHOTO = "https://lh3.googleusercontent.com/a/photo"
   }

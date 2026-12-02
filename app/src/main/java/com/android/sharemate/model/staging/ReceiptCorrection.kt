@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import com.android.sharemate.model.item.ExpenseProgress
 import com.android.sharemate.model.item.InventorySubmission
+import com.android.sharemate.model.item.ItemSharing
 
 /** Durable, immutable correction; retries use the same identity and expected server version. */
 data class ReceiptCorrection(
@@ -20,12 +21,20 @@ data class ReceiptCorrection(
             original.ownerId == replacement.ownerId &&
             original.householdId == replacement.householdId)
     require(!original.draft && !replacement.draft)
-    require(replacement.expense != null || replacement.allRowsExcluded)
+    require(
+        replacement.expense != null ||
+            replacement.allRowsExcluded ||
+            (original.expense == null &&
+                original.sharing == ItemSharing.PERSONAL &&
+                replacement.sharing == ItemSharing.PERSONAL))
   }
 
-  /** The replacement after the correction has atomically updated inventory and the ledger. */
+  /** The replacement after the correction has updated inventory and any shared ledger entry. */
   fun confirmedReplacement(): InventorySubmission =
-      replacement.withProgress(
-          true,
-          if (replacement.expense == null) ExpenseProgress.QUEUED else ExpenseProgress.CONFIRMED)
+      if (replacement.expense == null && replacement.sharing == ItemSharing.PERSONAL) replacement
+      else
+          replacement.withProgress(
+              true,
+              if (replacement.expense == null) ExpenseProgress.QUEUED
+              else ExpenseProgress.CONFIRMED)
 }
