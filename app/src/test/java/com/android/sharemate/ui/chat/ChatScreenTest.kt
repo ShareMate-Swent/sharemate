@@ -236,6 +236,16 @@ class ChatScreenTest {
   }
 
   @Test
+  fun showsRejectedSendWhileComposerHasAnotherDraft() {
+    show(ChatUiState(isLoading = false, draft = "next message", hasRejectedSend = true))
+    composeTestRule
+        .onNodeWithTag(ChatTestTags.ERROR)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.chat_send_error))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND).assertIsEnabled()
+  }
+
+  @Test
   fun showsLoadError() {
     show(ChatUiState(isLoading = false, error = ChatError.LOAD_FAILED))
     composeTestRule

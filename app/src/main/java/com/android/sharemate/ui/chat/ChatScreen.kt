@@ -205,13 +205,15 @@ fun ChatContent(
                 clock = clock)
       }
     }
-    state.error?.let {
+    val errors =
+        listOfNotNull(
+            R.string.chat_load_error.takeIf { state.error == ChatError.LOAD_FAILED },
+            R.string.chat_send_error.takeIf {
+              state.error == ChatError.SEND_FAILED || state.hasRejectedSend
+            })
+    if (errors.isNotEmpty()) {
       Text(
-          text =
-              when (it) {
-                ChatError.LOAD_FAILED -> stringResource(R.string.chat_load_error)
-                ChatError.SEND_FAILED -> stringResource(R.string.chat_send_error)
-              },
+          text = errors.map { stringResource(it) }.joinToString("\n"),
           modifier = Modifier.padding(horizontal = Dimens.spacingM).testTag(ChatTestTags.ERROR),
           color = MaterialTheme.colorScheme.error,
           style = MaterialTheme.typography.bodySmall)

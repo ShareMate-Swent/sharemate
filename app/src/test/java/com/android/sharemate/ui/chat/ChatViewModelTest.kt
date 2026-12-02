@@ -115,6 +115,7 @@ class ChatViewModelTest {
     assertFalse(vm.state.value.isSending)
     assertFalse(confirmation.isCompleted)
     assertEquals(null, vm.state.value.error)
+    assertFalse(vm.state.value.hasRejectedSend)
 
     vm.onDraftChange("another message")
     assertTrue(vm.state.value.canSend)
@@ -125,8 +126,16 @@ class ChatViewModelTest {
     }
     stop()
     assertEquals("another message", vm.state.value.draft)
-    assertEquals(ChatError.SEND_FAILED, vm.state.value.error)
+    assertTrue(vm.state.value.hasRejectedSend)
+    vm.onDraftChange("another message!")
+    assertEquals("another message!", vm.state.value.draft)
+    assertTrue(vm.state.value.hasRejectedSend)
     assertEquals(1, repository.sent.size)
+
+    repository.sendResult = QueuedChatMessage("next", CompletableDeferred(Unit))
+    vm.send()
+    assertFalse(vm.state.value.hasRejectedSend)
+    assertEquals(2, repository.sent.size)
   }
 
   @Test
@@ -145,6 +154,7 @@ class ChatViewModelTest {
     failures.deliverPending("u1") { shown++ }
     assertEquals(1, shown)
     assertEquals(null, vm.state.value.error)
+    assertFalse(vm.state.value.hasRejectedSend)
     assertFalse(failures.hasRefusals.first())
   }
 
