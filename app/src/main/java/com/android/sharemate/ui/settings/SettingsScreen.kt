@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -350,7 +351,14 @@ private fun ProfileHeader(
         modifier = Modifier.testTag(SettingsTestTags.PROFILE_EMAIL),
     )
   }
-  TextButton(onClick = onEditProfile, modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE)) {
+  FilledTonalButton(
+      onClick = onEditProfile,
+      colors =
+          ButtonDefaults.filledTonalButtonColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+      modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE),
+  ) {
     Text(stringResource(R.string.edit_profile_title))
   }
 }
