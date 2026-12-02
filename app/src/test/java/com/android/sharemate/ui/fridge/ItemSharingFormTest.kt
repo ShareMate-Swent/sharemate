@@ -157,7 +157,7 @@ class ItemSharingFormTest {
       vm.saveItem()
       runCurrent()
       assertEquals(index + 1, repository.edits.size)
-      assertEquals(next, repository.edits.last().second.sharing)
+      assertEquals(FieldEdit.Changed(next), repository.edits.last().second.sharing)
       assertEquals(
           before.copy(name = "Oat milk", quantity = 3, sharing = next),
           vm.uiState.value.items.single())
@@ -176,7 +176,7 @@ class ItemSharingFormTest {
     vm.updateName("Member edit")
     vm.saveItem()
     runCurrent()
-    assertNull(repository.edits.single().second.sharing)
+    assertEquals(FieldEdit.Unchanged, repository.edits.single().second.sharing)
     assertEquals(other.copy(name = "Member edit"), vm.uiState.value.items.single())
   }
 
@@ -192,7 +192,7 @@ class ItemSharingFormTest {
       vm.updateName("Private edit")
       vm.saveItem()
       runCurrent()
-      assertNull(repository.edits.last().second.sharing)
+      assertEquals(FieldEdit.Unchanged, repository.edits.last().second.sharing)
       assertEquals(ItemSharing.PERSONAL, vm.uiState.value.items.single().sharing)
       vm.openAddItemDialog()
       vm.updateName("Bread")
@@ -219,7 +219,7 @@ class ItemSharingFormTest {
       vm.updateName("Ordinary edit")
       vm.saveItem()
       runCurrent()
-      assertNull(repository.edits.last().second.sharing)
+      assertEquals(FieldEdit.Unchanged, repository.edits.last().second.sharing)
       assertEquals(ItemSharing.PERSONAL, vm.uiState.value.items.single().sharing)
     }
   }

@@ -78,8 +78,10 @@ interface ItemRepository {
   ): ItemImageUpdateResult
 
   /**
-   * Atomically updates editable fields, including an optional sharing change. Never transfers
-   * ownership or household association; omitted sharing preserves the current persisted value.
+   * Atomically updates the changed fields in one `update()`; fields left unchanged in [edit] are
+   * never written, so another member's change to them is kept. Only changed fields are validated.
+   * An edit with no change is [ItemWrite.Rejected]: callers send nothing instead. Never transfers
+   * ownership or household association, and never recreates a deleted item.
    */
   fun updateItem(itemId: String, edit: ItemEdit): ItemWrite
 

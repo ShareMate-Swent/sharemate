@@ -207,20 +207,40 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
   }
 
   override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite {
-    invalidFields(edit.name, edit.quantity)?.let {
-      return ItemWrite.Rejected(it)
+    val failure = editRefusal(edit)
+    if (failure != null) return ItemWrite.Rejected(failure)
+    val fields = changedFields(edit)
+    return submit(itemId) { items.document(itemId).update(fields) }
+  }
+
+  /** Why [edit] must not be sent, or null. Only changed fields are checked (policy 2.3). */
+  private fun editRefusal(edit: ItemEdit): Exception? {
+    val name = (edit.name as? FieldEdit.Changed)?.value
+    val quantity = (edit.quantity as? FieldEdit.Changed)?.value
+    return when {
+      edit.isEmpty -> IllegalArgumentException("An edit must change at least one field")
+      name != null && name.isBlank() -> IllegalArgumentException("A name is required")
+      name != null && !itemNameFits(name) -> IllegalArgumentException(NAME_TOO_LONG)
+      quantity != null && quantity !in ItemQuantity.RANGE ->
+          IllegalArgumentException(
+              "A quantity from ${ItemQuantity.MIN} to ${ItemQuantity.MAX} is required")
+      else -> null
     }
-    val fields =
-        mutableMapOf<String, Any?>(
-            ItemFields.NAME to edit.name.trim(),
-            ItemFields.QUANTITY to edit.quantity,
-            ItemFields.EXPIRATION_DATE to edit.expirationDate)
-    if (edit.updatesCategory) fields[ItemFields.CATEGORY] = edit.category?.name
-    edit.sharing?.let {
-      fields[ItemFields.SHARING] = it.name
+  }
+
+  private fun changedFields(edit: ItemEdit): Map<String, Any?> {
+    val fields = mutableMapOf<String, Any?>()
+    (edit.name as? FieldEdit.Changed)?.let { fields[ItemFields.NAME] = it.value.trim() }
+    (edit.quantity as? FieldEdit.Changed)?.let { fields[ItemFields.QUANTITY] = it.value }
+    (edit.category as? FieldEdit.Changed)?.let { fields[ItemFields.CATEGORY] = it.value?.name }
+    (edit.expirationDate as? FieldEdit.Changed)?.let {
+      fields[ItemFields.EXPIRATION_DATE] = it.value
+    }
+    (edit.sharing as? FieldEdit.Changed)?.let {
+      fields[ItemFields.SHARING] = it.value.name
       fields[ItemFields.LEGACY_SHARED] = FieldValue.delete()
     }
-    return submit(itemId) { items.document(itemId).update(fields) }
+    return fields
   }
 
   override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =

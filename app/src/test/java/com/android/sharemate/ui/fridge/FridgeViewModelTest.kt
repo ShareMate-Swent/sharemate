@@ -31,10 +31,12 @@ import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.FridgeAccessDeniedException
 import com.android.sharemate.model.item.FridgeSyncSnapshot
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemImageUpdateResult
@@ -1333,6 +1335,7 @@ class FridgeViewModelTest {
     assertFalse(vm.uiState.value.isAddItemDialogOpen)
     vm.cancelRemoval()
     vm.openEditItemDialog(milk.id)
+    vm.updateName("Oat milk")
     vm.requestRemoval(milk.id)
     assertNull(vm.uiState.value.pendingRemovalItem)
     listOf(listOf(bread), listOf(milk.copy(status = ItemStatus.EATEN))).forEach { changed ->
@@ -2797,21 +2800,68 @@ class FridgeViewModelTest {
     vm.saveItem()
     runCurrent()
     // Untouched, so an older free-text category read as Other is not overwritten.
-    assertFalse(repository.edits.last().second.updatesCategory)
+    assertEquals(FieldEdit.Unchanged, repository.edits.last().second.category)
 
     vm.openEditItemDialog(milk.id)
     vm.updateCategory(ItemCategory.DAIRY)
     vm.saveItem()
     runCurrent()
-    assertTrue(repository.edits.last().second.updatesCategory)
-    assertEquals(ItemCategory.DAIRY, repository.edits.last().second.category)
+    assertEquals(FieldEdit.Changed(ItemCategory.DAIRY), repository.edits.last().second.category)
 
     vm.openEditItemDialog(milk.id)
     vm.updateCategory(null)
     vm.saveItem()
     runCurrent()
-    assertTrue(repository.edits.last().second.updatesCategory)
-    assertNull(repository.edits.last().second.category)
+    assertEquals(FieldEdit.Changed(null), repository.edits.last().second.category)
+  }
+
+  @Test
+  fun editWithNothingChangedSendsNothingAndClosesTheDialog() = runTest {
+    repository.emitItems(listOf(milk))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.openEditItemDialog(milk.id)
+    vm.saveItem()
+    runCurrent()
+
+    assertTrue(repository.edits.isEmpty())
+    assertFalse(vm.uiState.value.isAddItemDialogOpen)
+    assertNull(vm.uiState.value.editingItemId)
+    assertNull(vm.uiState.value.formError)
+  }
+
+  @Test
+  fun untouchedEditFormOnAnItemThatVanishedClosesSilentlyAndSendsNothing() = runTest {
+    for (vanished in listOf(emptyList(), listOf(milk.copy(status = ItemStatus.EATEN)))) {
+      repository.emitItems(listOf(milk))
+      val vm = viewModel()
+      runCurrent()
+      vm.openEditItemDialog(milk.id)
+      repository.emitItems(vanished)
+      runCurrent()
+
+      vm.saveItem()
+      runCurrent()
+
+      assertTrue(repository.edits.isEmpty())
+      assertFalse(vm.uiState.value.isAddItemDialogOpen)
+      assertNull(vm.uiState.value.formError)
+    }
+  }
+
+  @Test
+  fun editSendsOnlyTheFieldsTheUserChanged() = runTest {
+    repository.emitItems(listOf(milk))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.openEditItemDialog(milk.id)
+    vm.updateQuantity("5")
+    vm.saveItem()
+    runCurrent()
+
+    assertEquals(ItemEdit(quantity = FieldEdit.Changed(5)), repository.edits.single().second)
   }
 
   @Test
