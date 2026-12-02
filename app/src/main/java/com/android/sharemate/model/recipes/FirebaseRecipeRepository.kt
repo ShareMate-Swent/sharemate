@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
+import android.util.Log
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
@@ -20,6 +21,9 @@ class FirebaseRecipeRepository
 internal constructor(
     private val ingredients: suspend () -> List<String>,
     private val request: suspend (List<String>) -> Any?,
+    private val diagnostic: (String, String) -> Unit = { id, reason ->
+      Log.w("RecipeMetadata", "recipeId=$id reason=$reason")
+    },
 ) : RecipeRepository {
   constructor(
       functions: () -> FirebaseFunctions,
@@ -92,15 +96,23 @@ internal constructor(
     return recipes
   }
 
-  /** Absent means legacy count-only; a present list must be complete and internally consistent. */
+  /** Legacy absence is quiet; malformed cosmetic metadata degrades only this card. */
   private fun decodeMissingNames(row: Map<*, *>, missingCount: Int): List<String> {
     if (!row.containsKey("missingIngredients")) return emptyList()
-    val names = row["missingIngredients"] as? List<*> ?: error("Invalid missing ingredients")
-    require(names.size == missingCount)
-    return names.map { name ->
-      require(name is String && name.length <= MAX_RECIPE_TEXT_LENGTH)
-      name.trim().also { require(it.isNotEmpty()) }
+    val names = row["missingIngredients"] as? List<*>
+    val reason =
+        when {
+          names == null -> "not-list"
+          names.size != missingCount -> "count-mismatch"
+          names.any { it !is String || it.isBlank() || it.length > MAX_RECIPE_TEXT_LENGTH } ->
+              "invalid-name"
+          else -> null
+        }
+    if (reason != null) {
+      diagnostic(row["id"] as String, reason)
+      return emptyList()
     }
+    return names.orEmpty().map { (it as String).trim() }
   }
 
   private fun count(value: Any?): Int {

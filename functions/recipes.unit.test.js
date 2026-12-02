@@ -158,23 +158,32 @@ test("missing ingredient names are forwarded in provider order for zero, one and
   }
 });
 
-test("missing ingredient lists must match the provider count and contain valid names", async () => {
-  for (const missing of [null, "salt", [], [{ name: "" }], [{ name: 12 }], [{}], [{ name: "x".repeat(201) }]]) {
-    await assert.rejects(call(async () => response([{ ...row, missedIngredients: missing }])), { code: "internal" });
+test("malformed cosmetic names degrade only their row with safe diagnostics", async () => {
+  for (const [missing, reason] of [[null, "not-list"], ["salt", "not-list"],
+    [[], "count-mismatch"], [[{ name: "salt" }, { name: "onion" }], "count-mismatch"],
+    ...[[{ name: "" }], [{ name: 12 }], [{}], [{ name: "x".repeat(201) }],
+      [{ name: "   " }], [null]].map(names => [names, "invalid-name"])]) {
+    const diagnostics = [];
+    const result = await suggestRecipes(db(), "alice", data, () => secret,
+      async () => response([row, { ...row, id: 13, missedIngredients: missing }, { ...row, id: 14 }]),
+      100, (id, why) => diagnostics.push({ id, reason: why }));
+    assert.deepEqual(result.recipes.map(r => r.id), ["12", "13", "14"]);
+    assert.equal(result.recipes[1].missingIngredientCount, 1);
+    assert.equal(Object.hasOwn(result.recipes[1], "missingIngredients"), false);
+    assert.deepEqual(result.recipes[0].missingIngredients, ["salt"]);
+    assert.deepEqual(result.recipes[2].missingIngredients, ["salt"]);
+    assert.deepEqual(diagnostics, [{ id: "13", reason }]);
   }
 });
 
-
-test("ingredient name boundary accepts 200, trims padding and rejects malformed present names", async () => {
+test("ingredient name boundary accepts 200 characters and trims padding", async () => {
   for (const [raw, expected] of [["x".repeat(200), "x".repeat(200)], [" salt ", "salt"]]) {
     const result = await call(async () => response([{ ...row, missedIngredientCount: 1, missedIngredients: [{ name: raw }] }]));
     assert.deepEqual(result.recipes[0].missingIngredients, [expected]);
   }
-  for (const entry of [{ name: "x".repeat(201) }, { name: "   " }, null]) {
-    await assert.rejects(call(async () => response([{ ...row, missedIngredientCount: 1, missedIngredients: [entry] }])), { code: "internal" });
-  }
-});
+ });
 
-test("one inconsistent missing list rejects the batch rather than inventing partial metadata", async () => {
-  await assert.rejects(call(async () => response([row, { ...row, id: 13, missedIngredients: [null] }])), { code: "internal" });
+test("invalid count still rejects a batch even with malformed cosmetic names", async () => {
+  await assert.rejects(call(async () => response([row,
+    { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), { code: "internal" });
 });

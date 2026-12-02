@@ -8,7 +8,7 @@ data class RecipeSuggestion(
     val imageUrl: String?,
     val matchingIngredientCount: Int,
     val missingIngredientCount: Int,
-    /** Provider names in their original order; empty when absent from a legacy response. */
+    /** Provider names in their original order; empty for legacy or degraded metadata. */
     val missingIngredients: List<String> = emptyList(),
 )
 

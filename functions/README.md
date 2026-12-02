@@ -106,8 +106,8 @@ returns an empty list locally. Availability and expiry rules are not duplicated.
 The callable sends at most 10 results through Spoonacular `findByIngredients`,
 with an 8-second provider timeout inside the 15-second function timeout. It returns
 only `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
-missingIngredientCount, missingIngredients }] }`. Images may be null. Provider diagnostics and credentials
-are never returned or logged. Quota errors use `resource-exhausted`, provider timeout
+missingIngredientCount, missingIngredients }] }`. Images may be null. Raw provider diagnostics, ingredient names and credentials
+are never returned or logged. Safe degradation diagnostics contain only a validated recipe ID and reason. Quota errors use `resource-exhausted`, provider timeout
 uses `deadline-exceeded`, and other provider failures use safe `internal` errors.
 Android maps transport unavailability to `Offline`, other failures to `ServiceError`,
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
@@ -185,10 +185,15 @@ exhaustive guarantee that every possible complete match will be returned. Androi
 `fullMatchesFirst` once per response; ties preserve repository order, with no extra matched
 count or title tie-breaker.
 
-Malformed present missing-name lists still reject the response through the existing safe
-service error contract. Silently substituting an empty list would hide invalid/incomplete
-metadata and conflict with the count-consistency rule. Only absent legacy fields mean unknown
-names. Both decoders accept raw names up to 200 characters and trim their output.
+Malformed cosmetic missing-name metadata degrades only the affected recipe to count-only.
+The backend omits `missingIngredients` for that row, rather than sending an inconsistent
+empty array with a positive count. Android independently applies the same fallback to
+malformed present lists; absent legacy fields remain count-only without a diagnostic.
+Non-list, count mismatch, non-string, blank and over-length entries emit only the validated
+recipe ID and a fixed reason (`not-list`, `count-mismatch`, or `invalid-name`). Diagnostic
+callbacks are injectable; no provider text, ingredient names or credentials are logged.
+Invalid counts, IDs, titles and images still reject the complete response. Valid names
+up to 200 raw characters are trimmed. Sorting always uses the unchanged validated count.
 
 All missing names remain readable: no arbitrary ingredient-count limit or UI ellipsis is
 introduced, because #343 requires listing what is missing. Spoonacular does not document a

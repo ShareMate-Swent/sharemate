@@ -141,6 +141,42 @@ class RecipesPresentationTest {
   }
 
   @Test
+  fun degradedRecipeCardKeepsCountAndHidesInvalidNames() {
+    val wire =
+        mapOf(
+            "recipes" to
+                listOf(
+                    mapOf(
+                        "id" to "soup",
+                        "title" to "Vegetable soup",
+                        "matchingIngredientCount" to 2,
+                        "missingIngredientCount" to 1,
+                        "missingIngredients" to listOf(12))))
+    val repo =
+        com.android.sharemate.model.recipes.FirebaseRecipeRepository(
+            { listOf("milk") }, { wire }, { _, _ -> })
+    val result =
+        kotlinx.coroutines.runBlocking { repo.suggestRecipes() }
+            as com.android.sharemate.model.recipes.RecipeRequestResult.Success
+    val recipe = result.recipes.single()
+    state.value =
+        RecipesUiState.Success(
+            listOf(
+                RecipeCardData(
+                    recipe.id,
+                    recipe.title,
+                    recipe.imageUrl,
+                    recipe.matchingIngredientCount,
+                    recipe.missingIngredientCount,
+                    recipe.missingIngredients)))
+    render()
+    compose
+        .onNodeWithTag(RecipesTestTags.missing("soup"), true)
+        .assertTextEquals("1 missing ingredient")
+    compose.onNodeWithTag(RecipesTestTags.missingNames("soup"), true).assertDoesNotExist()
+  }
+
+  @Test
   fun countOnlyLegacyCardDoesNotInventIngredientNames() {
     state.value = RecipesUiState.Success(listOf(soup))
     render()

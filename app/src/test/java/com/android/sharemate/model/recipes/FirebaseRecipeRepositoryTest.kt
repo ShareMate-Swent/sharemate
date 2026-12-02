@@ -42,21 +42,32 @@ class FirebaseRecipeRepositoryTest {
   }
 
   @Test
-  fun malformedMissingNameListsReturnServiceError() = runTest {
-    for (names in
+  fun malformedMissingNamesDegradeOnlyTheirRowAndEmitSafeDiagnostics() = runTest {
+    for ((names, reason) in
         listOf(
-            null, "Salt", emptyList<String>(), listOf(12), listOf(""), listOf("Salt", "Onion"))) {
-      assertEquals(
-          RecipeRequestResult.ServiceError,
-          repository(
-                  mapOf(
-                      "recipes" to
-                          listOf(
-                              row() +
-                                  mapOf(
-                                      "missingIngredientCount" to 1,
-                                      "missingIngredients" to names))))
-              .suggestRecipes())
+            null to "not-list",
+            "Salt" to "not-list",
+            emptyList<String>() to "count-mismatch",
+            listOf("Salt", "Onion") to "count-mismatch",
+            listOf(12) to "invalid-name",
+            listOf("") to "invalid-name",
+            listOf("   ") to "invalid-name",
+            listOf(null) to "invalid-name",
+            listOf("x".repeat(201)) to "invalid-name")) {
+      val diagnostics = mutableListOf<Pair<String, String>>()
+      val bad = row() + mapOf("id" to "bad", "missingIngredients" to names)
+      val good = row() + mapOf("id" to "good", "missingIngredients" to listOf("salt"))
+      val repo =
+          FirebaseRecipeRepository(
+              { listOf("milk") },
+              { mapOf("recipes" to listOf(good, bad, row() + ("id" to "legacy"))) },
+              { id, why -> diagnostics += id to why })
+      val actual = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
+      assertEquals(listOf("good", "bad", "legacy"), actual.map { it.id })
+      assertEquals(listOf("salt"), actual[0].missingIngredients)
+      assertEquals(1, actual[1].missingIngredientCount)
+      assertTrue(actual[1].missingIngredients.isEmpty())
+      assertEquals(listOf("bad" to reason), diagnostics)
     }
   }
 
@@ -77,13 +88,6 @@ class FirebaseRecipeRepositoryTest {
           repository(mapOf("recipes" to listOf(wire))).suggestRecipes()
               as RecipeRequestResult.Success
       assertEquals(listOf(expected), actual.recipes.single().missingIngredients)
-    }
-    for (invalid in listOf("x".repeat(201), "   ", null)) {
-      val wire =
-          row() + mapOf("missingIngredientCount" to 1, "missingIngredients" to listOf(invalid))
-      assertEquals(
-          RecipeRequestResult.ServiceError,
-          repository(mapOf("recipes" to listOf(wire))).suggestRecipes())
     }
   }
 
