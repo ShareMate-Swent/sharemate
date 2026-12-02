@@ -16,6 +16,7 @@ const sharedItem = {
   sharing: "SHARED",
 };
 const android = token => ({ token, platform: "ANDROID" });
+const eightDaysMs = 8 * 24 * 60 * 60 * 1000;
 
 function fixture(records = {}) {
   const rows = new Map(Object.entries({
@@ -30,22 +31,23 @@ function fixture(records = {}) {
 
   function snapshot(path) {
     const value = rows.get(path);
-    return { exists: rows.has(path), data: () => value, get: key => value?.[key] };
+    return { ref: document(path), exists: rows.has(path), data: () => value, get: key => value?.[key] };
+  }
+
+  function document(key) {
+    return {
+      key,
+      collection: child => collection(key + "/" + child),
+      get: async () => snapshot(key),
+      set: async value => rows.set(key, value),
+    };
   }
 
   function collection(path) {
     const docs = () => [...rows.keys()].filter(key =>
       key.startsWith(path + "/") && !key.slice(path.length + 1).includes("/")).map(snapshot);
     return {
-      doc(id) {
-        const key = path + "/" + id;
-        return {
-          key,
-          collection: child => collection(key + "/" + child),
-          get: async () => snapshot(key),
-          set: async value => rows.set(key, value),
-        };
-      },
+      doc: id => document(path + "/" + id),
       get: async () => ({ docs: docs() }),
       where: (field, operator, value) => {
         assert.equal(operator, "==");
@@ -64,6 +66,7 @@ function fixture(records = {}) {
         return ref.set(value);
       },
       set: (ref, value) => ref.set(value),
+      delete: ref => rows.delete(ref.key),
     }),
   };
   const messaging = { async send(push) { attempts.push(push.token); sent.push(push); } };
@@ -144,6 +147,12 @@ test("eaten events use a fixed five-minute window, including after a retry", asy
   assert.equal(tasks.size, 2);
   assert.equal(first.due, start + 300000);
   assert.equal(next.due, start + 600000);
+  assert.deepEqual(f.rows.get(state + "/events/one").notificationExpireAt,
+    new Date(first.due + eightDaysMs));
+  assert.deepEqual(f.rows.get(state + "/events/two").notificationExpireAt,
+    new Date(first.due + eightDaysMs));
+  assert.deepEqual(f.rows.get(state + "/events/four").notificationExpireAt,
+    new Date(next.due + eightDaysMs));
 
   await deliverEatenBatch(f.db, f.messaging, "home", first.batchId);
   await deliverEatenBatch(f.db, f.messaging, "home", first.batchId);
@@ -204,6 +213,35 @@ test("a failed push only retries the devices that failed transiently", async () 
   await sendToHousehold(f.db, f.messaging, "home", "one", content);
 
   assert.deepEqual(f.attempts.sort(), ["bob-other", "bob-other", "bob-phone", "invalid-token"].sort());
+  assert.equal(f.rows.has("users/chloe/pushTokens/dead"), false);
   assert.equal(f.sent.length, 2);
   assert.equal(f.sent.some(push => push.token === "alice-phone"), false);
+  const deliveries = [...f.rows.entries()]
+    .filter(([key]) => key.startsWith("householdNotificationDeliveries/"))
+    .map(([, delivery]) => delivery);
+  assert.equal(deliveries.length, 2);
+  for (const { deliveredAt, notificationExpireAt } of deliveries) {
+    assert.deepEqual(notificationExpireAt, new Date(deliveredAt.getTime() + eightDaysMs));
+  }
+});
+
+test("an invalid response for an old token does not delete its replacement", async () => {
+  const path = "users/chloe/pushTokens/phone";
+  const f = fixture({ [path]: android("old-token") });
+  f.messaging.send = async push => {
+    if (push.token === "old-token") {
+      f.rows.set(path, android("new-token"));
+      throw Object.assign(Error("invalid token"), {
+        code: "messaging/invalid-registration-token",
+      });
+    }
+    f.sent.push(push);
+  };
+  const content = uid => uid === "chloe" ? { type: "CHAT_MESSAGE" } : null;
+
+  await sendToHousehold(f.db, f.messaging, "home", "one", content);
+  await sendToHousehold(f.db, f.messaging, "home", "two", content);
+
+  assert.deepEqual(f.rows.get(path), android("new-token"));
+  assert.deepEqual(f.sent.map(push => push.token), ["new-token"]);
 });

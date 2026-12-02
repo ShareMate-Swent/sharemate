@@ -7,6 +7,7 @@ package com.android.sharemate
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -381,7 +382,13 @@ open class MainActivity : ComponentActivity() {
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
                 deepLinkIntent?.let {
-                  navController.openDeepLink(it, household.type, household.id)
+                  navController.openDeepLink(it, household.type, household.id) {
+                    Toast.makeText(
+                            this@MainActivity,
+                            R.string.notification_other_household,
+                            Toast.LENGTH_SHORT)
+                        .show()
+                  }
                   if (pendingDeepLinkIntent === it) pendingDeepLinkIntent = null
                 }
               }

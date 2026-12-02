@@ -4,8 +4,8 @@ package com.android.sharemate.notifications.push
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -17,6 +17,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.messaging.RemoteMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
@@ -25,20 +26,37 @@ import org.mockito.Mockito.`when`
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowNotificationManager
 
 @RunWith(RobolectricTestRunner::class)
 class PushMessagingServiceTest {
+  private val context = ApplicationProvider.getApplicationContext<Application>()
+  private val postedNotifications
+    get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+
+  private val chat =
+      mapOf(
+          "type" to "CHAT_MESSAGE",
+          "recipientId" to "alice",
+          "householdId" to "home",
+          "eventId" to "message-1",
+          "senderName" to "Inès",
+          "text" to "Do we need milk?")
+
+  @Before
+  fun grantNotificationPermission() {
+    shadowOf(context).grantPermissions(NotificationPermission.PERMISSION)
+  }
+
   @Test
   fun aPushForTheSignedInAccountPostsAChatNotification() {
-    val context = ApplicationProvider.getApplicationContext<Application>()
-    shadowOf(context).grantPermissions(NotificationPermission.PERMISSION)
-
     receiveChatPushAs("alice")
 
-    val posted =
-        shadowOf(context.getSystemService(NotificationManager::class.java))
-            .allNotifications
-            .single()
+    val posted = postedNotifications.single()
     assertEquals(AppNotificationChannel.CHAT.id, posted.channelId)
     assertEquals("Inès", posted.extras.getCharSequence(Notification.EXTRA_TITLE))
     assertEquals("Do we need milk?", posted.extras.getCharSequence(Notification.EXTRA_TEXT))
@@ -49,33 +67,48 @@ class PushMessagingServiceTest {
 
   @Test
   fun aPushForAnotherAccountIsIgnored() {
-    val context = ApplicationProvider.getApplicationContext<Application>()
-    shadowOf(context).grantPermissions(NotificationPermission.PERMISSION)
-
     receiveChatPushAs("bob")
 
-    assertTrue(
-        shadowOf(context.getSystemService(NotificationManager::class.java))
-            .allNotifications
-            .isEmpty())
+    assertTrue(postedNotifications.isEmpty())
+    assertTrue(ShadowLog.getLogsForTag("PushMessagingService").isEmpty())
   }
 
-  private fun receiveChatPushAs(userId: String) {
+  @Test
+  fun aMalformedPushIsLoggedWithoutPostingANotification() {
+    receiveChatPushAs("alice", chat - "eventId")
+    receiveChatPushAs("alice", chat - "recipientId")
+
+    assertTrue(postedNotifications.isEmpty())
+    assertEquals(
+        List(2) { "Ignoring malformed household push" },
+        ShadowLog.getLogsForTag("PushMessagingService").map { it.msg })
+  }
+
+  @Test
+  @Config(shadows = [FailingNotificationManager::class])
+  fun aChannelCreationFailureIsLoggedWithoutCrashingTheService() {
+    receiveChatPushAs("alice")
+
+    assertTrue(postedNotifications.isEmpty())
+    val warning = ShadowLog.getLogsForTag("PushMessagingService").single()
+    assertEquals("Unable to display household push", warning.msg)
+    assertEquals("Channel unavailable", warning.throwable?.message)
+  }
+
+  @Implements(NotificationManager::class)
+  class FailingNotificationManager : ShadowNotificationManager() {
+    @Implementation
+    override fun createNotificationChannel(channel: NotificationChannel) {
+      throw IllegalStateException("Channel unavailable")
+    }
+  }
+
+  private fun receiveChatPushAs(userId: String, data: Map<String, String> = chat) {
     val auth = mock(FirebaseAuth::class.java)
     val user = mock(FirebaseUser::class.java)
     `when`(user.uid).thenReturn(userId)
     `when`(auth.currentUser).thenReturn(user)
-    val message =
-        RemoteMessage.Builder("sharemate")
-            .setData(
-                mapOf(
-                    "type" to "CHAT_MESSAGE",
-                    "recipientId" to "alice",
-                    "householdId" to "home",
-                    "eventId" to "message-1",
-                    "senderName" to "Inès",
-                    "text" to "Do we need milk?"))
-            .build()
+    val message = RemoteMessage.Builder("sharemate").setData(data).build()
 
     mockStatic(FirebaseAuth::class.java).use { firebase ->
       firebase.`when`<FirebaseAuth> { FirebaseAuth.getInstance() }.thenReturn(auth)
@@ -85,7 +118,6 @@ class PushMessagingServiceTest {
 
   @Test
   fun aNewTokenSchedulesTheRegistrationJob() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
     WorkManagerTestInitHelper.initializeTestWorkManager(context)
 
     Robolectric.setupService(PushMessagingService::class.java).onNewToken("token-1")

@@ -10,53 +10,65 @@ import com.android.sharemate.ui.navigation.TopLevelDestination
 
 /** Turns a data-only FCM payload into a localized notification for the signed-in recipient. */
 internal class PushNotificationFormatter(private val resources: Resources) {
+  /** Formats a valid push for [userId], returning null for other recipients or unsupported data. */
   fun format(data: Map<String, String>, userId: String?): AppNotification? {
-    if (userId.isNullOrBlank() || data["recipientId"] != userId) return null
-    val householdId = data["householdId"]?.takeIf(String::isNotBlank) ?: return null
-    val eventId = data["eventId"]?.takeIf(String::isNotBlank) ?: return null
-    val type = AppNotificationType.entries.firstOrNull { it.name == data["type"] } ?: return null
-    val sender =
-        data["senderName"]?.trim()?.takeIf { it.isNotEmpty() && '@' !in it }
-            ?: resources.getString(R.string.chat_default_sender_name)
-    val count = data["count"]?.toIntOrNull()?.takeIf { it > 0 }
-    val (title, body, destination) =
+    if (userId.isNullOrBlank() || data[RECIPIENT_ID] != userId) return null
+    val householdId = data[HOUSEHOLD_ID]?.takeIf(String::isNotBlank) ?: return null
+    val eventId = data[EVENT_ID]?.takeIf(String::isNotBlank) ?: return null
+    val type = AppNotificationType.entries.firstOrNull { it.name == data[TYPE] } ?: return null
+    val content =
         when (type) {
-          AppNotificationType.CHAT_MESSAGE ->
-              Triple(
-                  resources.getString(R.string.notification_chat_title, sender),
-                  preview(data["text"].orEmpty()),
-                  TopLevelDestination.CHAT)
-          AppNotificationType.FOOD_EATEN -> {
-            count ?: return null
-            Triple(
-                resources.getQuantityString(R.plurals.notification_food_eaten_title, count, count),
-                null,
-                TopLevelDestination.CHAT)
-          }
-          AppNotificationType.ITEM_ADDED -> {
-            val item = data["itemName"]?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            Triple(
-                resources.getString(R.string.notification_item_added_title, sender, item),
-                null,
-                TopLevelDestination.FRIDGE)
-          }
-          AppNotificationType.RECEIPT_ADDED -> {
-            count ?: return null
-            Triple(
-                resources.getQuantityString(
-                    R.plurals.notification_receipt_added_title, count, sender, count),
-                null,
-                TopLevelDestination.FRIDGE)
-          }
-          AppNotificationType.EXPIRATION -> return null
-        }
+          AppNotificationType.CHAT_MESSAGE -> chatContent(data)
+          AppNotificationType.FOOD_EATEN -> eatenContent(data)
+          AppNotificationType.ITEM_ADDED -> itemContent(data)
+          AppNotificationType.RECEIPT_ADDED -> receiptContent(data)
+          AppNotificationType.EXPIRATION -> null
+        } ?: return null
     return AppNotification(
         key = "${type.name}:$householdId:$eventId",
         type = type,
-        title = title,
-        text = body,
-        deepLink = AppDeepLinks.uri(destination, householdId))
+        title = content.title,
+        text = content.text,
+        deepLink = AppDeepLinks.uri(content.destination, householdId))
   }
+
+  private data class Content(
+      val title: String,
+      val destination: TopLevelDestination,
+      val text: String? = null,
+  )
+
+  private fun chatContent(data: Map<String, String>) =
+      Content(sender(data), TopLevelDestination.CHAT, preview(data[TEXT].orEmpty()))
+
+  private fun eatenContent(data: Map<String, String>): Content? {
+    val count = positiveCount(data) ?: return null
+    return Content(
+        resources.getQuantityString(R.plurals.notification_food_eaten_title, count, count),
+        TopLevelDestination.CHAT)
+  }
+
+  private fun itemContent(data: Map<String, String>): Content? {
+    val item = data[ITEM_NAME]?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return Content(
+        resources.getString(R.string.notification_item_added_title, sender(data), item),
+        TopLevelDestination.FRIDGE)
+  }
+
+  private fun receiptContent(data: Map<String, String>): Content? {
+    val count = positiveCount(data) ?: return null
+    return Content(
+        resources.getQuantityString(
+            R.plurals.notification_receipt_added_title, count, sender(data), count),
+        TopLevelDestination.FRIDGE)
+  }
+
+  private fun sender(data: Map<String, String>) =
+      data[SENDER_NAME]?.trim()?.takeIf { it.isNotEmpty() && EMAIL_SEPARATOR !in it }
+          ?: resources.getString(R.string.chat_default_sender_name)
+
+  private fun positiveCount(data: Map<String, String>) =
+      data[COUNT]?.toIntOrNull()?.takeIf { it > 0 }
 
   private fun preview(raw: String): String {
     val text = raw.trim().replace(WHITESPACE, " ")
@@ -66,8 +78,18 @@ internal class PushNotificationFormatter(private val resources: Resources) {
     return resources.getString(R.string.notification_chat_truncated_preview, text.substring(0, end))
   }
 
-  private companion object {
-    const val PREVIEW_LENGTH = 120
-    val WHITESPACE = Regex("\\s+")
+  companion object {
+    // Payload fields mirror functions/household-notifications.js.
+    const val RECIPIENT_ID = "recipientId"
+    private const val HOUSEHOLD_ID = "householdId"
+    private const val EVENT_ID = "eventId"
+    private const val TYPE = "type"
+    private const val SENDER_NAME = "senderName"
+    private const val COUNT = "count"
+    private const val TEXT = "text"
+    private const val ITEM_NAME = "itemName"
+    private const val EMAIL_SEPARATOR = '@'
+    private const val PREVIEW_LENGTH = 120
+    private val WHITESPACE = Regex("\\s+")
   }
 }

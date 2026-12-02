@@ -3,6 +3,8 @@ const { createHash } = require("node:crypto");
 
 const SHARED = "SHARED";
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
+// Keep deduplication records beyond the seven-day function retry window.
+const NOTIFICATION_RETENTION_MS = 8 * 24 * 60 * 60 * 1000;
 const SUBMISSION_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const RECEIPT_ITEM_ID = new RegExp(`^${SUBMISSION_ID}_(?:0|[1-9][0-9]?|edit_.+_[0-9]+)$`);
 const INVALID_TOKEN_ERRORS = new Set([
@@ -77,7 +79,11 @@ async function queueEaten(db, queue, householdId, messageId, senderId, now = Dat
     const current = (await transaction.get(activeBatch)).data();
     const next = !current?.closed && Number(current?.dueAt) > now
       ? current : { batchId: hash(householdId, messageId), dueAt: now + FIVE_MINUTES_MS };
-    transaction.create(event, { ...next, senderId });
+    transaction.create(event, {
+      ...next,
+      senderId,
+      notificationExpireAt: new Date(Number(next.dueAt) + NOTIFICATION_RETENTION_MS),
+    });
     if (next !== current) transaction.set(activeBatch, next);
     return next;
   });
@@ -121,27 +127,37 @@ async function sendToHousehold(db, messaging, householdId, eventId, contentFor) 
     if (!content) return;
     const tokens = await db.collection("users").doc(recipientId).collection("pushTokens").get();
     const results = await Promise.allSettled(tokens.docs.map(device => pushToDevice(
-      db, messaging, device.data(), { ...content, recipientId, householdId, eventId })));
+      db, messaging, device, { ...content, recipientId, householdId, eventId })));
     if (results.some(result => result.status === "rejected")) throw Error("Device delivery failed");
   }));
   if (sends.some(result => result.status === "rejected")) throw Error("Household delivery failed");
 }
 
 async function pushToDevice(db, messaging, device, data) {
-  if (device.platform !== "ANDROID" || typeof device.token !== "string" || !device.token) return;
+  const { platform, token } = device.data();
+  if (platform !== "ANDROID" || typeof token !== "string" || !token) return;
   const delivery = db.collection("householdNotificationDeliveries")
-    .doc(hash(data.type, data.householdId, data.eventId, data.recipientId, device.token));
+    .doc(hash(data.type, data.householdId, data.eventId, data.recipientId, token));
   if ((await delivery.get()).exists) return;
   try {
-    await messaging.send({ token: device.token, data, android: { priority: "high" } });
+    await messaging.send({ token, data, android: { priority: "high" } });
   } catch (error) {
     if (!INVALID_TOKEN_ERRORS.has(error.code)) {
       console.warn("Household push delivery failed", { type: data.type, code: error.code });
       throw error;
     }
+    // The device may have refreshed the token while the push was in flight.
+    await db.runTransaction(async transaction => {
+      const current = await transaction.get(device.ref);
+      if (current.get("token") === token) transaction.delete(device.ref);
+    });
+    return;
   }
-  // Record successes and permanently invalid tokens so retries revisit transient failures.
-  await delivery.set({ deliveredAt: new Date() });
+  const deliveredAt = new Date();
+  await delivery.set({
+    deliveredAt,
+    notificationExpireAt: new Date(deliveredAt.getTime() + NOTIFICATION_RETENTION_MS),
+  });
 }
 
 module.exports = {

@@ -36,6 +36,16 @@ class PushNotificationFormatterTest {
   }
 
   @Test
+  fun preservesMessagesUpTo120CodePoints() {
+    for (length in listOf(119, 120)) {
+      val message = "🥕".repeat(length)
+      val notification = checkNotNull(formatter.format(chat + ("text" to message), "alice"))
+
+      assertEquals(message, notification.text)
+    }
+  }
+
+  @Test
   fun truncatesLongMessagesWithoutSplittingAnEmoji() {
     val preview = checkNotNull(formatter.format(chat + ("text" to "🥕".repeat(121)), "alice")).text
 

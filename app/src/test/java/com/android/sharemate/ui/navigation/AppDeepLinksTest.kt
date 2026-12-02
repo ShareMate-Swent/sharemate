@@ -18,10 +18,12 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.notifications.notificationTapIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 class AppDeepLinksTest {
@@ -117,8 +119,12 @@ class AppDeepLinksTest {
     }
 
     compose.runOnUiThread {
+      var householdMismatchCount = 0
       navController.openDeepLink(
-          tap(TopLevelDestination.CHAT, "previous-home"), FridgeType.SHARED, "home")
+          tap(TopLevelDestination.CHAT, "previous-home"), FridgeType.SHARED, "home") {
+            householdMismatchCount++
+          }
+      assertEquals(1, householdMismatchCount)
       assertEquals(
           TopLevelDestination.SETTINGS.route,
           navController.currentBackStackEntry?.destination?.route)
@@ -127,6 +133,10 @@ class AppDeepLinksTest {
           FridgeType.SHARED,
           "home")
     }
+    assertTrue(
+        ShadowLog.getLogsForTag("AppNavigation").any {
+          it.msg == "Ignoring a notification link for a different household"
+        })
     compose.waitForIdle()
     assertEquals(
         TopLevelDestination.SETTINGS.route, navController.currentBackStackEntry?.destination?.route)

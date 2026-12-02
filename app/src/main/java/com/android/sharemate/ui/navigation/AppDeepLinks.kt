@@ -4,10 +4,9 @@
 package com.android.sharemate.ui.navigation
 
 import android.content.Intent
+import android.net.Uri
 import androidx.navigation.NavDeepLink
 import androidx.navigation.navDeepLink
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 /**
  * The single place that defines how the app is reached from outside (e.g. from a notification).
@@ -26,9 +25,7 @@ object AppDeepLinks {
   /** URI opening the given top-level destination. */
   fun uri(destination: TopLevelDestination, householdId: String? = null): String {
     val base = "$BASE/${destination.route}"
-    return householdId?.let {
-      "$base?$HOUSEHOLD_PARAMETER=${URLEncoder.encode(it, StandardCharsets.UTF_8.name()).replace("+", "%20")}"
-    } ?: base
+    return householdId?.let { "$base?$HOUSEHOLD_PARAMETER=${Uri.encode(it)}" } ?: base
   }
 
   /** The top-level destination that [uri] opens, or null if it is not such a link. */
