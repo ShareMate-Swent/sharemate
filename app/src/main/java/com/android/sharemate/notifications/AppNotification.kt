@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications
@@ -30,6 +31,20 @@ enum class AppNotificationChannel(
       nameRes = R.string.notification_channel_chat_name,
       descriptionRes = R.string.notification_channel_chat_description,
       importance = NotificationManagerCompat.IMPORTANCE_HIGH),
+  FRIDGE_ACTIVITY(
+      id = "fridge_activity_alerts",
+      nameRes = R.string.notification_channel_fridge_activity_name,
+      descriptionRes = R.string.notification_channel_fridge_activity_description,
+      importance = NotificationManagerCompat.IMPORTANCE_HIGH),
+}
+
+/** An individual notification preference, independent of its Android channel. */
+enum class AppNotificationType(val channel: AppNotificationChannel) {
+  CHAT_MESSAGE(AppNotificationChannel.CHAT),
+  EXPIRATION(AppNotificationChannel.EXPIRATION),
+  FOOD_EATEN(AppNotificationChannel.FRIDGE_ACTIVITY),
+  ITEM_ADDED(AppNotificationChannel.FRIDGE_ACTIVITY),
+  RECEIPT_ADDED(AppNotificationChannel.FRIDGE_ACTIVITY),
 }
 
 /**
@@ -38,13 +53,17 @@ enum class AppNotificationChannel(
  *
  * @property key Stable identity within the app. Publishing a notification with the same key
  *   replaces the previous one instead of stacking a new one.
+ * @property text Optional details when the title does not already convey the whole notification.
  * @property deepLink URI opened when the user taps the notification; see
  *   [com.android.sharemate.ui.navigation.AppDeepLinks].
  */
 data class AppNotification(
     val key: String,
-    val channel: AppNotificationChannel,
+    val type: AppNotificationType,
     val title: String,
-    val text: String,
+    val text: String?,
     val deepLink: String,
-)
+) {
+  val channel: AppNotificationChannel
+    get() = type.channel
+}

@@ -94,11 +94,13 @@ fun FridgeScreen(
     onQuantityChange: (String) -> Unit = {},
     onSharingChange: (ItemSharing) -> Unit = {},
     onDismissEditSyncError: (FridgeEditSyncError) -> Unit = {},
+    onDismissCreationSyncError: (FridgeCreationSyncError) -> Unit = {},
     onStatusChange: ((String, ItemStatus) -> Unit)? = null,
     onDismissStatusError: (FridgeStatusError) -> Unit = {},
     onDismissRemovalSyncError: (FridgeRemovalSyncError) -> Unit = {},
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
     personalPhotos: PersonalPhotoController? = null,
+    isOnline: Boolean? = null,
     pendingItemIndicators: PendingIndicators? = null,
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
@@ -140,18 +142,22 @@ fun FridgeScreen(
     )
 
     uiState.editSyncError?.let { error ->
-      LaunchedEffect(error, uiState.isAddItemDialogOpen) {
-        if (!uiState.isAddItemDialogOpen) {
-          delay(SYNC_ERROR_DISPLAY_DURATION_MS)
-          onDismissEditSyncError(error)
-        }
-      }
-      Text(
+      SyncErrorNotice(
+          error,
           stringResource(R.string.fridge_edit_sync_failed, error.itemName),
-          color = MaterialTheme.colorScheme.error,
-          modifier =
-              Modifier.padding(horizontal = Dimens.screenHorizontalPadding)
-                  .testTag(C.Tag.fridge_edit_sync_error))
+          C.Tag.fridge_edit_sync_error,
+          uiState.isAddItemDialogOpen) {
+            onDismissEditSyncError(error)
+          }
+    }
+    uiState.creationSyncError?.let { error ->
+      SyncErrorNotice(
+          error,
+          stringResource(R.string.fridge_add_sync_failed, error.itemNames),
+          C.Tag.fridge_creation_sync_error,
+          uiState.isAddItemDialogOpen) {
+            onDismissCreationSyncError(error)
+          }
     }
     val photoFailure = personalPhotos?.failure?.collectAsState()?.value
     photoFailure?.let {
@@ -271,6 +277,7 @@ fun FridgeScreen(
         onBarcodeImageConfirmed = onBarcodeImageConfirmed,
         personalPhotos = personalPhotos,
         onBarcodeScanOpened = onBarcodeScanOpened,
+        isOnline = isOnline,
         onDismiss = onDismissAddItem)
   }
   uiState.pendingRemovalItem?.let { item ->
@@ -455,6 +462,7 @@ fun FridgeScreen(
       onQuantityChange = viewModel::updateQuantity,
       onSharingChange = viewModel::updateSharing,
       onDismissEditSyncError = viewModel::dismissEditSyncError,
+      onDismissCreationSyncError = viewModel::dismissCreationSyncError,
       onStatusChange = viewModel::setItemStatus,
       onDismissStatusError = viewModel::dismissStatusError,
       onDismissRemovalSyncError = viewModel::dismissRemovalSyncError,
@@ -469,6 +477,7 @@ fun FridgeScreen(
       onCancelRemoval = viewModel::cancelRemoval,
       onConfirmRemoval = viewModel::confirmRemoval,
       personalPhotos = viewModel.personalPhotos,
+      isOnline = rememberIsOnline(),
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,
@@ -485,4 +494,28 @@ private fun FridgeScreenPreview() {
         expiryStatuses = emptyMap(),
     )
   }
+}
+
+/**
+ * A refusal notice that goes away after [SYNC_ERROR_DISPLAY_DURATION_MS], unless the add dialog is
+ * open. A new [key] restarts the delay.
+ */
+@Composable
+private fun SyncErrorNotice(
+    key: Any,
+    text: String,
+    tag: String,
+    isAddItemDialogOpen: Boolean,
+    onDismiss: () -> Unit,
+) {
+  LaunchedEffect(key, isAddItemDialogOpen) {
+    if (!isAddItemDialogOpen) {
+      delay(SYNC_ERROR_DISPLAY_DURATION_MS)
+      onDismiss()
+    }
+  }
+  Text(
+      text,
+      color = MaterialTheme.colorScheme.error,
+      modifier = Modifier.padding(horizontal = Dimens.screenHorizontalPadding).testTag(tag))
 }

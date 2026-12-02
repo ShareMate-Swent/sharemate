@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -126,6 +127,31 @@ class FridgePersonalPhotoUiTest {
   @After
   fun tearDown() {
     scope.cancel()
+  }
+
+  @Test
+  fun offlinePhotoEntryIsDisabledWithAnExplanationButAnUnknownStateDoesNotBlockIt() {
+    val online = mutableStateOf<Boolean?>(false)
+    compose.setContent {
+      MaterialTheme {
+        Column {
+          PersonalPhotoPicker(
+              photos.draft.collectAsState().value, photos, enabled = true, isOnline = online.value)
+        }
+      }
+    }
+    val entry = compose.onNodeWithText(testApplication.getString(R.string.personal_photo_add))
+    entry.assertIsNotEnabled()
+    compose
+        .onNodeWithTag(C.Tag.personal_photo_offline)
+        .assertIsDisplayed()
+        .assertTextEquals(testApplication.getString(R.string.personal_photo_offline))
+
+    for (state in listOf(null, true)) {
+      compose.runOnIdle { online.value = state }
+      entry.assertIsEnabled()
+      compose.onNodeWithTag(C.Tag.personal_photo_offline).assertDoesNotExist()
+    }
   }
 
   @Test
