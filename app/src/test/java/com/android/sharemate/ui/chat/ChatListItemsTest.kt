@@ -111,11 +111,12 @@ class ChatListItemsTest {
   }
 
   @Test
-  fun incidentsJoinTextRuns() {
+  fun anIncidentEndsTheRunAndShowsNoNameOrAvatar() {
     val incident = text("2", "a").copy(type = MessageType.INCIDENT)
-    val items = build(text("1", "a"), incident).messageItems()
-    assertEquals(listOf(true, false), items.map { it.showName })
-    assertEquals(listOf(false, true), items.map { it.showAvatar })
+    val items = build(text("1", "a"), incident, text("3", "a")).messageItems()
+    assertEquals(listOf("1", "2", "3"), items.map { it.message.id })
+    assertEquals(listOf(true, false, true), items.map { it.showName })
+    assertEquals(listOf(true, false, true), items.map { it.showAvatar })
   }
 
   @Test

@@ -259,5 +259,4 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Infrastructure**
 
-- No explicit Firestore cache configuration exists. The SDK default already keeps a persistent cache on Android, so pending writes survive a restart today. What is missing is an explicit size, defined once as a named constant, and one place that applies it before any Firestore use in the activity and in the workers. The app has no `Application` class for it.
 - There is no single class deciding the offline banner, and the app never reads the Android network state (only WorkManager network constraints exist).

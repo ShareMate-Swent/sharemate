@@ -28,6 +28,125 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PurchaseSaveViewModelTest {
   @Test
+  fun privateCorrectionCannotReplaceAMissingReceiptOrAnUnsavedDraft() = runTest {
+    assertFalse(model(sharing = ItemSharing.PERSONAL).correctPrivateReceipt(rows, "Missing"))
+    val draft =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            draft = true,
+            sharing = ItemSharing.PERSONAL)
+    store.saved = draft
+    val vm = model(sharing = ItemSharing.PERSONAL)
+    assertFalse(vm.correctPrivateReceipt(rows + StagedItem("bread", "Bread", 1, 300), "Edited"))
+    runCurrent()
+    assertEquals(draft, store.saved)
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+    assertTrue(inventory.calls.isEmpty())
+  }
+
+  @Test
+  fun privateCorrectionPreservesReceiptWhenSavingIsDisabled() = runTest {
+    val original =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            sharing = ItemSharing.PERSONAL)
+    store.saved = original
+    inventory.status.value = InventorySubmissionStatus.CONFIRMED
+    val vm = model(canSave = false, sharing = ItemSharing.PERSONAL)
+    assertFalse(vm.correctPrivateReceipt(rows, "Not allowed"))
+    runCurrent()
+    assertEquals(original, store.saved)
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+    assertTrue(inventory.calls.isEmpty())
+  }
+
+  @Test
+  fun privateCorrectionRequiresBackendEvenAfterInventoryConfirmation() = runTest {
+    val original =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            sharing = ItemSharing.PERSONAL)
+    store.saved = original
+    inventory.status.value = InventorySubmissionStatus.CONFIRMED
+    val vm = model(sharing = ItemSharing.PERSONAL, correctionRepository = null)
+    assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
+    assertFalse(vm.correctPrivateReceipt(rows, "No backend"))
+    runCurrent()
+    assertEquals(original, store.saved)
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+    assertTrue(inventory.calls.isEmpty())
+  }
+
+  @Test
+  fun privateCorrectionSurvivesRestartWithoutCreatingAnExpenseOrDuplicateItems() = runTest {
+    val original =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            sharing = ItemSharing.PERSONAL)
+    store.saved = original
+    store.metadata =
+        com.android.sharemate.model.staging.ReceiptDetails(
+            original.id, "alice", "home", "photo", 1, title = "Private", revision = 2)
+    inventory.status.value = InventorySubmissionStatus.CONFIRMED
+    val vm = model(sharing = ItemSharing.PERSONAL)
+    val revised = rows + StagedItem("bread", "Bread", 1, 300)
+    expenses.correctionFailure = IOException("Lost response")
+    assertTrue(vm.correctPrivateReceipt(revised, "Private edited"))
+    assertFalse(vm.correctPrivateReceipt(revised, "Duplicate tap"))
+    runCurrent()
+    val pending = store.correction!!
+    assertEquals(original, pending.original)
+    assertNull(pending.replacement.expense)
+    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    owners.last().clear()
+    expenses.correctionFailure = null
+    val restored = model(sharing = ItemSharing.PERSONAL)
+    assertEquals(InventorySavePhase.CONFIRMED, restored.state.value.phase)
+    assertEquals(listOf(pending, pending), expenses.corrections)
+    assertEquals(revised, store.saved?.items)
+    assertEquals("Private edited", store.metadata?.title)
+    assertEquals(3L, store.metadata?.revision)
+    assertNull(store.correction)
+    assertTrue(inventory.calls.isEmpty())
+    assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun privateCorrectionRejectsPendingSharedAndUnpricedReceipts() = runTest {
+    store.saved =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            sharing = ItemSharing.PERSONAL)
+    val vm = model(sharing = ItemSharing.PERSONAL)
+    assertFalse(vm.correctPrivateReceipt(rows, "Pending"))
+    confirmInventory()
+    assertFalse(vm.correctPrivateReceipt(listOf(rows[0].copy(priceCents = null)), "No price"))
+    assertFalse(vm.correctPrivateReceipt(emptyList(), "Empty"))
+    assertFalse(model().correctPrivateReceipt(rows, "Wrong scope"))
+    store.saved = savedOriginal()
+    assertFalse(model(sharing = ItemSharing.PERSONAL).correctPrivateReceipt(rows, "Shared"))
+    assertTrue(expenses.corrections.isEmpty())
+  }
+
+  @Test
   fun excludesPersonalRowsFromExpenseButSavesThemUnderTheSamePurchase() = runTest {
     val vm = model()
     val reviewed =
@@ -346,15 +465,19 @@ class PurchaseSaveViewModelTest {
       uid: String = "alice",
       home: String = "home",
       receipt: InventorySubmission? = null,
+      sharing: ItemSharing = ItemSharing.SHARED,
+      correctionRepository: ExpenseSubmissionRepository? = expenses,
   ): InventorySaveViewModel {
     val journal = receipt?.let { ReceiptSubmissionStore(store, it.id, it.ownerId) } ?: store
-    return InventorySaveViewModel(inventory, journal, uid, home, canSave, expenses).also { vm ->
-      ViewModelStore().also {
-        owners += it
-        it.put("save", vm)
-      }
-      runCurrent()
-    }
+    return InventorySaveViewModel(
+            inventory, journal, uid, home, canSave, correctionRepository, sharing)
+        .also { vm ->
+          ViewModelStore().also {
+            owners += it
+            it.put("save", vm)
+          }
+          runCurrent()
+        }
   }
 
   private fun TestScope.submit() =

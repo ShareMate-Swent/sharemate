@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
+import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.profile.supportedPhotoUrl
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,8 @@ import kotlinx.coroutines.launch
  * @property error Whether loading or sending last failed.
  * @property memberPhotos Profile photo URL of each household member who has a supported one, by
  *   uid.
+ * @property incidentPhotos Incident photos requested by the chat, by Storage path, oldest change
+ *   first. At most [ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS] are kept downloaded.
  */
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
@@ -34,9 +38,22 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val error: ChatError? = null,
     val memberPhotos: Map<String, String> = emptyMap(),
+    val incidentPhotos: Map<String, IncidentPhotoLoad> = emptyMap(),
 ) {
   val canSend: Boolean
     get() = !isSending && Message.isValidText(draft)
+}
+
+/** Where the photo of one incident card is in its loading. */
+sealed interface IncidentPhotoLoad {
+  /** Being downloaded. */
+  data object Loading : IncidentPhotoLoad
+
+  /** Downloaded; [bytes] is the image as stored. */
+  class Loaded(val bytes: ByteArray) : IncidentPhotoLoad
+
+  /** Could not be downloaded; the card shows a placeholder. */
+  data object Failed : IncidentPhotoLoad
 }
 
 enum class ChatError {
@@ -53,6 +70,7 @@ enum class ChatError {
  *
  * @param profileRepository Source of the members' photos; null shows no photos.
  * @param photoBucket Storage bucket of uploaded profile photos; null keeps Google photos only.
+ * @param incidentPhotoRepository Source of the incident photos; null shows placeholders.
  */
 class ChatViewModel(
     private val chatRepository: ChatRepository,
@@ -61,6 +79,7 @@ class ChatViewModel(
     private val userName: String,
     private val profileRepository: UserProfileRepository? = null,
     private val photoBucket: String? = null,
+    private val incidentPhotoRepository: IncidentPhotoRepository? = null,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(ChatUiState())
   val state: StateFlow<ChatUiState> = mutableState.asStateFlow()
@@ -108,6 +127,46 @@ class ChatViewModel(
     }
   }
 
+  /**
+   * Downloads the incident photo at [reference] once, when its card is first shown. A failure is
+   * kept, so the card shows a placeholder instead of retrying while it scrolls in and out. Only the
+   * [MAX_LOADED_INCIDENT_PHOTOS] most recently downloaded photos stay in memory; an older one is
+   * dropped and downloaded again if its card is shown again.
+   */
+  fun loadIncidentPhoto(reference: IncidentPhotoReference) {
+    val path = reference.path
+    if (path in mutableState.value.incidentPhotos) return
+    val repository = incidentPhotoRepository
+    if (repository == null) {
+      setIncidentPhoto(path, IncidentPhotoLoad.Failed)
+      return
+    }
+    setIncidentPhoto(path, IncidentPhotoLoad.Loading)
+    viewModelScope.launch {
+      val load =
+          try {
+            repository
+                .load(reference)
+                .fold({ IncidentPhotoLoad.Loaded(it) }, { IncidentPhotoLoad.Failed })
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            IncidentPhotoLoad.Failed
+          }
+      setIncidentPhoto(path, load)
+    }
+  }
+
+  private fun setIncidentPhoto(path: String, load: IncidentPhotoLoad) {
+    mutableState.update { state ->
+      // Moved to the end, so the photo just set is the newest and never the one dropped.
+      val photos = state.incidentPhotos - path + (path to load)
+      val loaded = photos.filterValues { it is IncidentPhotoLoad.Loaded }.keys
+      val dropped = loaded.take((loaded.size - MAX_LOADED_INCIDENT_PHOTOS).coerceAtLeast(0))
+      state.copy(incidentPhotos = photos - dropped.toSet())
+    }
+  }
+
   /** Updates the draft, cut to [Message.MAX_TEXT_LENGTH], and clears a previous send error. */
   fun onDraftChange(text: String) {
     mutableState.update {
@@ -138,5 +197,13 @@ class ChatViewModel(
         mutableState.update { it.copy(isSending = false) }
       }
     }
+  }
+
+  companion object {
+    /**
+     * Most incident photos kept downloaded at once. A photo is at most 5 MiB, so this bounds the
+     * memory of a long chat history while keeping the cards on screen loaded.
+     */
+    const val MAX_LOADED_INCIDENT_PHOTOS = 8
   }
 }

@@ -3,6 +3,7 @@ package com.android.sharemate.ui.receipts
 
 import com.android.sharemate.model.item.ExpenseProgress
 import com.android.sharemate.model.item.InventorySubmission
+import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.receipt.ReceiptCloudEntry
 import com.android.sharemate.model.staging.ReceiptDetails
 
@@ -22,9 +23,15 @@ class ReceiptRemoteMergePolicy {
     if (locallyDeleted || correctionPending || entry.details.revision < 0) return false
     if (local == null) return true
     if (entry.submission.draft && !local.draft) return false
+    val confirmedPrivate =
+        local.sharing == ItemSharing.PERSONAL &&
+            local.expense == null &&
+            localDetails?.savedAtMillis != null
     val confirmedInventoryOnly = local.expense == null && local.inventoryConfirmed
     if (local.draft ||
-        (!confirmedInventoryOnly && local.expenseProgress != ExpenseProgress.CONFIRMED))
+        (!confirmedPrivate &&
+            !confirmedInventoryOnly &&
+            local.expenseProgress != ExpenseProgress.CONFIRMED))
         return false
     return localDetails == null || entry.details.revision > localDetails.revision
   }
