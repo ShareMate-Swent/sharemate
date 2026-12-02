@@ -99,6 +99,7 @@ fun FridgeScreen(
     onDismissRemovalSyncError: (FridgeRemovalSyncError) -> Unit = {},
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
     personalPhotos: PersonalPhotoController? = null,
+    pendingItemIndicators: PendingItemIndicators? = null,
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
@@ -228,6 +229,7 @@ fun FridgeScreen(
                     item.id !in uiState.pendingStatusIds
             FridgeItem(
                 item = item,
+                pendingItemIndicators = pendingItemIndicators,
                 ownership = uiState.ownershipFor(item),
                 expiryStatus = expiryStatuses[item.id] ?: ExpiryStatus.NORMAL,
                 personalPhotos = personalPhotos,
@@ -445,6 +447,7 @@ fun FridgeScreen(
       modifier = modifier,
       uiState = uiState.copy(items = visibleItems),
       expiryStatuses = expiryStatuses,
+      pendingItemIndicators = viewModel.pendingItemIndicators,
       onAddItem = viewModel::openAddItemDialog,
       onDismissAddItem = viewModel::dismissAddItemDialog,
       onNameChange = viewModel::updateName,

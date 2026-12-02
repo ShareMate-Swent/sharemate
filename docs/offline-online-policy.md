@@ -225,7 +225,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - `updateItem` writes the name, quantity and expiration date on every edit. It must write only the changed fields, like it already does for sharing and category.
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - The status rule accepts any transition. It must allow a change only from `ACTIVE`.
-- The item list shows no pending indicator. `pendingWriteIds` is computed in `observeFridgeSync` but is used only to replay chat activities.
 - The optional +/- buttons do not exist.
 - Check that eating and discarding ask for confirmation, since there is no undo.
 
