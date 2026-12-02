@@ -640,14 +640,11 @@ open class MainActivity : ComponentActivity() {
                                             authRepository,
                                             householdRepository,
                                             pseudoRepository,
-                                            household,
-                                            profilePhotoRepository,
-                                            AndroidPersonalPhotoFiles(applicationContext))
+                                            household)
                                       }
                                     })
                         val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
                         val settingsScope = rememberCoroutineScope()
-                        val photoCamera = profilePhotoCamera()
                         SettingsScreen(
                             state = settingsState,
                             leaveState = if (deletesOnLeave) deleteState else leaveState,
@@ -678,9 +675,6 @@ open class MainActivity : ComponentActivity() {
                                 }
                               }
                             },
-                            onPseudoChanged = settingsViewModel::updatePseudo,
-                            onSavePseudo = settingsViewModel::savePseudo,
-                            onRetryLoadPseudo = settingsViewModel::retryLoadPseudo,
                             onSignOut = authViewModel::signOut,
                             onOpenNotificationSettings = {
                               navController.navigate(ChildRoutes.NOTIFICATION_SETTINGS)
@@ -690,13 +684,7 @@ open class MainActivity : ComponentActivity() {
                                 launchSingleTop = true
                               }
                             },
-                            onChangePhoto = photoCamera::open,
-                            onRetryPhotoUpload = settingsViewModel::retryPhotoUpload,
                             onBack = navController::leaveSettings)
-                        ProfilePhotoPicker(
-                            onPhotoConfirmed = settingsViewModel::changePhoto,
-                            camera = photoCamera,
-                            title = R.string.settings_change_photo)
                       }
                   composable(ChildRoutes.EDIT_PROFILE) {
                     val editProfileViewModel: EditProfileViewModel =
