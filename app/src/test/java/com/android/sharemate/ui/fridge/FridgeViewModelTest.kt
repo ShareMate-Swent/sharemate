@@ -2980,32 +2980,34 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun severalRefusedCreationsShareOneNoticeNamingEachItem() = runTest {
-    val vm = viewModel()
-    val refusals = listOf("Milk", "Bread").map { CompletableDeferred<Result<Unit>>() }
-    listOf("Milk", "Bread").forEachIndexed { index, name ->
-      repository.addConfirmation = refusals[index]
+  fun refusedCreationsShareOneNoticeThatARefusedEditCannotReplace() = runTest {
+    val vm = loaded(milk)
+    val refusals = List(2) { CompletableDeferred<Result<Unit>>() }
+    val edit = CompletableDeferred<Result<Unit>>()
+    repository.editConfirmation = edit
+    vm.openEditItemDialog(milk.id)
+    vm.updateName("Cheese")
+    vm.saveItem()
+    runCurrent()
+    refusals.forEachIndexed { index, refusal ->
+      repository.addConfirmation = refusal
       vm.openAddItemDialog()
-      vm.updateName(name)
+      vm.updateName(listOf("Bread", "Eggs")[index])
       vm.saveItem()
       runCurrent()
     }
 
-    refusals.forEach {
-      it.complete(Result.failure(IOException("PERMISSION_DENIED")))
-      runCurrent()
-    }
-
-    val notice = vm.uiState.value.editSyncError!!
-    assertEquals("Milk, Bread", notice.itemName)
-    assertTrue(notice.isCreation)
-    vm.dismissEditSyncError(notice)
-    repository.addConfirmation = CompletableDeferred(Result.failure(IOException("Denied")))
-    vm.openAddItemDialog()
-    vm.updateName("Eggs")
-    vm.saveItem()
+    refusals[0].complete(Result.failure(IOException("PERMISSION_DENIED")))
     runCurrent()
-    assertEquals("Eggs", vm.uiState.value.editSyncError?.itemName)
+    edit.complete(Result.failure(IOException("PERMISSION_DENIED")))
+    refusals[1].complete(Result.failure(IOException("PERMISSION_DENIED")))
+    runCurrent()
+
+    assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
+    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    vm.dismissCreationSyncError(vm.uiState.value.creationSyncError!!)
+    assertNull(vm.uiState.value.creationSyncError)
+    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
   }
 
   @Test

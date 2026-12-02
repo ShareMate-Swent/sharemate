@@ -1113,13 +1113,19 @@ class FridgeViewModel(
     mutableUiState.update { it.copy(pendingStatusIds = emptySet()) }
   }
 
-  // Several adds can be refused together on reconnection: their names share one notice, so a
-  // later refusal never replaces the explanation of an earlier one.
+  // Several adds can be refused together on reconnection: their names share one notice, kept apart
+  // from the edit notice, so a later refusal never replaces the explanation of an earlier one.
   private fun reportCreationFailure(name: String) {
     mutableUiState.update { state ->
-      val earlier = state.editSyncError?.takeIf { it.isCreation }?.itemName
-      val names = listOfNotNull(earlier, name).joinToString(ITEM_NAME_SEPARATOR)
-      state.copy(editSyncError = FridgeEditSyncError(names, isCreation = true))
+      val names =
+          listOfNotNull(state.creationSyncError?.itemNames, name).joinToString(ITEM_NAME_SEPARATOR)
+      state.copy(creationSyncError = FridgeCreationSyncError(names))
+    }
+  }
+
+  fun dismissCreationSyncError(error: FridgeCreationSyncError) {
+    mutableUiState.update {
+      if (it.creationSyncError === error) it.copy(creationSyncError = null) else it
     }
   }
 

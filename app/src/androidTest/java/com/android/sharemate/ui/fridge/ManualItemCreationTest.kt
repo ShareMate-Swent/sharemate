@@ -373,7 +373,7 @@ class ManualItemCreationTest {
     }
     // A refusal after the form closed is explained on the fridge.
     composeTestRule
-        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .onNodeWithTag(C.Tag.fridge_creation_sync_error)
         .assertIsDisplayed()
         .assertTextEquals(
             composeTestRule.activity.getString(R.string.fridge_add_sync_failed, "Milk"))

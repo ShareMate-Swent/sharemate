@@ -27,6 +27,9 @@ object C {
     const val fridge_name_input = "fridge_name_input"
     const val fridge_quantity_input = "fridge_quantity_input"
     const val fridge_edit_sync_error = "fridge_edit_sync_error"
+
+    /** The notice naming the items whose creation the server refused. */
+    const val fridge_creation_sync_error = "fridge_creation_sync_error"
     const val fridge_edit_prefix = "fridge_edit_"
     const val fridge_eaten_prefix = "fridge_eaten_"
     const val fridge_discard_prefix = "fridge_discard_"

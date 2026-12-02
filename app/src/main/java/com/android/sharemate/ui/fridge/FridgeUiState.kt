@@ -23,6 +23,7 @@ data class FridgeUiState(
     val editingItemId: String? = null,
     val itemQuantity: String = DEFAULT_ITEM_QUANTITY,
     val editSyncError: FridgeEditSyncError? = null,
+    val creationSyncError: FridgeCreationSyncError? = null,
     val pendingStatusIds: Set<String> = emptySet(),
     val statusError: FridgeStatusError? = null,
     val itemName: String = "",
@@ -118,13 +119,17 @@ enum class FridgeFormError {
   SAVE_FAILED,
 }
 
+/** Each rejection is a distinct event, even when the item name is unchanged. */
+class FridgeEditSyncError(val itemName: String)
+
 /**
- * Each rejection is a distinct event, even when the item name is unchanged.
+ * The creations the server refused, in one notice that names every item refused since it was last
+ * dismissed, so refusals that arrive together never replace each other. It is kept apart from
+ * [FridgeEditSyncError], so a refused edit cannot replace it either.
  *
- * @property itemName The item, or for a refused creation the names of every item refused together.
- * @property isCreation True when the server refused the creation of the item, not an edit of it.
+ * @property itemNames The names of the refused items, joined.
  */
-class FridgeEditSyncError(val itemName: String, val isCreation: Boolean = false)
+class FridgeCreationSyncError(val itemNames: String)
 
 class FridgeStatusError(val itemName: String, val isSyncFailure: Boolean)
 
