@@ -10,14 +10,22 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
 import com.android.sharemate.anyK
 import com.android.sharemate.model.barcode.BarcodeReadConfirmation
@@ -136,6 +144,62 @@ class LiveBarcodeCameraTest {
       // Frames are dropped unread right after the report, before any recomposition.
       assertEquals(readsWhenReported, reader.reads)
     }
+  }
+
+  @Test
+  fun readingStoppedAfterABarcodeStaysStoppedWhenTheScreenRecomposes() {
+    show(flash = true)
+    frames(found("123"), BarcodeReadConfirmation.DEFAULT_REQUIRED_READS)
+    val readsWhenReported = reader.reads
+    // A torch tap recomposes the camera while scanning is still on.
+    compose.onNodeWithTag(BarcodeScannerTestTags.TORCH).performClick()
+    frames(found("456"), 4)
+    compose.runOnIdle {
+      assertEquals(readsWhenReported, reader.reads)
+      assertEquals(listOf("123"), barcodes)
+    }
+  }
+
+  @Test
+  fun readingStoppedAfterTheCameraWasUnavailableStaysStoppedWhenTheScreenRecomposes() {
+    show(flash = true)
+    frames(failed, BarcodeReadConfirmation.DEFAULT_MAX_FAILURES)
+    compose.runOnIdle { assertEquals(1, unavailable) }
+    val readsWhenStopped = reader.reads
+    compose.onNodeWithTag(BarcodeScannerTestTags.TORCH).performClick()
+    frames(found("123"), BarcodeReadConfirmation.DEFAULT_REQUIRED_READS)
+    compose.runOnIdle {
+      assertEquals(readsWhenStopped, reader.reads)
+      assertTrue(barcodes.isEmpty())
+      assertEquals(1, unavailable)
+    }
+  }
+
+  @Test
+  fun thePreviewTakesItsMaximumHeightWhenItHasRoomAndLessOtherwise() {
+    val room = mutableStateOf<Dp?>(null)
+    compose.setContent {
+      MaterialTheme {
+        val limit = room.value
+        Column(
+            if (limit == null) Modifier.verticalScroll(rememberScrollState())
+            else Modifier.height(limit)) {
+              LiveBarcodeCamera(
+                  scanning = true,
+                  onBarcode = {},
+                  onUnavailable = {},
+                  onFailure = {},
+                  readerFactory = { reader },
+                  providerLoader = { future },
+                  analysisFactory = { analysis })
+            }
+      }
+    }
+    compose
+        .onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER)
+        .assertHeightIsEqualTo(BarcodeScannerLayout.previewMaxHeight)
+    compose.runOnIdle { room.value = 300.dp }
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertHeightIsEqualTo(300.dp)
   }
 
   @Test
