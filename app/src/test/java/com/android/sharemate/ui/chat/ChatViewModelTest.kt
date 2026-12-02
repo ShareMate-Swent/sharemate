@@ -449,7 +449,8 @@ class ChatViewModelTest {
   @Test
   fun onlyTheMostRecentPhotosStayLoadedAndADroppedOneIsDownloadedAgain() {
     val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1)))
-    val vm = ChatViewModel(repository, "h1", "u1", "Alex", incidentPhotoRepository = photos)
+    val vm =
+        ChatViewModel(repository, "h1", "u1", "Alex", failures, incidentPhotoRepository = photos)
     val references =
         (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
           IncidentPhotoReference.forUpload(
