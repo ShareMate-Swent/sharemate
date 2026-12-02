@@ -13,6 +13,7 @@ import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.profile.UserProfile
@@ -125,6 +126,61 @@ class SettlementFlowEmulatorTest {
         .onNodeWithText(compose.activity.getString(R.string.settlement_action))
         .assertDoesNotExist()
     screenshot("settlement-complete")
+  }
+
+  @Test
+  fun manualDebtAppearsInBalancesAndUsesTheExistingSettlementAction() {
+    val debtor = FirebaseEmulator.signInAs("manual-debt-debtor")
+    val home = Household(id = "manual-debt-ui", memberIds = listOf(debtor, "inge"))
+    seed(
+        "households/${home.id}",
+        """{"id":{"stringValue":"${home.id}"},"name":{"stringValue":"Test home"},"type":{"stringValue":"SHARED"},"createdBy":{"stringValue":"$debtor"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$debtor"},{"stringValue":"inge"}]}}}""")
+    val functions = FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)
+    functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
+    val finances =
+        FirestoreHouseholdFinanceRepository(firestore, FirebaseSettlementRepository(functions))
+    val profiles =
+        object : UserProfileRepository {
+          override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
+
+          override fun observeMembers(householdId: String) =
+              flowOf(listOf(UserProfile("inge", "Inge")))
+        }
+    val debtQueue = WorkManagerManualDebtQueue(compose.activity)
+    compose.setContent {
+      ShareMateTheme {
+        BalancesRoute(
+            finances,
+            HouseholdRepositoryFirestore(firestore),
+            FirebaseAuthRepository(FirebaseEmulator.auth, FirestorePseudoRepository(firestore)),
+            home,
+            debtor,
+            profiles,
+            onBack = {},
+            manualDebts = debtQueue)
+      }
+    }
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.OPEN) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Inge").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("50,00")
+    screenshot("manual-debt-dialog", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    awaitText("You owe Inge", substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("50.00", substring = true)
+    awaitText(compose.activity.getString(R.string.manual_debt_recorded))
+    screenshot("manual-debt-balance")
+    compose.onNodeWithText(compose.activity.getString(R.string.settlement_action)).performClick()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+    awaitText(compose.activity.getString(R.string.balances_empty))
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
   }
 
   private fun awaitText(text: String, substring: Boolean = false) {

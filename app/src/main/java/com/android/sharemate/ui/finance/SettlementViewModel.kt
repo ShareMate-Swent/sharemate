@@ -79,6 +79,17 @@ class SettlementViewModel(
           if (restored == null) SettlementSubmission()
           else SettlementSubmission(SettlementPhase.FAILED, restored))
   private val ledger = MutableStateFlow<Ledger?>(null)
+
+  /**
+   * Named recipients from the currently authorized household, including an empty offline ledger.
+   */
+  internal val manualDebtRecipients =
+      ledger
+          .map { records ->
+            records?.names.orEmpty().filterKeys { it != userId && it in records?.members.orEmpty() }
+          }
+          .distinctUntilChanged()
+
   private val availability = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   private val mutableState = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   val state = mutableState.asStateFlow()

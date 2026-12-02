@@ -56,6 +56,7 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
@@ -523,6 +524,8 @@ open class MainActivity : ComponentActivity() {
                         }
                       }
                   composable(BALANCES_ROUTE) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
                     BalancesRoute(
                         financeRepository,
                         householdRepository,
@@ -530,6 +533,7 @@ open class MainActivity : ComponentActivity() {
                         household,
                         session.uid,
                         profileRepository,
+                        manualDebts = manualDebts,
                         onBack = { navController.popBackStack() })
                   }
                   // A private fridge has no chat: no tab, no route, so a chat deep link opens the

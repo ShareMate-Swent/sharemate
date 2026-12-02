@@ -30,9 +30,9 @@ function purchase(id, changes = {}) {
     shares: { [author.localId]: "500", [payer.localId]: "500" }, ...changes };
 }
 
-async function call(data, user = author) {
+async function call(data, user = author, name = "recordExpense") {
   const host = process.env.SETTLEMENT_FUNCTIONS_HOST || `${emulator.host}:${emulator.port}`;
-  const response = await fetch(`http://${host}/${projectId}/europe-west6/recordExpense`, {
+  const response = await fetch(`http://${host}/${projectId}/europe-west6/${name}`, {
     method: "POST", headers: { "content-type": "application/json",
       ...(user && { authorization: `Bearer ${user.idToken}` }) },
     body: JSON.stringify({ data }),
@@ -164,4 +164,35 @@ test("retains historical shares but revokes caller access before checking replay
   assert.equal((await call(purchase("retry"))).error?.status, "PERMISSION_DENIED");
   assert.equal((await direct("retry", "GET", author)).status, 403);
   assert.equal((await expenses.doc("retry").get()).exists, true);
+});
+
+test("records one manual debt for the authenticated debtor, including concurrent replay", async () => {
+  const debt = purchase("manual-debt-example", {
+    paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const record = (data, user) => call(data, user, "recordManualDebt");
+  assert.equal((await record(debt, null)).error?.status, "UNAUTHENTICATED");
+  assert.equal((await record(debt, outsider)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record(debt, payer)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record({ ...debt, paidBy: author.localId }, author)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record({ ...debt, paidBy: outsider.localId }, author)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record({ ...debt, householdId: "expense-other" }, author)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await call(debt, author)).error?.status, "INVALID_ARGUMENT");
+  assert.equal((await direct(debt.id, "PATCH", author, {})).status, 403);
+  assert.equal((await expenses.doc(debt.id).get()).exists, false);
+  const before = (await expenses.get()).size;
+  for (const answer of await Promise.all([record(debt, author), record(debt, author)])) {
+    assert.deepEqual(answer.result, debt);
+  }
+  assert.equal((await expenses.get()).size, before + 1);
+  assert.deepEqual((await expenses.doc(debt.id).get()).data(), {
+    ...debt, totalAmountCents: 1000n, shares: { [author.localId]: 1000n },
+  });
+  assert.equal((await call({ id: debt.id, householdId }, author, "deleteReceipt")).error?.status, "INVALID_ARGUMENT");
+  await household.update({ memberIds: [payer.localId] });
+  try {
+    assert.equal((await record(debt, author)).error?.status, "PERMISSION_DENIED");
+  } finally {
+    await household.update({ memberIds: [author.localId, payer.localId] });
+  }
 });
