@@ -16,6 +16,7 @@ import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.chat.PendingFridgeActivity
 import com.android.sharemate.model.chat.PendingFridgeActivityStore
+import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.chat.TransientActivityException
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.image.FoodImage
@@ -3479,7 +3480,7 @@ class FridgeViewModelTest {
         senderId: String,
         senderName: String,
         text: String
-    ): String? = null
+    ): QueuedChatMessage? = null
 
     override suspend fun sendIncident(
         householdId: String,

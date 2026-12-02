@@ -37,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -948,9 +949,24 @@ class FirestoreSecurityRulesTest {
             .document(senderId)
             .set(mapOf("displayName" to "Alice")))
 
-    val textId = chat.sendMessage(household.id, senderId, "Impersonated", " hello ")
-    assertNotNull(textId)
-    val text = Tasks.await(messageReference(household.id, textId!!).get(Source.SERVER))
+    val queued =
+        try {
+          Tasks.await(firestore.disableNetwork())
+          val write =
+              checkNotNull(
+                  withTimeout(5_000) {
+                    chat.sendMessage(household.id, senderId, "Impersonated", " hello ")
+                  })
+          val cached = Tasks.await(messageReference(household.id, write.id).get(Source.CACHE))
+          assertEquals("hello", cached.getString("text"))
+          assertTrue(cached.metadata.hasPendingWrites())
+          assertFalse(write.confirmation.isCompleted)
+          write
+        } finally {
+          Tasks.await(firestore.enableNetwork())
+        }
+    withTimeout(10_000) { queued.confirmation.await() }
+    val text = Tasks.await(messageReference(household.id, queued.id).get(Source.SERVER))
     assertEquals("hello", text.getString("text"))
     assertEquals("Alice", text.getString("senderName"))
     assertNotNull(text.getTimestamp("timestamp"))
@@ -997,7 +1013,48 @@ class FirestoreSecurityRulesTest {
     assertEquals(5, ordered.documents.size)
     val timestamps = ordered.documents.map { checkNotNull(it.getTimestamp("timestamp")) }
     assertEquals(timestamps.sorted(), timestamps)
-    assertEquals(textId, ordered.documents.first().id)
+    assertEquals(queued.id, ordered.documents.first().id)
+  }
+
+  @Test
+  fun queuedTextIsRemovedWhenServerRefusesAnOutdatedProfileName() = runBlocking {
+    val household = createHouseholdAs("creator")
+    val senderId = checkNotNull(FirebaseEmulator.auth.uid)
+    val profile = firestore.collection(FirestoreCollections.PROFILES).document(senderId)
+    Tasks.await(profile.set(mapOf("displayName" to "Alice")))
+    val chat = FirebaseChatRepository(firestore, ExistingIncidentPhotos)
+
+    val queued =
+        try {
+          Tasks.await(firestore.disableNetwork())
+          val write =
+              checkNotNull(
+                  withTimeout(5_000) {
+                    chat.sendMessage(household.id, senderId, "Alice", "offline text")
+                  })
+          withTimeout(5_000) {
+            chat.observeMessages(household.id).first { messages ->
+              messages.any { it.id == write.id }
+            }
+          }
+          FirebaseEmulator.secondClientAs("creator").use { other ->
+            Tasks.await(other.firestore.document(profile.path).update("displayName", "New name"))
+          }
+          assertFalse(write.confirmation.isCompleted)
+          write
+        } finally {
+          Tasks.await(firestore.enableNetwork())
+        }
+
+    val failure =
+        runCatching { withTimeout(10_000) { queued.confirmation.await() } }.exceptionOrNull()
+    assertEquals(
+        FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        (failure as? FirebaseFirestoreException)?.code)
+    withTimeout(5_000) {
+      chat.observeMessages(household.id).first { messages -> messages.none { it.id == queued.id } }
+    }
+    assertFalse(Tasks.await(messageReference(household.id, queued.id).get(Source.SERVER)).exists())
   }
 
   @Test
