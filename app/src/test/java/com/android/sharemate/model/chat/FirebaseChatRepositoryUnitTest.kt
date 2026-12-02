@@ -348,6 +348,35 @@ class FirebaseChatRepositoryUnitTest {
       }
 
   @Test
+  fun sendActivity_givesTwoSendersOfTheSameActionTheSameMessageId() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forResult(null))
+        listOf("u1" to "Ann", "u2" to "Bob").forEach { (sender, name) ->
+          repository.sendActivity(
+              "h1", sender, name, MessageType.EATEN, "Milk", activityId = "item:EATEN")
+        }
+        val captor = ArgumentCaptor.forClass(String::class.java)
+        verify(collection, times(2)).document(captor.capture())
+        assertEquals(captor.allValues[0], captor.allValues[1])
+      }
+
+  @Test
+  fun sendActivity_keepsSeparateIdsForSeparateItemsAndActions() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forResult(null))
+        listOf(
+                MessageType.EATEN to "i:EATEN",
+                MessageType.THROWN to "i:THROWN",
+                MessageType.EATEN to "j:EATEN")
+            .forEach { (type, activityId) ->
+              repository.sendActivity("h1", "u1", "Ann", type, "Milk", activityId = activityId)
+            }
+        val captor = ArgumentCaptor.forClass(String::class.java)
+        verify(collection, times(3)).document(captor.capture())
+        assertEquals(3, captor.allValues.toSet().size)
+      }
+
+  @Test
   fun sendActivity_transientExistenceCheckFailureIsThrownAndNothingIsWritten() =
       runBlocking<Unit> {
         listOf(

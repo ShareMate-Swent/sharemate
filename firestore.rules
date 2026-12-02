@@ -600,11 +600,24 @@ service cloud.firestore {
           && (after.quantity == before.quantity || hasValidItemQuantity(after.quantity));
     }
 
+    // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, so a
+    // terminal status never changes and a repeated one (which carries a new marker) is refused.
+    // When the marker changes it must be the server time. A change without a marker is accepted
+    // from ACTIVE (older apps), and items saved without the marker stay valid.
+    function hasValidStatusChange(before, after) {
+      let statusKept = after.status == before.status;
+      let markerKept = after.get('statusChangedAt', null) == before.get('statusChangedAt', null);
+      return (statusKept && markerKept)
+          || (before.status == 'ACTIVE'
+              && (markerKept || after.get('statusChangedAt', null) == request.time));
+    }
+
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner
     // may change the sharing, and never to SHARED in a private fridge.
     function canUpdateItem(before, after) {
       return canAccessItem(before)
           && hasValidItemData(after)
+          && hasValidStatusChange(before, after)
           && hasValidChangedItemLimits(before, after)
           && after.ownerId == before.ownerId
           && after.householdId == before.householdId
