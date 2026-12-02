@@ -92,8 +92,8 @@ class BarcodeScannerDialogTest {
 
   /** The lookup error the forms pass; null when they have none. */
   private var confirmationError: String? = "Product not found"
-  /** Whether the form reads gallery photos and live barcodes at all. */
-  private var withCallbacks = true
+  /** Whether the form reads gallery photos at all; live barcodes are always looked up. */
+  private var readsGalleryPhotos = true
 
   private fun show(cameraAllowed: Boolean = true) {
     val app = shadowOf(RuntimeEnvironment.getApplication())
@@ -102,26 +102,25 @@ class BarcodeScannerDialogTest {
     picker.open()
     compose.setContent {
       MaterialTheme {
-        BarcodePhotoPicker(
-            picker,
-            confirmationError = confirmationError,
-            onImageConfirmed =
-                if (withCallbacks)
-                    { uri ->
-                      galleryReads += uri
-                      galleryRead(uri)
-                    }
-                else null,
-            onBarcodeDetected =
-                if (withCallbacks)
-                    { value ->
-                      lookups += value
-                      lookup(value)
-                    }
-                else null,
-            readerFactory = { reader },
-            providerLoader = { future },
-            analysisFactory = { analysis })
+        CompositionLocalProvider(
+            LocalCameraProviderLoader provides { future },
+            LocalLiveBarcodeReaderFactory provides { reader },
+            LocalBarcodeAnalysisFactory provides { analysis }) {
+              BarcodePhotoPicker(
+                  picker,
+                  confirmationError = confirmationError,
+                  onImageConfirmed =
+                      if (readsGalleryPhotos)
+                          { uri ->
+                            galleryReads += uri
+                            galleryRead(uri)
+                          }
+                      else null,
+                  onBarcodeDetected = { value ->
+                    lookups += value
+                    lookup(value)
+                  })
+            }
       }
     }
     compose.runOnIdle { future.set(provider) }
@@ -253,6 +252,9 @@ class BarcodeScannerDialogTest {
       assertTrue(picker.state.value.failed)
     }
     compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertDoesNotExist()
+    // The message is about the camera, not about a photo.
+    compose.onNodeWithText(string(R.string.barcode_scanner_cannot_open)).assertExists()
+    compose.onNodeWithText(string(R.string.photo_picker_failed)).assertDoesNotExist()
     compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().assertExists()
   }
 
@@ -445,19 +447,10 @@ class BarcodeScannerDialogTest {
   }
 
   @Test
-  fun aFormWithoutReadersStillClosesTheScannerOnARead() {
-    withCallbacks = false
+  fun aFormThatDoesNotReadGalleryPhotosStillClosesOnConfirm() {
+    readsGalleryPhotos = false
     show()
-    frames("123", 3)
-    compose.runOnIdle {
-      assertTrue(picker.state.value.confirmed)
-      assertFalse(picker.state.value.visible)
-    }
-    compose.runOnIdle {
-      picker.reset()
-      picker.open()
-      picker.select("content://gallery/barcode")
-    }
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
     compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
     compose.runOnIdle { assertTrue(picker.state.value.confirmed) }
   }

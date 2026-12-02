@@ -66,12 +66,13 @@ private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
  * @param onSuggestRecipes Explicit request action; navigation is owned by the caller.
  * @param onBarcodeScanOpened Called once the add-item form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
- * @param onBarcodeDetected Looks up a barcode the camera read live.
+ * @param onBarcodeDetected Looks up a barcode the camera read live; required, see [AddItemDialog].
  */
 @Composable
 fun FridgeScreen(
     uiState: FridgeUiState,
     expiryStatuses: Map<String, ExpiryStatus>,
+    onBarcodeDetected: suspend (String) -> Unit,
     modifier: Modifier = Modifier,
     onAddItem: (() -> Unit)? = null,
     onDismissAddItem: () -> Unit = {},
@@ -106,7 +107,6 @@ fun FridgeScreen(
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
     onSuggestRecipes: () -> Unit = {},
-    onBarcodeDetected: (suspend (String) -> Unit)? = null,
 ) {
   val activeItems = uiState.items.filter { it.status == ItemStatus.ACTIVE }
   val isShared = uiState.fridgeType == FridgeType.SHARED
@@ -495,6 +495,7 @@ private fun FridgeScreenPreview() {
     FridgeScreen(
         uiState = FridgeUiState(fridgeType = FridgeType.SHARED),
         expiryStatuses = emptyMap(),
+        onBarcodeDetected = {},
     )
   }
 }

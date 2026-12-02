@@ -365,7 +365,8 @@ class FridgePersonalPhotoUiTest {
         FridgeScreen(
             uiState = FridgeUiState(items = listOf(item.value), fridgeType = FridgeType.SHARED),
             personalPhotos = session.value,
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     val placeholder = compose.onNodeWithTag(C.Tag.fridge_image_placeholder)
@@ -442,7 +443,8 @@ class FridgePersonalPhotoUiTest {
           FridgeScreen(
               uiState = FridgeUiState(items = listOf(item.value), fridgeType = FridgeType.SHARED),
               personalPhotos = controller.value,
-              expiryStatuses = emptyMap())
+              expiryStatuses = emptyMap(),
+              onBarcodeDetected = {})
         }
       }
     }
@@ -527,7 +529,8 @@ class FridgePersonalPhotoUiTest {
           FridgeScreen(
               uiState = FridgeUiState(items = items.value, fridgeType = FridgeType.SHARED),
               personalPhotos = controller.value,
-              expiryStatuses = emptyMap())
+              expiryStatuses = emptyMap(),
+              onBarcodeDetected = {})
         }
       }
       fun awaitImage(count: Int) {
@@ -581,7 +584,8 @@ class FridgePersonalPhotoUiTest {
         FridgeScreen(
             uiState = FridgeUiState(items = listOf(milk), fridgeType = FridgeType.SHARED),
             personalPhotos = photos,
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
 

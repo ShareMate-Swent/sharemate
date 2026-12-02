@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.barcode
 
-import androidx.camera.core.ImageAnalysis
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,16 +38,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.android.sharemate.R
-import com.android.sharemate.model.barcode.LiveBarcodeReader
-import com.android.sharemate.model.barcode.MlKitLiveBarcodeReader
 import com.android.sharemate.model.image.MAX_INPUT_PHOTO_PIXELS
 import com.android.sharemate.model.image.PhotoImportRejection
 import com.android.sharemate.ui.photo.CameraPermissionDenied
-import com.android.sharemate.ui.photo.CameraProviderLoader
 import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.photo.PREVIEW_MAX_PIXELS
 import com.android.sharemate.ui.photo.PhotoFrameHeight
 import com.android.sharemate.ui.photo.PhotoPage
+import com.android.sharemate.ui.photo.PhotoPickerState
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.hasCameraPermission
@@ -66,6 +63,14 @@ internal object BarcodeFormTestTags {
 /** Time without a barcode before the scanner suggests moving closer, in milliseconds. */
 internal const val BARCODE_HINT_DELAY_MS = 8_000L
 
+/** Why the scanner's camera stopped, when the camera itself is the cause. */
+private enum class CameraProblem {
+  /** The camera could not be opened. */
+  CANNOT_OPEN,
+  /** The camera is open but keeps failing to read frames. */
+  CANNOT_READ,
+}
+
 /**
  * The barcode scanner of the fridge and purchase forms.
  *
@@ -75,21 +80,21 @@ internal const val BARCODE_HINT_DELAY_MS = 8_000L
  * scanner open with [confirmationError]; the camera then waits for "Scan again". The camera also
  * waits for it, with its own message, when it keeps failing to read frames.
  *
+ * The camera comes from [LocalCameraProviderLoader], [LocalLiveBarcodeReaderFactory] and
+ * [LocalBarcodeAnalysisFactory], which tests replace.
+ *
  * @param picker Holds the scanner visibility, the gallery photo and the busy and failed states.
  * @param confirmationError Message shown when a callback failed.
  * @param onImageConfirmed Reads a confirmed gallery photo; may use the URI until it returns.
- * @param onBarcodeDetected Looks up a barcode read live by the camera.
- * @param readerFactory Creates the reader of live camera frames.
+ * @param onBarcodeDetected Looks up a barcode read live by the camera; required, so a scanner can
+ *   never close on a barcode that nobody looked up.
  */
 @Composable
 internal fun BarcodePhotoPicker(
     picker: PhotoPickerViewModel,
     confirmationError: String?,
     onImageConfirmed: (suspend (String) -> Unit)?,
-    onBarcodeDetected: (suspend (String) -> Unit)?,
-    readerFactory: () -> LiveBarcodeReader = ::MlKitLiveBarcodeReader,
-    providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
-    analysisFactory: () -> ImageAnalysis = ::defaultBarcodeAnalysis,
+    onBarcodeDetected: suspend (String) -> Unit,
 ) {
   val state by picker.state.collectAsStateWithLifecycle()
   if (!state.visible) return
@@ -105,9 +110,9 @@ internal fun BarcodePhotoPicker(
     if (state.page == PhotoPage.SOURCE && !state.busy && context.hasCameraPermission())
         picker.showCamera()
   }
-  // Whether the current failure is the camera unable to read frames, which has its own message.
-  var cameraUnavailable by remember { mutableStateOf(false) }
-  LaunchedEffect(state.failed) { if (!state.failed) cameraUnavailable = false }
+  // The camera failures have their own messages; they end with the failure.
+  var cameraProblem by remember { mutableStateOf<CameraProblem?>(null) }
+  LaunchedEffect(state.failed) { if (!state.failed) cameraProblem = null }
   Dialog(
       onDismissRequest = { if (!state.busy) picker.closePreview() },
       properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -126,91 +131,140 @@ internal fun BarcodePhotoPicker(
                         Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.LOADING))
                 if (state.failed)
                     Text(
-                        if (cameraUnavailable && !state.confirmationFailed)
-                            stringResource(R.string.barcode_scanner_unavailable)
-                        else
-                            failureMessage(
-                                state.confirmationFailed,
-                                confirmationError,
-                                state.galleryImportRejection),
+                        scannerErrorMessage(state, cameraProblem, confirmationError),
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 when (state.page) {
-                  PhotoPage.CAMERA -> {
-                    val scanning = !state.busy && !state.failed
-                    LiveBarcodeCamera(
-                        scanning = scanning,
-                        onBarcode = { value ->
-                          picker.confirmWithoutPhoto { onBarcodeDetected?.invoke(value) }
-                        },
-                        onUnavailable = {
-                          cameraUnavailable = true
-                          picker.reportFailure()
-                        },
-                        onFailure = {
-                          picker.showSources()
-                          picker.reportFailure()
-                        },
-                        readerFactory = readerFactory,
-                        providerLoader = providerLoader,
-                        analysisFactory = analysisFactory)
-                    ScanStatus(scanning)
-                    if (state.failed && !state.busy)
-                        Button(
-                            onClick = picker::showCamera,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .testTag(BarcodeScannerTestTags.SCAN_AGAIN)) {
-                              Text(stringResource(R.string.barcode_scanner_scan_again))
-                            }
-                  }
-                  PhotoPage.PREVIEW -> {
-                    AsyncImage(
-                        model =
-                            ImageRequest.Builder(context)
-                                .data(state.selection?.uri)
-                                .size(PREVIEW_MAX_PIXELS)
-                                .build(),
-                        contentDescription = stringResource(R.string.barcode_photo_preview),
-                        contentScale = ContentScale.Fit,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .height(PhotoFrameHeight)
-                                .testTag(PhotoPickerTestTags.PREVIEW),
-                        onError = { picker.reportFailure() })
-                    Button(
-                        onClick = { picker.confirm { onImageConfirmed?.invoke(it.uri) } },
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.CONFIRM)) {
-                          Text(stringResource(R.string.photo_picker_confirm))
-                        }
-                  }
+                  PhotoPage.CAMERA ->
+                      CameraPage(
+                          busy = state.busy,
+                          failed = state.failed,
+                          onBarcode = { value ->
+                            picker.confirmWithoutPhoto { onBarcodeDetected(value) }
+                          },
+                          onUnavailable = {
+                            cameraProblem = CameraProblem.CANNOT_READ
+                            picker.reportFailure()
+                          },
+                          onFailure = {
+                            cameraProblem = CameraProblem.CANNOT_OPEN
+                            picker.showSources()
+                            picker.reportFailure()
+                          },
+                          onScanAgain = picker::showCamera)
+                  PhotoPage.PREVIEW ->
+                      PreviewPage(
+                          uri = state.selection?.uri,
+                          busy = state.busy,
+                          onError = picker::reportFailure,
+                          onConfirm = { picker.confirm { onImageConfirmed?.invoke(it.uri) } })
                   PhotoPage.SOURCE -> Text(stringResource(R.string.barcode_photo_choose))
                 }
                 CameraPermissionDenied(permission)
-                if (state.page != PhotoPage.CAMERA)
-                    OutlinedButton(
-                        onClick = permission.request,
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.CAMERA)) {
-                          Text(stringResource(R.string.barcode_scanner_camera))
-                        }
-                OutlinedButton(
-                    onClick = openGallery,
+                ScannerActions(
+                    showCamera = state.page != PhotoPage.CAMERA,
                     enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.GALLERY)) {
-                      Text(stringResource(R.string.photo_picker_gallery))
-                    }
-                TextButton(
-                    onClick = picker::closePreview,
-                    enabled = !state.busy,
-                    modifier = Modifier.testTag(PhotoPickerTestTags.CANCEL)) {
-                      Text(stringResource(R.string.barcode_scanner_cancel))
-                    }
+                    onCamera = permission.request,
+                    onGallery = openGallery,
+                    onCancel = picker::closePreview)
               }
         }
       }
 }
+
+/** The live camera, its instruction, and "Scan again" once reading stopped on a failure. */
+@Composable
+private fun CameraPage(
+    busy: Boolean,
+    failed: Boolean,
+    onBarcode: (String) -> Unit,
+    onUnavailable: () -> Unit,
+    onFailure: () -> Unit,
+    onScanAgain: () -> Unit,
+) {
+  val scanning = !busy && !failed
+  LiveBarcodeCamera(
+      scanning = scanning,
+      onBarcode = onBarcode,
+      onUnavailable = onUnavailable,
+      onFailure = onFailure)
+  ScanStatus(scanning)
+  if (failed && !busy)
+      Button(
+          onClick = onScanAgain,
+          modifier = Modifier.fillMaxWidth().testTag(BarcodeScannerTestTags.SCAN_AGAIN)) {
+            Text(stringResource(R.string.barcode_scanner_scan_again))
+          }
+}
+
+/** A gallery photo to confirm before it is read. */
+@Composable
+private fun PreviewPage(uri: String?, busy: Boolean, onError: () -> Unit, onConfirm: () -> Unit) {
+  AsyncImage(
+      model = ImageRequest.Builder(LocalContext.current).data(uri).size(PREVIEW_MAX_PIXELS).build(),
+      contentDescription = stringResource(R.string.barcode_photo_preview),
+      contentScale = ContentScale.Fit,
+      modifier =
+          Modifier.fillMaxWidth().height(PhotoFrameHeight).testTag(PhotoPickerTestTags.PREVIEW),
+      onError = { onError() })
+  Button(
+      onClick = onConfirm,
+      enabled = !busy,
+      modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.CONFIRM)) {
+        Text(stringResource(R.string.photo_picker_confirm))
+      }
+}
+
+/** The ways out of the scanner: the camera (when not shown), the gallery and Cancel. */
+@Composable
+private fun ScannerActions(
+    showCamera: Boolean,
+    enabled: Boolean,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    onCancel: () -> Unit,
+) {
+  if (showCamera)
+      OutlinedButton(
+          onClick = onCamera,
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.CAMERA)) {
+            Text(stringResource(R.string.barcode_scanner_camera))
+          }
+  OutlinedButton(
+      onClick = onGallery,
+      enabled = enabled,
+      modifier = Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.GALLERY)) {
+        Text(stringResource(R.string.photo_picker_gallery))
+      }
+  TextButton(
+      onClick = onCancel,
+      enabled = enabled,
+      modifier = Modifier.testTag(PhotoPickerTestTags.CANCEL)) {
+        Text(stringResource(R.string.barcode_scanner_cancel))
+      }
+}
+
+/**
+ * The message of the current failure: the lookup error first, then a camera problem, then a refused
+ * or unusable gallery photo.
+ */
+@Composable
+private fun scannerErrorMessage(
+    state: PhotoPickerState,
+    cameraProblem: CameraProblem?,
+    confirmationError: String?,
+): String =
+    when {
+      state.confirmationFailed && confirmationError != null -> confirmationError
+      cameraProblem == CameraProblem.CANNOT_READ ->
+          stringResource(R.string.barcode_scanner_unavailable)
+      cameraProblem == CameraProblem.CANNOT_OPEN ->
+          stringResource(R.string.barcode_scanner_cannot_open)
+      state.galleryImportRejection == PhotoImportRejection.PIXEL_LIMIT ->
+          stringResource(R.string.photo_picker_pixel_limit, MAX_INPUT_PHOTO_PIXELS / 1_000_000)
+      else -> stringResource(R.string.photo_picker_failed)
+    }
 
 /** The instruction while the camera reads, replaced by a hint when nothing was read for a while. */
 @Composable
@@ -229,16 +283,3 @@ private fun ScanStatus(scanning: Boolean) {
             liveRegion = LiveRegionMode.Polite
           })
 }
-
-@Composable
-private fun failureMessage(
-    confirmationFailed: Boolean,
-    confirmationError: String?,
-    rejection: PhotoImportRejection?,
-): String =
-    when {
-      confirmationFailed && confirmationError != null -> confirmationError
-      rejection == PhotoImportRejection.PIXEL_LIMIT ->
-          stringResource(R.string.photo_picker_pixel_limit, MAX_INPUT_PHOTO_PIXELS / 1_000_000)
-      else -> stringResource(R.string.photo_picker_failed)
-    }

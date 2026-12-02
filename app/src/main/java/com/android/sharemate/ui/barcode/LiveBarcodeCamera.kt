@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,20 @@ internal object BarcodeScannerTestTags {
   const val STATUS = "barcode_scanner_status"
 }
 
+/**
+ * Creates the reader of live camera frames that [LiveBarcodeCamera] uses unless one is passed. A
+ * screen test provides a fake reader here, like [LocalCameraProviderLoader] for the camera.
+ */
+internal val LocalLiveBarcodeReaderFactory =
+    staticCompositionLocalOf<() -> LiveBarcodeReader> { ::MlKitLiveBarcodeReader }
+
+/**
+ * Creates the frame analysis that [LiveBarcodeCamera] uses unless one is passed. A screen test
+ * provides a mock here, to send frames itself.
+ */
+internal val LocalBarcodeAnalysisFactory =
+    staticCompositionLocalOf<() -> ImageAnalysis> { ::defaultBarcodeAnalysis }
+
 /** Sizes of the live barcode camera. */
 internal object BarcodeScannerLayout {
   /** Height the camera preview takes when it has room. */
@@ -122,6 +137,8 @@ internal object BarcodeScannerLayout {
  * @param modifier Placement of the preview; it takes the full width and up to
  *   [BarcodeScannerLayout.previewMaxHeight], less when the caller has less room.
  * @param readerFactory Creates the frame reader; it is closed when this leaves composition.
+ * @param providerLoader Where the CameraX provider comes from.
+ * @param analysisFactory Creates the frame analysis bound with the preview.
  */
 @Composable
 internal fun LiveBarcodeCamera(
@@ -130,9 +147,9 @@ internal fun LiveBarcodeCamera(
     onUnavailable: () -> Unit,
     onFailure: () -> Unit,
     modifier: Modifier = Modifier,
-    readerFactory: () -> LiveBarcodeReader = ::MlKitLiveBarcodeReader,
+    readerFactory: () -> LiveBarcodeReader = LocalLiveBarcodeReaderFactory.current,
     providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
-    analysisFactory: () -> ImageAnalysis = ::defaultBarcodeAnalysis,
+    analysisFactory: () -> ImageAnalysis = LocalBarcodeAnalysisFactory.current,
 ) {
   val context = LocalContext.current
   val owner = LocalLifecycleOwner.current

@@ -52,7 +52,8 @@ class AddItemBarcodeScannerTest {
                   onExpirationDateChange = {},
                   onSave = {},
                   onDismiss = {},
-                  onBarcodeScanOpened = { opened++ })
+                  onBarcodeScanOpened = { opened++ },
+                  onBarcodeDetected = {})
             }
       }
     }
