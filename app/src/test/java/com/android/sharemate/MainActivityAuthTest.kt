@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class MainActivityAuthTest {
   @get:Rule(order = 0) val firebase = FirebaseAuthTestRule()
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<ImmediateStoreMainActivity>()
 
   @Test
   fun loginRevealsApplicationAndSignoutReturnsToWelcome() {
@@ -27,7 +27,9 @@ class MainActivityAuthTest {
     compose.onNodeWithTag(AuthTestTags.EMAIL).performTextInput("student@example.org")
     compose.onNodeWithTag(AuthTestTags.PASSWORD).performTextInput("secret")
     compose.onNodeWithTag(AuthTestTags.SUBMIT).performScrollTo().performClick()
-    compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed().assertIsSelected()
+    val fridgeTab = compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB)
+    compose.waitUntil(5_000) { fridgeTab.isDisplayed() }
+    fridgeTab.assertIsSelected()
     compose
         .onNodeWithTag(C.Tag.fridge_title)
         .assertIsDisplayed()
@@ -39,6 +41,8 @@ class MainActivityAuthTest {
     verify(firebase.auth).signInWithEmailAndPassword("student@example.org", "secret")
     compose.onNodeWithTag(NavigationTestTags.PROFILE_ENTRY).performClick()
     compose.onNodeWithText(compose.activity.getString(R.string.auth_sign_out)).performClick()
+    // Signing out also purges the account's photo cache off the main thread.
+    awaitDisplayed(AuthTestTags.WELCOME)
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertDoesNotExist()
     compose.onNodeWithTag(AuthTestTags.WELCOME).assertIsDisplayed()
     verify(firebase.pushTokenDocument()).delete()
@@ -50,7 +54,14 @@ class MainActivityAuthTest {
   fun sessionWithoutEmailUsesDefaultActivitySenderName() {
     firebase.setSession("trusted-student-id", email = null)
 
+    // This rule resolves the household lookup immediately after the session changes.
+    awaitDisplayed(NavigationTestTags.FRIDGE_TAB)
+    awaitDisplayed(C.Tag.fridge_empty)
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed()
     compose.onNodeWithTag(C.Tag.fridge_title).assertIsDisplayed()
+  }
+
+  private fun awaitDisplayed(tag: String) {
+    compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithTag(tag).isDisplayed() }
   }
 }

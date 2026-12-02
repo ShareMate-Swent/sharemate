@@ -191,7 +191,7 @@ class BarcodePurchaseJournalFlowTest {
 
     override fun getFridgeItems(householdId: String, userId: String) = flowOf(emptyList<Item>())
 
-    override suspend fun addItem(item: Item): String? = error("unexpected write")
+    override fun addItem(item: Item): ItemAdd = error("unexpected write")
 
     override fun addItems(submission: InventorySubmission): ItemWrite = error("unexpected write")
 
@@ -203,8 +203,6 @@ class BarcodePurchaseJournalFlowTest {
         expectedName: String,
         image: ItemImage
     ): ItemImageUpdateResult = error("unexpected write")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("unexpected write")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("unexpected write")
 

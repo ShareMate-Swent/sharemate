@@ -53,6 +53,9 @@ object ChildRoutes {
   /** The sub-page of Settings where the pseudo and the profile photo are changed. */
   const val EDIT_PROFILE = "settings/profile"
 
+  /** The "Report an incident" form opened from the chat. */
+  const val INCIDENT_REPORT = "chat/incident"
+
   /** Key scoping the Edit profile ViewModel to one user. */
   fun editProfileViewModelKey(userId: String) = "edit_profile_$userId"
 

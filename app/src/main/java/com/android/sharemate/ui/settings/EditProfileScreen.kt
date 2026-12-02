@@ -41,6 +41,7 @@ import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.ScrollingColumn
 import com.android.sharemate.ui.profile.ProfileAvatar
 import com.android.sharemate.ui.profile.ProfilePhotoError
+import com.android.sharemate.ui.profile.PseudoEditError
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [EditProfileScreen]. */
@@ -235,7 +236,7 @@ private fun PseudoSection(
     onRetryLoadPseudo: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
-  val loadFailed = state.pseudoError == EditProfilePseudoError.LOAD_FAILED
+  val loadFailed = state.pseudoError == PseudoEditError.LOAD_FAILED
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
     Text(
         text = stringResource(R.string.settings_pseudo_label),
@@ -246,8 +247,8 @@ private fun PseudoSection(
         onValueChange = onPseudoChanged,
         enabled = !state.isLoadingPseudo && !state.isSavingPseudo && !loadFailed,
         isError =
-            state.pseudoError == EditProfilePseudoError.PSEUDO_TAKEN ||
-                state.pseudoError == EditProfilePseudoError.SAVE_FAILED,
+            state.pseudoError == PseudoEditError.PSEUDO_TAKEN ||
+                state.pseudoError == PseudoEditError.SAVE_FAILED,
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors =
@@ -273,9 +274,9 @@ private fun PseudoSection(
         message =
             stringResource(
                 when (error) {
-                  EditProfilePseudoError.LOAD_FAILED -> R.string.settings_pseudo_load_failed
-                  EditProfilePseudoError.SAVE_FAILED -> R.string.settings_pseudo_save_failed
-                  EditProfilePseudoError.PSEUDO_TAKEN -> R.string.auth_error_pseudo_taken
+                  PseudoEditError.LOAD_FAILED -> R.string.settings_pseudo_load_failed
+                  PseudoEditError.SAVE_FAILED -> R.string.settings_pseudo_save_failed
+                  PseudoEditError.PSEUDO_TAKEN -> R.string.auth_error_pseudo_taken
                 }),
         tone = AppBannerTone.ERROR,
         testTag = EditProfileTestTags.PSEUDO_ERROR,

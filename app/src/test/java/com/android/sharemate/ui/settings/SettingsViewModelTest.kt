@@ -1,28 +1,32 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
-// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
+import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.auth.AuthError
 import com.android.sharemate.model.auth.AuthException
-import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
-import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
+import com.android.sharemate.ui.profile.FakeAuthRepository
+import com.android.sharemate.ui.profile.FakePersonalPhotoFiles
+import com.android.sharemate.ui.profile.FakeProfilePhotoRepository
+import com.android.sharemate.ui.profile.ProfilePhotoError
+import com.android.sharemate.ui.profile.RecordingPseudoRepository
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -62,8 +66,12 @@ class SettingsViewModelTest {
     Dispatchers.resetMain()
   }
 
+  private val events = mutableListOf<String>()
+  private val photos = FakeProfilePhotoRepository(events)
+  private val files = FakePersonalPhotoFiles(events)
+
   private fun createViewModel(current: Household = household) =
-      SettingsViewModel(auth, households, pseudos, current)
+      SettingsViewModel(auth, households, pseudos, current, photos, files)
 
   @Test
   fun showsTheLoadedHouseholdAtOnceAndThenTheProfile() = runTest {
@@ -84,6 +92,7 @@ class SettingsViewModelTest {
             householdName = "Flat",
             memberCount = 1,
             inviteCode = "ABC123",
+            pseudo = "Inge",
             savedPseudo = "Inge"),
         viewModel.state.value)
   }
@@ -184,6 +193,31 @@ class SettingsViewModelTest {
 
     assertEquals("other@example.com", viewModel.state.value.email)
     assertEquals(SignInProvider.EMAIL, viewModel.state.value.provider)
+  }
+
+  @Test
+  fun cancelsThePreviousUsersPseudoLoadAfterAnAccountSwitch() = runTest {
+    val firstUserLoad = CompletableDeferred<Unit>()
+    pseudos.pseudosByUser["user-1"] = "First user's pseudo"
+    pseudos.pseudosByUser["user-2"] = "Second user's pseudo"
+    pseudos.getGates["user-1"] = firstUserLoad
+    val viewModel = createViewModel()
+    advanceUntilIdle()
+
+    assertEquals(listOf("user-1"), pseudos.requestedUserIds)
+
+    viewModel.switchGoogleAccount { "new-token" }
+    advanceUntilIdle()
+
+    assertEquals(listOf("user-1"), pseudos.cancelledUserIds)
+    assertEquals("Second user's pseudo", viewModel.state.value.pseudo)
+    assertFalse(viewModel.state.value.isLoadingPseudo)
+
+    firstUserLoad.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals("Second user's pseudo", viewModel.state.value.pseudo)
+    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
   }
 
   @Test
@@ -297,151 +331,113 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun cancelsThePreviousUsersPseudoLoadAfterAnAccountSwitch() = runTest {
-    val firstUserLoad = CompletableDeferred<Unit>()
-    pseudos.pseudosByUser["user-1"] = "First user's pseudo"
-    pseudos.pseudosByUser["user-2"] = "Second user's pseudo"
-    pseudos.getGates["user-1"] = firstUserLoad
-    val viewModel = createViewModel()
-    advanceUntilIdle()
+  fun theSavePseudoRuleIsTheSharedOneWhateverTheSettingsErrorIs() {
+    val changed = SettingsUiState(pseudo = "New", savedPseudo = "Old")
 
-    assertEquals(listOf("user-1"), pseudos.requestedUserIds)
-
-    viewModel.switchGoogleAccount { "new-token" }
-    advanceUntilIdle()
-
-    assertEquals(listOf("user-1"), pseudos.cancelledUserIds)
-    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
-
-    firstUserLoad.complete(Unit)
-    advanceUntilIdle()
-
-    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
+    assertTrue(changed.canSavePseudo)
+    assertFalse(changed.copy(pseudo = "Old").canSavePseudo)
+    assertFalse(changed.copy(isLoadingPseudo = true).canSavePseudo)
+    assertFalse(changed.copy(isSavingPseudo = true).canSavePseudo)
+    assertFalse(changed.copy(pseudoError = SettingsPseudoError.LOAD_FAILED).canSavePseudo)
+    assertTrue(changed.copy(pseudoError = SettingsPseudoError.SAVE_FAILED).canSavePseudo)
+    assertTrue(changed.copy(pseudoError = SettingsPseudoError.PSEUDO_TAKEN).canSavePseudo)
   }
 
   @Test
-  fun refreshingThePseudoReadsTheLatestOneAfterItWasEditedElsewhere() = runTest {
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-    assertEquals("Inge", viewModel.state.value.savedPseudo)
-
-    pseudos.stored = "Edited"
-    viewModel.refreshPseudo()
-    advanceUntilIdle()
-
-    assertEquals("Edited", viewModel.state.value.savedPseudo)
-  }
-
-  @Test
-  fun aPseudoThatCannotBeReadIsNotAnErrorAndKeepsTheLastOne() = runTest {
+  fun savingThePseudoGoesThroughTheEditorAndShowsItAsSaved() = runTest {
     val viewModel = createViewModel()
     advanceUntilIdle()
 
-    pseudos.getFailure = IllegalStateException("offline")
-    viewModel.refreshPseudo()
+    viewModel.updatePseudo("New")
+    viewModel.savePseudo()
     advanceUntilIdle()
 
-    assertEquals("Inge", viewModel.state.value.savedPseudo)
+    assertEquals("New", pseudos.stored)
+    assertEquals("New", viewModel.state.value.savedPseudo)
   }
 
   @Test
-  fun startsWithoutAPseudoWhenTheFirstReadFails() = runTest {
+  fun showsEachPseudoFailureAsItsSettingsError() = runTest {
     pseudos.getFailure = IllegalStateException("offline")
     val viewModel = createViewModel()
     advanceUntilIdle()
+    assertEquals(SettingsPseudoError.LOAD_FAILED, viewModel.state.value.pseudoError)
 
-    assertNull(viewModel.state.value.savedPseudo)
+    pseudos.getFailure = null
+    viewModel.retryLoadPseudo()
+    advanceUntilIdle()
+    pseudos.setFailure = IllegalStateException("offline")
+    viewModel.updatePseudo("Other")
+    viewModel.savePseudo()
+    advanceUntilIdle()
+    assertEquals(SettingsPseudoError.SAVE_FAILED, viewModel.state.value.pseudoError)
+
+    pseudos.setFailure = AuthException(AuthError.PSEUDO_TAKEN)
+    viewModel.savePseudo()
+    advanceUntilIdle()
+    assertEquals(SettingsPseudoError.PSEUDO_TAKEN, viewModel.state.value.pseudoError)
   }
 
   @Test
-  fun cancellationDuringAPseudoReadIsNotAFailureAndKeepsTheLastPseudo() = runTest {
+  fun changingThePhotoUploadsItAndRefreshesTheSessionThroughTheUploader() = runTest {
     val viewModel = createViewModel()
     advanceUntilIdle()
 
-    pseudos.getFailure = CancellationException("cancelled")
-    viewModel.refreshPseudo()
+    viewModel.changePhoto("content://a", fromCamera = false)
     advanceUntilIdle()
 
-    assertEquals("Inge", viewModel.state.value.savedPseudo)
+    assertEquals(listOf("user-1" to File("copy-a")), photos.uploads)
+    assertEquals(1, auth.refreshes)
+    assertFalse(viewModel.state.value.isUploadingPhoto)
   }
 
   @Test
-  fun doesNotStartASecondPseudoReadWhileOneIsRunning() = runTest {
+  fun aFailedPhotoUploadCanBeRetriedAndShowsItsError() = runTest {
     val viewModel = createViewModel()
     advanceUntilIdle()
-    val gate = CompletableDeferred<Unit>()
-    pseudos.getGates["user-1"] = gate
+    photos.next = { Result.failure(IllegalStateException("offline")) }
 
-    viewModel.refreshPseudo()
-    viewModel.refreshPseudo()
+    viewModel.changePhoto("content://a", fromCamera = false)
     advanceUntilIdle()
-    gate.complete(Unit)
-    advanceUntilIdle()
+    assertEquals(ProfilePhotoError.UPLOAD_FAILED, viewModel.state.value.photoError)
 
-    assertEquals(listOf("user-1", "user-1"), pseudos.requestedUserIds)
+    photos.next = { Result.success("url") }
+    viewModel.retryPhotoUpload()
+    advanceUntilIdle()
+    assertNull(viewModel.state.value.photoError)
+    assertEquals(2, photos.uploads.size)
   }
 
   @Test
-  fun aPseudoReadThatEndsAfterAnAccountSwitchDoesNotReplaceTheNewUsersPseudo() = runTest {
-    pseudos.pseudosByUser["user-2"] = "Second user's pseudo"
+  fun aPhotoUploadThatNeverEndsFailsAfterTheSharedTimeout() = runTest {
     val viewModel = createViewModel()
     advanceUntilIdle()
-    val gate = CompletableDeferred<Unit>()
-    pseudos.getGates["user-1"] = gate
-    pseudos.pseudosByUser["user-1"] = "Old pseudo"
+    photos.next = { CompletableDeferred<Result<String>>().await() }
 
-    viewModel.refreshPseudo()
-    advanceUntilIdle()
-    auth.sessionState.value =
-        AuthSession("user-2", "new@example.com", provider = SignInProvider.GOOGLE)
-    advanceUntilIdle()
-    gate.complete(Unit)
-    advanceUntilIdle()
+    viewModel.changePhoto("content://a", fromCamera = false)
+    advanceTimeBy(UPLOAD_TIMEOUT_MS - 1)
+    runCurrent()
+    assertTrue(viewModel.state.value.isUploadingPhoto)
 
-    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(ProfilePhotoError.UPLOAD_FAILED, viewModel.state.value.photoError)
+    assertFalse(viewModel.state.value.isUploadingPhoto)
   }
 
   @Test
-  fun refreshingThePseudoWithoutASessionDoesNothing() = runTest {
-    auth = FakeAuthRepository(null)
-    val viewModel = createViewModel()
+  fun clearingTheViewModelStopsAnUploadAndDeletesItsCopy() = runTest {
+    val store = ViewModelStore()
+    val viewModel = createViewModel().also { store.put("settings", it) }
+    advanceUntilIdle()
+    photos.next = { CompletableDeferred<Result<String>>().await() }
+    viewModel.changePhoto("content://a", fromCamera = false)
+    runCurrent()
+
+    store.clear()
     advanceUntilIdle()
 
-    viewModel.refreshPseudo()
-    advanceUntilIdle()
-
-    assertTrue(pseudos.requestedUserIds.isEmpty())
-  }
-
-  private class FakeAuthRepository(session: AuthSession?) : AuthRepository {
-    val sessionState = MutableStateFlow(session)
-    override val session: Flow<AuthSession?> = sessionState
-    var refreshes = 0
-
-    override fun refreshSession() {
-      refreshes++
-    }
-
-    override suspend fun signIn(email: String, password: String) = Unit
-
-    override suspend fun signUp(email: String, password: String, displayName: String) = Unit
-
-    val googleTokens = mutableListOf<String>()
-    var googleFailure: Exception? = null
-    var googleGate: CompletableDeferred<Unit>? = null
-
-    /** Like Firebase, a successful Google sign-in replaces the current user. */
-    override suspend fun signInWithGoogle(idToken: String) {
-      googleTokens += idToken
-      googleGate?.await()
-      googleFailure?.let { throw it }
-      sessionState.value =
-          AuthSession("user-2", "new@example.com", provider = SignInProvider.GOOGLE)
-    }
-
-    override fun signOut() {
-      sessionState.value = null
-    }
+    assertEquals(listOf("upload cancelled", "delete copy-a"), events)
   }
 
   private inner class RecordingHouseholdRepository :
@@ -456,38 +452,6 @@ class SettingsViewModelTest {
       gate?.await()
       failure?.let { throw it }
       return latest
-    }
-  }
-
-  private class RecordingPseudoRepository(var stored: String? = null) : PseudoRepository {
-    var getFailure: Exception? = null
-    var setFailure: Exception? = null
-    var saveCount = 0
-    val cancelledUserIds = mutableListOf<String>()
-    val pseudosByUser = mutableMapOf<String, String?>()
-    val getGates = mutableMapOf<String, CompletableDeferred<Unit>>()
-    val requestedUserIds = mutableListOf<String>()
-
-    override fun observePseudos(userIds: Set<String>): Flow<Map<String, String>> =
-        flowOf(emptyMap())
-
-    override suspend fun getPseudo(userId: String): String? {
-      requestedUserIds += userId
-      try {
-        getGates[userId]?.await()
-      } catch (cancelled: CancellationException) {
-        cancelledUserIds += userId
-        throw cancelled
-      }
-      getFailure?.let { throw it }
-      return if (pseudosByUser.containsKey(userId)) pseudosByUser[userId] else stored
-    }
-
-    override suspend fun setPseudo(userId: String, pseudo: String) {
-      saveCount++
-      setFailure?.let { throw it }
-      stored = pseudo.trim()
-      pseudosByUser[userId] = stored
     }
   }
 }

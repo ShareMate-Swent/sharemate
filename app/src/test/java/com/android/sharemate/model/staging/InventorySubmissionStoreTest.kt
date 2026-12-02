@@ -25,6 +25,82 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class InventorySubmissionStoreTest {
   @Test
+  fun privateCorrectionAndAcknowledgementSurviveJournalRestart() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val original =
+        InventorySubmission(
+            id,
+            "alice",
+            "home",
+            listOf(StagedItem("milk", "Milk", 1, 100)),
+            sharing = com.android.sharemate.model.item.ItemSharing.PERSONAL)
+    val replacement =
+        InventorySubmission(
+            id,
+            "alice",
+            "home",
+            original.items + StagedItem("bread", "Bread", 1, 300),
+            sharing = com.android.sharemate.model.item.ItemSharing.PERSONAL)
+    store.save(original)
+    store.saveDetails(ReceiptDetails(id, "alice", "home", "photo", 1, savedAtMillis = 2))
+    val correction = ReceiptCorrection("private-edit", original, replacement, "Private edited")
+    store.saveCorrection(correction)
+    val restarted = AndroidInventorySubmissionStore(app, dispatcher)
+    assertEquals(correction, restarted.pendingCorrection("alice", "home", id))
+    restarted.acknowledgeCorrection(correction)
+    val verified = AndroidInventorySubmissionStore(app, dispatcher)
+    assertEquals(replacement, verified.loadById("alice", "home", id))
+    assertEquals("Private edited", verified.details("alice", "home", id)?.title)
+    assertEquals(1L, verified.details("alice", "home", id)?.revision)
+    assertNull(verified.pendingCorrection("alice", "home", id))
+  }
+
+  @Test
+  fun rowCostSharingSurvivesDraftAndPendingSubmissionRecreation() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val items =
+        listOf(
+            StagedItem("milk", "Milk", priceCents = 100),
+            StagedItem("bread", "Bread", includedInExpense = false))
+    val draft = InventorySubmission(id, "alice", "home", items, draft = true)
+    store.save(draft)
+    val restored = AndroidInventorySubmissionStore(app, dispatcher)
+    assertEquals(draft, restored.loadById("alice", "home", id))
+    assertNull(restored.loadById("bob", "home", id))
+    assertNull(restored.loadById("alice", "other", id))
+
+    val pending = InventorySubmission(id, "alice", "home", items)
+    restored.save(pending)
+    assertEquals(
+        pending, AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id))
+
+    val payload = store.encode(pending)
+    val rows = payload.getJSONArray(Fields.ROWS)
+    assertFalse(rows.getJSONObject(0).has(Fields.INCLUDED_IN_EXPENSE))
+    val excluded = rows.getJSONObject(1)
+    assertEquals(false, excluded.get(Fields.INCLUDED_IN_EXPENSE))
+    excluded.put(Fields.INCLUDED_IN_EXPENSE, "false")
+    assertTrue(runCatching { store.decode(payload.toString(), "alice", "home") }.isFailure)
+
+    val inventoryOnly =
+        InventorySubmission(id, "alice", "home", items.map { it.copy(includedInExpense = false) })
+    val correction = ReceiptCorrection("operation", pending, inventoryOnly, "Updated receipt")
+    restored.saveCorrection(correction)
+    val reopened = AndroidInventorySubmissionStore(app, dispatcher)
+    assertEquals(correction, reopened.pendingCorrection("alice", "home", id))
+    reopened.acknowledgeCorrection(correction)
+    assertEquals(
+        correction.confirmedReplacement(),
+        AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id))
+  }
+
+  @Test
   fun sharingModeSurvivesJournalRestartAndLegacySharedEntries() = runTest {
     val app = RuntimeEnvironment.getApplication()
     val dispatcher = StandardTestDispatcher(testScheduler)

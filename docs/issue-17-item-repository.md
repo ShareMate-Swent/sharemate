@@ -36,9 +36,9 @@ process restarts; confirmation handles and their errors are process-local and ca
 through this API after restart. Emulator tests exercise network disable/enable in one process, not
 process death, operating-system disk failures, or device airplane mode.
 
-The old `addItem` and `deleteItem` methods retain their server-confirmed contracts for existing
-callers; they can wait offline. PR 2 must use the queued API for editing, lifecycle and deletion.
-`deleteItem` reuses queued deletion internally, then awaits confirmation to produce its Boolean.
+`addItem` is queued like the other writes: it returns an `ItemAdd` after SDK submission, offline too,
+with the id generated locally. The legacy server-confirmed `deleteItem` no longer exists; deletion
+goes through `deleteItemQueued`.
 
 The existing rules had no items match and therefore denied all item operations. The items match
 now follows these rules (kept in sync with `firestore.rules`, which is authoritative):

@@ -1,6 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
-// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
 import androidx.lifecycle.ViewModel
@@ -13,8 +12,17 @@ import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
+import com.android.sharemate.model.image.PersonalPhotoFiles
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
+import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.ui.profile.ProfilePhotoError
+import com.android.sharemate.ui.profile.ProfilePhotoUploader
+import com.android.sharemate.ui.profile.ProfilePseudoEditor
+import com.android.sharemate.ui.profile.PseudoEditError
+import com.android.sharemate.ui.profile.PseudoEditState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +40,14 @@ enum class SettingsAccountError {
   SWITCH_FAILED
 }
 
+/** Why the pseudo could not be loaded or saved; a load failure blocks saving until retried. */
+enum class SettingsPseudoError {
+  LOAD_FAILED,
+  SAVE_FAILED,
+  /** The pseudo is already claimed by another user. */
+  PSEUDO_TAKEN
+}
+
 /**
  * Everything the Settings screen shows: the signed-in profile, its account and its household.
  *
@@ -45,8 +61,14 @@ enum class SettingsAccountError {
  * @property fridgeType Whether the household is private (no one else can join) or shared.
  * @property isSwitchingAccount Whether a Google account switch is in progress.
  * @property accountError The last account switch failure, cleared by the next attempt.
- * @property savedPseudo The user's public pseudo, if it could be loaded; the header shows it in
- *   place of the account name. Null while loading or when it could not be read.
+ * @property pseudo The editable public pseudo.
+ * @property savedPseudo The last pseudo successfully loaded or saved.
+ * @property isLoadingPseudo Whether the public pseudo is being loaded.
+ * @property isSavingPseudo Whether a pseudo update is in progress.
+ * @property pseudoError The last pseudo load or save failure.
+ * @property isUploadingPhoto Whether a new profile photo is being uploaded.
+ * @property photoError The last profile photo failure, cleared by the next attempt.
+ * @property canSavePseudo Whether the current pseudo can be saved.
  */
 data class SettingsUiState(
     val email: String? = null,
@@ -59,29 +81,48 @@ data class SettingsUiState(
     val fridgeType: FridgeType = FridgeType.SHARED,
     val isSwitchingAccount: Boolean = false,
     val accountError: SettingsAccountError? = null,
+    val pseudo: String = "",
     val savedPseudo: String? = null,
-)
+    val isLoadingPseudo: Boolean = false,
+    val isSavingPseudo: Boolean = false,
+    val pseudoError: SettingsPseudoError? = null,
+    val isUploadingPhoto: Boolean = false,
+    val photoError: ProfilePhotoError? = null,
+) {
+  /** Whether the current pseudo can be saved, by the rule of [PseudoEditState.canSave]. */
+  val canSavePseudo: Boolean
+    get() =
+        PseudoEditState(
+                pseudo = pseudo,
+                savedPseudo = savedPseudo,
+                isLoading = isLoadingPseudo,
+                isSaving = isSavingPseudo,
+                error = pseudoError?.toEditError())
+            .canSave
+}
 
 /**
  * Combines the current session, household and public pseudo into one [SettingsUiState].
  *
  * The [household] loaded by the household gate is shown at once, then fetched again so the member
  * count includes users who joined or left since. If that fetch fails, the loaded household stays.
- * The pseudo is only read, through [PseudoRepository], and read again by [refreshPseudo] when the
- * user comes back from the Edit profile page. A pseudo that cannot be read is not an error here:
- * the header then shows the account name. Editing the pseudo and the photo is done by
- * [EditProfileViewModel].
+ * The pseudo is edited by a [ProfilePseudoEditor] and the profile photo by a
+ * [ProfilePhotoUploader]; this class tells them which user is signed in and mirrors their states.
  *
  * @param authRepository Provides the current authenticated session.
  * @param householdRepository Reads the current household.
- * @param pseudoRepository Reads the signed-in user's public pseudo.
+ * @param pseudoRepository Reads and updates the signed-in user's public pseudo.
  * @param household The household already loaded by the household gate.
+ * @param profilePhotoRepository Uploads a new profile photo and makes it the account photo.
+ * @param photoFiles Copies the picked image into a private JPEG/PNG file of at most 5 MiB.
  */
 class SettingsViewModel(
     private val authRepository: AuthRepository,
     private val householdRepository: HouseholdRepository,
-    private val pseudoRepository: PseudoRepository,
+    pseudoRepository: PseudoRepository,
     household: Household,
+    profilePhotoRepository: ProfilePhotoRepository,
+    photoFiles: PersonalPhotoFiles,
 ) : ViewModel() {
   private val householdId = household.id
   private val mutableState = MutableStateFlow(SettingsUiState().withHousehold(household))
@@ -89,8 +130,23 @@ class SettingsViewModel(
   val state = mutableState.asStateFlow()
 
   private var refreshJob: Job? = null
-  private var pseudoJob: Job? = null
-  private var currentUserId: String? = null
+
+  private val pseudoEditor =
+      ProfilePseudoEditor(pseudoRepository, viewModelScope) { edit ->
+        mutableState.update { it.withPseudoEdit(edit) }
+      }
+  private val photoUploader =
+      ProfilePhotoUploader(
+          profilePhotoRepository,
+          photoFiles,
+          viewModelScope,
+          Dispatchers.Main.immediate,
+          UPLOAD_TIMEOUT_MS,
+          onUploaded = authRepository::refreshSession) { upload ->
+            mutableState.update {
+              it.copy(isUploadingPhoto = upload.isUploading, photoError = upload.error)
+            }
+          }
 
   init {
     // A signed-out session keeps the last profile until the auth gate leaves the screen.
@@ -105,9 +161,8 @@ class SettingsViewModel(
           .map { it.uid }
           .distinctUntilChanged()
           .collectLatest { userId ->
-            currentUserId = userId
-            mutableState.update { it.copy(savedPseudo = null) }
-            loadPseudo(userId)
+            photoUploader.switchUser(userId)
+            pseudoEditor.switchUser(userId)
           }
     }
     refreshHousehold()
@@ -171,25 +226,30 @@ class SettingsViewModel(
         }
   }
 
-  /**
-   * Reads the pseudo again, without starting duplicate requests; a failure keeps the last value.
-   */
-  fun refreshPseudo() {
-    val userId = currentUserId ?: return
-    if (pseudoJob?.isActive == true) return
-    pseudoJob = viewModelScope.launch { loadPseudo(userId) }
-  }
+  /** Updates the pseudo being edited without saving it yet; input past the maximum is dropped. */
+  fun updatePseudo(pseudo: String) = pseudoEditor.updatePseudo(pseudo)
 
-  private suspend fun loadPseudo(userId: String) {
-    try {
-      val pseudo = pseudoRepository.getPseudo(userId)
-      if (currentUserId == userId) mutableState.update { it.copy(savedPseudo = pseudo) }
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (_: Exception) {
-      // The header falls back to the account name; the Edit profile page reports the failure.
-    }
-  }
+  /** Loads the saved pseudo again after a failure; saving stays blocked until it succeeds. */
+  fun retryLoadPseudo() = pseudoEditor.retryLoad()
+
+  /** Saves the edited pseudo as the public profile name for the current signed-in user. */
+  fun savePseudo() = pseudoEditor.save()
+
+  /**
+   * Copies the photo confirmed in the camera/gallery dialog, then uploads it as the new profile
+   * photo. The header shows it once the session is refreshed. An unreadable photo shows
+   * [ProfilePhotoError.INVALID_PHOTO]; a failed upload keeps the old photo and shows
+   * [ProfilePhotoError.UPLOAD_FAILED]. Ignored while uploading.
+   *
+   * @param fromCamera True for a camera capture, which is downscaled and encoded as JPEG.
+   */
+  suspend fun changePhoto(uri: String, fromCamera: Boolean) = photoUploader.change(uri, fromCamera)
+
+  /** Uploads the photo of the last failed upload again. */
+  fun retryPhotoUpload() = photoUploader.retry()
+
+  /** Also deletes a photo not uploaded yet; this outlives [viewModelScope], cancelled here. */
+  override fun onCleared() = photoUploader.close()
 }
 
 private fun SettingsUiState.withSession(session: AuthSession) =
@@ -207,6 +267,29 @@ private fun SettingsUiState.withHousehold(household: Household) =
         inviteCode = household.inviteCode,
         fridgeType = household.type,
     )
+
+private fun SettingsUiState.withPseudoEdit(edit: PseudoEditState) =
+    copy(
+        pseudo = edit.pseudo,
+        savedPseudo = edit.savedPseudo,
+        isLoadingPseudo = edit.isLoading,
+        isSavingPseudo = edit.isSaving,
+        pseudoError = edit.error?.toSettingsError(),
+    )
+
+private fun SettingsPseudoError.toEditError() =
+    when (this) {
+      SettingsPseudoError.LOAD_FAILED -> PseudoEditError.LOAD_FAILED
+      SettingsPseudoError.SAVE_FAILED -> PseudoEditError.SAVE_FAILED
+      SettingsPseudoError.PSEUDO_TAKEN -> PseudoEditError.PSEUDO_TAKEN
+    }
+
+private fun PseudoEditError.toSettingsError() =
+    when (this) {
+      PseudoEditError.LOAD_FAILED -> SettingsPseudoError.LOAD_FAILED
+      PseudoEditError.SAVE_FAILED -> SettingsPseudoError.SAVE_FAILED
+      PseudoEditError.PSEUDO_TAKEN -> SettingsPseudoError.PSEUDO_TAKEN
+    }
 
 private fun AuthError.toAccountError() =
     when (this) {

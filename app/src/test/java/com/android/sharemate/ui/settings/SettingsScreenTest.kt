@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -23,14 +24,16 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
+import com.android.sharemate.ui.profile.ProfilePhotoError
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -49,9 +52,14 @@ class SettingsScreenTest {
   private var leftCalls = 0
   private var signOuts = 0
   private var switches = 0
+  private var pseudoSaves = 0
+  private var pseudoRetries = 0
+  private var editedPseudo = ""
   private var memberListOpens = 0
   private var notificationSettingsOpens = 0
   private var editProfileOpens = 0
+  private var photoChanges = 0
+  private var photoRetries = 0
   private var backs = 0
   private var leaveState by mutableStateOf(LeaveHouseholdUiState())
   private val googleState =
@@ -69,9 +77,10 @@ class SettingsScreenTest {
   ) {
     leaveState = state
     composeTestRule.setContent {
+      var current by remember { mutableStateOf(settings) }
       MaterialTheme {
         SettingsScreen(
-            state = settings,
+            state = current,
             leaveState = leaveState,
             onLeaveHousehold = { leaveRequests++ },
             onCancelLeave = { cancels++ },
@@ -79,15 +88,21 @@ class SettingsScreenTest {
             onLeft = { leftCalls++ },
             onShowMembers = { memberListOpens++ },
             onSwitchGoogleAccount = { switches++ },
+            onPseudoChanged = {
+              editedPseudo = it
+              current = current.copy(pseudo = it)
+            },
+            onSavePseudo = { pseudoSaves++ },
+            onRetryLoadPseudo = { pseudoRetries++ },
             onOpenNotificationSettings = { notificationSettingsOpens++ },
             onEditProfile = { editProfileOpens++ },
             onSignOut = { signOuts++ },
-            onBack = { backs++ })
+            onBack = { backs++ },
+            onChangePhoto = { photoChanges++ },
+            onRetryPhotoUpload = { photoRetries++ })
       }
     }
   }
-
-  private fun text(id: Int) = composeTestRule.activity.getString(id)
 
   @Test
   fun editProfileOpensThePageWhereThePseudoAndThePhotoAreChanged() {
@@ -102,14 +117,6 @@ class SettingsScreenTest {
   }
 
   @Test
-  fun theHeaderDoesNotOfferToEditThePseudoOrThePhotoInPlace() {
-    showSettings()
-
-    composeTestRule.onNodeWithTag(SettingsTestTags.PROFILE_PLACEHOLDER).assertIsDisplayed()
-    composeTestRule.onNodeWithText(text(R.string.settings_pseudo_save)).assertDoesNotExist()
-  }
-
-  @Test
   fun backArrowLeavesSettings() {
     showSettings()
 
@@ -119,6 +126,80 @@ class SettingsScreenTest {
         .performClick()
 
     assertEquals(1, backs)
+  }
+
+  @Test
+  fun tappingThePhotoChangesItAndUploadingDisablesIt() {
+    var settings by mutableStateOf(googleState)
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+            state = settings,
+            leaveState = LeaveHouseholdUiState(),
+            onLeaveHousehold = {},
+            onCancelLeave = {},
+            onConfirmLeave = {},
+            onLeft = {},
+            onShowMembers = {},
+            onSwitchGoogleAccount = {},
+            onPseudoChanged = {},
+            onSavePseudo = {},
+            onRetryLoadPseudo = {},
+            onSignOut = {},
+            onBack = {},
+            onEditProfile = {},
+            onChangePhoto = { photoChanges++ })
+      }
+    }
+    val photo = composeTestRule.onNodeWithTag(SettingsTestTags.CHANGE_PHOTO)
+    photo.assertContentDescriptionEquals(text(R.string.settings_change_photo)).performClick()
+    assertEquals(1, photoChanges)
+    composeTestRule.onNodeWithTag(SettingsTestTags.PHOTO_UPLOADING).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { settings = googleState.copy(isUploadingPhoto = true) }
+    composeTestRule.onNodeWithTag(SettingsTestTags.PHOTO_UPLOADING).assertIsDisplayed()
+    photo.assertIsNotEnabled()
+  }
+
+  @Test
+  fun photoErrorsShowTheirMessageAndOnlyAFailedUploadOffersRetry() {
+    showSettings(settings = googleState.copy(photoError = ProfilePhotoError.UPLOAD_FAILED))
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PHOTO_ERROR)
+        .assertTextEquals(text(R.string.settings_photo_upload_failed))
+    composeTestRule.onNodeWithTag(SettingsTestTags.PHOTO_RETRY).performClick()
+    assertEquals(1, photoRetries)
+  }
+
+  @Test
+  fun invalidPhotoShowsItsMessageWithoutRetry() {
+    showSettings(settings = googleState.copy(photoError = ProfilePhotoError.INVALID_PHOTO))
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PHOTO_ERROR)
+        .assertTextEquals(text(R.string.personal_photo_invalid))
+    composeTestRule.onNodeWithTag(SettingsTestTags.PHOTO_RETRY).assertDoesNotExist()
+  }
+
+  private fun text(id: Int) = composeTestRule.activity.getString(id)
+
+  @Test
+  fun pseudoCanBeEditedAndSaved() {
+    showSettings(settings = googleState.copy(pseudo = "Alex", savedPseudo = "Alex"))
+
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_FIELD)
+        .performScrollTo()
+        .assert(hasText("Alex"))
+        .performTextClearance()
+    composeTestRule.onNodeWithTag(SettingsTestTags.PSEUDO_FIELD).performTextInput("Sam")
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_SAVE)
+        .performScrollTo()
+        .assertIsEnabled()
+        .performClick()
+
+    assertEquals("Sam", editedPseudo)
+    assertEquals(1, pseudoSaves)
   }
 
   @Test
@@ -240,6 +321,54 @@ class SettingsScreenTest {
     composeTestRule.onNodeWithTag(SettingsTestTags.SIGN_OUT).assertIsNotEnabled()
   }
 
+  private fun assertPseudoError(error: SettingsPseudoError, message: Int) {
+    showSettings(settings = googleState.copy(pseudoError = error))
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_ERROR)
+        .performScrollTo()
+        .assertTextEquals(composeTestRule.activity.getString(message))
+  }
+
+  @Test
+  fun pseudoLoadFailureOffersRetryAndBlocksEditing() {
+    showSettings(
+        settings = googleState.copy(pseudo = "Alex", pseudoError = SettingsPseudoError.LOAD_FAILED))
+
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_FIELD)
+        .performScrollTo()
+        .assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_SAVE)
+        .performScrollTo()
+        .assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.PSEUDO_RETRY).performScrollTo().performClick()
+    assertEquals(1, pseudoRetries)
+  }
+
+  @Test
+  fun pseudoLoadFailureShowsItsMessage() =
+      assertPseudoError(SettingsPseudoError.LOAD_FAILED, R.string.settings_pseudo_load_failed)
+
+  @Test
+  fun pseudoSaveFailureShowsItsMessage() =
+      assertPseudoError(SettingsPseudoError.SAVE_FAILED, R.string.settings_pseudo_save_failed)
+
+  @Test
+  fun takenPseudoShowsItsSpecificMessage() =
+      assertPseudoError(SettingsPseudoError.PSEUDO_TAKEN, R.string.auth_error_pseudo_taken)
+
+  @Test
+  fun whileSavingThePseudoTheSaveButtonShowsProgressAndIsDisabled() {
+    showSettings(settings = googleState.copy(pseudo = "Sam", isSavingPseudo = true))
+
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PSEUDO_SAVE)
+        .performScrollTo()
+        .assertIsNotEnabled()
+        .assert(hasText(composeTestRule.activity.getString(R.string.settings_pseudo_save)).not())
+  }
+
   @Test
   fun eachSwitchFailureShowsItsMessage() {
     val messages =
@@ -259,6 +388,9 @@ class SettingsScreenTest {
             onLeft = {},
             onShowMembers = {},
             onSwitchGoogleAccount = {},
+            onPseudoChanged = {},
+            onSavePseudo = {},
+            onRetryLoadPseudo = {},
             onEditProfile = {},
             onSignOut = {},
             onBack = {})

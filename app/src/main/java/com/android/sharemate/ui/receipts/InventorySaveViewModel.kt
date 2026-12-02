@@ -160,20 +160,12 @@ class InventorySaveViewModel(
     return confirmRows(purchase.items, purchase)
   }
 
-  /** Persists the amendment before contacting the server; never inserts another purchase. */
+  /** Queues a shared correction before contacting the server. Only the owner can add a charge. */
   fun correctPurchase(
       purchase: ReviewedPurchase,
       members: Map<String, String>,
       title: String
   ): Boolean {
-    val current = state.value
-    val original = current.submission ?: return false
-    if (expenses == null ||
-        !canSave ||
-        original.draft ||
-        current.correctionPending ||
-        current.phase in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING))
-        return false
     val preview =
         PurchaseReview.forUser(userId, members)
             .copy(paidBy = purchase.paidBy, participants = purchase.shares.keys)
@@ -182,21 +174,90 @@ class InventorySaveViewModel(
         preview.totalCents != purchase.totalCents ||
         preview.shares != purchase.shares)
         return false
+    return correctRows(purchase.items, purchase, title)
+  }
+
+  /** Corrects an all-excluded receipt. Only its owner can remove an existing shared expense. */
+  fun correctInventoryOnly(
+      items: List<StagedItem>,
+      members: Map<String, String>,
+      title: String,
+  ): Boolean {
+    if (userId !in members || items.isEmpty() || items.any { it.includedInExpense }) return false
+    return correctRows(items, null, title)
+  }
+
+  /** Whether this correction would add or remove a charge on another member's receipt. */
+  internal fun requiresChargeOwner(original: InventorySubmission, hasSharedCost: Boolean): Boolean =
+      !original.draft && original.ownerId != userId && (original.expense != null) != hasSharedCost
+
+  /** Checks that the correction journal will use the same receipt version shown in review. */
+  internal fun matchesReceiptBase(receipt: RetainedReceipt): Boolean {
+    val original = state.value.submission ?: return false
+    return original.id == receipt.submission.id &&
+        original.items == receipt.submission.items &&
+        original.expense == receipt.submission.expense &&
+        originalRevision == (receipt.details?.revision ?: 0L)
+  }
+
+  private fun correctRows(
+      items: List<StagedItem>,
+      purchase: ReviewedPurchase?,
+      title: String,
+  ): Boolean {
+    val current = state.value
+    val original = current.submission ?: return false
+    if (expenses == null ||
+        !canSave ||
+        original.draft ||
+        requiresChargeOwner(original, purchase != null) ||
+        current.correctionPending ||
+        current.phase in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING))
+        return false
     val replacement =
         try {
           InventorySubmission(
               original.id,
               original.ownerId,
               householdId,
-              purchase.items,
+              items,
               expense =
-                  SharedExpense(
-                      original.id,
-                      householdId,
-                      purchase.paidBy,
-                      purchase.totalCents,
-                      purchase.shares),
+                  purchase?.let {
+                    SharedExpense(original.id, householdId, it.paidBy, it.totalCents, it.shares)
+                  },
               sharing = original.sharing)
+        } catch (_: IllegalArgumentException) {
+          return false
+        }
+    launchCorrection(
+        ReceiptCorrection(
+            UUID.randomUUID().toString(),
+            original,
+            replacement,
+            normalizeReceiptTitle(title),
+            originalTitle,
+            originalRevision))
+    return true
+  }
+
+  /** Corrects a private receipt without creating a shared expense. */
+  fun correctPrivateReceipt(items: List<StagedItem>, title: String): Boolean {
+    val current = state.value
+    val original = current.submission ?: return false
+    if (!canSave ||
+        expenses == null ||
+        original.draft ||
+        original.expense != null ||
+        original.ownerId != userId ||
+        itemSharing != ItemSharing.PERSONAL ||
+        current.phase != InventorySavePhase.CONFIRMED ||
+        current.correctionPending ||
+        items.any { it.priceCents == null })
+        return false
+    val replacement =
+        try {
+          InventorySubmission(
+              original.id, original.ownerId, householdId, items, sharing = ItemSharing.PERSONAL)
         } catch (_: IllegalArgumentException) {
           return false
         }
@@ -227,7 +288,7 @@ class InventorySaveViewModel(
             previousJobs.forEach { it.join() }
             store.saveCorrection(correction)
             checkNotNull(expenses).correctReceipt(correction)
-            val confirmed = correction.replacement.withProgress(true, ExpenseProgress.CONFIRMED)
+            val confirmed = correction.confirmedReplacement()
             store.acknowledgeCorrection(correction)
             activeCorrection = null
             if (token == generation) {

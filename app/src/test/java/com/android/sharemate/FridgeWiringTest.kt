@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 class FridgeWiringTest {
   @get:Rule(order = 0)
   val firebase = FirebaseAuthTestRule(startSignedIn = true, pendingHouseholdLookup = true)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<ImmediateStoreMainActivity>()
 
   @Test
   fun inventoryIsNotObservedUntilHouseholdIsResolved() {

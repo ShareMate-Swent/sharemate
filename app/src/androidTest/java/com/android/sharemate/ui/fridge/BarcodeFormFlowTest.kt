@@ -214,16 +214,13 @@ class BarcodeFormFlowTest {
   }
 
   @Test
-  fun aSaveEndingWhileTheHostIsRecreatedStillOpensTheFridge() {
+  fun aSaveMadeWhileTheHostIsRecreatedStillOpensTheFridge() {
     var saved = 0
-    items.saveGate = CompletableDeferred()
     showFridge(AddItemMethod.MANUAL, overOtherTab = true) { saved++ }
     compose.runOnIdle { fridge.updateName("Milk") }
-    compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
-    compose.waitUntil(10_000) { fridge.uiState.value.isSaving }
-    // The host leaves, as during an Activity recreation, and the save ends meanwhile.
+    // The host leaves, as during an Activity recreation, and the form is saved meanwhile.
     compose.runOnIdle { hostShown.value = false }
-    compose.runOnIdle { checkNotNull(items.saveGate).complete(Unit) }
+    compose.runOnIdle { fridge.saveItem() }
     compose.waitUntil(10_000) { !fridge.uiState.value.isAddItemDialogOpen }
     compose.runOnIdle { assertEquals(0, saved) }
 
@@ -361,13 +358,9 @@ class BarcodeFormFlowTest {
     compose.waitUntil(10_000) { picker.state.value.selection != null && !picker.state.value.busy }
   }
 
-  /**
-   * No stored items; records the names of the items saved, which only the save tests do. A save
-   * waits for [saveGate] when it is set.
-   */
+  /** No stored items; records the names of the items saved, which only the save tests do. */
   private class EmptyItems : ItemRepository {
     val savedNames = mutableListOf<String>()
-    var saveGate: CompletableDeferred<Unit>? = null
 
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
@@ -382,10 +375,9 @@ class BarcodeFormFlowTest {
     ): kotlinx.coroutines.flow.Flow<InventorySubmissionStatus> =
         error("Submission observation is not used in this test")
 
-    override suspend fun addItem(item: Item): String? {
-      saveGate?.await()
+    override fun addItem(item: Item): ItemAdd {
       savedNames += item.name
-      return "saved-${savedNames.size}"
+      return ItemAdd.Queued("saved-${savedNames.size}", CompletableDeferred(Result.success(Unit)))
     }
 
     override suspend fun updateItemImageIfAbsent(
@@ -393,8 +385,6 @@ class BarcodeFormFlowTest {
         expectedName: String,
         image: ItemImage
     ) = ItemImageUpdateResult.Ignored
-
-    override suspend fun deleteItem(itemId: String) = false
 
     override fun updateItem(itemId: String, edit: ItemEdit) =
         ItemWrite.Rejected(IllegalStateException())

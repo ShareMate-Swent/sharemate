@@ -10,4 +10,7 @@
     <string name="barcode_lookup_not_found">Product not found. Try another barcode or cancel to enter details manually.</string>
     <string name="barcode_lookup_failed">Product lookup failed. Try again or cancel to enter details manually.</string>
     <string name="barcode_lookup_no_details">The catalog has no name or brand for this product. Cancel to enter details manually.</string>
+    <string name="barcode_scanner_viewfinder">Camera preview for barcode scanning</string>
+    <string name="barcode_scanner_torch_on">Turn on flashlight</string>
+    <string name="barcode_scanner_torch_off">Turn off flashlight</string>
 </resources>

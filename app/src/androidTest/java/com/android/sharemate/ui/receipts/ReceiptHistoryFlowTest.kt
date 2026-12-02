@@ -6,11 +6,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -51,6 +53,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -168,9 +171,11 @@ class ReceiptHistoryFlowTest {
     }
 
     val saved = compose.activity.getString(R.string.receipt_status_saved)
-    val pending = compose.activity.getString(R.string.inventory_save_pending)
+    val pending = compose.activity.getString(R.string.receipt_badge_pending)
+    val offline = compose.activity.getString(R.string.receipt_badge_offline)
     historyCard(savedId, 2).assert(hasText(saved))
-    historyCard(pendingId, 2).assert(hasText(pending)).performClick()
+    // Connectivity varies on the emulator; either compact pending badge must remain unsaved.
+    historyCard(pendingId, 2).assert(hasText(pending) or hasText(offline)).performClick()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     historyCard(savedId, 2).performClick()
@@ -211,7 +216,7 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("receipt_back").performClick()
     compose.onNodeWithTag(com.android.sharemate.ui.finance.BalancesTestTags.ENTRY).performClick()
     compose.runOnIdle { assertTrue(balancesOpened[0]) }
-    compose.onNodeWithText("All settled up").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_settled))
     compose.runOnIdle {
       ledger.value =
           HouseholdFinanceSnapshot(
@@ -219,7 +224,7 @@ class ReceiptHistoryFlowTest {
               listOf(SharedExpense("debt", household, "other", 300, mapOf(owner to 300L))),
               emptyList())
     }
-    compose.onNodeWithText("You owe 3.00 CHF").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_owe, "3.00"))
     compose.runOnIdle {
       ledger.value =
           HouseholdFinanceSnapshot(
@@ -227,7 +232,7 @@ class ReceiptHistoryFlowTest {
               listOf(SharedExpense("credit", household, owner, 500, mapOf("other" to 500L))),
               emptyList())
     }
-    compose.onNodeWithText("You’re owed 5.00 CHF").assertIsDisplayed()
+    waitForBalance(compose.activity.getString(R.string.receipt_balance_credit, "5.00"))
   }
 
   @Test
@@ -361,6 +366,157 @@ class ReceiptHistoryFlowTest {
           submitted.single().sharing)
     }
     runBlocking { org.junit.Assert.assertFalse(store.list(owner, household).single().draft) }
+  }
+
+  @Test
+  fun allExcludedSharedDraftSavesWithoutOpeningExpenseSharing() {
+    val fixture = WorkflowFixture(draft = true, allExcluded = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    fixture.awaitHistory()
+    val saved = fixture.retained()
+    assertEquals(fixture.id, saved.id)
+    assertTrue(saved.allRowsExcluded)
+    assertNull(saved.expense)
+    assertEquals(0, fixture.recorded)
+  }
+
+  @Test
+  fun unchangedSavedReceiptRemainsEditableWithoutNotice() {
+    val fixture = WorkflowFixture(draft = false)
+    fixture.open()
+
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsEnabled()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Local title")
+    compose.onNodeWithText("Local title").assertIsDisplayed()
+    assertNoReceiptChangeNotice()
+  }
+
+  @Test
+  fun newerRemoteRevisionLocksSavedReceiptAndWarnsAboutUnsavedChanges() {
+    val remote = MutableStateFlow<List<ReceiptCloudEntry>>(emptyList())
+    val cloud =
+        object : ReceiptCloudRepository {
+          override fun observe(
+              ownerId: String,
+              householdId: String
+          ): Flow<List<ReceiptCloudEntry>> = remote
+        }
+    val fixture = WorkflowFixture(draft = false, receiptCloud = cloud)
+    fixture.open()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Unsaved title")
+    val details = fixture.details()
+    remote.value =
+        listOf(
+            ReceiptCloudEntry(
+                fixture.retained(),
+                details.copy(title = "Remote title", revision = details.revision + 1)))
+
+    val notice = compose.activity.getString(R.string.receipt_reopen_changed_unsaved)
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithText(notice).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText(notice).assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.ADD).assertIsNotEnabled()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
+    compose
+        .onNode(hasTestTag(ReceiptHistoryTestTags.TITLE) and hasSetTextAction())
+        .assertDoesNotExist()
+
+    compose.onNodeWithTag(StagingTestTags.BACK).performClick()
+    fixture.awaitHistory()
+    compose.onNodeWithTag("receipt_save_draft").assertDoesNotExist()
+    fixture.open()
+    compose.onNodeWithText("Remote title").assertIsDisplayed()
+    assertNoReceiptChangeNotice()
+    assertEquals(0, fixture.corrected)
+  }
+
+  @Test
+  fun allExcludedSavedReceiptCanBeCorrectedFromBothSaveActions() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    fixture.open()
+    val baseRevision = fixture.details().revision
+    val history =
+        compose.runOnIdle {
+          ViewModelProvider(compose.activity)[
+              "receipt-history_${fixture.viewer}_${fixture.home}",
+              ReceiptHistoryViewModel::class.java]
+        }
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("First correction")
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val saved = compose.activity.getString(R.string.receipt_status_saved)
+    compose.waitUntil(10_000) {
+      history.receipts.value.any {
+        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
+      } &&
+          compose
+              .onAllNodesWithTag(ReceiptHistoryTestTags.TITLE)
+              .fetchSemanticsNodes()
+              .isNotEmpty() &&
+          compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertNoReceiptChangeNotice()
+    fixture.awaitHistory()
+    assertEquals(1, fixture.corrected)
+    assertEquals("First correction", fixture.details().title)
+    fixture.open()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Second correction")
+    fixture.backAndKeep()
+    assertEquals(2, fixture.corrected)
+    assertEquals("Second correction", fixture.details().title)
+    assertTrue(fixture.retained().allRowsExcluded)
+    assertNull(fixture.retained().expense)
+  }
+
+  @Test
+  fun allExcludedCorrectionShowsFailureWhileMembersAreUnavailable() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, membersAvailable = false)
+    fixture.open()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Unsaved change")
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.receipt_save_changes_failed))
+        .assertIsDisplayed()
+    assertEquals(0, fixture.corrected)
+    assertEquals("Groceries", fixture.details().title)
+    saveScreenshot("receipt-save-changes-failed.png")
+
+    fixture.backAndKeep(waitForHistory = false)
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.receipt_exit_failed))
+        .assertIsDisplayed()
+    assertEquals(0, fixture.corrected)
+  }
+
+  @Test
+  fun peerSeesWhyTheyCannotRemoveTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, asPeer = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_remove_charge)
+    compose.onNodeWithText(message).assertIsDisplayed()
+    fixture.backAndKeep(waitForHistory = false)
+    compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+    assertEquals(0, fixture.corrected)
+    assertEquals(100L, fixture.retained().expense?.totalAmountCents)
+  }
+
+  @Test
+  fun peerSeesWhyTheyCannotRestoreTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.ADD).performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
+    compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
+    compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
   }
 
   @Test
@@ -506,23 +662,58 @@ class ReceiptHistoryFlowTest {
   }
 
   @Test
+  fun deletionIsIgnoredWhileAReceiptCorrectionIsSubmitting() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    val finishCorrection = CompletableDeferred<Unit>()
+    fixture.finishCorrection = finishCorrection
+    fixture.open()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.TITLE)
+        .performTextReplacement("Corrected groceries")
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.waitUntil(10_000) { fixture.corrected == 1 }
+
+    try {
+      confirmReceiptDeletion()
+      compose.onNodeWithText("Milk").assertIsDisplayed()
+      assertEquals(0, fixture.deleted)
+    } finally {
+      finishCorrection.complete(Unit)
+    }
+
+    fixture.awaitHistory()
+    assertEquals("Corrected groceries", fixture.details().title)
+  }
+
+  @Test
   fun failedDeletionKeepsReceiptOpenAndCanBeRetried() {
     val fixture = WorkflowFixture(draft = false)
+    val finishDeletion = CompletableDeferred<Unit>()
+    fixture.finishDeletion = finishDeletion
     fixture.failFirstDeletion = true
     fixture.open()
-    repeat(2) { attempt ->
-      compose.onNodeWithContentDescription("More receipt actions").performClick()
-      compose.onNodeWithText("Delete receipt").performClick()
-      compose.onNodeWithText("Delete").performClick()
-      compose.waitUntil(10_000) { fixture.deleted == attempt + 1 }
-      if (attempt == 0) {
-        compose.onNodeWithText("Milk").assertIsDisplayed()
-        assertEquals(fixture.id, fixture.retained().id)
-      }
+    confirmReceiptDeletion()
+    compose.waitUntil(10_000) { fixture.deleted == 1 }
+    try {
+      confirmReceiptDeletion()
+      compose.onNodeWithText("Milk").assertIsDisplayed()
+      assertEquals(1, fixture.deleted)
+    } finally {
+      finishDeletion.complete(Unit)
     }
+    compose.waitUntil(10_000) {
+      compose
+          .onAllNodesWithText(compose.activity.getString(R.string.receipt_save_changes_failed))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertEquals(fixture.id, fixture.retained().id)
+
+    confirmReceiptDeletion()
     compose.waitUntil(10_000) {
       compose.onAllNodesWithText("No receipts yet").fetchSemanticsNodes().isNotEmpty()
     }
+    assertEquals(2, fixture.deleted)
     assertTrue(
         runBlocking { fixture.store.loadById(fixture.owner, fixture.home, fixture.id) } == null)
   }
@@ -543,7 +734,10 @@ class ReceiptHistoryFlowTest {
     assertEquals("Weekend groceries", fixture.details().title)
     fixture.open()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    compose.onNodeWithTag("staging_participant_${fixture.owner}").performScrollTo().performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.participant(fixture.owner))
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     fixture.backAndKeep()
     assertTrue(fixture.retained().draft)
@@ -723,6 +917,19 @@ class ReceiptHistoryFlowTest {
     }
   }
 
+  private fun confirmReceiptDeletion() {
+    compose.onNodeWithTag(StagingTestTags.RECEIPT_MORE).performClick()
+    compose.onNodeWithTag(StagingTestTags.RECEIPT_DELETE).performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.receipt_delete_confirm))
+        .performClick()
+  }
+
+  private fun waitForBalance(label: String) {
+    val balance = compose.onNodeWithText(label)
+    compose.waitUntil(10_000) { balance.isDisplayed() }
+  }
+
   private fun historyCard(id: String, count: Int = 1): SemanticsNodeInteraction {
     compose.waitUntil(10_000) {
       compose.onAllNodesWithTag("receipt_history_list").fetchSemanticsNodes().isNotEmpty()
@@ -740,6 +947,43 @@ class ReceiptHistoryFlowTest {
     return compose.onNodeWithTag("receipt_card_$id").assertIsDisplayed()
   }
 
+  @Test
+  fun recreatedEditorUsesTheNewTitleAfterRemoteRename() {
+    val remote = MutableStateFlow<List<ReceiptCloudEntry>>(emptyList())
+    val cloud =
+        object : ReceiptCloudRepository {
+          override fun observe(ownerId: String, householdId: String) = remote
+        }
+    val restoration = StateRestorationTester(compose)
+    val fixture = WorkflowFixture(draft = false, receiptCloud = cloud, restoration = restoration)
+    fixture.open()
+    val title = compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE)
+    title.performTextReplacement("Unsaved title")
+    val details = fixture.details()
+    remote.value =
+        listOf(
+            ReceiptCloudEntry(
+                fixture.retained(),
+                details.copy(title = "Remote title", revision = details.revision + 1)))
+    val warning = compose.activity.getString(R.string.receipt_reopen_changed_unsaved)
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    restoration.emulateSavedInstanceStateRestore()
+
+    title.assertTextContains("Remote title")
+    compose.onNodeWithText("Unsaved title").assertDoesNotExist()
+  }
+
+  private fun assertNoReceiptChangeNotice() {
+    listOf(
+            R.string.receipt_reopen_changed,
+            R.string.receipt_reopen_changed_unsaved,
+            R.string.receipt_restored_edits_discarded)
+        .forEach { compose.onNodeWithText(compose.activity.getString(it)).assertDoesNotExist() }
+  }
+
   private inner class WorkflowFixture(
       draft: Boolean,
       seed: Boolean = true,
@@ -747,36 +991,48 @@ class ReceiptHistoryFlowTest {
       purchaseServices: Boolean = true,
       barcodeScanner: com.android.sharemate.model.barcode.BarcodeScanner? = null,
       catalog: com.android.sharemate.model.product.ProductCatalogRepository? = null,
+      allExcluded: Boolean = false,
+      membersAvailable: Boolean = true,
+      asPeer: Boolean = false,
+      receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
+      restoration: StateRestorationTester? = null,
   ) {
     val owner = UUID.randomUUID().toString()
+    val viewer = if (asPeer) UUID.randomUUID().toString() else owner
     val home = UUID.randomUUID().toString()
     val id = UUID.randomUUID().toString()
     val store = AndroidInventorySubmissionStore(compose.activity)
     var recorded = 0
     var corrected = 0
     var failFirstCorrection = false
+    var finishCorrection: CompletableDeferred<Unit>? = null
     var deleted = 0
     var failFirstDeletion = false
+    var finishDeletion: CompletableDeferred<Unit>? = null
 
     init {
       if (seed)
           runBlocking {
             val expense =
-                if (draft) null else SharedExpense(id, home, owner, 100, mapOf(owner to 100L))
-            store.save(
+                if (draft || allExcluded) null
+                else SharedExpense(id, home, owner, 100, mapOf(owner to 100L))
+            val rows = listOf(StagedItem("milk", "Milk", 1, 100, includedInExpense = !allExcluded))
+            val submission =
                 InventorySubmission(
                     id,
                     owner,
                     home,
-                    listOf(StagedItem("milk", "Milk", 1, 100)),
+                    if (asPeer) rows + StagedItem("personal", "Personal", 1, 70, false) else rows,
                     draft,
                     expense,
                     !draft,
-                    if (draft) ExpenseProgress.QUEUED else ExpenseProgress.CONFIRMED))
-            if (metadata)
-                store.saveDetails(
-                    ReceiptDetails(
-                        id, owner, home, "", System.currentTimeMillis(), title = "Groceries"))
+                    if (expense == null) ExpenseProgress.QUEUED else ExpenseProgress.CONFIRMED)
+            val details =
+                ReceiptDetails(id, owner, home, "", System.currentTimeMillis(), title = "Groceries")
+            store.save(submission)
+            if (metadata) store.saveDetails(details)
+            if (asPeer)
+                store.cacheShared(viewer, home, listOf(ReceiptCloudEntry(submission, details)))
           }
       val items =
           object : ItemRepository by UnusedItems {
@@ -795,12 +1051,14 @@ class ReceiptHistoryFlowTest {
 
             override suspend fun correctReceipt(correction: ReceiptCorrection) {
               corrected++
+              finishCorrection?.await()
               if (failFirstCorrection && corrected == 1)
                   throw java.io.IOException("Connection lost")
             }
 
             override suspend fun deleteReceipt(householdId: String, id: String) {
               deleted++
+              finishDeletion?.await()
               if (failFirstDeletion && deleted == 1) throw java.io.IOException("Offline")
             }
           }
@@ -809,22 +1067,27 @@ class ReceiptHistoryFlowTest {
             override suspend fun savePublicProfile(profile: UserProfile) = Unit
 
             override fun observeMembers(householdId: String) =
-                kotlinx.coroutines.flow.flowOf(listOf(UserProfile(owner, "Alex")))
+                if (membersAvailable)
+                    flowOf(
+                        listOf(UserProfile(owner, "Alex")) +
+                            listOf(UserProfile(viewer, "Sam")).filter { asPeer })
+                else flow { kotlinx.coroutines.awaitCancellation() }
           }
-      compose.setContent {
+      val content: @Composable () -> Unit = {
         MaterialTheme {
           ReceiptsScreen(
               items,
-              owner,
+              viewer,
               home,
               true,
               barcodeScanner = barcodeScanner,
               productCatalogRepository = catalog,
               expenseRepository = expenses,
-              receiptCloudRepository = UnusedReceiptCloud,
+              receiptCloudRepository = receiptCloud,
               profileRepository = profiles.takeIf { purchaseServices })
         }
       }
+      if (restoration == null) compose.setContent(content) else restoration.setContent(content)
     }
 
     fun awaitHistory() {
@@ -877,7 +1140,7 @@ class ReceiptHistoryFlowTest {
 
     override fun getFridgeItems(householdId: String, userId: String): Flow<List<Item>> = emptyFlow()
 
-    override suspend fun addItem(item: Item): String? = error("No inventory write expected")
+    override fun addItem(item: Item): ItemAdd = error("No inventory write expected")
 
     override fun addItems(submission: InventorySubmission): ItemWrite =
         error("No inventory write expected")
@@ -891,8 +1154,6 @@ class ReceiptHistoryFlowTest {
         expectedName: String,
         image: ItemImage
     ): ItemImageUpdateResult = error("No image update expected")
-
-    override suspend fun deleteItem(itemId: String) = error("No item delete expected")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("No item update expected")

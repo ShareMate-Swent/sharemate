@@ -2,16 +2,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.photo
 
-import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,11 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.android.sharemate.R
@@ -66,7 +54,6 @@ fun PhotoPickerDialog(
   val state by viewModel.state.collectAsState()
   if (!state.visible) return
   val context = LocalContext.current
-  var denied by rememberSaveable { mutableStateOf(false) }
   var showExitChoice by rememberSaveable { mutableStateOf(false) }
   val requestClose = {
     if (!state.busy) {
@@ -74,29 +61,12 @@ fun PhotoPickerDialog(
       else viewModel.closePreview()
     }
   }
-  var waitingForSettings by rememberSaveable { mutableStateOf(false) }
-  val lifecycle = LocalLifecycleOwner.current.lifecycle
   val permission =
-      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
-        if (granted) viewModel.showCamera()
-      }
+      rememberCameraPermission(
+          onGranted = viewModel::showCamera, onFailure = viewModel::reportFailure)
   val openGallery =
       rememberPhotoGalleryLauncher(
           onResult = { viewModel.select(it.toString()) }, onFailure = viewModel::reportFailure)
-  DisposableEffect(lifecycle, waitingForSettings) {
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME && waitingForSettings) {
-        waitingForSettings = false
-        if (context.hasCameraPermission()) {
-          denied = false
-          viewModel.showCamera()
-        }
-      }
-    }
-    lifecycle.addObserver(observer)
-    onDispose { lifecycle.removeObserver(observer) }
-  }
   Dialog(
       onDismissRequest = requestClose,
       properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -174,46 +144,14 @@ fun PhotoPickerDialog(
                           if (!labels.receiptProgress)
                               Text(stringResource(labels.sourceDescription))
                     }
-                    if (denied) {
-                      Text(
-                          stringResource(R.string.photo_picker_camera_denied),
-                          color = MaterialTheme.colorScheme.error)
-                      val activity = context.findActivity()
-                      if (activity != null &&
-                          !ActivityCompat.shouldShowRequestPermissionRationale(
-                              activity, Manifest.permission.CAMERA)) {
-                        TextButton(
-                            onClick = {
-                              try {
-                                waitingForSettings = true
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:${context.packageName}")))
-                              } catch (_: Exception) {
-                                waitingForSettings = false
-                                viewModel.reportFailure()
-                              }
-                            }) {
-                              Text(stringResource(R.string.photo_picker_camera_settings))
-                            }
-                      }
-                    }
+                    CameraPermissionDenied(permission)
                     if (state.page != PhotoPage.CAMERA)
                         OutlinedButton(
                             shape = MaterialTheme.shapes.medium,
                             colors =
                                 ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.surface),
-                            onClick = {
-                              if (context.hasCameraPermission()) viewModel.showCamera()
-                              else
-                                  try {
-                                    permission.launch(Manifest.permission.CAMERA)
-                                  } catch (_: Exception) {
-                                    viewModel.reportFailure()
-                                  }
-                            },
+                            onClick = permission.request,
                             enabled = !state.busy,
                             modifier =
                                 Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.CAMERA)) {
@@ -283,10 +221,6 @@ private fun ReceiptSourceLabel(camera: Boolean) {
         }
       }
 }
-
-private fun Context.hasCameraPermission() =
-    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-        PackageManager.PERMISSION_GRANTED
 
 internal tailrec fun Context.findActivity(): Activity? =
     when (this) {
