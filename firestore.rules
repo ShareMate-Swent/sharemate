@@ -582,6 +582,7 @@ service cloud.firestore {
           && data.name is string
           && data.name.size() > 0
           && (data.get('expirationDate', null) == null || data.expirationDate is timestamp)
+          && (data.get('statusChangedAt', null) == null || data.statusChangedAt is timestamp)
           && (data.get('category', null) == null || data.category is string);
     }
 

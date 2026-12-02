@@ -280,16 +280,21 @@ class FirebaseItemRepositoryEmulatorTest {
     val datedSnapshot = await(doc.get(Source.SERVER))
     assertEquals(dated, datedSnapshot.toItemOrNull())
     assertEquals("https://example.org/milk", datedSnapshot.getString("imageUrl"))
-    for (status in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED, ItemStatus.ACTIVE)) {
-      confirm(repository.setItemStatus(id, status))
-      assertEquals(dated.copy(status = status), await(doc.get(Source.SERVER)).toItemOrNull())
-      val read =
-          withTimeout(10_000) {
-            repository.getFridgeItems(homeId, owner).first { items ->
-              items.any { it.id == id && it.status == status }
-            }
+    confirm(repository.setItemStatus(id, ItemStatus.EATEN))
+    val eaten = await(doc.get(Source.SERVER)).toItemOrNull()
+    assertNotNull(eaten?.statusChangedAt)
+    assertEquals(dated.copy(status = ItemStatus.EATEN), eaten?.copy(statusChangedAt = null))
+    val read =
+        withTimeout(10_000) {
+          repository.getFridgeItems(homeId, owner).first { items ->
+            items.any { it.id == id && it.status == ItemStatus.EATEN }
           }
-      assertEquals(status, read.single { it.id == id }.status)
+        }
+    assertEquals(ItemStatus.EATEN, read.single { it.id == id }.status)
+    // The status is final: the rules refuse any later status write, and the item stays as it was.
+    for (status in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED, ItemStatus.ACTIVE)) {
+      assertWriteDenied(repository.setItemStatus(id, status))
+      assertEquals(eaten, await(doc.get(Source.SERVER)).toItemOrNull())
     }
     confirm(repository.deleteItemQueued(id))
     assertEquals(404, adminRequest(id).first)
@@ -529,7 +534,12 @@ class FirebaseItemRepositoryEmulatorTest {
       confirm(edit)
       confirm(status)
       val synchronized = await(document(id).get(Source.SERVER))
-      assertEquals(local, synchronized.toItemOrNull())
+      // The local marker is an estimate; the server sets the real one.
+      assertNotNull(local.statusChangedAt)
+      assertNotNull(synchronized.toItemOrNull()?.statusChangedAt)
+      assertEquals(
+          local.copy(statusChangedAt = null),
+          synchronized.toItemOrNull()?.copy(statusChangedAt = null))
       assertFalse(synchronized.metadata.hasPendingWrites())
     } finally {
       await(firestore.enableNetwork())

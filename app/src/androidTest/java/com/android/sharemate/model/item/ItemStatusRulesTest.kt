@@ -210,6 +210,29 @@ class ItemStatusRulesTest {
   }
 
   @Test
+  fun aMarkerOfTheWrongTypeIsRefusedOnCreationAndUpdate() {
+    for (marker in listOf("yesterday", 1, true)) {
+      assertDenied(items().add(newItemData() + (ItemFields.STATUS_CHANGED_AT to marker)))
+    }
+    val id = sharedItem()
+
+    assertDenied(document(id).update(ItemFields.STATUS_CHANGED_AT, "yesterday"))
+  }
+
+  @Test
+  fun anItemCanBeCreatedWithoutAMarkerOrWithANullOrTimestampOne() {
+    val accepted =
+        listOf(
+            newItemData(),
+            newItemData() + (ItemFields.STATUS_CHANGED_AT to null),
+            newItemData() + (ItemFields.STATUS_CHANGED_AT to Timestamp.now()))
+
+    accepted.forEach { await(items().add(it)) }
+
+    assertEquals(accepted.size, await(sharedItems().get(Source.SERVER)).size())
+  }
+
+  @Test
   fun anItemCreatedByTheAppStoresNoMarker() {
     val id = sharedItem()
 
@@ -234,13 +257,11 @@ class ItemStatusRulesTest {
         var winnerMarker: Timestamp? = null
 
         val loser =
-            markOffline(id, ItemStatus.EATEN) {
-              markAsWinner(id, ItemStatus.EATEN)
-              winnerMarker = markerOf(id)
-            }
+            markOffline(id, ItemStatus.EATEN) { winnerMarker = markAsWinner(id, ItemStatus.EATEN) }
 
         assertTrue(loser.confirmation.await().exceptionOrNull().isPermissionDenied())
         assertEquals(ItemStatus.EATEN, statusOf(id))
+        assertNotNull(winnerMarker)
         assertEquals(winnerMarker, markerOf(id))
       }
 
@@ -260,7 +281,14 @@ class ItemStatusRulesTest {
         assertNotNull(first)
         assertEquals(first, second)
         assertEquals(1, await(messages().get(Source.SERVER)).size())
-        assertDenied(messages().document(checkNotNull(first)).set(mapOf("senderId" to memberId)))
+        // A complete, otherwise valid second activity on the same id is refused by the replay rule.
+        val stored = checkNotNull(await(messages().document(checkNotNull(first)).get()).data)
+        val competing =
+            stored + mapOf("senderId" to memberId, "timestamp" to FieldValue.serverTimestamp())
+        assertDenied(messages().document(first).set(competing))
+        val remaining = await(messages().get(Source.SERVER))
+        assertEquals(1, remaining.size())
+        assertEquals(ownerId, remaining.documents.single().getString("senderId"))
       }
 
   /**
@@ -295,13 +323,20 @@ class ItemStatusRulesTest {
     }
   }
 
-  /** The other member's client marks the item and its write is confirmed by the server. */
-  private suspend fun markAsWinner(id: String, status: ItemStatus) {
-    FirebaseEmulator.secondClientAs(OWNER_ALIAS).use { owner ->
-      val write = FirebaseItemRepository(owner.firestore).setItemStatus(id, status)
-      confirm(write)
-    }
-  }
+  /**
+   * The other member's client marks the item and its write is confirmed by the server. Returns the
+   * marker the server stored, read on that client because the main client may be offline.
+   */
+  private suspend fun markAsWinner(id: String, status: ItemStatus): Timestamp? =
+      FirebaseEmulator.secondClientAs(OWNER_ALIAS).use { owner ->
+        confirm(FirebaseItemRepository(owner.firestore).setItemStatus(id, status))
+        await(
+                owner.firestore
+                    .collection(FirestoreCollections.ITEMS)
+                    .document(id)
+                    .get(Source.SERVER))
+            .getTimestamp(ItemFields.STATUS_CHANGED_AT)
+      }
 
   private fun sharedItem(): String {
     val add =
@@ -330,6 +365,23 @@ class ItemStatusRulesTest {
 
   private fun markerOf(id: String): Timestamp? =
       await(document(id).get(Source.SERVER)).getTimestamp(ItemFields.STATUS_CHANGED_AT)
+
+  private fun items() = firestore.collection(FirestoreCollections.ITEMS)
+
+  private fun sharedItems() =
+      items()
+          .whereEqualTo(ItemFields.HOUSEHOLD_ID, householdId)
+          .whereEqualTo(ItemFields.SHARING, ItemSharing.SHARED.name)
+
+  /** A valid new shared item, as the rules expect it. */
+  private fun newItemData(): Map<String, Any?> =
+      mapOf(
+          ItemFields.OWNER_ID to ownerId,
+          ItemFields.HOUSEHOLD_ID to householdId,
+          ItemFields.NAME to ITEM_NAME,
+          ItemFields.QUANTITY to 1,
+          ItemFields.STATUS to ItemStatus.ACTIVE.name,
+          ItemFields.SHARING to ItemSharing.SHARED.name)
 
   private fun document(id: String): DocumentReference =
       firestore.collection(FirestoreCollections.ITEMS).document(id)
