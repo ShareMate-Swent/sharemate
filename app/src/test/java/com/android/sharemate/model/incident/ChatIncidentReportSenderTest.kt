@@ -2,6 +2,7 @@
 package com.android.sharemate.model.incident
 
 import com.android.sharemate.model.chat.ChatRepository
+import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import java.io.File
 import java.io.IOException
 import java.util.UUID
