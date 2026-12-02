@@ -40,8 +40,8 @@ fun RecipesContent(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
-    selectedOption: RecipePresentationOption? = null,
-    onOptionSelected: (RecipePresentationOption?) -> Unit = {},
+    selectedOption: RecipePresentationOption?,
+    onOptionSelected: (RecipePresentationOption?) -> Unit,
 ) {
   val loadingDescription = stringResource(R.string.recipes_loading)
   Column(

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -29,7 +30,7 @@ internal fun RecipeOptionsBar(
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        verticalAlignment = Alignment.CenterVertically) {
           Text(
               stringResource(R.string.recipes_sort_label),
               style = MaterialTheme.typography.titleSmall)
@@ -56,7 +57,9 @@ internal fun RecipeOptionsBar(
 
 /** Stable tags for the options bar, its clear action and registry-defined choices. */
 object RecipeOptionsTestTags {
+  /** Container for all recipe presentation controls. */
   const val BAR = "recipe_options_bar"
+  /** Action restoring the default recipe order. */
   const val CLEAR = "recipe_options_clear"
 
   /** An option's explicit registry ID remains stable when its translated label changes. */

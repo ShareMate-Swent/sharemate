@@ -3,26 +3,31 @@ package com.android.sharemate.ui.recipes
 
 import androidx.annotation.StringRes
 import com.android.sharemate.R
+import java.text.Collator
+import java.util.Locale
 
-/**
- * Central registry of list-only options, including labels and behavior. Add entries here without
- * changing RecipesScreen or RecipesContent. Null selection preserves the default list order. Title
- * ordering is case-insensitive and stable for ties; it does not filter or refetch recipes.
- */
+/** Central registry of local-only options. Null selection preserves the default list order. */
 enum class RecipePresentationOption(
+    /**
+     * Stable UI/test identity, independent of enum renaming and translated labels; not persisted.
+     */
     val id: String,
     @StringRes val label: Int,
-    private val comparator: Comparator<RecipeCardData>,
+    private val descending: Boolean,
 ) {
-  TITLE_ASCENDING(
-      "title_ascending",
-      R.string.recipes_sort_title_ascending,
-      compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }),
-  TITLE_DESCENDING(
-      "title_descending",
-      R.string.recipes_sort_title_descending,
-      compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title });
+  TITLE_ASCENDING("title_ascending", R.string.recipes_sort_title_ascending, false),
+  TITLE_DESCENDING("title_descending", R.string.recipes_sort_title_descending, true);
 
-  /** Returns a sorted copy, preserving input order for titles that compare equally. */
-  fun apply(recipes: List<RecipeCardData>): List<RecipeCardData> = recipes.sortedWith(comparator)
+  /**
+   * Locale-aware, case-insensitive title order; equal titles preserve input order. A fresh collator
+   * avoids shared mutable locale state. Tests may supply their own locale/strength explicitly.
+   */
+  fun apply(
+      recipes: List<RecipeCardData>,
+      collator: Collator =
+          Collator.getInstance(Locale.getDefault()).apply { strength = Collator.SECONDARY },
+  ): List<RecipeCardData> {
+    val byTitle = Comparator<RecipeCardData> { a, b -> collator.compare(a.title, b.title) }
+    return recipes.sortedWith(if (descending) byTitle.reversed() else byTitle)
+  }
 }

@@ -94,7 +94,11 @@ class RecipeOptionsBarTest {
   @Test
   fun idleLoadingAndErrorKeepTheirContentWithoutAnOptionsBar() {
     val state = mutableStateOf<RecipesUiState>(RecipesUiState.Idle)
-    compose.setContent { MaterialTheme { RecipesContent(state.value, {}) } }
+    compose.setContent {
+      MaterialTheme {
+        RecipesContent(state.value, {}, selectedOption = null, onOptionSelected = {})
+      }
+    }
     for ((value, tag) in
         listOf(
             RecipesUiState.Idle to RecipesTestTags.IDLE,

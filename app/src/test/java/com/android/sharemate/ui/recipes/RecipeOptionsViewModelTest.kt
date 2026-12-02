@@ -59,6 +59,7 @@ class RecipeOptionsViewModelTest {
     vm.requestRecipes()
     assertEquals(listOf("z", "a", "a2"), ids(vm))
     vm.selectOption(RecipePresentationOption.TITLE_ASCENDING)
+    vm.selectOption(RecipePresentationOption.TITLE_ASCENDING)
     assertEquals(listOf("a", "a2", "z"), ids(vm))
     vm.selectOption(RecipePresentationOption.TITLE_DESCENDING)
     assertEquals(listOf("z", "a", "a2"), ids(vm))

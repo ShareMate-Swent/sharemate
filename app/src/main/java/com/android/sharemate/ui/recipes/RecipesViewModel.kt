@@ -14,26 +14,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** Shared by the fridge action and Recipes destination; only explicit actions start requests. */
-class RecipesViewModel(private val repository: RecipeRepository) : ViewModel() {
+class RecipesViewModel(
+    private val repository: RecipeRepository,
+    private val presentation: RecipePresentation = RecipePresentation(),
+) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipesUiState>(RecipesUiState.Idle)
   val uiState = mutableState.asStateFlow()
   private var request: Job? = null
-  private val mutableSelectedOption = MutableStateFlow<RecipePresentationOption?>(null)
   /** Presentation choice retained with this graph-scoped ViewModel across configuration changes. */
-  val selectedOption = mutableSelectedOption.asStateFlow()
-  private var defaultRecipes: List<RecipeCardData> = emptyList()
+  val selectedOption = presentation.selectedOption
 
   /** Changes local presentation only; null restores the untouched default presentation order. */
   fun selectOption(option: RecipePresentationOption?) {
-    if (mutableSelectedOption.value == option) return
-    mutableSelectedOption.value = option
-    if (mutableState.value is RecipesUiState.Success) {
-      mutableState.value = RecipesUiState.Success(present(defaultRecipes))
-    }
+    presentation.select(option)
+    if (mutableState.value is RecipesUiState.Success) mutableState.value = presentation.present()
   }
 
-  private fun present(recipes: List<RecipeCardData>) =
-      mutableSelectedOption.value?.apply(recipes) ?: recipes
+  private fun responseState(result: RecipeRequestResult): RecipesUiState =
+      when (result) {
+        is RecipeRequestResult.Success ->
+            RecipesUiState.Success(
+                result.recipes.map {
+                  RecipeCardData(
+                      it.id,
+                      it.title,
+                      it.imageUrl,
+                      it.matchingIngredientCount,
+                      it.missingIngredientCount)
+                })
+        RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
+        RecipeRequestResult.ServiceError -> RecipesUiState.Error(RecipesErrorReason.SERVICE)
+      }
 
   /** A new press replaces an older request; an obsolete response cannot overwrite its result. */
   fun requestRecipes() {
@@ -44,29 +55,7 @@ class RecipesViewModel(private val repository: RecipeRepository) : ViewModel() {
           try {
             val result = repository.suggestRecipes()
             ensureActive()
-            val responseState =
-                when (result) {
-                  is RecipeRequestResult.Success ->
-                      RecipesUiState.Success(
-                          result.recipes.map {
-                            RecipeCardData(
-                                it.id,
-                                it.title,
-                                it.imageUrl,
-                                it.matchingIngredientCount,
-                                it.missingIngredientCount)
-                          })
-                  RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
-                  RecipeRequestResult.ServiceError ->
-                      RecipesUiState.Error(RecipesErrorReason.SERVICE)
-                }
-            // Capture the default presentation after mapping/ranking (including #343), never
-            // the raw repository order. Clearing an option restores this exact list.
-            mutableState.value =
-                if (responseState is RecipesUiState.Success) {
-                  defaultRecipes = responseState.recipes
-                  responseState.copy(recipes = present(defaultRecipes))
-                } else responseState
+            mutableState.value = presentation.accept(responseState(result))
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
