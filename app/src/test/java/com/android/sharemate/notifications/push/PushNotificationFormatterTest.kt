@@ -52,6 +52,15 @@ class PushNotificationFormatterTest {
   }
 
   @Test
+  fun usesResourceFallbacksForAnEmailSenderAndMissingMessage() {
+    val payload = (chat - "text") + ("senderName" to "alice@example.org")
+    val notification = checkNotNull(formatter.format(payload, "alice"))
+
+    assertEquals("Member", notification.title)
+    assertEquals("New message", notification.text)
+  }
+
+  @Test
   fun routesGroupedActivityAndGroceriesToTheirDestinations() {
     val eaten =
         checkNotNull(
@@ -80,8 +89,27 @@ class PushNotificationFormatterTest {
   fun ignoresInvalidPayloadsAndMessagesForAnotherAccount() {
     assertNull(formatter.format(chat, "bob"))
     assertNull(formatter.format(chat, null))
-    assertNull(formatter.format(chat - "householdId", "alice"))
-    assertNull(formatter.format(chat + ("type" to "FOOD_EATEN"), "alice"))
+    for (field in listOf("recipientId", "householdId", "eventId", "type")) {
+      assertNull("Missing $field", formatter.format(chat - field, "alice"))
+      assertNull("Blank $field", formatter.format(chat + (field to " "), "alice"))
+    }
     assertNull(formatter.format(chat + ("type" to "EXPIRATION"), "alice"))
+  }
+
+  @Test
+  fun ignoresFridgeActivityWithMissingOrInvalidDetails() {
+    val itemAdded = chat + ("type" to "ITEM_ADDED")
+    assertNull(formatter.format(itemAdded, "alice"))
+    assertNull(formatter.format(itemAdded + ("itemName" to " "), "alice"))
+
+    for (type in listOf("FOOD_EATEN", "RECEIPT_ADDED")) {
+      val payload = chat + ("type" to type)
+      assertNull(formatter.format(payload, "alice"))
+      for (count in listOf("0", "many")) {
+        assertNull(
+            "Invalid count $count for $type",
+            formatter.format(payload + ("count" to count), "alice"))
+      }
+    }
   }
 }

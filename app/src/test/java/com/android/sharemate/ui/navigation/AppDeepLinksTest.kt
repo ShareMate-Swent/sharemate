@@ -50,6 +50,15 @@ class AppDeepLinksTest {
   }
 
   @Test
+  fun keepsSpacesAndReservedCharactersInTheHouseholdId() {
+    val householdId = "family + friends & co"
+    val uri = AppDeepLinks.uri(TopLevelDestination.CHAT, householdId)
+
+    assertEquals(householdId, Uri.parse(uri).getQueryParameter(AppDeepLinks.HOUSEHOLD_PARAMETER))
+    assertEquals(TopLevelDestination.CHAT, AppDeepLinks.destinationOf(uri))
+  }
+
+  @Test
   fun declaresTheSameUriAsItsNavDeepLink() {
     TopLevelDestination.entries.forEach { destination ->
       assertEquals(
@@ -110,6 +119,13 @@ class AppDeepLinksTest {
     compose.runOnUiThread {
       navController.openDeepLink(
           tap(TopLevelDestination.CHAT, "previous-home"), FridgeType.SHARED, "home")
+      assertEquals(
+          TopLevelDestination.SETTINGS.route,
+          navController.currentBackStackEntry?.destination?.route)
+      navController.openDeepLink(
+          Intent(Intent.ACTION_VIEW, Uri.parse("sharemate://app/unknown")),
+          FridgeType.SHARED,
+          "home")
     }
     compose.waitForIdle()
     assertEquals(
