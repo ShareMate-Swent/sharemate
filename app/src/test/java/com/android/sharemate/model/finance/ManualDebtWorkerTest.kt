@@ -18,6 +18,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
@@ -107,7 +109,9 @@ class ManualDebtWorkerTest {
 
   @Test
   fun missingCallableFailsOnTheFirstAttempt() = runTest {
-    failure = FirebaseFunctionsException("Missing", FirebaseFunctionsException.Code.NOT_FOUND)
+    val missing = mock(FirebaseFunctionsException::class.java)
+    `when`(missing.code).thenReturn(FirebaseFunctionsException.Code.NOT_FOUND)
+    failure = missing
     assertEquals(Result.failure(), worker().doWork())
     assertEquals(1, received.size)
   }
