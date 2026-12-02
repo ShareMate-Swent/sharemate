@@ -11,6 +11,7 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
@@ -137,20 +138,32 @@ class FridgeTextLimitsTest {
   }
 
   @Test
-  fun oldLongNameMustBeShortenedBeforeAnEditIsSaved() = runTest {
+  fun oldLongNameStaysEditableUntilItsNameIsTouched() = runTest {
     items.emitItems(listOf(legacy(name = "n".repeat(LEGACY_LENGTH))))
     runCurrent()
     vm.openEditItemDialog(LEGACY_ID)
     runCurrent()
     assertEquals("n".repeat(LEGACY_LENGTH), vm.uiState.value.itemName)
+    vm.updateQuantity("3")
     vm.saveItem()
     runCurrent()
-    assertEquals(FridgeFormError.NAME_TOO_LONG, vm.uiState.value.formError)
-    assertTrue(items.edits.isEmpty())
+    assertNull(vm.uiState.value.formError)
+    assertEquals(FieldEdit.Unchanged, items.edits.single().second.name)
+    assertEquals(FieldEdit.Changed(3), items.edits.single().second.quantity)
+  }
+
+  @Test
+  fun touchingAnOldLongNameCutsItToTheLimitBeforeItIsSaved() = runTest {
+    items.emitItems(listOf(legacy(name = "n".repeat(LEGACY_LENGTH))))
+    runCurrent()
+    vm.openEditItemDialog(LEGACY_ID)
+    runCurrent()
     vm.updateName(vm.uiState.value.itemName)
     vm.saveItem()
     runCurrent()
-    assertEquals("n".repeat(TextLimits.ITEM_NAME), items.edits.single().second.name)
+    assertEquals(
+        "n".repeat(TextLimits.ITEM_NAME),
+        (items.edits.single().second.name as FieldEdit.Changed).value)
     assertNull(vm.uiState.value.formError)
   }
 
@@ -212,18 +225,26 @@ class FridgeTextLimitsTest {
   }
 
   @Test
-  fun oldQuantityOverTheMaximumMustBeLoweredBeforeAnEditIsSaved() = runTest {
+  fun oldQuantityOverTheMaximumStaysEditableUntilItIsChanged() = runTest {
     items.emitItems(listOf(legacy().copy(quantity = ItemQuantity.MAX + 1)))
     runCurrent()
     vm.openEditItemDialog(LEGACY_ID)
+    vm.updateName("Renamed")
+    vm.saveItem()
+    runCurrent()
+    assertNull(vm.uiState.value.formError)
+    assertEquals(FieldEdit.Changed("Renamed"), items.edits.single().second.name)
+    assertEquals(FieldEdit.Unchanged, items.edits.single().second.quantity)
+
+    vm.openEditItemDialog(LEGACY_ID)
+    vm.updateQuantity((ItemQuantity.MAX + 1).toString() + "0")
     vm.saveItem()
     runCurrent()
     assertEquals(FridgeFormError.INVALID_QUANTITY, vm.uiState.value.formError)
-    assertTrue(items.edits.isEmpty())
     vm.updateQuantity(ItemQuantity.MAX.toString())
     vm.saveItem()
     runCurrent()
-    assertEquals(ItemQuantity.MAX, items.edits.single().second.quantity)
+    assertEquals(FieldEdit.Changed(ItemQuantity.MAX), items.edits.last().second.quantity)
   }
 
   private fun legacy(name: String = "Old", category: ItemCategory? = null) =

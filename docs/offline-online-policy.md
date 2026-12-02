@@ -55,7 +55,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Once an item is `EATEN` or `DISCARDED`, any further status write is refused, including one with the same value. The app never re-sends a status write; only the SDK queue replays it.
 - **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can be written only while the item is `ACTIVE`. This holds for the same value too: two members who both mark an item eaten leave one winner and one refusal. The later author sees "This item was already marked as eaten/discarded" and the local value reverts.
 - The chat activity message ("X ate it") is posted only for the write that won, after the server confirmed it. Its id is deterministic (item id and type) and only its sender can rewrite it, so two members can never leave two messages for the same action.
-- Editing another field of an eaten or discarded item is allowed and never changes its status.
+- Editing another field of an eaten or discarded item is allowed and never changes its status. For example, a member changes an item from shared to personal offline after another member ate it: the edit is accepted when it arrives, no write is refused, nobody is told, and the item leaves the active list because of its status. No rule refuses a status write on a finished item yet (§9), nor an edit of one.
 
 ### 2.5 Modified by one member, deleted or hidden by another
 
@@ -222,7 +222,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Items**
 
-- `updateItem` writes the name, quantity and expiration date on every edit. It must write only the changed fields, like it already does for sharing and category.
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - The status rule accepts any transition. It must allow a change only from `ACTIVE`.
 - `addItem` waits for the server (`set(...).await()`), so adding an item offline never completes. It must follow the queued-write pattern already used by `updateItem` and `addItems`. The legacy server-confirmed `deleteItem` has the same issue; use the queued `deleteItemQueued`.

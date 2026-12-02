@@ -81,7 +81,8 @@ class InventorySubmissionEmulatorTest {
       val retained = marker.get(Fields.ROWS) as List<*>
       assertEquals(480L, (retained.first() as Map<*, *>)[Fields.PRICE])
       assertNull((retained.last() as Map<*, *>)[Fields.PRICE])
-      confirm(repository.updateItem(submission.itemId(0), ItemEdit("Edited later", 5, null, null)))
+      confirm(
+          repository.updateItem(submission.itemId(0), fullItemEdit("Edited later", 5, null, null)))
       confirm(repository.deleteItemQueued(submission.itemId(1)))
       denied(repository.addItems(submission))
       assertEquals(

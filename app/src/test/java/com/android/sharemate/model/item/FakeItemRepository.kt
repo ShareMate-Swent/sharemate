@@ -150,16 +150,18 @@ class FakeItemRepository : ItemRepository {
     editFailure?.let {
       return ItemWrite.Rejected(it)
     }
-    if (edit.name.isBlank() || edit.quantity <= 0) {
+    val name = (edit.name as? FieldEdit.Changed)?.value
+    val quantity = (edit.quantity as? FieldEdit.Changed)?.value
+    if (edit.isEmpty || name?.isBlank() == true || (quantity != null && quantity <= 0)) {
       return ItemWrite.Rejected(IllegalArgumentException("Name and positive quantity are required"))
     }
     return change(itemId, editConfirmation) {
       it.copy(
-          name = edit.name.trim(),
-          quantity = edit.quantity,
-          category = if (edit.updatesCategory) edit.category else it.category,
-          expirationDate = edit.expirationDate,
-          sharing = edit.sharing ?: it.sharing)
+          name = name?.trim() ?: it.name,
+          quantity = quantity ?: it.quantity,
+          category = edit.category.valueOr(it.category),
+          expirationDate = edit.expirationDate.valueOr(it.expirationDate),
+          sharing = edit.sharing.valueOr(it.sharing))
     }
   }
 
@@ -205,3 +207,6 @@ class FakeItemRepository : ItemRepository {
     return ItemWrite.Queued(confirmation ?: CompletableDeferred(Result.success(Unit)))
   }
 }
+
+private fun <T> FieldEdit<T>.valueOr(current: T): T =
+    if (this is FieldEdit.Changed) value else current
