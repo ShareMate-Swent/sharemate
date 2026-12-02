@@ -4,6 +4,8 @@
 package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.WRITE_CANCELLED_MESSAGE
+import com.android.sharemate.model.serverConfirmation
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
 import com.google.android.gms.tasks.Task
@@ -15,9 +17,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
-import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -273,15 +273,9 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     return try {
       val task = write()
       if (task.isComplete && !task.isSuccessful) {
-        ItemWrite.Rejected(task.exception ?: IllegalStateException("Write cancelled"))
+        ItemWrite.Rejected(task.exception ?: IllegalStateException(WRITE_CANCELLED_MESSAGE))
       } else {
-        val confirmation = CompletableDeferred<Result<Unit>>()
-        task.addOnCompleteListener(Executor { it.run() }) { completed ->
-          confirmation.complete(
-              if (completed.isSuccessful) Result.success(Unit)
-              else Result.failure(completed.exception ?: IllegalStateException("Write cancelled")))
-        }
-        ItemWrite.Queued(confirmation)
+        ItemWrite.Queued(task.serverConfirmation())
       }
     } catch (cancelled: CancellationException) {
       throw cancelled

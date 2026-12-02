@@ -89,7 +89,7 @@ The four questions of the course are answered here: who wins on the same field (
 - A shared item can be read, edited and deleted by any current member of the household.
 - Only the owner can change the sharing of an item, offline or online. Ownership and household never change.
 - A member who left the household while offline sees their pending writes refused when the connection returns (state *rejected*, section 4).
-- User settings are written without waiting for the server. When they cannot be read (for example the expiry reminder preferences), the app falls back to default values. Every feature reads a setting through the same function, so the same boundary rule applies everywhere, and the boundary values are tested.
+- User settings are written without waiting for the server. When they cannot be read (for example the expiry reminder preferences), the app falls back to default values. Every feature reads a setting through the same function, so the same boundary rule applies everywhere, and the boundary values are tested. The one exception is the screen that edits the setting: it hides its controls and offers a retry instead of showing the defaults, so nothing is saved on top of values the user never saw. A refused setting write is reported while that screen is open and is never retried.
 
 ## 3. What is blocked offline
 
@@ -239,7 +239,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 **Chat and settings**
 
 - The chat sending indicator and estimated-time label for pending text messages are tracked in [#531](https://github.com/ShareMate-Swent/sharemate/issues/531).
-- User settings writes (expiry reminders) wait for the server. They must be queued.
 
 **Finances (phase 2)**
 
