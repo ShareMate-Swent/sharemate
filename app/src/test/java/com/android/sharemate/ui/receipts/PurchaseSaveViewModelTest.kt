@@ -6,6 +6,7 @@ import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptCorrection
+import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
@@ -175,6 +176,35 @@ class PurchaseSaveViewModelTest {
     assertEquals(InventorySavePhase.CONFIRMED, restored.state.value.phase)
     assertEquals(1, inventory.calls.size)
     assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun correctionJournalMustMatchTheReceiptShownInReview() = runTest {
+    val original = savedOriginal()
+    store.saved = original
+    val vm = model()
+    val receipt = RetainedReceipt(original, null, InventorySavePhase.CONFIRMED)
+
+    assertTrue(vm.matchesReceiptBase(receipt))
+    val edited =
+        InventorySubmission(
+            original.id,
+            "alice",
+            "home",
+            rows.map { it.copy(name = "Edited") },
+            expense = original.expense,
+            inventoryConfirmed = true)
+    assertFalse(vm.matchesReceiptBase(receipt.copy(submission = edited)))
+    val removedCharge =
+        InventorySubmission(
+            original.id,
+            "alice",
+            "home",
+            rows.map { it.copy(includedInExpense = false) },
+            inventoryConfirmed = true)
+    assertFalse(vm.matchesReceiptBase(receipt.copy(submission = removedCharge)))
+    val newer = ReceiptDetails(original.id, "alice", "home", "", 0, revision = 1)
+    assertFalse(vm.matchesReceiptBase(receipt.copy(details = newer)))
   }
 
   @Test

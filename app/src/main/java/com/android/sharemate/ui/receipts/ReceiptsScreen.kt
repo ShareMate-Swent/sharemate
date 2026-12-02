@@ -69,6 +69,7 @@ import com.android.sharemate.ui.photo.photoPickerViewModel
 import com.android.sharemate.ui.staging.PurchasePreview
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.PurchaseReviewContent
+import com.android.sharemate.ui.staging.SavedReceiptState
 import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
@@ -321,12 +322,18 @@ internal fun ReceiptHistoryFlow(
               Modifier.align(androidx.compose.ui.Alignment.Center))
         }
       } else {
-        var title by rememberSaveable(id) { mutableStateOf(receipt.details?.title.orEmpty()) }
+        var titleEdit by rememberSaveable(id) { mutableStateOf<ReceiptTitleEdit?>(null) }
         var savingReview by remember { mutableStateOf(false) }
         var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
         var showExitChoice by rememberSaveable(id) { mutableStateOf(false) }
+        val receiptRevision = receipt.details?.revision ?: 0L
+        val initialRevision = remember(id) { receiptRevision }
         val initialItems = remember(id) { receipt.submission.items }
         val initialTitle = remember(id) { receipt.details?.title.orEmpty() }
+        val discardedTitleEdit =
+            titleEdit?.let { it.baseRevision != initialRevision || it.baseTitle != initialTitle } ==
+                true
+        val title = titleEdit?.title?.takeUnless { discardedTitleEdit } ?: initialTitle
         val initialPaidBy =
             remember(id) {
               receipt.submission.expense?.paidBy
@@ -408,13 +415,23 @@ internal fun ReceiptHistoryFlow(
                                       paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
-                        StagingViewModel(receipt.submission.items, review)
+                        StagingViewModel(
+                            receipt.submission.items,
+                            review,
+                            createSavedStateHandle(),
+                            receiptRevision)
                       }
                     })
         LaunchedEffect(purchaseReview) {
           purchaseReview?.let { staging.updatePurchaseMembers(it.members, it.membersAvailable) }
         }
         val stagingState by staging.state.collectAsStateWithLifecycle()
+        val baseChanged =
+            !receipt.submission.draft &&
+                (!staging.matchesReceiptBase(receipt.submission.items, receiptRevision) ||
+                    initialTitle != receipt.details?.title.orEmpty())
+        fun correctionTarget() = purchaseSave?.takeIf { it.matchesReceiptBase(receipt) }
+
         val chargeOwnerError =
             if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
                 true)
@@ -427,7 +444,7 @@ internal fun ReceiptHistoryFlow(
               purchaseReview
                   ?.takeIf { it.membersAvailable }
                   ?.let { review ->
-                    purchaseSave?.correctInventoryOnly(items, review.members, title)
+                    correctionTarget()?.correctInventoryOnly(items, review.members, title)
                   } == true
           correctionRefused = !accepted
           accepted
@@ -447,11 +464,12 @@ internal fun ReceiptHistoryFlow(
         }
         val leaveReview = leave@{
           if (savingReview || purchaseState?.phase == InventorySavePhase.SUBMITTING) return@leave
-          if (receiptExitChoice(
-              freshScan,
-              receipt.submission.draft,
-              !receipt.details?.photoUri.isNullOrBlank(),
-              savedChanges) == ReceiptExitChoice.LEAVE) {
+          if (baseChanged ||
+              receiptExitChoice(
+                  freshScan,
+                  receipt.submission.draft,
+                  !receipt.details?.photoUri.isNullOrBlank(),
+                  savedChanges) == ReceiptExitChoice.LEAVE) {
             nav.popBackStack(RECEIPTS_ROUTE, false)
           } else showExitChoice = true
           Unit
@@ -460,7 +478,8 @@ internal fun ReceiptHistoryFlow(
         val barcodePhotoState = barcodePhoto?.state?.collectAsStateWithLifecycle()?.value
         val barcodeError = barcode?.error?.collectAsStateWithLifecycle()?.value
         val reviewEditable =
-            !savingReview &&
+            !baseChanged &&
+                !savingReview &&
                 !(submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED) &&
                 purchaseState?.correctionPending != true &&
                 purchaseState?.phase !in
@@ -501,30 +520,35 @@ internal fun ReceiptHistoryFlow(
                 submittedHere = true
               }
             },
-            confirmationError =
-                if (correctionRefused)
-                    stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
-                else null,
             onBack = leaveReview,
-            onDeleteReceipt =
-                if (receipt.submission.ownerId != userId) null
-                else {
-                  {
-                    if (!savingReview && purchaseState?.phase != InventorySavePhase.SUBMITTING) {
-                      savingReview = true
-                      reviewScope.launch {
-                        try {
-                          if (history.deleteReceipt(receipt.submission.id))
-                              nav.popBackStack(RECEIPTS_ROUTE, false)
-                        } finally {
-                          savingReview = false
-                        }
-                      }
-                    }
-                  }
-                },
             separateSharingStep = true,
-            savedPurchase = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
+            savedReceipt =
+                SavedReceiptState(
+                    savedPurchase =
+                        submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
+                    confirmationError =
+                        if (correctionRefused)
+                            stringResource(chargeOwnerError ?: R.string.receipt_save_changes_failed)
+                        else null,
+                    onDeleteReceipt =
+                        if (receipt.submission.ownerId != userId) null
+                        else {
+                          {
+                            if (!savingReview &&
+                                purchaseState?.phase != InventorySavePhase.SUBMITTING) {
+                              savingReview = true
+                              reviewScope.launch {
+                                try {
+                                  if (history.deleteReceipt(receipt.submission.id))
+                                      nav.popBackStack(RECEIPTS_ROUTE, false)
+                                } finally {
+                                  savingReview = false
+                                }
+                              }
+                            }
+                          }
+                        },
+                ),
             onConfirmPurchase =
                 sharingReview?.let { review ->
                   { purchase ->
@@ -537,8 +561,8 @@ internal fun ReceiptHistoryFlow(
                             if (history.editDraft(receipt.submission.id, purchase.items, title) &&
                                 purchaseSave?.confirmPurchase(purchase, review.members) == true)
                                 submittedHere = true
-                          } else if (purchaseSave?.correctPurchase(
-                              purchase, review.members, title) == true)
+                          } else if (correctionTarget()
+                              ?.correctPurchase(purchase, review.members, title) == true)
                               submittedHere = true
                         } finally {
                           savingReview = false
@@ -575,11 +599,14 @@ internal fun ReceiptHistoryFlow(
               Column {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it.take(80) },
+                    onValueChange = {
+                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                    },
                     label = { Text(stringResource(R.string.receipt_title_label)) },
                     placeholder = { Text(stringResource(R.string.receipt_title_example)) },
                     singleLine = true,
-                    readOnly = savingReview || purchaseState?.correctionPending == true,
+                    readOnly =
+                        baseChanged || savingReview || purchaseState?.correctionPending == true,
                     modifier =
                         Modifier.fillMaxWidth()
                             .padding(bottom = Dimens.spacingS)
@@ -600,6 +627,17 @@ internal fun ReceiptHistoryFlow(
               }
             },
             statusContent = {
+              if (baseChanged && !submittedHere) {
+                Text(
+                    stringResource(
+                        if (savedChanges) R.string.receipt_reopen_changed_unsaved
+                        else R.string.receipt_reopen_changed),
+                    color = MaterialTheme.colorScheme.error)
+              } else if (stagingState.discardedRestoredEdits || discardedTitleEdit) {
+                Text(
+                    stringResource(R.string.receipt_restored_edits_discarded),
+                    color = MaterialTheme.colorScheme.error)
+              }
               if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
                 Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
               }
@@ -625,7 +663,7 @@ internal fun ReceiptHistoryFlow(
                         }
                   })
             })
-        if (showExitChoice) {
+        if (showExitChoice && !baseChanged) {
           ReceiptExitDialog(
               busy = savingReview,
               failed = editFailed || correctionRefused,
@@ -675,8 +713,9 @@ internal fun ReceiptHistoryFlow(
                                         ?.takeIf { it.membersAvailable }
                                         ?.let { review ->
                                           staging.confirmedPurchase()?.let { purchase ->
-                                            purchaseSave?.correctPurchase(
-                                                purchase, review.members, title) == true
+                                            correctionTarget()
+                                                ?.correctPurchase(
+                                                    purchase, review.members, title) == true
                                           }
                                         } == true
                             correctionRefused = !accepted
@@ -761,6 +800,12 @@ internal fun ReceiptHistoryFlow(
         }
   }
 }
+
+private data class ReceiptTitleEdit(
+    val baseRevision: Long,
+    val baseTitle: String,
+    val title: String
+) : java.io.Serializable
 
 /** Briefly shows the saved confirmation before returning to receipt history. */
 private const val RECEIPT_SUCCESS_MESSAGE_MILLIS = 900L
@@ -965,7 +1010,8 @@ internal fun ReceiptScanFlow(
                     initializer {
                       StagingViewModel(
                           saveState?.submission?.items ?: scan.currentItems(),
-                          purchaseReview.takeIf { saveState?.submission?.expense == null })
+                          purchaseReview.takeIf { saveState?.submission?.expense == null },
+                          createSavedStateHandle().takeIf { saveState?.canConfirm != false })
                     }
                   })
       LaunchedEffect(staging, purchaseReview?.members, purchaseReview?.membersAvailable) {

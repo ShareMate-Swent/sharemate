@@ -191,6 +191,15 @@ class InventorySaveViewModel(
   internal fun requiresChargeOwner(original: InventorySubmission, hasSharedCost: Boolean): Boolean =
       !original.draft && original.ownerId != userId && (original.expense != null) != hasSharedCost
 
+  /** Checks that the correction journal will use the same receipt version shown in review. */
+  internal fun matchesReceiptBase(receipt: RetainedReceipt): Boolean {
+    val original = state.value.submission ?: return false
+    return original.id == receipt.submission.id &&
+        original.items == receipt.submission.items &&
+        original.expense == receipt.submission.expense &&
+        originalRevision == (receipt.details?.revision ?: 0L)
+  }
+
   private fun correctRows(
       items: List<StagedItem>,
       purchase: ReviewedPurchase?,

@@ -230,6 +230,7 @@
     <string name="staging_price_label">Line total</string>
     <string name="staging_currency">CHF</string>
     <string name="staging_price_hint">Required, e.g. 3.50</string>
+    <string name="staging_optional_price_hint">Optional, e.g. 3.50</string>
     <string name="staging_missing_prices">Not all items have a price. Correct them to continue.</string>
     <string name="staging_price_invalid">Enter a price like 3.50.</string>
     <string name="fridge_image_description">Photo of %1$s</string>
@@ -249,6 +250,7 @@
     <string name="fridge_remove_failed">Could not delete the item. Please try again.</string>
     <string name="fridge_remove_sync_failed">Deletion of %1$s could not sync. The item may reappear.</string>
     <string name="fridge_item_sharing">Item sharing</string>
+    <string name="fridge_item_sync_pending">Sync pending</string>
     <string name="fridge_item_shared">Shared</string>
     <string name="fridge_item_personal">Personal</string>
     <string name="fridge_sharing_owner_only">Only the owner can change sharing.</string>
