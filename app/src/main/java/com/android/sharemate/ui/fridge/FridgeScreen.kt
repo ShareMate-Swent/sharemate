@@ -99,6 +99,7 @@ fun FridgeScreen(
     onDismissRemovalSyncError: (FridgeRemovalSyncError) -> Unit = {},
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
     personalPhotos: PersonalPhotoController? = null,
+    isOnline: Boolean? = null,
     pendingItemIndicators: PendingItemIndicators? = null,
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
@@ -275,6 +276,7 @@ fun FridgeScreen(
         onBarcodeImageConfirmed = onBarcodeImageConfirmed,
         personalPhotos = personalPhotos,
         onBarcodeScanOpened = onBarcodeScanOpened,
+        isOnline = isOnline,
         onDismiss = onDismissAddItem)
   }
   uiState.pendingRemovalItem?.let { item ->
@@ -474,6 +476,7 @@ fun FridgeScreen(
       onCancelRemoval = viewModel::cancelRemoval,
       onConfirmRemoval = viewModel::confirmRemoval,
       personalPhotos = viewModel.personalPhotos,
+      isOnline = rememberIsOnline(),
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,

@@ -28,6 +28,9 @@ object C {
     const val fridge_quantity_input = "fridge_quantity_input"
     const val fridge_edit_sync_error = "fridge_edit_sync_error"
 
+    /** The explanation shown instead of the photo button while the device is offline. */
+    const val personal_photo_offline = "personal_photo_offline"
+
     /** The notice naming the items whose creation the server refused. */
     const val fridge_creation_sync_error = "fridge_creation_sync_error"
     const val fridge_edit_prefix = "fridge_edit_"
