@@ -30,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -364,6 +365,34 @@ class FirebaseItemRepositoryTest {
   }
 
   private fun assertRejected(add: ItemAdd) = assertTrue(add is ItemAdd.Rejected)
+
+  @Test
+  fun toItemOrNull_readsTheStatusMarkerWithItsEstimateWhileTheWriteIsPending() {
+    val doc = itemSnapshot()
+    val changedAt = Date()
+    `when`(
+            doc.getTimestamp(
+                ItemFields.STATUS_CHANGED_AT, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
+        .thenReturn(Timestamp(changedAt))
+
+    assertEquals(changedAt, doc.toItemOrNull()?.statusChangedAt)
+  }
+
+  @Test
+  fun toItemOrNull_keepsAnItemWithoutTheStatusMarkerValid() {
+    val item = itemSnapshot().toItemOrNull()
+
+    assertNotNull(item)
+    assertNull(item?.statusChangedAt)
+  }
+
+  private fun itemSnapshot(): DocumentSnapshot =
+      mock(DocumentSnapshot::class.java).stubRequiredItemFields().also { doc ->
+        `when`(doc.id).thenReturn("item-1")
+        `when`(doc.getString("name")).thenReturn("Apple")
+        `when`(doc.getString("ownerId")).thenReturn("user-1")
+        `when`(doc.getString("householdId")).thenReturn("house-1")
+      }
 
   @Test
   fun toItemOrNull_parsesCorrectly() {

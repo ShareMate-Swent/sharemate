@@ -17,6 +17,9 @@ import java.util.Date
  * @property expirationDate Expiration date of the food.
  * @property category Optional category; null when the user chose none.
  * @property image Optional image reference and attribution; null uses the local placeholder.
+ * @property statusChangedAt When the status last changed, set by the server; null for an item whose
+ *   status never changed or was saved before this field existed. The rules refuse a second status
+ *   change carrying a new value, so only the first terminal status wins.
  * @property sharing Whether the item is visible to the whole household ([ItemSharing.SHARED]) or
  *   only to its owner ([ItemSharing.PERSONAL], the default).
  */
@@ -31,6 +34,8 @@ data class Item(
     /** Positive count of units. */
     val quantity: Int = 1,
     val status: ItemStatus = ItemStatus.ACTIVE,
+    /** Read-only: written by [FirebaseItemRepository.setItemStatus] alone, never serialized. */
+    @get:Exclude val statusChangedAt: Date? = null,
     /** Items are private to their owner unless explicitly shared. */
     val sharing: ItemSharing = ItemSharing.PERSONAL,
 ) {

@@ -254,7 +254,14 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
       }
 
   override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
-      submit(itemId) { items.document(itemId).update(ItemFields.STATUS, status.name) }
+      submit(itemId) {
+        items
+            .document(itemId)
+            .update(
+                mapOf(
+                    ItemFields.STATUS to status.name,
+                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()))
+      }
 
   override fun deleteItemQueued(itemId: String): ItemWrite =
       submit(itemId) { items.document(itemId).delete() }
@@ -339,6 +346,11 @@ internal fun DocumentSnapshot.toItemOrNull(): Item? =
               image = getItemImageOrNull(),
               quantity = quantity,
               status = status,
+              statusChangedAt =
+                  getTimestamp(
+                          ItemFields.STATUS_CHANGED_AT,
+                          DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                      ?.toDate(),
               sharing = sharing)
     } catch (_: RuntimeException) {
       // A malformed document must not terminate a flow containing other valid items.
@@ -395,6 +407,7 @@ internal object ItemFields {
   const val EXPIRATION_DATE = "expirationDate"
   const val CATEGORY = "category"
   const val STATUS = "status"
+  const val STATUS_CHANGED_AT = "statusChangedAt"
   const val SHARING = "sharing"
   const val LEGACY_SHARED = "shared"
   const val IMAGE = "image"
