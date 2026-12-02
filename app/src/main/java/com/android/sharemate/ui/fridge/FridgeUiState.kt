@@ -30,6 +30,12 @@ data class FridgeUiState(
     val itemCategory: ItemCategory? = null,
     /** Category of the item when its edit form opened, to save the category only if it changed. */
     val originalItemCategory: ItemCategory? = null,
+    /** Name of the item when its edit form opened, to save the name only if it changed. */
+    val originalItemName: String? = null,
+    /** Quantity text of the item when its edit form opened, to save it only if it changed. */
+    val originalItemQuantity: String? = null,
+    /** Expiration text of the item when its edit form opened, to save it only if it changed. */
+    val originalExpirationDateInput: String? = null,
     /** Sharing chosen for the item being created; items are private unless shared explicitly. */
     val itemSharing: ItemSharing = ItemSharing.PERSONAL,
     val expirationDateInput: String = "",
@@ -74,6 +80,9 @@ internal fun FridgeUiState.resetItemFields(): FridgeUiState =
         itemName = "",
         itemCategory = null,
         originalItemCategory = null,
+        originalItemName = null,
+        originalItemQuantity = null,
+        originalExpirationDateInput = null,
         itemSharing = ItemSharing.PERSONAL,
         originalItemSharing = null,
         canChangeSharing = false,

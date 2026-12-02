@@ -53,7 +53,7 @@ The four questions of the course are answered here: who wins on the same field (
 - **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can change only while the item is `ACTIVE`. The later author sees "This item was already marked as eaten/discarded" and the local value reverts. Two members who both mark an item *eaten* both succeed: the second write changes nothing and nobody sees an error.
 - **Explaining a refusal.** A refused status write is explained as in section 2.5, with one more case: when the item is readable and its status is terminal, the author sees "This item was already marked as eaten/discarded".
 - The chat activity message ("X ate it") is posted only after the server confirmed the status write. Its id is deterministic and does not contain the sender: it is made of the household, the item id and the type, and only the sender of the first message can rewrite it. Two members who both mark an item eaten therefore leave one message: the second member's write is refused, dropped and not retried. The name on the message is that of the member whose app posted first, which can differ from the member whose status write reached the server first.
-- Editing another field of an eaten or discarded item is allowed and never changes its status.
+- Editing another field of an eaten or discarded item is allowed and never changes its status. For example, a member changes an item from shared to personal offline after another member ate it: the edit is accepted when it arrives, no write is refused, nobody is told, and the item leaves the active list because of its status. The rules do not refuse an edit of a finished item.
 
 ### 2.5 Modified by one member, deleted or hidden by another
 
@@ -230,7 +230,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Items**
 
-- `updateItem` writes the name, quantity and expiration date on every edit. It must write only the changed fields, like it already does for sharing and category.
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - The status rule accepts any transition. It must allow a status change only from `ACTIVE`; a write that repeats the stored status stays accepted.
 - A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
