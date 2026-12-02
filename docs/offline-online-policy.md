@@ -245,5 +245,4 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Infrastructure**
 
-- No explicit Firestore cache configuration exists, and the app has no `Application` class: the configuration needs one place that runs before any Firestore use in the activity and in the workers.
 - There is no single class deciding the offline banner.

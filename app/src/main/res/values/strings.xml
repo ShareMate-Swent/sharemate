@@ -231,6 +231,7 @@
     <string name="staging_price_label">Line total</string>
     <string name="staging_currency">CHF</string>
     <string name="staging_price_hint">Required, e.g. 3.50</string>
+    <string name="staging_optional_price_hint">Optional, e.g. 3.50</string>
     <string name="staging_missing_prices">Not all items have a price. Correct them to continue.</string>
     <string name="staging_price_invalid">Enter a price like 3.50.</string>
     <string name="fridge_image_description">Photo of %1$s</string>
@@ -274,6 +275,10 @@
     <string name="chat_default_sender_name">Member</string>
     <string name="chat_activity_eaten">%1$s ate %2$s</string>
     <string name="chat_activity_thrown">%1$s threw away %2$s</string>
+    <string name="chat_incident_title">Incident reported</string>
+    <string name="chat_incident_reporter">Reported by %1$s</string>
+    <string name="chat_incident_photo">Photo of the incident</string>
+    <string name="chat_incident_photo_unavailable">Photo unavailable</string>
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
     <string name="chat_header_subtitle">%1$s · %2$s</string>

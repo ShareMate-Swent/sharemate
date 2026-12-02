@@ -191,6 +191,15 @@ class InventorySaveViewModel(
   internal fun requiresChargeOwner(original: InventorySubmission, hasSharedCost: Boolean): Boolean =
       !original.draft && original.ownerId != userId && (original.expense != null) != hasSharedCost
 
+  /** Checks that the correction journal will use the same receipt version shown in review. */
+  internal fun matchesReceiptBase(receipt: RetainedReceipt): Boolean {
+    val original = state.value.submission ?: return false
+    return original.id == receipt.submission.id &&
+        original.items == receipt.submission.items &&
+        original.expense == receipt.submission.expense &&
+        originalRevision == (receipt.details?.revision ?: 0L)
+  }
+
   private fun correctRows(
       items: List<StagedItem>,
       purchase: ReviewedPurchase?,
@@ -217,6 +226,38 @@ class InventorySaveViewModel(
                     SharedExpense(original.id, householdId, it.paidBy, it.totalCents, it.shares)
                   },
               sharing = original.sharing)
+        } catch (_: IllegalArgumentException) {
+          return false
+        }
+    launchCorrection(
+        ReceiptCorrection(
+            UUID.randomUUID().toString(),
+            original,
+            replacement,
+            normalizeReceiptTitle(title),
+            originalTitle,
+            originalRevision))
+    return true
+  }
+
+  /** Corrects a private receipt without creating a shared expense. */
+  fun correctPrivateReceipt(items: List<StagedItem>, title: String): Boolean {
+    val current = state.value
+    val original = current.submission ?: return false
+    if (!canSave ||
+        expenses == null ||
+        original.draft ||
+        original.expense != null ||
+        original.ownerId != userId ||
+        itemSharing != ItemSharing.PERSONAL ||
+        current.phase != InventorySavePhase.CONFIRMED ||
+        current.correctionPending ||
+        items.any { it.priceCents == null })
+        return false
+    val replacement =
+        try {
+          InventorySubmission(
+              original.id, original.ownerId, householdId, items, sharing = ItemSharing.PERSONAL)
         } catch (_: IllegalArgumentException) {
           return false
         }

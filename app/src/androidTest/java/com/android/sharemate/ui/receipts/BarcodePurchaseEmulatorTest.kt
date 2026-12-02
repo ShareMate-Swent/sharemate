@@ -33,7 +33,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BarcodePurchaseEmulatorTest {
   @Test
-  fun repeatedBarcodePurchasesChargeExactReviewedTotalOnceAndReachSecondMember() = runBlocking {
+  fun repeatedBarcodePurchasesChargeExactReviewedTotalOnceAndReachSecondMember() =
+      verifyPurchase("6.00", "4.00", personalSecondRow = false, sharedCents = 1000)
+
+  @Test
+  fun mixedReceiptKeepsBothRowsAndChargesBobNineFrancs() =
+      verifyPurchase("18.00", "12.00", personalSecondRow = true, sharedCents = 1800)
+
+  private fun verifyPurchase(
+      firstPrice: String,
+      secondPrice: String,
+      personalSecondRow: Boolean,
+      sharedCents: Long,
+  ) = runBlocking {
     withTimeout(90_000) {
       FirebaseEmulator.clear()
       val owner = ViewModelStore()
@@ -82,7 +94,7 @@ class BarcodePurchaseEmulatorTest {
               staging.startEditing(first.id)
               staging.updateDraftName("Edited milk")
               staging.updateDraftQuantity("2")
-              staging.updateDraftPrice("6.00")
+              staging.updateDraftPrice(firstPrice)
               staging.saveDraft()
               barcode.startScan()
               val second = checkNotNull(barcode.read("fixture://milk"))
@@ -90,14 +102,16 @@ class BarcodePurchaseEmulatorTest {
               staging.appendBarcode(second)
               staging.appendBarcode(second)
               staging.startEditing(second.id)
-              staging.updateDraftPrice("4.00")
+              staging.updateDraftPrice(secondPrice)
               staging.saveDraft()
+              if (personalSecondRow) staging.setIncludedInExpense(second.id, false)
               staging.toggleParticipant(alice)
               staging.toggleParticipant(bob)
               checkNotNull(staging.confirmedPurchase()).also {
                 assertEquals(2, it.items.size)
-                assertEquals(1000L, it.totalCents)
-                assertEquals(mapOf(alice to 500L, bob to 500L), it.shares)
+                assertEquals(!personalSecondRow, it.items[1].includedInExpense)
+                assertEquals(sharedCents, it.totalCents)
+                assertEquals(mapOf(alice to sharedCents / 2, bob to sharedCents / 2), it.shares)
                 assertTrue(save.confirmPurchase(it, members))
                 assertFalse(save.confirmPurchase(it, members))
               }
@@ -120,7 +134,8 @@ class BarcodePurchaseEmulatorTest {
         assertEquals(listOf(confirmed.expense), snapshot.expenses)
         assertEquals(reviewed.totalCents, snapshot.expenses.single().totalAmountCents)
         assertEquals(
-            -500L, BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])
+            -sharedCents / 2,
+            BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])
       } finally {
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.clear()

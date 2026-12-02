@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.sharemate.R
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.theme.ShareMateTheme
 import org.junit.Assert.assertEquals
@@ -22,11 +23,65 @@ class CompactReceiptEditTest {
   private val milk = StagedItem("milk", "Milk", 2, 189)
 
   @Test
+  fun mixedReceiptShowsTotalsAndSharesAndAllPersonalSavesInventoryOnly() {
+    val initial =
+        listOf(
+            StagedItem("shared", "Groceries", 2, 1800), StagedItem("personal", "Coffee", 1, 1200))
+    val vm =
+        StagingViewModel(
+            initial, PurchaseReview.forUser("alice", mapOf("alice" to "Alice", "bob" to "Bob")))
+    var saved: List<StagedItem>? = null
+    composeTestRule.setContent {
+      ShareMateTheme {
+        StagingScreen(vm, { saved = it }, {}, separateSharingStep = true, onConfirmPurchase = {})
+      }
+    }
+    val personalToggle = composeTestRule.onNodeWithTag(StagingTestTags.costSharing("personal"))
+    personalToggle.assertIsOn().performClick().assertIsOff()
+    assertTotal(StagingTestTags.RECEIPT_TOTAL, R.string.purchase_total, "30.00")
+    assertTotal(StagingTestTags.PERSONAL_SUBTOTAL, R.string.purchase_personal_subtotal, "12.00")
+    assertTotal(StagingTestTags.TOTAL, R.string.purchase_shared_subtotal, "18.00")
+
+    val confirm = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM)
+    confirm.performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.participant("alice")).performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.participant("bob")).performClick()
+    val share = composeTestRule.activity.getString(R.string.staging_price, "9.00")
+    composeTestRule.onNodeWithTag(StagingTestTags.share("alice")).assertTextEquals(share)
+    composeTestRule.onNodeWithTag(StagingTestTags.share("bob")).assertTextEquals(share)
+    composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsEnabled()
+
+    composeTestRule.onNodeWithTag(StagingTestTags.BACK).performClick()
+    personalToggle.assertIsOff()
+    composeTestRule.onNodeWithTag(StagingTestTags.costSharing("shared")).performClick()
+    assertTotal(StagingTestTags.TOTAL, R.string.purchase_shared_subtotal, "0.00")
+    confirm
+        .performScrollTo()
+        .assertTextEquals(composeTestRule.activity.getString(R.string.purchase_save_inventory_only))
+        .performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(initial.map { it.copy(includedInExpense = false) }, saved)
+    }
+  }
+
+  private fun assertTotal(tag: String, label: Int, price: String) {
+    val activity = composeTestRule.activity
+    val amount = activity.getString(R.string.staging_price, price)
+    composeTestRule.onNodeWithTag(tag).assertTextEquals(activity.getString(label, amount))
+  }
+
+  @Test
   fun receiptDeletionSurfacesFollowDarkTheme() {
     var deleted = 0
     composeTestRule.setContent {
       ShareMateTheme(darkTheme = true) {
-        StagingContent(StagingUiState(), {}, {}, {}, {}, onDeleteReceipt = { deleted++ })
+        StagingContent(
+            StagingUiState(),
+            {},
+            {},
+            {},
+            {},
+            savedReceipt = SavedReceiptState(onDeleteReceipt = { deleted++ }))
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.RECEIPT_MORE).performClick()

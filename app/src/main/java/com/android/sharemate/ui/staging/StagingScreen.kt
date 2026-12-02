@@ -77,6 +77,8 @@ object StagingTestTags {
   const val CONFIRM = "staging_confirm"
   const val ADD = "staging_add"
   const val TOTAL = "staging_total"
+  const val RECEIPT_TOTAL = "staging_receipt_total"
+  const val PERSONAL_SUBTOTAL = "staging_personal_subtotal"
   /** Confirms the reviewed payer and participant allocation. */
   const val CONFIRM_PURCHASE = "staging_confirm_purchase"
   /** Opens the receipt actions menu. */
@@ -93,7 +95,27 @@ object StagingTestTags {
   fun item(id: String) = "staging_item_$id"
 
   fun delete(id: String) = "staging_delete_$id"
+
+  fun costSharing(id: String) = "staging_share_cost_$id"
+
+  fun participant(id: String) = "staging_participant_$id"
+
+  fun share(id: String) = "staging_share_$id"
 }
+
+/**
+ * Options supplied by receipt history. The default state also supports new scans.
+ *
+ * @property savedPurchase whether this screen has confirmed a correction and should show step 3.
+ * @property confirmationError the message shown when a correction could not start, if any.
+ * @property onDeleteReceipt opens deletion for the receipt owner. Null when deletion is
+ *   unavailable.
+ */
+data class SavedReceiptState(
+    val savedPurchase: Boolean = false,
+    val confirmationError: String? = null,
+    val onDeleteReceipt: (() -> Unit)? = null,
+)
 
 /**
  * Staging screen where the user reviews scanned items before saving them. [onConfirm] receives the
@@ -110,12 +132,10 @@ fun StagingScreen(
     separateSharingStep: Boolean = false,
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
-    savedPurchase: Boolean = false,
-    savedPreview: PurchasePreview? = null,
-    confirmationError: String? = null,
-    onDeleteReceipt: (() -> Unit)? = null,
+    savedReceipt: SavedReceiptState = SavedReceiptState(),
 ) {
   val state = viewModel.state.collectAsState().value
+  val savedPurchase = savedReceipt.savedPurchase
   var sharing by rememberSaveable { mutableStateOf(false) }
   val showSharing = state.purchase != null && (state.items.isEmpty() || state.hasSharedCost)
   val stagedPurchase = separateSharingStep && showSharing
@@ -139,10 +159,10 @@ fun StagingScreen(
               title = stringResource(R.string.receipt_share_expense),
               onBack = { sharing = false },
               backTag = StagingTestTags.BACK,
-              actions = { ReceiptDeleteActions(onDeleteReceipt) })
+              actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) })
           ReceiptProgress(if (savedPurchase) 3 else 2)
           PurchaseReviewContent(
-              savedPreview ?: state.purchasePreview,
+              state.purchasePreview,
               checkNotNull(state.purchase),
               viewModel::selectPayer,
               viewModel::toggleParticipant,
@@ -176,6 +196,7 @@ fun StagingScreen(
                     viewModel::selectPayer,
                     viewModel::toggleParticipant,
                     actionsEnabled,
+                    showTotal = false,
                 )
                 ConfirmPurchaseButton(
                     canConfirmPurchase, confirmPurchase, stringResource(R.string.purchase_confirm))
@@ -184,11 +205,11 @@ fun StagingScreen(
         },
         onAddItem = viewModel::startAdding,
         continueToSharing = stagedPurchase,
+        compactReview = separateSharingStep && state.purchase != null,
+        onCostSharingChange = viewModel::setIncludedInExpense.takeIf { state.purchase != null },
         previewContent = previewContent,
         itemActions = itemActions,
-        savedPurchase = savedPurchase,
-        confirmationError = confirmationError,
-        onDeleteReceipt = onDeleteReceipt,
+        savedReceipt = savedReceipt,
     )
   }
   state.draft
@@ -201,6 +222,8 @@ fun StagingScreen(
             onPriceChange = viewModel::updateDraftPrice,
             onSave = viewModel::saveDraft,
             onCancel = viewModel::cancelEditing,
+            onCostSharingChange =
+                viewModel::updateDraftCostSharing.takeIf { state.purchase != null },
         )
       }
 }
@@ -219,10 +242,13 @@ fun StagingContent(
     continueToSharing: Boolean = false,
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
-    savedPurchase: Boolean = false,
-    confirmationError: String? = null,
-    onDeleteReceipt: (() -> Unit)? = null,
+    savedReceipt: SavedReceiptState = SavedReceiptState(),
+    compactReview: Boolean = continueToSharing,
+    onCostSharingChange: ((String, Boolean) -> Unit)? = null,
 ) {
+  val savedPurchase = savedReceipt.savedPurchase
+  val confirmationError = savedReceipt.confirmationError
+  val totals = state.receiptTotals?.takeIf { state.items.isNotEmpty() }
   var showMissingPrices by remember { mutableStateOf(false) }
   if (!state.hasMissingPrices) showMissingPrices = false
   BoxWithConstraints(
@@ -242,7 +268,7 @@ fun StagingContent(
         // Keep the preview and controls fixed when they fit. If they do not, the page can scroll
         // around a usable item viewport instead of measuring the item list at zero height.
         Column(
-            if (continueToSharing)
+            if (compactReview)
                 Modifier.verticalScroll(rememberScrollState())
                     .heightIn(min = maxHeight)
                     .testTag(StagingTestTags.CONTENT)
@@ -252,16 +278,16 @@ fun StagingContent(
                     title = stringResource(R.string.staging_title),
                     onBack = onBack,
                     backTag = StagingTestTags.BACK,
-                    actions = { ReceiptDeleteActions(onDeleteReceipt) },
+                    actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) },
                 )
-                if (continueToSharing) {
+                if (compactReview) {
                   ReceiptProgress(if (savedPurchase) 3 else 1)
                   previewContent()
                   Spacer(Modifier.height(Dimens.spacingS))
                 }
               }
               Box(
-                  (if (continueToSharing) Modifier.height(listHeight) else Modifier.weight(1f))
+                  (if (compactReview) Modifier.height(listHeight) else Modifier.weight(1f))
                       .fillMaxWidth()) {
                     LazyColumn(
                         modifier =
@@ -271,7 +297,7 @@ fun StagingContent(
                                     else Modifier.testTag(StagingTestTags.LIST)),
                         verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
                     ) {
-                      if (!continueToSharing)
+                      if (!compactReview)
                           item(key = DESCRIPTION_KEY) {
                             previewContent()
                             Text(
@@ -302,18 +328,22 @@ fun StagingContent(
                               onClick = { onItemClick(item.id) },
                               onDelete = { onDeleteItem(item.id) },
                               enabled = actionsEnabled,
-                              compact = continueToSharing,
+                              compact = compactReview,
+                              onCostSharingChange =
+                                  onCostSharingChange?.let { change ->
+                                    { included -> change(item.id, included) }
+                                  },
                           )
                         }
                       }
-                      if (!continueToSharing)
+                      if (!compactReview)
                           item(key = STATUS_KEY) {
                             if (onAddItem != null && !savedPurchase) {
                               AddItemButton(onAddItem, actionsEnabled)
                             }
                             itemActions()
-                            state.purchasePreview?.totalCents?.let {
-                              PurchaseTotal(
+                            totals?.let {
+                              ReceiptCostSummary(
                                   it,
                                   Modifier.padding(top = Dimens.spacingL, bottom = Dimens.spacingS))
                             }
@@ -322,16 +352,18 @@ fun StagingContent(
                     }
                   }
               Column(Modifier.onSizeChanged { footerHeight = it.height }) {
-                if (continueToSharing) {
+                if (compactReview) {
                   if (onAddItem != null && !savedPurchase) {
                     AddItemButton(onAddItem, actionsEnabled)
                   }
                   itemActions()
                   statusContent()
                 }
-                Spacer(Modifier.height(if (continueToSharing) Dimens.spacingL else Dimens.spacingM))
-                if (continueToSharing) {
-                  state.purchasePreview?.totalCents?.let {
+                Spacer(Modifier.height(if (compactReview) Dimens.spacingL else Dimens.spacingM))
+                if (compactReview && totals != null) {
+                  ReceiptCostSummary(totals, Modifier.padding(bottom = Dimens.spacingXs))
+                } else if (totals == null) {
+                  state.totalCents?.let {
                     PurchaseTotal(it, Modifier.padding(bottom = Dimens.spacingXs))
                   }
                 }
@@ -390,6 +422,22 @@ private fun PurchaseTotal(totalCents: Long, modifier: Modifier = Modifier) {
       stringResource(R.string.purchase_total, Prices.format(totalCents)),
       modifier.testTag(StagingTestTags.TOTAL),
       fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun ReceiptCostSummary(totals: ReceiptTotals, modifier: Modifier = Modifier) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+    Text(
+        stringResource(R.string.purchase_total, receiptCost(totals.full)),
+        Modifier.testTag(StagingTestTags.RECEIPT_TOTAL))
+    Text(
+        stringResource(R.string.purchase_personal_subtotal, receiptCost(totals.personal)),
+        Modifier.testTag(StagingTestTags.PERSONAL_SUBTOTAL))
+    Text(
+        stringResource(R.string.purchase_shared_subtotal, receiptCost(totals.shared)),
+        Modifier.testTag(StagingTestTags.TOTAL),
+        fontWeight = FontWeight.Bold)
+  }
 }
 
 @Composable
@@ -469,41 +517,49 @@ private fun StagedItemRow(
     onDelete: () -> Unit,
     enabled: Boolean,
     compact: Boolean = false,
+    onCostSharingChange: ((Boolean) -> Unit)? = null,
 ) {
   if (compact) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .testTag(StagingTestTags.item(item.id))) {
-          Row(
-              Modifier.fillMaxWidth().padding(vertical = Dimens.spacingM),
-              verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    item.name,
-                    Modifier.weight(1f),
-                    maxLines = COMPACT_ITEM_NAME_MAX_LINES,
-                    style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    stringResource(R.string.staging_quantity, item.quantity),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Dimens.spacingXs))
-                Text(
-                    item.priceCents?.let {
-                      stringResource(R.string.staging_price, Prices.format(it))
-                    } ?: stringResource(R.string.staging_no_price),
-                    fontWeight = FontWeight.Bold)
-                IconButton(
-                    onClick = onDelete,
-                    enabled = enabled,
-                    modifier = Modifier.testTag(StagingTestTags.delete(item.id))) {
-                      Icon(
-                          Icons.Outlined.Delete,
-                          stringResource(R.string.staging_delete_item, item.name),
-                          tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-              }
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
+    Column(Modifier.fillMaxWidth()) {
+      Row(
+          Modifier.fillMaxWidth()
+              .clickable(enabled = enabled, onClick = onClick)
+              .testTag(StagingTestTags.item(item.id))
+              .padding(vertical = Dimens.spacingM),
+          verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                item.name,
+                Modifier.weight(1f),
+                maxLines = COMPACT_ITEM_NAME_MAX_LINES,
+                style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.staging_quantity, item.quantity),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Dimens.spacingXs))
+            Text(
+                item.priceCents?.let { stringResource(R.string.staging_price, Prices.format(it)) }
+                    ?: stringResource(R.string.staging_no_price),
+                fontWeight = FontWeight.Bold)
+            IconButton(
+                onClick = onDelete,
+                enabled = enabled,
+                modifier = Modifier.testTag(StagingTestTags.delete(item.id))) {
+                  Icon(
+                      Icons.Outlined.Delete,
+                      stringResource(R.string.staging_delete_item, item.name),
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+          }
+      if (onCostSharingChange != null) {
+        CostSharingToggle(
+            item.includedInExpense,
+            onCostSharingChange,
+            enabled,
+            Modifier.testTag(StagingTestTags.costSharing(item.id)),
+            item.name)
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
     return
   }
   val currentOnDelete by rememberUpdatedState(onDelete)
@@ -521,7 +577,7 @@ private fun StagedItemRow(
       enableDismissFromEndToStart = enabled,
       backgroundContent = { DeleteBackground() },
   ) {
-    StagedItemCard(item, onClick, onDelete, enabled)
+    StagedItemCard(item, onClick, onDelete, enabled, onCostSharingChange)
   }
 }
 
@@ -549,6 +605,7 @@ private fun StagedItemCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     enabled: Boolean,
+    onCostSharingChange: ((Boolean) -> Unit)?,
 ) {
   Card(
       // Keep the card content fully opaque when editing is unavailable. Material's disabled
@@ -599,6 +656,15 @@ private fun StagedItemCard(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    }
+    if (onCostSharingChange != null) {
+      CostSharingToggle(
+          item.includedInExpense,
+          onCostSharingChange,
+          enabled,
+          Modifier.padding(horizontal = Dimens.cardPadding)
+              .testTag(StagingTestTags.costSharing(item.id)),
+          item.name)
     }
   }
 }
