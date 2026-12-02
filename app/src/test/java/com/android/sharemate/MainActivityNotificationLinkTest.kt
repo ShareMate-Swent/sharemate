@@ -3,10 +3,12 @@ package com.android.sharemate
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.android.sharemate.notifications.notificationTapIntent
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.TopLevelDestination
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -15,12 +17,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class MainActivityNotificationLinkTest {
   @get:Rule val firebase = FirebaseAuthTestRule()
 
   private val chatUri = AppDeepLinks.uri(TopLevelDestination.CHAT, "student-home")
+
+  @After
+  fun finishActivityTeardown() {
+    // Run pending activity teardown callbacks before Robolectric resets the main looper.
+    shadowOf(Looper.getMainLooper()).idle()
+  }
 
   @Test
   fun coldStartKeepsTheNotificationLinkPendingUntilTheHouseholdIsReady() {
