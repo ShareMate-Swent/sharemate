@@ -153,7 +153,9 @@ class FirebaseChatRepository(
           listOf(householdId, senderId, type.name, itemName, itemImageUrl.orEmpty())
               .joinToString(SEPARATOR)
         } else {
-          listOf(householdId, senderId, activityId.trim()).joinToString(SEPARATOR)
+          // No sender: two members acting on the same item share one message, so the second
+          // post finds it and is skipped.
+          listOf(householdId, activityId.trim()).joinToString(SEPARATOR)
         }
     val digest =
         MessageDigest.getInstance(HASH_ALGORITHM).digest(source.toByteArray(Charsets.UTF_8))
