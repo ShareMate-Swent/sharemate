@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
+import android.util.Log
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
@@ -12,11 +13,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 
+/** Shared ceiling for recipe titles and ingredient names in the callable contract. */
+private const val MAX_RECIPE_TEXT_LENGTH = 200
+
 /** One immutable user/household context; provider credentials never enter the Android client. */
 class FirebaseRecipeRepository
 internal constructor(
     private val ingredients: suspend () -> List<String>,
     private val request: suspend (List<String>) -> Any?,
+    private val diagnostic: (String, String) -> Unit = { id, reason ->
+      Log.w("RecipeMetadata", "recipeId=$id reason=$reason")
+    },
 ) : RecipeRepository {
   constructor(
       functions: () -> FirebaseFunctions,
@@ -69,22 +76,43 @@ internal constructor(
           val row = value as? Map<*, *> ?: error("Invalid recipe")
           val id = row["id"] as? String ?: error("Missing recipe ID")
           val title = row["title"] as? String ?: error("Missing title")
-          require(id.isNotBlank() && id.length <= 128 && title.isNotBlank() && title.length <= 200)
+          require(
+              id.isNotBlank() &&
+                  id.length <= 128 &&
+                  title.isNotBlank() &&
+                  title.length <= MAX_RECIPE_TEXT_LENGTH)
           val image =
               row["imageUrl"]?.let {
                 require(it is String && it.length <= 2048)
                 require(URI(it).scheme == "https" && !URI(it).host.isNullOrBlank())
                 it
               }
+          val missingCount = count(row["missingIngredientCount"])
+          val missingNames = decodeMissingNames(row, missingCount)
           RecipeSuggestion(
-              id,
-              title,
-              image,
-              count(row["matchingIngredientCount"]),
-              count(row["missingIngredientCount"]))
+              id, title, image, count(row["matchingIngredientCount"]), missingCount, missingNames)
         }
     require(recipes.map { it.id }.distinct().size == recipes.size)
     return recipes
+  }
+
+  /** Legacy absence is quiet; malformed cosmetic metadata degrades only this card. */
+  private fun decodeMissingNames(row: Map<*, *>, missingCount: Int): List<String> {
+    if (!row.containsKey("missingIngredients")) return emptyList()
+    val names = row["missingIngredients"] as? List<*>
+    val reason =
+        when {
+          names == null -> "not-list"
+          names.size != missingCount -> "count-mismatch"
+          names.any { it !is String || it.isBlank() || it.length > MAX_RECIPE_TEXT_LENGTH } ->
+              "invalid-name"
+          else -> null
+        }
+    if (reason != null) {
+      diagnostic(row["id"] as String, reason)
+      return emptyList()
+    }
+    return names.orEmpty().map { (it as String).trim() }
   }
 
   private fun count(value: Any?): Int {

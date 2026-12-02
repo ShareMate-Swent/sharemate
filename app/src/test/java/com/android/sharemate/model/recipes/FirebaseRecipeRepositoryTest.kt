@@ -29,6 +29,69 @@ class FirebaseRecipeRepositoryTest {
       FirebaseRecipeRepository({ listOf("milk") }, { response })
 
   @Test
+  fun missingNamesAreDecodedWithoutReorderingOrRecomputingMatches() = runTest {
+    for (names in listOf(emptyList(), listOf("Salt"), listOf("Onion", "Salt", "Pepper"))) {
+      val wire =
+          row() + mapOf("missingIngredientCount" to names.size, "missingIngredients" to names)
+      val result =
+          repository(mapOf("recipes" to listOf(wire))).suggestRecipes()
+              as RecipeRequestResult.Success
+      assertEquals(names, result.recipes.single().missingIngredients)
+      assertEquals(names.size, result.recipes.single().missingIngredientCount)
+    }
+  }
+
+  @Test
+  fun malformedMissingNamesDegradeOnlyTheirRowAndEmitSafeDiagnostics() = runTest {
+    for ((names, reason) in
+        listOf(
+            null to "not-list",
+            "Salt" to "not-list",
+            emptyList<String>() to "count-mismatch",
+            listOf("Salt", "Onion") to "count-mismatch",
+            listOf(12) to "invalid-name",
+            listOf("") to "invalid-name",
+            listOf("   ") to "invalid-name",
+            listOf(null) to "invalid-name",
+            listOf("x".repeat(201)) to "invalid-name")) {
+      val diagnostics = mutableListOf<Pair<String, String>>()
+      val bad = row() + mapOf("id" to "bad", "missingIngredients" to names)
+      val good = row() + mapOf("id" to "good", "missingIngredients" to listOf("salt"))
+      val repo =
+          FirebaseRecipeRepository(
+              { listOf("milk") },
+              { mapOf("recipes" to listOf(good, bad, row() + ("id" to "legacy"))) },
+              { id, why -> diagnostics += id to why })
+      val actual = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
+      assertEquals(listOf("good", "bad", "legacy"), actual.map { it.id })
+      assertEquals(listOf("salt"), actual[0].missingIngredients)
+      assertEquals(1, actual[1].missingIngredientCount)
+      assertTrue(actual[1].missingIngredients.isEmpty())
+      assertEquals(listOf("bad" to reason), diagnostics)
+    }
+  }
+
+  @Test
+  fun legacyAbsentMissingNamesWithPositiveCountRemainsCountOnly() = runTest {
+    val wire = row() + ("missingIngredientCount" to 3)
+    val actual =
+        repository(mapOf("recipes" to listOf(wire))).suggestRecipes() as RecipeRequestResult.Success
+    assertEquals(3, actual.recipes.single().missingIngredientCount)
+    assertTrue(actual.recipes.single().missingIngredients.isEmpty())
+  }
+
+  @Test
+  fun missingNameBoundariesAndPaddingFollowTheBackendContract() = runTest {
+    for ((raw, expected) in listOf("x".repeat(200) to "x".repeat(200), " salt " to "salt")) {
+      val wire = row() + mapOf("missingIngredientCount" to 1, "missingIngredients" to listOf(raw))
+      val actual =
+          repository(mapOf("recipes" to listOf(wire))).suggestRecipes()
+              as RecipeRequestResult.Success
+      assertEquals(listOf(expected), actual.recipes.single().missingIngredients)
+    }
+  }
+
+  @Test
   fun successEmptyAndMissingOptionalImage() = runTest {
     val success =
         repository(mapOf("recipes" to listOf(row()))).suggestRecipes()
