@@ -10,13 +10,23 @@ function recipeBudgetDocument(db, uid) {
   return db.collection("recipeRequestBudgets").doc(id);
 }
 
+/** Production Firestore reads use BigInt; accept only exact integers without coercion. */
+function storedInteger(value) {
+  if (typeof value !== "number" && typeof value !== "bigint") throw new Error("Invalid budget integer");
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new Error("Invalid budget integer");
+  return number;
+}
+
 /** Reserve before HTTP, never refund. The server clock is re-read on transaction retries. */
 async function reserveRecipeRequest(db, uid, now = Date.now) {
   try {
     const ref = recipeBudgetDocument(db, uid);
     await db.runTransaction(async tx => {
       const snapshot = await tx.get(ref);
-      const previous = snapshot.exists ? snapshot.data() : null;
+      const stored = snapshot.exists ? snapshot.data() : null;
+      const previous = stored ? { day: stored.day, count: storedInteger(stored.count),
+        lastAcceptedAt: storedInteger(stored.lastAcceptedAt) } : null;
       const current = now();
       if (!Number.isSafeInteger(current) || current < 0) throw new Error("Invalid clock");
       const day = new Date(current).toISOString().slice(0, 10);

@@ -160,7 +160,13 @@ Before calling Spoonacular, the service reserves usage atomically in Firestore:
 accepted server time in milliseconds. The existing Firestore rules grant no client
 access to this root collection. Emulator tests assert that owners, other users and
 unauthenticated clients cannot read, list, create, update or delete these records.
-Only the Admin SDK writes them. The limits do not alter the `suggestRecipes` request
+Only the Admin SDK writes them. Stored integer counters/timestamps support both
+Number and BigInt reads, matching the production `useBigInt: true` setting. Only
+exact safe integers are normalized; strings, unsafe values and invalid budgets
+still fail closed. Existing budget documents require no reset or migration.
+The emulator suite uses the production read mode and verifies repeat requests,
+concurrent/daily boundaries, UTC rollover and retained charges on provider failure.
+The limits do not alter the `suggestRecipes` request
 or success-response contract. Android already maps `RESOURCE_EXHAUSTED` to ServiceError.
 
 Tests require no real API key. Run all `*.unit.test.js` files for policy and failure
