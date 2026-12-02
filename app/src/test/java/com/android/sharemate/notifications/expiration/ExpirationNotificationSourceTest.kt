@@ -54,7 +54,7 @@ class ExpirationNotificationSourceTest {
           sharing = sharing)
 
   @Test
-  fun groupsDueItemsSeparatelyAndOpensTheirFridge() = runTest {
+  fun combinesExpiredAndSoonToExpireItemsAndOpensTheirFridge() = runTest {
     repository.emitItems(
         listOf(
             sharedItem("old", -1),
@@ -62,18 +62,14 @@ class ExpirationNotificationSourceTest {
             sharedItem("also-soon", 2),
             sharedItem("ok", 30)))
 
-    val notifications = source.dueNotifications()
+    val notification = source.dueNotifications().single()
 
-    assertEquals(
-        listOf(AppNotificationType.EXPIRED, AppNotificationType.EXPIRING_SOON),
-        notifications.map { it.type })
-    assertEquals(listOf("1/0", "0/2"), notifications.map { it.text })
-    assertEquals(2, notifications.map { it.key }.toSet().size)
-    notifications.forEach {
-      assertEquals(AppNotificationChannel.EXPIRATION, it.channel)
-      assertEquals("title", it.title)
-      assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE, "home"), it.deepLink)
-    }
+    assertEquals("expiration", notification.key)
+    assertEquals(AppNotificationType.EXPIRATION, notification.type)
+    assertEquals(AppNotificationChannel.EXPIRATION, notification.channel)
+    assertEquals("title", notification.title)
+    assertEquals("1/2", notification.text)
+    assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE, "home"), notification.deepLink)
   }
 
   @Test
@@ -115,7 +111,7 @@ class ExpirationNotificationSourceTest {
             sharedItem("shared", -1, ownerId = "bob", sharing = ItemSharing.SHARED),
             sharedItem("mine", 2, ownerId = "alice")))
 
-    assertEquals(listOf("1/0", "0/1"), source.dueNotifications().map { it.text })
+    assertEquals("1/1", source.dueNotifications().single().text)
   }
 
   @Test

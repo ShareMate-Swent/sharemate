@@ -10,6 +10,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.android.sharemate.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,7 +30,7 @@ class AndroidNotificationPublisherTest {
   private fun notification(
       key: String = "expiration",
       text: String = "2 items expired.",
-      type: AppNotificationType = AppNotificationType.EXPIRED,
+      type: AppNotificationType = AppNotificationType.EXPIRATION,
   ) =
       AppNotification(
           key = key,
@@ -63,6 +64,7 @@ class AndroidNotificationPublisherTest {
     val posted = shadowOf(manager).allNotifications.single()
     assertEquals(AppNotificationChannel.CHAT.id, posted.channelId)
     assertNotNull(manager.getNotificationChannel(AppNotificationChannel.CHAT.id))
+    assertTrue((posted.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
   }
 
   @Test
@@ -82,7 +84,7 @@ class AndroidNotificationPublisherTest {
   }
 
   @Test
-  fun republishingTheSameKeyReplacesTheNotification() {
+  fun republishingAnExpirationReminderReplacesItAndCanAlertAgain() {
     shadowOf(context).grantPermissions(NotificationPermission.PERMISSION)
 
     publisher.publish(notification(text = "first"))
@@ -90,6 +92,7 @@ class AndroidNotificationPublisherTest {
 
     val posted = shadowOf(manager).allNotifications.single()
     assertEquals("second", posted.extras.getString("android.text"))
+    assertFalse((posted.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
   }
 
   @Test

@@ -38,8 +38,8 @@ class AndroidNotificationPublisher(
   @SuppressLint("MissingPermission") // Checked by canPost().
   override fun publish(notification: AppNotification) {
     if (!canPost()) return
-    val channelId = channels.register(notification.channel)
-    manager.notify(notification.key, NOTIFICATION_ID, build(notification, channelId))
+    channels.register(notification.channel)
+    manager.notify(notification.key, NOTIFICATION_ID, build(notification))
   }
 
   private fun canPost(): Boolean {
@@ -50,8 +50,8 @@ class AndroidNotificationPublisher(
     return permitted && manager.areNotificationsEnabled()
   }
 
-  private fun build(notification: AppNotification, channelId: String) =
-      NotificationCompat.Builder(context, channelId)
+  private fun build(notification: AppNotification) =
+      NotificationCompat.Builder(context, notification.channel.id)
           .setSmallIcon(R.drawable.ic_notification)
           .setContentTitle(notification.title)
           .apply {
@@ -62,7 +62,7 @@ class AndroidNotificationPublisher(
           }
           .setContentIntent(contentIntent(notification))
           .setAutoCancel(true)
-          .setOnlyAlertOnce(true)
+          .setOnlyAlertOnce(notification.type != AppNotificationType.EXPIRATION)
           .build()
 
   // SINGLE_TOP and CLEAR_TOP deliver a tap to the running activity via onNewIntent.

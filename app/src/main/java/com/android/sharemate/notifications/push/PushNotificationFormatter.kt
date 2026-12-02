@@ -48,8 +48,7 @@ internal class PushNotificationFormatter(private val resources: Resources) {
                 null,
                 TopLevelDestination.FRIDGE)
           }
-          AppNotificationType.EXPIRING_SOON,
-          AppNotificationType.EXPIRED -> return null
+          AppNotificationType.EXPIRATION -> return null
         }
     return AppNotification(
         key = "${type.name}:$householdId:$eventId",

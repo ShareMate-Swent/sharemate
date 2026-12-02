@@ -15,8 +15,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 
 /**
- * Sends a grouped fridge reminder for each due expiration category. If the user's preferences
- * cannot be read, the reminders still go out, with the default preferences.
+ * Sends one fridge reminder for all expired and soon-to-expire items that are due. If the user's
+ * preferences cannot be read, the reminder uses the default preferences.
  */
 class ExpirationNotificationSource(
     private val itemRepository: ItemRepository,
@@ -31,26 +31,14 @@ class ExpirationNotificationSource(
     val items = itemRepository.getFridgeItems(recipient.householdId, recipient.userId).first()
     val preferences = preferencesProvider.get(recipient.userId)
     val summary = ExpirationSummary.of(items, today(), preferences)
-    val deepLink = AppDeepLinks.uri(TopLevelDestination.FRIDGE, recipient.householdId)
-    return listOfNotNull(
-        notification(
-            AppNotificationType.EXPIRED, summary.copy(expiringSoon = emptyList()), deepLink),
-        notification(
-            AppNotificationType.EXPIRING_SOON, summary.copy(expired = emptyList()), deepLink))
-  }
-
-  private fun notification(
-      type: AppNotificationType,
-      summary: ExpirationSummary,
-      deepLink: String
-  ): AppNotification? {
-    if (summary.isEmpty) return null
+    if (summary.isEmpty) return emptyList()
     val text = formatter.format(summary)
-    return AppNotification(
-        key = if (type == AppNotificationType.EXPIRED) "expiration" else "expiring_soon",
-        type = type,
-        title = text.title,
-        text = text.text,
-        deepLink = deepLink)
+    return listOf(
+        AppNotification(
+            key = "expiration",
+            type = AppNotificationType.EXPIRATION,
+            title = text.title,
+            text = text.text,
+            deepLink = AppDeepLinks.uri(TopLevelDestination.FRIDGE, recipient.householdId)))
   }
 }

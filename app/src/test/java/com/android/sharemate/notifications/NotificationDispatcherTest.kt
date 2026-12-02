@@ -19,7 +19,7 @@ class NotificationDispatcherTest {
   }
 
   private fun notification(key: String) =
-      AppNotification(key, AppNotificationType.EXPIRED, "title", "text", "sharemate://app/x")
+      AppNotification(key, AppNotificationType.EXPIRATION, "title", "text", "sharemate://app/x")
 
   private val publisher = RecordingPublisher()
 

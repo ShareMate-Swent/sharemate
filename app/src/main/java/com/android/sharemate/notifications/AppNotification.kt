@@ -41,8 +41,7 @@ enum class AppNotificationChannel(
 /** An individual notification preference, independent of its Android channel. */
 enum class AppNotificationType(val channel: AppNotificationChannel) {
   CHAT_MESSAGE(AppNotificationChannel.CHAT),
-  EXPIRING_SOON(AppNotificationChannel.EXPIRATION),
-  EXPIRED(AppNotificationChannel.EXPIRATION),
+  EXPIRATION(AppNotificationChannel.EXPIRATION),
   FOOD_EATEN(AppNotificationChannel.FRIDGE_ACTIVITY),
   ITEM_ADDED(AppNotificationChannel.FRIDGE_ACTIVITY),
   RECEIPT_ADDED(AppNotificationChannel.FRIDGE_ACTIVITY),

@@ -82,6 +82,6 @@ class PushNotificationFormatterTest {
     assertNull(formatter.format(chat, null))
     assertNull(formatter.format(chat - "householdId", "alice"))
     assertNull(formatter.format(chat + ("type" to "FOOD_EATEN"), "alice"))
-    assertNull(formatter.format(chat + ("type" to "EXPIRING_SOON"), "alice"))
+    assertNull(formatter.format(chat + ("type" to "EXPIRATION"), "alice"))
   }
 }
