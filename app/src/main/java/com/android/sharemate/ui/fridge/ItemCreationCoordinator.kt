@@ -58,10 +58,8 @@ class ItemCreationCoordinator(
    */
   fun submit(item: Item): ItemAdd {
     val add = items.addItem(item)
-    when (add) {
-      is ItemAdd.Rejected -> Log.w(TAG, ADD_REJECTED_MESSAGE, add.cause)
-      is ItemAdd.Queued -> follow(add, item.name, personalPhotos?.takeDraft())
-    }
+    if (add is ItemAdd.Queued) follow(add, item.name, takePhoto())
+    (add as? ItemAdd.Rejected)?.let { Log.w(TAG, ADD_REJECTED_MESSAGE, it.cause) }
     return add
   }
 
@@ -75,7 +73,12 @@ class ItemCreationCoordinator(
     followUps.remove(itemId)?.cancel()
   }
 
-  private fun follow(add: ItemAdd.Queued, name: String, photo: File?) {
+  private fun takePhoto(): FormPhoto? {
+    val photos = personalPhotos ?: return null
+    return photos.takeDraft()?.let { FormPhoto(it, photos) }
+  }
+
+  private fun follow(add: ItemAdd.Queued, name: String, photo: FormPhoto?) {
     val job =
         scope.launch {
           val result = awaitConfirmation(add, photo)
@@ -88,7 +91,7 @@ class ItemCreationCoordinator(
 
   // Checks for cancellation before ownership of the photo passes to the upload, which follows
   // without suspending.
-  private suspend fun awaitConfirmation(add: ItemAdd.Queued, photo: File?): Result<Unit> =
+  private suspend fun awaitConfirmation(add: ItemAdd.Queued, photo: FormPhoto?): Result<Unit> =
       try {
         add.confirmation.await().also { currentCoroutineContext().ensureActive() }
       } catch (cancelled: CancellationException) {
@@ -96,8 +99,8 @@ class ItemCreationCoordinator(
         throw cancelled
       }
 
-  private suspend fun attachImage(itemId: String, name: String, photo: File?) {
-    if (photo != null && personalPhotos != null) personalPhotos.attachCreated(itemId, name, photo)
+  private suspend fun attachImage(itemId: String, name: String, photo: FormPhoto?) {
+    if (photo != null) photo.controller.attachCreated(itemId, name, photo.file)
     else lookUpImage(itemId, name)
   }
 
@@ -119,13 +122,16 @@ class ItemCreationCoordinator(
     Log.w(TAG, IMAGE_LOOKUP_FAILED_MESSAGE, result.cause)
   }
 
-  private fun reportRefusal(name: String, photo: File?, cause: Throwable?) {
+  private fun reportRefusal(name: String, photo: FormPhoto?, cause: Throwable?) {
     Log.w(TAG, ADD_REFUSED_MESSAGE, cause)
     discard(photo)
     onSyncFailure(name)
   }
 
-  private fun discard(photo: File?) {
-    if (photo != null) personalPhotos?.discard(photo)
+  private fun discard(photo: FormPhoto?) {
+    photo?.let { it.controller.discard(it.file) }
   }
+
+  /** The photo taken from the form and the controller that owns its file. */
+  private class FormPhoto(val file: File, val controller: PersonalPhotoController)
 }

@@ -1003,11 +1003,8 @@ class FridgeViewModel(
             expirationDate = expirationDate,
             category = state.itemCategory,
             sharing = if (supportsSharing) state.itemSharing else ItemSharing.PERSONAL)
-    when (itemCreation.submit(draftItem)) {
-      is ItemAdd.Rejected ->
-          mutableUiState.update { it.copy(formError = FridgeFormError.SAVE_FAILED) }
-      is ItemAdd.Queued -> closeFormAfterCreation()
-    }
+    if (itemCreation.submit(draftItem) is ItemAdd.Queued) closeFormAfterCreation()
+    else mutableUiState.update { it.copy(formError = FridgeFormError.SAVE_FAILED) }
   }
 
   /** The item is submitted: the form closes at once, and the snapshot shows the pending item. */

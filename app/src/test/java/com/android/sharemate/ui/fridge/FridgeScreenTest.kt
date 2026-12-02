@@ -346,6 +346,42 @@ class FridgeScreenTest {
   }
 
   @Test
+  fun editAndCreationRefusalsAreShownTogetherAndDismissedIndependently() {
+    val edit = FridgeEditSyncError("Cheese")
+    val creation = FridgeCreationSyncError("Bread, Eggs")
+    val dismissedEdits = mutableListOf<FridgeEditSyncError>()
+    val dismissedCreations = mutableListOf<FridgeCreationSyncError>()
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState =
+                FridgeUiState(
+                    editSyncError = edit,
+                    creationSyncError = creation,
+                    fridgeType = FridgeType.SHARED),
+            onDismissEditSyncError = { dismissedEdits += it },
+            onDismissCreationSyncError = { dismissedCreations += it },
+            expiryStatuses = emptyMap())
+      }
+    }
+    composeRule.mainClock.advanceTimeBy(100)
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .assertTextEquals(testApplication.getString(R.string.fridge_edit_sync_failed, "Cheese"))
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_creation_sync_error)
+        .assertTextEquals(testApplication.getString(R.string.fridge_add_sync_failed, "Bread, Eggs"))
+
+    composeRule.mainClock.advanceTimeBy(9_000)
+
+    composeRule.runOnIdle {
+      assertEquals(listOf(edit), dismissedEdits)
+      assertEquals(listOf(creation), dismissedCreations)
+    }
+  }
+
+  @Test
   fun eachItemExposesAnAccessibleRemoveActionForItsOwnId() {
     val requests = mutableListOf<String>()
     val items =

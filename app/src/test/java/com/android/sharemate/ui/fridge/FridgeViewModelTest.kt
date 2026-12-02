@@ -2999,12 +2999,15 @@ class FridgeViewModelTest {
 
     refusals[0].complete(Result.failure(IOException("PERMISSION_DENIED")))
     runCurrent()
+    val first = vm.uiState.value.creationSyncError!!
     edit.complete(Result.failure(IOException("PERMISSION_DENIED")))
     refusals[1].complete(Result.failure(IOException("PERMISSION_DENIED")))
     runCurrent()
 
     assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
     assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    vm.dismissCreationSyncError(first)
+    assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
     vm.dismissCreationSyncError(vm.uiState.value.creationSyncError!!)
     assertNull(vm.uiState.value.creationSyncError)
     assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)

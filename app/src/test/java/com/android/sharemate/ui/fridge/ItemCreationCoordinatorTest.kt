@@ -146,7 +146,7 @@ class ItemCreationCoordinatorTest {
             { searchResult = FoodImageSearchResult.NotFound },
             { items.imageUpdateFailure = IOException("Offline again") },
             { items.imageUpdateFailure = CancellationException("Session closed") },
-            { searchFailure = IOException("No network") })
+            { searchFailure = IllegalStateException("Unexpected") })
     for (arrange in scenarios) {
       searchResult = FoodImageSearchResult.Found(remoteImage())
       searchFailure = null
@@ -223,11 +223,13 @@ class ItemCreationCoordinatorTest {
   }
 
   @Test
-  fun aCoordinatorWithoutPhotosStillLooksUpTheImage() = runTest {
+  fun withoutAPhotoDraftTheImageIsLookedUp() = runTest {
     coordinator(photos = null).submit(newItem)
+    coordinator(photos = photos()).submit(newItem)
     settle()
 
-    assertEquals(listOf("Milk"), searched)
+    assertEquals(listOf("Milk", "Milk"), searched)
+    assertEquals(0, uploads)
   }
 
   private fun remoteImage() =
