@@ -19,7 +19,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,8 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,10 +71,24 @@ import com.android.sharemate.ui.theme.Dimens
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Test tags of the live barcode scanner. */
+internal object BarcodeScannerTestTags {
+  /** The live camera preview and its scan frame. */
+  const val VIEWFINDER = "barcode_scanner_viewfinder"
+  /** Turns the flashlight on or off; shown only on devices with one. */
+  const val TORCH = "barcode_scanner_torch"
+  /** Reads again after a failed lookup. */
+  const val SCAN_AGAIN = "barcode_scanner_scan_again"
+  /** Instruction, or hint when nothing was read for a while. */
+  const val STATUS = "barcode_scanner_status"
+}
+
 /** Sizes of the live barcode camera. */
 internal object BarcodeScannerLayout {
-  /** Height of the camera preview. */
-  val previewHeight = 420.dp
+  /** Height the camera preview takes when it has room. */
+  val previewMaxHeight = 420.dp
+  /** Height under which the camera preview never shrinks, e.g. in landscape. */
+  val previewMinHeight = 200.dp
   /** Share of the preview width the scan frame takes. */
   const val FRAME_WIDTH_FRACTION = 0.8f
   /** Scan frame height, as a share of its width: barcodes are wide. */
@@ -98,11 +110,17 @@ internal object BarcodeScannerLayout {
  * taking a photo. [BarcodeReadConfirmation] decides when a barcode is confirmed; it is then
  * reported once, and no other one until [scanning] turns off and on again.
  *
+ * The whole preview is read, not only the scan frame, which is a guide for the user. A passing
+ * glimpse of another barcode is not used, since a barcode needs several identical reads; with two
+ * barcodes steadily in view, either may be read.
+ *
  * @param scanning Whether frames are read; turn it off while the reported barcode is used.
  * @param onBarcode Called on the main thread with the confirmed barcode.
  * @param onUnavailable Called on the main thread when frames keep failing to be read, e.g. the ML
  *   Kit model is unavailable; reading stops until [scanning] turns off and on again.
  * @param onFailure Called when the camera cannot be opened.
+ * @param modifier Placement of the preview; it takes the full width and up to
+ *   [BarcodeScannerLayout.previewMaxHeight], less when the caller has less room.
  * @param readerFactory Creates the frame reader; it is closed when this leaves composition.
  */
 @Composable
@@ -111,6 +129,7 @@ internal fun LiveBarcodeCamera(
     onBarcode: (String) -> Unit,
     onUnavailable: () -> Unit,
     onFailure: () -> Unit,
+    modifier: Modifier = Modifier,
     readerFactory: () -> LiveBarcodeReader = ::MlKitLiveBarcodeReader,
     providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
     analysisFactory: () -> ImageAnalysis = ::defaultBarcodeAnalysis,
@@ -142,10 +161,13 @@ internal fun LiveBarcodeCamera(
   var camera by remember { mutableStateOf<Camera?>(null) }
   var torchOn by remember { mutableStateOf(false) }
 
-  SideEffect { reading.set(scanning) }
-  LaunchedEffect(scanning) {
+  // Arm or disarm reading only when [scanning] changes, as soon as the change is applied. Reading
+  // stopped after a report must not restart on an unrelated recomposition, e.g. a torch tap.
+  DisposableEffect(scanning) {
     // Each scanning period accepts one new barcode, e.g. after a failed lookup.
     if (scanning) confirmation.reset()
+    reading.set(scanning)
+    onDispose {}
   }
   DisposableEffect(reader) {
     analysis.setAnalyzer(analysisExecutor) { frame ->
@@ -222,8 +244,11 @@ internal fun LiveBarcodeCamera(
 
   val description = stringResource(R.string.barcode_scanner_viewfinder)
   Box(
-      Modifier.fillMaxWidth()
-          .height(BarcodeScannerLayout.previewHeight)
+      modifier
+          .fillMaxWidth()
+          .heightIn(
+              min = BarcodeScannerLayout.previewMinHeight,
+              max = BarcodeScannerLayout.previewMaxHeight)
           .clip(RoundedCornerShape(Dimens.cornerRadiusM))
           .testTag(BarcodeScannerTestTags.VIEWFINDER)
           .semantics { contentDescription = description }) {

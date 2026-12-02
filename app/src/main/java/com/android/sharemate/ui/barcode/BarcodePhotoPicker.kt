@@ -63,18 +63,6 @@ internal object BarcodeFormTestTags {
   const val LOOKUP_ERROR = "barcode_lookup_error"
 }
 
-/** Test tags of the live barcode scanner. */
-internal object BarcodeScannerTestTags {
-  /** The live camera preview and its scan frame. */
-  const val VIEWFINDER = "barcode_scanner_viewfinder"
-  /** Turns the flashlight on or off; shown only on devices with one. */
-  const val TORCH = "barcode_scanner_torch"
-  /** Reads again after a failed lookup. */
-  const val SCAN_AGAIN = "barcode_scanner_scan_again"
-  /** Instruction, or hint when nothing was read for a while. */
-  const val STATUS = "barcode_scanner_status"
-}
-
 /** Time without a barcode before the scanner suggests moving closer, in milliseconds. */
 internal const val BARCODE_HINT_DELAY_MS = 8_000L
 

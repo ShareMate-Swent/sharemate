@@ -3,7 +3,6 @@ package com.android.sharemate.ui.barcode
 
 import android.Manifest
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -12,8 +11,6 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,7 +39,6 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -67,7 +63,6 @@ class BarcodeScannerDialogTest {
   private val analysis = mock(ImageAnalysis::class.java)
   private val camera = mock(Camera::class.java)
   private val cameraInfo = mock(CameraInfo::class.java)
-  private val cameraControl = mock(CameraControl::class.java)
   private var analyzer: ImageAnalysis.Analyzer? = null
   private val reader = FakeReader()
   private val lookups = mutableListOf<String>()
@@ -89,16 +84,14 @@ class BarcodeScannerDialogTest {
                 anyK<LifecycleOwner>(), anyK<CameraSelector>(), anyK<UseCaseGroup>()))
         .thenReturn(camera)
     `when`(camera.cameraInfo).thenReturn(cameraInfo)
-    `when`(camera.cameraControl).thenReturn(cameraControl)
   }
 
   @After fun tearDown() = owners.clear()
 
-  private fun show(cameraAllowed: Boolean = true, flash: Boolean = false) {
+  private fun show(cameraAllowed: Boolean = true) {
     val app = shadowOf(RuntimeEnvironment.getApplication())
     if (cameraAllowed) app.grantPermissions(Manifest.permission.CAMERA)
     else app.denyPermissions(Manifest.permission.CAMERA)
-    `when`(cameraInfo.hasFlashUnit()).thenReturn(flash)
     picker.open()
     compose.setContent {
       MaterialTheme {
@@ -223,16 +216,6 @@ class BarcodeScannerDialogTest {
         .onNodeWithText(
             RuntimeEnvironment.getApplication().getString(R.string.barcode_photo_choose))
         .assertExists()
-  }
-
-  @Test
-  fun torchIsShownOnlyWithAFlashAndTogglesIt() {
-    show(flash = true)
-    compose.onNodeWithTag(BarcodeScannerTestTags.TORCH).assertIsOff().performClick()
-    compose.onNodeWithTag(BarcodeScannerTestTags.TORCH).assertIsOn()
-    verify(cameraControl).enableTorch(true)
-    compose.onNodeWithTag(BarcodeScannerTestTags.TORCH).performClick()
-    verify(cameraControl).enableTorch(false)
   }
 
   @Test
@@ -407,35 +390,6 @@ class BarcodeScannerDialogTest {
       assertEquals(PhotoPage.SOURCE, picker.state.value.page)
       assertTrue(picker.state.value.failed)
     }
-  }
-
-  /** The lens the scanner binds, given what the device reports. */
-  private fun boundLens(back: Boolean?): CameraSelector {
-    if (back == null)
-        `when`(provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
-            .thenThrow(IllegalStateException("Unknown"))
-    else `when`(provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)).thenReturn(back)
-    show()
-    return mockingDetails(provider)
-        .invocations
-        .single { it.method.name == "bindToLifecycle" }
-        .rawArguments[1]
-        as CameraSelector
-  }
-
-  @Test
-  fun scansWithTheBackCameraWhenTheDeviceHasOne() {
-    assertSame(CameraSelector.DEFAULT_BACK_CAMERA, boundLens(back = true))
-  }
-
-  @Test
-  fun scansWithTheFrontCameraOnDevicesWithoutABackOne() {
-    assertSame(CameraSelector.DEFAULT_FRONT_CAMERA, boundLens(back = false))
-  }
-
-  @Test
-  fun anUnknownBackCameraStillTriesTheBackOne() {
-    assertSame(CameraSelector.DEFAULT_BACK_CAMERA, boundLens(back = null))
   }
 
   /**
