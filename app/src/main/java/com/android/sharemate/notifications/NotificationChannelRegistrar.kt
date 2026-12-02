@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications
 
@@ -18,10 +19,7 @@ class NotificationChannelRegistrar(
     private val context: Context,
     private val manager: NotificationManagerCompat,
 ) {
-  /**
-   * Creates [channel]. Lets any failure propagate so that a caller which publishes a notification
-   * knows it cannot do so.
-   */
+  /** Creates [channel]. Any creation failure propagates to the publisher. */
   @SuppressLint("WrongConstant") // The importance is always one of the NotificationManager values.
   fun register(channel: AppNotificationChannel) {
     val systemChannel =

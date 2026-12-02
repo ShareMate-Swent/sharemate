@@ -70,7 +70,7 @@ class OwnershipDisplayEmulatorTest {
       directory.publishOwnName(home.id, bob, "Bob")
     }
     val bobId = runBlocking {
-      checkNotNull(
+      idOf(
           items.addItem(
               Item(
                   name = "Oats",
@@ -79,7 +79,7 @@ class OwnershipDisplayEmulatorTest {
                   sharing = ItemSharing.PERSONAL)))
     }
     val sharedId = runBlocking {
-      checkNotNull(
+      idOf(
           items.addItem(
               Item(
                   name = "Bread",
@@ -89,7 +89,7 @@ class OwnershipDisplayEmulatorTest {
     }
     FirebaseEmulator.signInAs("card-alice")
     val aliceId = runBlocking {
-      checkNotNull(
+      idOf(
           items.addItem(
               Item(
                   name = "Milk",
@@ -147,7 +147,7 @@ class OwnershipDisplayEmulatorTest {
           .document(owner)
           .set(mapOf(UserProfileFields.DISPLAY_NAME to "Private pseudo"))
           .await()
-      checkNotNull(
+      idOf(
           FirebaseItemRepository(firestore)
               .addItem(Item(name = "Milk", ownerId = owner, householdId = home.id)))
     }
@@ -196,4 +196,11 @@ class OwnershipDisplayEmulatorTest {
         memberNameRepository = FirebaseMemberNameRepository(firestore),
         currentUserDisplayName = null)
   }
+}
+
+/** The id of a new item once the server has confirmed its creation. */
+private suspend fun idOf(add: ItemAdd): String {
+  add as ItemAdd.Queued
+  add.confirmation.await().getOrThrow()
+  return add.itemId
 }

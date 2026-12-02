@@ -24,6 +24,7 @@ import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
@@ -285,9 +286,7 @@ class ItemRemovalTest {
       return ItemWrite.Queued(deleteConfirmation ?: CompletableDeferred(Result.success(Unit)))
     }
 
-    override suspend fun addItem(item: Item): String? =
+    override fun addItem(item: Item): ItemAdd =
         throw UnsupportedOperationException("Item creation is not used by removal tests")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Must use queued deletion")
   }
 }

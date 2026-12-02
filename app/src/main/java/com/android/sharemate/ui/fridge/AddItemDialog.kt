@@ -54,6 +54,8 @@ import com.android.sharemate.ui.theme.Dimens
  *   [FridgeUiState.scanBarcodeOnOpen].
  * @param onBarcodeDetected Looks up a barcode the camera read live; throws to keep the scanner open
  *   with the lookup error.
+ * @param isOnline Whether the device is online, or null when unknown. Offline, the personal photo
+ *   button is disabled with an explanation, because a photo needs Storage (policy section 3).
  */
 @Composable
 fun AddItemDialog(
@@ -69,6 +71,7 @@ fun AddItemDialog(
     personalPhotos: PersonalPhotoController? = null,
     onBarcodeScanOpened: () -> Unit = {},
     onBarcodeDetected: (suspend (String) -> Unit)? = null,
+    isOnline: Boolean? = null,
 ) {
   val photoViewModel = photoPickerViewModel("add-item-barcode-photo")
   LaunchedEffect(uiState.scanBarcodeOnOpen) {
@@ -138,7 +141,8 @@ fun AddItemDialog(
                     Text(stringResource(R.string.barcode_photo_selected))
                 Text(stringResource(R.string.barcode_photo_manual))
                 if (personalPhotos != null && personalDraft != null) {
-                  PersonalPhotoPicker(personalDraft, personalPhotos, inputEnabled)
+                  PersonalPhotoPicker(
+                      personalDraft, personalPhotos, inputEnabled, isOnline = isOnline)
                 }
                 lookupError?.let {
                   Text(

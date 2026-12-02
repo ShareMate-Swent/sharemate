@@ -9,7 +9,6 @@ import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -34,6 +33,7 @@ import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -350,29 +350,15 @@ class ManualItemCreationTest {
   }
 
   @Test
-  fun savingDisablesTheFormUntilTheRepositoryCompletes() {
-    val gate = CompletableDeferred<Unit>()
-    val repository = TestItemRepository().apply { addGate = gate }
+  fun creationClosesTheFormAtOnceWhileTheServerHasNotAnswered() {
+    val confirmation = CompletableDeferred<Result<Unit>>()
+    val repository = TestItemRepository().apply { addConfirmation = confirmation }
     val viewModel = showManualEntryScreen(repository)
     composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("6")
     Espresso.closeSoftKeyboard()
     composeTestRule.onNodeWithTag(C.Tag.fridge_save_item).performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) { viewModel.uiState.value.isSaving }
-
-    listOf(
-            C.Tag.fridge_save_item,
-            C.Tag.fridge_cancel_item,
-            C.Tag.fridge_name_input,
-            C.Tag.fridge_quantity_input,
-            C.Tag.fridge_category_input,
-            C.Tag.fridge_expiration_input)
-        .forEach { testTag -> composeTestRule.onNodeWithTag(testTag).assertIsNotEnabled() }
-    composeTestRule.runOnIdle {
-      assertEquals(1, repository.submissions.size)
-      gate.complete(Unit)
-    }
 
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       viewModel.uiState.value.items.size == 1 && !viewModel.uiState.value.isAddItemDialogOpen
@@ -383,7 +369,14 @@ class ManualItemCreationTest {
       assertEquals(1, repository.submissions.size)
       assertEquals(6, repository.submissions.single().quantity)
       assertEquals(6, viewModel.uiState.value.items.single().quantity)
+      confirmation.complete(Result.failure(IllegalStateException("Server denied")))
     }
+    // A refusal after the form closed is explained on the fridge.
+    composeTestRule
+        .onNodeWithTag(C.Tag.fridge_creation_sync_error)
+        .assertIsDisplayed()
+        .assertTextEquals(
+            composeTestRule.activity.getString(R.string.fridge_add_sync_failed, "Milk"))
   }
 
   @Test
@@ -465,7 +458,7 @@ class ManualItemCreationTest {
     private val items = MutableStateFlow<List<Item>>(emptyList())
     val submissions = mutableListOf<Item>()
     var returnNullOnAdd = false
-    var addGate: CompletableDeferred<Unit>? = null
+    var addConfirmation: CompletableDeferred<Result<Unit>>? = null
 
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
@@ -517,19 +510,12 @@ class ManualItemCreationTest {
 
     override fun deleteItemQueued(itemId: String): ItemWrite = error("Not used in this test")
 
-    override suspend fun addItem(item: Item): String? {
+    override fun addItem(item: Item): ItemAdd {
       submissions += item
-      addGate?.await()
-      if (returnNullOnAdd) return null
+      if (returnNullOnAdd) return ItemAdd.Rejected(IllegalStateException("Rejected"))
       val itemId = "test-item-${submissions.size}"
       items.value += item.copy(id = itemId)
-      return itemId
-    }
-
-    override suspend fun deleteItem(itemId: String): Boolean {
-      val existed = items.value.any { it.id == itemId }
-      items.value = items.value.filterNot { it.id == itemId }
-      return existed
+      return ItemAdd.Queued(itemId, addConfirmation ?: CompletableDeferred(Result.success(Unit)))
     }
   }
 }

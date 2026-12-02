@@ -1,8 +1,7 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
@@ -11,7 +10,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import com.android.sharemate.MainActivity
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.notifications.notificationTapIntent
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -63,9 +65,10 @@ class AppNavigationTest {
   private fun route() = nav.currentDestination?.route
 
   private fun linkTo(destination: TopLevelDestination) =
-      Intent()
-          .setData(Uri.parse(AppDeepLinks.uri(destination)))
-          .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      notificationTapIntent(
+          ApplicationProvider.getApplicationContext(),
+          MainActivity::class.java,
+          AppDeepLinks.uri(destination))
 
   // This graph has no chat route, like that of a private fridge.
   @Test
@@ -112,15 +115,7 @@ class AppNavigationTest {
 
   @Test
   fun backArrowOfSettingsOpenedByANotificationShowsTheFridge() {
-    compose.runOnIdle {
-      // Notifications open the app with these flags, not as a new task. The intent has no action
-      // because the declared deep links have none, and Navigation requires both to match.
-      val intent =
-          Intent()
-              .setData(Uri.parse(AppDeepLinks.uri(TopLevelDestination.SETTINGS)))
-              .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      assertTrue(nav.handleDeepLink(intent))
-    }
+    compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(TopLevelDestination.SETTINGS))) }
     compose.runOnIdle {
       assertEquals(TopLevelDestination.SETTINGS.route, route())
       // Settings is alone: popping it would leave an empty screen.
@@ -137,13 +132,7 @@ class AppNavigationTest {
   @Test
   fun fridgeEntryFollowsAFridgeNotificationOpenedOnTheFridge() {
     val before = compose.runOnIdle { checkNotNull(fridgeEntry) }
-    compose.runOnIdle {
-      val intent =
-          Intent()
-              .setData(Uri.parse(AppDeepLinks.uri(TopLevelDestination.FRIDGE)))
-              .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      assertTrue(nav.handleDeepLink(intent))
-    }
+    compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(TopLevelDestination.FRIDGE))) }
     compose.runOnIdle {
       val live = nav.getBackStackEntry(TopLevelDestination.FRIDGE.route)
       // The notification replaced the entry under the same route: the old one is gone.
