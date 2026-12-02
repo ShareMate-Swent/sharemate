@@ -55,14 +55,13 @@ The four questions of the course are answered here: who wins on the same field (
 - Once an item is `EATEN` or `DISCARDED`, any further status write is refused, including one with the same value. The app never re-sends a status write; only the SDK queue replays it.
 - **Concurrent `EATEN` and `DISCARDED`:** the first to reach the server wins. The later write is refused by the rules, because a status can be written only while the item is `ACTIVE`. This holds for the same value too: two members who both mark an item eaten leave one winner and one refusal. The later author sees "This item was already marked as eaten/discarded" and the local value reverts.
 - The chat activity message ("X ate it") is posted only for the write that won, after the server confirmed it. Its id is deterministic (item id and type) and only its sender can rewrite it, so two members can never leave two messages for the same action.
-- Editing another field of an eaten or discarded item is allowed and never changes its status.
+- Editing another field of an eaten or discarded item is allowed and never changes its status. For example, a member changes an item from shared to personal offline after another member ate it: the edit is accepted when it arrives, no write is refused, nobody is told, and the item leaves the active list because of its status. No rule refuses a status write on a finished item yet (§9), nor an edit of one.
 
 ### 2.5 Modified by one member, deleted or hidden by another
 
 - **Deletion wins.** A write to an item that no longer exists is refused by the server. The author is told "This item was deleted", and the local copy disappears.
 - Deleting a missing item is a harmless no-op, so deleting twice is safe.
 - **Made personal while edited.** If the owner changes a shared item to personal while another member edits it offline, that edit is refused (permission denied). The author sees "This item is no longer shared with you", and the item disappears from their list, as for a deletion.
-- **Edit of an item that became `EATEN` or `DISCARDED`.** The rules refuse a second status write on a finished item, but they do not refuse other edits of it (name, quantity, category, expiration, sharing). If a member changes such an item offline, for example from shared to personal, after another member ate it, the edit is accepted when it arrives. No write is refused, so nobody is told, and the item leaves the active list because of its status. This is the current behaviour (it could be changed to refuse every edit of a finished item, and an issue can be created if the team wants it).
 - Item deletion is final: there is no trash.
 
 ### 2.6 Expenses and settlements: an append-only ledger

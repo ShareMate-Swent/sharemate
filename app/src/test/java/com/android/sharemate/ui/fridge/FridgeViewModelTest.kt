@@ -2822,6 +2822,25 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun untouchedEditFormOnAnItemThatVanishedClosesSilentlyAndSendsNothing() = runTest {
+    for (vanished in listOf(emptyList(), listOf(milk.copy(status = ItemStatus.EATEN)))) {
+      repository.emitItems(listOf(milk))
+      val vm = viewModel()
+      runCurrent()
+      vm.openEditItemDialog(milk.id)
+      repository.emitItems(vanished)
+      runCurrent()
+
+      vm.saveItem()
+      runCurrent()
+
+      assertTrue(repository.edits.isEmpty())
+      assertFalse(vm.uiState.value.isAddItemDialogOpen)
+      assertNull(vm.uiState.value.formError)
+    }
+  }
+
+  @Test
   fun editSendsOnlyTheFieldsTheUserChanged() = runTest {
     repository.emitItems(listOf(milk))
     val vm = viewModel()
