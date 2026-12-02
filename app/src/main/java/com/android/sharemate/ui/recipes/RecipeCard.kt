@@ -30,11 +30,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
@@ -43,18 +45,24 @@ private const val IMAGE_ASPECT_RATIO = 16f / 9f
 private const val IMAGE_MAX_PIXELS = 1280
 private const val TITLE_MAX_LINES = 3
 
-/** A non-clickable recipe summary, ready for a future caller to supply real recipe data. */
+/** One labelled action opens details; images inside the summary have no competing action. */
 @Composable
 fun RecipeCard(
     data: RecipeCardData,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ) {
+  val openLabel = stringResource(R.string.recipe_detail_open, data.title)
   Card(
-      modifier = modifier.fillMaxWidth().testTag(RecipesTestTags.card(data.id)),
+      onClick = onClick,
+      modifier =
+          modifier.fillMaxWidth().testTag(RecipesTestTags.card(data.id)).semantics {
+            onClick(label = openLabel, action = null)
+          },
       shape = MaterialTheme.shapes.medium,
       elevation = CardDefaults.cardElevation(defaultElevation = Dimens.cardElevation)) {
-        RecipeImage(data, imageLoader)
+        RecipeImage(data.title, data.id, data.imageUrl, imageLoader, allowRetry = false)
         Column(
             Modifier.padding(Dimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
@@ -84,9 +92,16 @@ fun RecipeCard(
 }
 
 @Composable
-private fun RecipeImage(data: RecipeCardData, imageLoader: ImageLoader) {
+internal fun RecipeImage(
+    title: String,
+    id: String,
+    imageUrl: String?,
+    imageLoader: ImageLoader,
+    allowRetry: Boolean = true,
+    allowDiskCache: Boolean = true
+) {
   val context = LocalContext.current
-  val url = data.imageUrl?.takeIf { it.isNotBlank() }
+  val url = imageUrl?.takeIf { it.isNotBlank() }
   var failed by remember(url, imageLoader) { mutableStateOf(false) }
   Box(
       Modifier.fillMaxWidth()
@@ -97,20 +112,19 @@ private fun RecipeImage(data: RecipeCardData, imageLoader: ImageLoader) {
           Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(
                 painterResource(R.drawable.ic_food_fallback),
-                contentDescription = stringResource(R.string.recipes_image_unavailable, data.title),
+                contentDescription = stringResource(R.string.recipes_image_unavailable, title),
                 contentScale = ContentScale.Fit,
                 modifier =
                     Modifier.fillMaxWidth()
                         .weight(1f)
                         .padding(Dimens.spacingM)
-                        .testTag(RecipesTestTags.placeholder(data.id)))
-            if (failed) {
-              val retryDescription =
-                  stringResource(R.string.recipes_image_retry_description, data.title)
+                        .testTag(RecipesTestTags.placeholder(id)))
+            if (failed && allowRetry) {
+              val retryDescription = stringResource(R.string.recipes_image_retry_description, title)
               TextButton(
                   onClick = { failed = false },
                   modifier =
-                      Modifier.testTag(RecipesTestTags.imageRetry(data.id)).semantics {
+                      Modifier.testTag(RecipesTestTags.imageRetry(id)).semantics {
                         contentDescription = retryDescription
                       }) {
                     Text(stringResource(R.string.recipes_image_retry))
@@ -119,12 +133,18 @@ private fun RecipeImage(data: RecipeCardData, imageLoader: ImageLoader) {
           }
         } else {
           AsyncImage(
-              model = ImageRequest.Builder(context).data(url).size(IMAGE_MAX_PIXELS).build(),
+              model =
+                  ImageRequest.Builder(context)
+                      .data(url)
+                      .size(IMAGE_MAX_PIXELS)
+                      .diskCachePolicy(
+                          if (allowDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
+                      .build(),
               imageLoader = imageLoader,
-              contentDescription = stringResource(R.string.recipes_image_description, data.title),
+              contentDescription = stringResource(R.string.recipes_image_description, title),
               contentScale = ContentScale.Crop,
               onError = { failed = true },
-              modifier = Modifier.fillMaxSize().testTag(RecipesTestTags.image(data.id)))
+              modifier = Modifier.fillMaxSize().testTag(RecipesTestTags.image(id)))
         }
       }
 }

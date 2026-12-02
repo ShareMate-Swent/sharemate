@@ -166,3 +166,13 @@ Tests require no real API key. Run all `*.unit.test.js` files for policy and fai
 cases, and `recipe-rate-limit.test.js` with local Auth/Firestore emulators for real
 transaction contention, UTC rollover, UID isolation and client-rule enforcement.
 Per-UID protection does not impose an overall project budget across multiple accounts.
+
+
+### Recipe details (#346)
+
+`getRecipeDetails` uses the real Spoonacular information endpoint, the existing
+server-side secret and a separate author-approved quota: 20 attempts/UID/UTC day,
+2-second cooldown, 60 attempts/project/UTC day. Both counters are reserved atomically;
+existing suggestion limits are unchanged. Optional provider data is mapped without
+inventing quantities or preparation steps. No persistent cache or deployment is
+included. See [the contract, security, quota and verification map](../docs/issue-346-recipe-details.md).

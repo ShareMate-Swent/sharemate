@@ -19,7 +19,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -80,7 +79,9 @@ class RecipesPresentationTest {
 
   private fun render() {
     compose.setContent {
-      MaterialTheme { RecipesContent(state.value, { retries++ }, imageLoader = loader) }
+      MaterialTheme {
+        RecipesContent(state.value, { retries++ }, onRecipeSelected = {}, imageLoader = loader)
+      }
     }
   }
 
@@ -162,7 +163,7 @@ class RecipesPresentationTest {
     val secondBounds =
         compose.onNodeWithTag(RecipesTestTags.card("a")).fetchSemanticsNode().boundsInRoot
     assertTrue(firstBounds.top < secondBounds.top)
-    compose.onNodeWithTag(RecipesTestTags.card("z")).assertHasNoClickAction()
+    compose.onNodeWithTag(RecipesTestTags.card("z")).assertHasClickAction()
   }
 
   @Test
@@ -197,8 +198,9 @@ class RecipesPresentationTest {
   @Test
   fun failedImageCanBeRetriedAtTheSameUrlWithoutRetryingRecipes() {
     val recipe = soup.copy(imageUrl = "https://fixture.invalid/retry")
-    state.value = RecipesUiState.Success(listOf(recipe))
-    render()
+    compose.setContent {
+      MaterialTheme { RecipeImage(recipe.title, recipe.id, recipe.imageUrl, loader) }
+    }
     await { requests.size == 1 }
     compose.runOnIdle { requests[0].success.complete(false) }
     await {
@@ -333,7 +335,7 @@ class RecipesPresentationTest {
       CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
         MaterialTheme {
           Column(Modifier.verticalScroll(rememberScrollState())) {
-            RecipeCard(soup.copy(title = title), imageLoader = loader)
+            RecipeCard(soup.copy(title = title), onClick = {}, imageLoader = loader)
           }
         }
       }
@@ -350,7 +352,7 @@ class RecipesPresentationTest {
         compose.onNodeWithTag(RecipesTestTags.card(soup.id)).fetchSemanticsNode().boundsInRoot
     val textBounds = heading.fetchSemanticsNode().boundsInRoot
     assertTrue(textBounds.left >= cardBounds.left && textBounds.right <= cardBounds.right)
-    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertHasNoClickAction()
+    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertHasClickAction()
   }
 
   private fun await(condition: () -> Boolean) {

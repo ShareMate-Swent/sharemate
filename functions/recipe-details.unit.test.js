@@ -1,0 +1,136 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { getRecipeDetails, mapDetails, recipeId, httpsUrl } = require("./recipe-details");
+const { reserveRecipeDetail, detailBudgetRefs, DETAIL_POLICY } = require("./recipe-detail-budget");
+const data = { householdId: "home", recipeId: "12" };
+const recipe = { id: 12, title: "Soup", image: "https://example.org/image.jpg", sourceUrl: "https://example.org/recipe",
+  extendedIngredients: [{ name: "Rice", amount: 2, unit: "cups", original: "2 cups rice" }],
+  analyzedInstructions: [{ name: "Sauce", steps: [{ number: 2, step: "Mix" }, { number: 1, step: "Rest" }] }] };
+function store(members = ["alice"]) {
+  const values = new Map(); let queue = Promise.resolve();
+  return { values, collection: name => ({ doc: id => ({ path: name + "/" + id,
+    get: async () => ({ data: () => ({ memberIds: members }) }) }) }),
+    runTransaction(run) {
+      const next = queue.then(async () => {
+        const writes = [];
+        const result = await run({ get: async ref => ({ exists: values.has(ref.path), data: () => values.get(ref.path) }),
+          set: (ref, value) => writes.push([ref.path, value]) });
+        writes.forEach(([path, value]) => values.set(path, value)); return result;
+      }); queue = next.catch(() => {}); return next;
+    } };
+}
+const response = (row = recipe, status = 200) => ({ status, ok: status === 200, text: async () => JSON.stringify(row) });
+const call = (db, transport, payload = data, uid = "alice", key = () => "test-only-key") => getRecipeDetails(db, uid, payload, key, transport, 100);
+
+test("real documented contract maps ingredients and preserves section/step array order", async () => {
+  let calls = 0;
+  const result = await call(store(), async (url, options) => {
+    calls++;
+    assert.equal(url.origin, "https://api.spoonacular.com");
+    assert.equal(url.pathname, "/recipes/12/information");
+    for (const option of ["includeNutrition", "addWinePairing", "addTasteData"]) assert.equal(url.searchParams.get(option), "false");
+    assert.equal(url.href.includes("test-only-key"), false);
+    assert.equal(options.headers["x-api-key"], "test-only-key"); assert.equal(options.redirect, "error");
+    return response({ ...recipe, secret: "test-only-key" });
+  });
+  assert.equal(calls, 1); assert.equal(result.id, "12");
+  assert.deepEqual(result.ingredients, [{ name: "Rice", amount: 2, unit: "cups", original: "2 cups rice" }]);
+  assert.deepEqual(result.sections[0].steps, [{ number: 2, text: "Mix" }, { number: 1, text: "Rest" }]);
+  assert.equal(JSON.stringify(result).includes("test-only-key"), false);
+});
+test("missing and malformed optional data preserve usable content and explicit absence", () => {
+  const absent = mapDetails({ id: 12, title: "Soup" }, "12");
+  assert.deepEqual(absent.ingredients, []); assert.deepEqual(absent.sections, []);
+  assert.equal(absent.imageUrl, null); assert.equal(absent.sourceUrl, null); assert.equal(absent.instructionText, null);
+  const partial = mapDetails({ ...recipe, image: "file:///secret", sourceUrl: "javascript:alert(1)",
+    extendedIngredients: [null, { name: "Rice" }, { name: "Salt", amount: -1, unit: null }],
+    analyzedInstructions: [null, { name: "Sauce", steps: [{ step: "" }, { number: 5, step: "Mix" }] },
+      { name: "Rice", steps: [{ number: 1, step: "Boil" }] }] }, "12");
+  assert.equal(partial.partial, true); assert.equal(partial.imageUrl, null); assert.equal(partial.sourceUrl, null);
+  assert.deepEqual(partial.ingredients.map(i => i.amount), [null, null]);
+  assert.deepEqual(partial.sections.map(s => s.name), ["Sauce", "Rice"]);
+  assert.equal(partial.sections[0].steps[0].number, 5);
+  assert.equal(mapDetails({ id: 12, title: "Soup", instructions: "<ol><li>Mix</li></ol>" }, "12").instructionText, "<ol><li>Mix</li></ol>");
+  assert.deepEqual(mapDetails({ ...recipe, extendedIngredients: "bad", analyzedInstructions: {} }, "12").sections, []);
+});
+test("strict required identity and title, canonical safe IDs and safe source URLs", () => {
+  for (const id of [null, 1, "0", "01", "-1", "1.5", "1e3", "../12", " 12", "9007199254740992"]) assert.equal(recipeId(id), false);
+  for (const id of ["1", "12", "9007199254740991"]) assert.equal(recipeId(id), true);
+  for (const url of [null, "", "https://", "javascript:alert(1)", "file:///a", "content://a", "intent://a", "http://a", "https://user:pass@example.org"]) assert.equal(httpsUrl(url), null);
+  for (const row of [null, {}, { ...recipe, id: 13 }, { ...recipe, title: " " }, { ...recipe, title: "x".repeat(201) }]) assert.throws(() => mapDetails(row, "12"), { code: "data-loss" });
+});
+test("invalid input, authentication, access and unconfigured key never reserve or call provider", async () => {
+  const never = () => assert.fail("No HTTP expected");
+  for (const [uid, members, payload, key, code] of [
+    [null, ["alice"], data, () => "key", "unauthenticated"],
+    ["alice", ["bob"], data, () => "key", "permission-denied"],
+    ["alice", ["alice"], { ...data, householdId: "../home" }, () => "key", "invalid-argument"],
+    ["alice", ["alice"], { ...data, recipeId: "01" }, () => "key", "invalid-argument"],
+    ["alice", ["alice"], { ...data, extra: true }, () => "key", "invalid-argument"],
+    ["alice", ["alice"], data, () => "", "failed-precondition"],
+    ["alice", ["alice"], data, () => { throw Error("secret"); }, "failed-precondition"],
+  ]) {
+    const db = store(members); await assert.rejects(call(db, never, payload, uid, key), { code }); assert.equal(db.values.size, 0);
+  }
+  const broken = { collection: () => { throw Error("private diagnostic"); } };
+  await assert.rejects(call(broken, never), e => e.code === "internal" && !JSON.stringify(e).includes("private"));
+});
+test("failures keep reservations, safe error codes, and cooldown rejection precedes HTTP", async () => {
+  for (const [status, code] of [[404, "not-found"], [402, "resource-exhausted"], [429, "resource-exhausted"], [500, "unavailable"]]) {
+    const db = store(); let calls = 0;
+    const transport = async () => { calls++; return response({ private: "secret" }, status); };
+    await assert.rejects(call(db, transport), e => e.code === code && !JSON.stringify(e).includes("secret"));
+    await assert.rejects(call(db, transport), { code: "resource-exhausted" }); assert.equal(calls, 1);
+    for (const value of db.values.values()) assert.equal(value.count, 1);
+  }
+  for (const text of ["not json", "x".repeat(1000001), JSON.stringify({ id: 13, title: "Wrong" })]) {
+    await assert.rejects(call(store(), async () => ({ ok: true, text: async () => text })), { code: "data-loss" });
+  }
+  await assert.rejects(call(store(), async () => { throw Error("secret"); }), e => e.code === "unavailable" && !JSON.stringify(e).includes("secret"));
+});
+test("timeout covers HTTP and body; storage failure never calls provider", async () => {
+  for (const body of [false, true]) {
+    const db = store(); let signal;
+    await assert.rejects(getRecipeDetails(db, "alice", data, () => "key", async (_, options) => {
+      signal = options.signal; return body ? { ok: true, text: () => new Promise(() => {}) } : new Promise(() => {});
+    }, 5), { code: "deadline-exceeded" }); assert.equal(signal.aborted, true);
+    assert.equal([...db.values.values()][0].count, 1);
+  }
+  const db = store(); db.runTransaction = async () => { throw Error("secret"); };
+  await assert.rejects(call(db, () => assert.fail("No HTTP")), e => e.code === "internal" && !JSON.stringify(e).includes("secret"));
+});
+test("approved policy boundaries, cooldown, midnight, rollback and corrupt budgets", async () => {
+  assert.deepEqual(DETAIL_POLICY, { userDaily: 20, projectDaily: 60, cooldownMillis: 2000 });
+  const start = Date.parse("2030-01-01T12:00:00Z"); const db = store();
+  await reserveRecipeDetail(db, "alice", () => start);
+  await assert.rejects(reserveRecipeDetail(db, "alice", () => start + 1999), { code: "resource-exhausted" });
+  for (let n = 1; n < 20; n++) await reserveRecipeDetail(db, "alice", () => start + n * 2000);
+  await assert.rejects(reserveRecipeDetail(db, "alice", () => start + 40000), { code: "resource-exhausted" });
+  await reserveRecipeDetail(db, "alice", () => start + 86400000);
+  assert.equal(db.values.get(detailBudgetRefs(db, "alice")[0].path).count, 1);
+  const midnight = store(); const before = Date.parse("2030-01-01T23:59:59Z");
+  await reserveRecipeDetail(midnight, "alice", () => before);
+  await assert.rejects(reserveRecipeDetail(midnight, "alice", () => before + 1000), { code: "resource-exhausted" });
+  await reserveRecipeDetail(midnight, "alice", () => before + 2000);
+  await assert.rejects(reserveRecipeDetail(midnight, "bob", () => before), { code: "resource-exhausted" });
+  const corrupt = store(); corrupt.values.set(detailBudgetRefs(corrupt, "alice")[0].path, { count: -1 });
+  await assert.rejects(reserveRecipeDetail(corrupt, "alice", () => start), { code: "internal" });
+  await assert.rejects(reserveRecipeDetail(store(), "alice", () => NaN), { code: "internal" });
+});
+test("concurrent reservations cannot bypass user cooldown or global daily ceiling", async () => {
+  const db = store(); const now = () => Date.parse("2030-01-01T12:00:00Z");
+  const same = await Promise.allSettled(Array.from({ length: 10 }, () => reserveRecipeDetail(db, "alice", now)));
+  assert.equal(same.filter(r => r.status === "fulfilled").length, 1);
+  const many = await Promise.allSettled(Array.from({ length: 70 }, (_, i) => reserveRecipeDetail(db, "user" + i, now)));
+  assert.equal(many.filter(r => r.status === "fulfilled").length, 59);
+  assert.equal(db.values.get(detailBudgetRefs(db, "alice")[1].path).count, 60);
+});
+
+
+test("optional bounds cap total steps while preserving original numbers and order", () => {
+  const steps = Array.from({length:250}, (_,i)=>({number:i+1,step:"Step "+i}));
+  const mapped=mapDetails({...recipe,analyzedInstructions:[{name:"One",steps},{name:"Two",steps:[{number:1,step:"Overflow"}]}]},"12");
+  assert.equal(mapped.partial,true); assert.equal(mapped.sections.length,1);
+  assert.equal(mapped.sections[0].steps.length,250); assert.equal(mapped.sections[0].steps[249].text,"Step 249");
+});
