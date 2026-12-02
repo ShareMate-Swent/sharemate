@@ -7,7 +7,9 @@ import androidx.work.*
 import androidx.work.ListenableWorker.Result
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -23,6 +25,7 @@ class ManualDebtWorkerTest {
   private val received = mutableListOf<SharedExpense>()
   private var signedIn: String? = debtor
   private var failure: Exception? = null
+  private var upload: suspend () -> Unit = {}
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val factory =
@@ -30,19 +33,22 @@ class ManualDebtWorkerTest {
         override fun createWorker(context: Context, name: String, params: WorkerParameters) =
             ManualDebtWorker(context, params, { signedIn }) {
               received += it
+              upload()
               failure?.let { throw it }
             }
       }
 
-  private fun worker(amount: Long = 5000): ManualDebtWorker =
+  private fun debtInput(amount: Long = 5000, creditor: String = "inge") =
+      workDataOf(
+          FinanceFields.ID to "manual-debt-123",
+          FinanceFields.HOUSEHOLD_ID to "home",
+          FinanceFields.PAID_BY to creditor,
+          FinanceFields.PAYER_ID to debtor,
+          FinanceFields.TOTAL_AMOUNT_CENTS to amount)
+
+  private fun worker(input: Data = debtInput()): ManualDebtWorker =
       TestListenableWorkerBuilder<ManualDebtWorker>(context)
-          .setInputData(
-              workDataOf(
-                  FinanceFields.ID to "manual-debt-123",
-                  FinanceFields.HOUSEHOLD_ID to "home",
-                  FinanceFields.PAID_BY to "inge",
-                  FinanceFields.PAYER_ID to debtor,
-                  FinanceFields.TOTAL_AMOUNT_CENTS to amount))
+          .setInputData(input)
           .setWorkerFactory(factory)
           .build()
 
@@ -55,8 +61,20 @@ class ManualDebtWorkerTest {
 
     withContext(Dispatchers.Default) {
       withTimeout(10_000) {
+        val selfDebt = SharedExpense(expense.id, "home", debtor, 5000, expense.shares)
+        val splitDebt =
+            SharedExpense(expense.id, "home", "inge", 5000, mapOf(debtor to 2500L, "inge" to 2500L))
+        for (invalid in listOf(selfDebt, splitDebt)) {
+          assertTrue(
+              runCatching { queue.enqueue(invalid) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(ManualDebtStatus.IDLE, queue.observe("home", debtor).first())
+
         queue.enqueue(expense)
         assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
+        val secondDebt = SharedExpense("second-debt", "home", "inge", 5000, expense.shares)
+        val duplicate = runCatching { queue.enqueue(secondDebt) }
+        assertTrue(duplicate.exceptionOrNull() is IllegalStateException)
         assertTrue(received.isEmpty())
         val workerTag = ManualDebtWorker::class.java.name
         val work =
@@ -96,7 +114,43 @@ class ManualDebtWorkerTest {
     assertTrue(worker().doWork() is Result.Failure)
     failure = ExpenseRejectedException(ExpenseRejectionReason.Unauthenticated, Exception())
     assertEquals(Result.retry(), worker().doWork())
-    assertTrue(worker(amount = 0).doWork() is Result.Failure)
     assertEquals(2, received.size)
+  }
+
+  @Test
+  fun rejectsIncompleteOrInvalidStoredDebtWithoutUploading() = runTest {
+    val requiredFields =
+        listOf(
+            FinanceFields.ID,
+            FinanceFields.HOUSEHOLD_ID,
+            FinanceFields.PAID_BY,
+            FinanceFields.PAYER_ID)
+    for (field in requiredFields) {
+      val incomplete = Data.Builder().putAll(debtInput().keyValueMap - field).build()
+      assertEquals("Missing $field", Result.failure(), worker(incomplete).doWork())
+    }
+    assertEquals(Result.failure(), worker(debtInput(amount = 0)).doWork())
+    assertEquals(Result.failure(), worker(debtInput(creditor = debtor)).doWork())
+    assertTrue(received.isEmpty())
+  }
+
+  @Test
+  fun retriesTimedOutUploadButPropagatesWorkerCancellation() = runTest {
+    upload = { awaitCancellation() }
+    assertEquals(Result.retry(), worker().doWork())
+
+    val cancelled = CancellationException("Work was stopped")
+    upload = { throw cancelled }
+    val propagated = runCatching { worker().doWork() }.exceptionOrNull()
+    assertTrue(propagated is CancellationException)
+    assertEquals(cancelled.message, propagated?.message)
+  }
+
+  @Test
+  fun retriesPermissionRejectionIfTheAccountChangedDuringUpload() = runTest {
+    upload = { signedIn = "another-account" }
+    failure = ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, Exception())
+    assertEquals(Result.retry(), worker().doWork())
+    assertEquals(mapOf(debtor to 5000L), received.single().shares)
   }
 }
