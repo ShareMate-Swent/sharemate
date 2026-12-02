@@ -61,4 +61,25 @@ class AddItemBarcodeScannerTest {
     compose.onNodeWithTag(C.Tag.fridge_add_dialog).assertDoesNotExist()
     compose.runOnIdle { assertEquals(1, opened) }
   }
+
+  @Test
+  fun theFridgeScreenPassesItsLiveBarcodeLookupToTheScanner() {
+    shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA)
+    val state =
+        FridgeUiState(
+            fridgeType = FridgeType.SHARED,
+            isAddItemDialogOpen = true,
+            addButtonMethod = AddItemMethod.BARCODE,
+            scanBarcodeOnOpen = true,
+            closeOnBarcodeCancel = true)
+    compose.setContent {
+      MaterialTheme {
+        CompositionLocalProvider(
+            LocalCameraProviderLoader provides { SettableFuture.create<ProcessCameraProvider>() }) {
+              FridgeScreen(uiState = state, expiryStatuses = emptyMap(), onBarcodeDetected = {})
+            }
+      }
+    }
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertExists()
+  }
 }

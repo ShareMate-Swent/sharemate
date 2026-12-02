@@ -498,7 +498,7 @@ internal fun ReceiptHistoryFlow(
                 barcode.read(uri)?.let { if (reviewEditable) staging.appendBarcode(it) }
               },
               onBarcodeDetected = { value ->
-                barcode.readBarcode(value)?.let { if (reviewEditable) staging.appendBarcode(it) }
+                barcode.appendLiveBarcode(value, reviewEditable, staging::appendBarcode)
               })
         }
         StagingScreen(
@@ -1065,7 +1065,7 @@ internal fun ReceiptScanFlow(
               barcode.read(uri)?.let { item -> if (editable) staging.appendBarcode(item) }
             },
             onBarcodeDetected = { value ->
-              barcode.readBarcode(value)?.let { item -> if (editable) staging.appendBarcode(item) }
+              barcode.appendLiveBarcode(value, editable, staging::appendBarcode)
             })
       }
       StagingScreen(

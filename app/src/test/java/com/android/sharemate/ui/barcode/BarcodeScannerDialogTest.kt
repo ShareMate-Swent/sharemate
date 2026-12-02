@@ -11,6 +11,7 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -51,6 +52,7 @@ import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 
 /** Drives the live scanner with fake camera frames; no device camera is needed. */
 @RunWith(RobolectricTestRunner::class)
@@ -88,6 +90,11 @@ class BarcodeScannerDialogTest {
 
   @After fun tearDown() = owners.clear()
 
+  /** The lookup error the forms pass; null when they have none. */
+  private var confirmationError: String? = "Product not found"
+  /** Whether the form reads gallery photos and live barcodes at all. */
+  private var withCallbacks = true
+
   private fun show(cameraAllowed: Boolean = true) {
     val app = shadowOf(RuntimeEnvironment.getApplication())
     if (cameraAllowed) app.grantPermissions(Manifest.permission.CAMERA)
@@ -97,15 +104,21 @@ class BarcodeScannerDialogTest {
       MaterialTheme {
         BarcodePhotoPicker(
             picker,
-            confirmationError = "Product not found",
-            onImageConfirmed = { uri ->
-              galleryReads += uri
-              galleryRead(uri)
-            },
-            onBarcodeDetected = { value ->
-              lookups += value
-              lookup(value)
-            },
+            confirmationError = confirmationError,
+            onImageConfirmed =
+                if (withCallbacks)
+                    { uri ->
+                      galleryReads += uri
+                      galleryRead(uri)
+                    }
+                else null,
+            onBarcodeDetected =
+                if (withCallbacks)
+                    { value ->
+                      lookups += value
+                      lookup(value)
+                    }
+                else null,
             readerFactory = { reader },
             providerLoader = { future },
             analysisFactory = { analysis })
@@ -392,6 +405,91 @@ class BarcodeScannerDialogTest {
     }
   }
 
+  /** Presses back on the open scanner dialog. */
+  private fun pressBack() {
+    compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
+    compose.waitForIdle()
+  }
+
+  @Test
+  fun backClosesTheScannerUnlessAnOperationIsRunning() {
+    val gate = CompletableDeferred<Unit>()
+    lookup = { gate.await() }
+    show()
+    frames("123", 3)
+    compose.runOnIdle { assertTrue(picker.state.value.busy) }
+    // Busy with the lookup: back is ignored.
+    pressBack()
+    compose.runOnIdle { assertTrue(picker.state.value.visible) }
+    compose.runOnIdle { gate.complete(Unit) }
+    compose.waitForIdle()
+    compose.runOnIdle { picker.open() }
+    compose.waitForIdle()
+    pressBack()
+    compose.runOnIdle {
+      assertFalse(picker.state.value.visible)
+      assertEquals(listOf("123"), lookups)
+    }
+  }
+
+  @Test
+  fun reopeningOnAPreviewedGalleryPhotoDoesNotJumpToTheCamera() {
+    show()
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
+    compose.waitForIdle()
+    pressBack()
+    compose.runOnIdle { picker.open() }
+    compose.onNodeWithTag(PhotoPickerTestTags.PREVIEW).assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertDoesNotExist()
+    compose.runOnIdle { assertEquals(PhotoPage.PREVIEW, picker.state.value.page) }
+  }
+
+  @Test
+  fun aFormWithoutReadersStillClosesTheScannerOnARead() {
+    withCallbacks = false
+    show()
+    frames("123", 3)
+    compose.runOnIdle {
+      assertTrue(picker.state.value.confirmed)
+      assertFalse(picker.state.value.visible)
+    }
+    compose.runOnIdle {
+      picker.reset()
+      picker.open()
+      picker.select("content://gallery/barcode")
+    }
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
+    compose.runOnIdle { assertTrue(picker.state.value.confirmed) }
+  }
+
+  @Test
+  fun actionsAreDisabledWhileAPhotoIsImportedOrRead() {
+    show()
+    store.importGate = CompletableDeferred()
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
+    compose.onNodeWithTag(PhotoPickerTestTags.GALLERY).performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().assertIsNotEnabled()
+    compose.runOnIdle { checkNotNull(store.importGate).complete(Unit) }
+    val reading = CompletableDeferred<Unit>()
+    galleryRead = { reading.await() }
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).assertIsNotEnabled()
+    compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().assertIsNotEnabled()
+    compose.runOnIdle { reading.complete(Unit) }
+    compose.waitForIdle()
+    compose.runOnIdle { assertTrue(picker.state.value.confirmed) }
+  }
+
+  @Test
+  fun aFailedLookupWithoutItsOwnMessageShowsTheGenericError() {
+    confirmationError = null
+    lookup = { throw IOException("Not found") }
+    show()
+    frames("123", 3)
+    compose.onNodeWithText(string(R.string.photo_picker_failed)).assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.SCAN_AGAIN).performScrollTo().assertExists()
+  }
+
   /**
    * Reports [next], or an empty frame when null, for every frame and closes it; with [failing],
    * every frame fails to be read instead.
@@ -423,7 +521,13 @@ class BarcodeScannerDialogTest {
 
     override suspend fun createCapture(): String = error("No capture")
 
-    override suspend fun importImage(uri: String): String = importFailure?.let { throw it } ?: uri
+    /** While set, imports wait for it, so the picker stays busy. */
+    var importGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun importImage(uri: String): String {
+      importGate?.await()
+      return importFailure?.let { throw it } ?: uri
+    }
 
     override suspend fun validate(uri: String) {}
 
