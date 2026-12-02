@@ -62,8 +62,7 @@ async function correctReceipt(db, uid, request) {
       (inventoryOnly && Object.keys(identity).sort().join() !== "householdId,id") ||
       (request.originalExpense !== null && !originalExpense) ||
       (originalExpense && (originalExpense.id !== id || originalExpense.householdId !== householdId)) ||
-      (inventoryOnly ? revised.some(r => r[INCLUDED_IN_EXPENSE] !== false)
-        : sharedSubtotal(revised) !== expense.totalAmountCents))
+      (!inventoryOnly && sharedSubtotal(revised) !== expense.totalAmountCents))
     throw new HttpsError("invalid-argument", "Invalid correction.");
   const hash = createHash("sha256").update(JSON.stringify(stable(request))).digest("hex");
   const home = db.collection(HOUSEHOLDS).doc(householdId);
@@ -78,8 +77,14 @@ async function correctReceipt(db, uid, request) {
   const rejection = await db.runTransaction(async tx => {
     try {
       const household = (await tx.get(home)).data();
-      if (household?.type !== "SHARED" || !Array.isArray(household.memberIds) || !household.memberIds.includes(uid))
+      const privateReceipt = household?.type === 'PRIVATE';
+      if (!Array.isArray(household?.memberIds) || !household.memberIds.includes(uid) ||
+          (privateReceipt ? (household.type !== 'PRIVATE' || household.createdBy !== uid || ownerId !== uid)
+              : household.type !== 'SHARED'))
         throw new HttpsError("permission-denied", "Household membership required.");
+      if (privateReceipt ? (!inventoryOnly || originalExpense !== null || revised.some(r => r.priceCents === null))
+          : (inventoryOnly && revised.some(r => r[INCLUDED_IN_EXPENSE] !== false)))
+        throw new HttpsError("invalid-argument", "Invalid correction.");
       const prior = (await tx.get(operation)).data();
       if (prior) {
         if (prior.hash !== hash) throw new HttpsError("already-exists", "Correction identity already used.");
@@ -93,6 +98,8 @@ async function correctReceipt(db, uid, request) {
       const backup = (await tx.get(backupRef)).data();
       if (backup && (backup.ownerId !== ownerId || backup.householdId !== householdId))
         throw new HttpsError('permission-denied', 'Receipt ownership mismatch.');
+      if (privateReceipt && (ledger || ownership))
+        throw new HttpsError('failed-precondition', 'Private receipt has a shared expense.');
       const removedExpense = ownership?.householdId === householdId && ownership.inventoryOnly === true;
       const sharedInventoryOnly = removedExpense && backup?.draft === false &&
         original.every(r => r[INCLUDED_IN_EXPENSE] === false);
@@ -114,7 +121,7 @@ async function correctReceipt(db, uid, request) {
         const ref = db.collection("items").doc(itemId);
         existingItems.set(rowId, { ref, data: (await tx.get(ref)).data() });
       }
-      await tx.get(revision);
+      if (!privateReceipt) await tx.get(revision);
       if ((storedReceipt?.title ?? backup?.title ?? "") !== request.originalTitle)
         throw new HttpsError("failed-precondition", "Receipt title changed. Refresh and retry.");
       if (BigInt(storedReceipt?.revision ?? backup?.revision ?? 0) !== BigInt(originalRevision))
@@ -131,7 +138,7 @@ async function correctReceipt(db, uid, request) {
         Object.defineProperty(nextLinks, row.id, { value: itemId, enumerable: true });
         if (!before) {
           writes.push(() => tx.create(db.collection("items").doc(itemId), { id: itemId, name: row.name, quantity: row.quantity,
-            ownerId, householdId, sharing: "SHARED", status: "ACTIVE", expirationDate: null, category: null, image: null }));
+            ownerId, householdId, sharing: privateReceipt ? "PERSONAL" : "SHARED", status: "ACTIVE", expirationDate: null, category: null, image: null }));
         } else if (row.name !== before.name || row.quantity !== before.quantity) {
           authorizeItem(stored.data);
           if (!stored.data || stored.data.ownerId !== ownerId || stored.data.householdId !== householdId || stored.data.status !== "ACTIVE")
@@ -161,7 +168,8 @@ async function correctReceipt(db, uid, request) {
         tx.set(home.collection(EXPENSE_SUBMISSIONS).doc(id), { ownerId: current.ownerId });
       }
       if (backup) {
-        const submission = { id, ownerId, householdId, rows: revised, draft: false, inventoryConfirmed: true };
+        const submission = { id, ownerId, householdId, rows: revised, draft: false,
+          ...(privateReceipt ? { sharing: 'PERSONAL' } : { inventoryConfirmed: true }) };
         if (expense) {
           const { paidBy, totalAmountCents, shares } = expense;
           submission.expense = { paidBy, totalAmountCents, shares };
@@ -170,7 +178,7 @@ async function correctReceipt(db, uid, request) {
         tx.set(backupRef, { ...backup, title: request.title, revision: nextRevision,
           submission: JSON.stringify(submission, (_, value) => typeof value === 'bigint' ? Number(value) : value) });
       }
-      tx.set(revision, { lastReceiptCorrection: request.operationId });
+      if (!privateReceipt) tx.set(revision, { lastReceiptCorrection: request.operationId });
       tx.create(operation, { hash });
     } catch (error) { if (error instanceof HttpsError) return error; throw error; }
   });

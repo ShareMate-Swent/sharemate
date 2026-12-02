@@ -538,7 +538,8 @@ open class MainActivity : ComponentActivity() {
                                               session.displayName
                                                   ?: getString(R.string.chat_default_sender_name),
                                               profileRepository,
-                                              profilePhotoBucket)
+                                              profilePhotoBucket,
+                                              incidentPhotoRepository)
                                         }
                                       })
                           ChatScreen(
@@ -553,14 +554,17 @@ open class MainActivity : ComponentActivity() {
                         }
                     composable(ChildRoutes.INCIDENT_REPORT) {
                       IncidentReportRoute(
+                          // One sender per form, so a retry can reuse the uploaded photo.
                           sender =
-                              ChatIncidentReportSender(
-                                  incidentPhotoRepository,
-                                  chatRepository,
-                                  household.id,
-                                  session.uid,
-                                  session.displayName
-                                      ?: getString(R.string.chat_default_sender_name)),
+                              remember(household.id, session.uid) {
+                                ChatIncidentReportSender(
+                                    incidentPhotoRepository,
+                                    chatRepository,
+                                    household.id,
+                                    session.uid,
+                                    session.displayName
+                                        ?: getString(R.string.chat_default_sender_name))
+                              },
                           onBack = { navController.popBackStack() },
                           // Pops only this form, so a second call after rotation does nothing.
                           onSent = {
