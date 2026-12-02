@@ -5,11 +5,13 @@ import android.Manifest
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,8 +23,15 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.R
+import com.android.sharemate.anyK
+import com.android.sharemate.model.barcode.BarcodeReadConfirmation
+import com.android.sharemate.model.barcode.LiveBarcodeRead
 import com.android.sharemate.model.barcode.LiveBarcodeReader
+import com.android.sharemate.model.image.MAX_INPUT_PHOTO_PIXELS
+import com.android.sharemate.model.image.PhotoImportRejection
+import com.android.sharemate.model.image.PhotoImportValidationException
 import com.android.sharemate.model.image.TemporaryPhotoStore
+import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.photo.PhotoPage
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
@@ -33,11 +42,11 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
@@ -52,7 +61,7 @@ import org.robolectric.Shadows.shadowOf
 class BarcodeScannerDialogTest {
   @get:Rule val compose = createComposeRule()
   private val owners = ViewModelStore()
-  private val picker = PhotoPickerViewModel(NoPhotoStore(), SavedStateHandle())
+  private val picker by lazy { PhotoPickerViewModel(store, SavedStateHandle()) }
   private val provider = mock(ProcessCameraProvider::class.java)
   private val future = SettableFuture.create<ProcessCameraProvider>()
   private val analysis = mock(ImageAnalysis::class.java)
@@ -63,6 +72,9 @@ class BarcodeScannerDialogTest {
   private val reader = FakeReader()
   private val lookups = mutableListOf<String>()
   private var lookup: suspend (String) -> Unit = {}
+  private val galleryReads = mutableListOf<String>()
+  private var galleryRead: suspend (String) -> Unit = {}
+  private val store = NoPhotoStore()
 
   init {
     owners.put("picker", picker)
@@ -71,12 +83,10 @@ class BarcodeScannerDialogTest {
           null
         }
         .`when`(analysis)
-        .setAnalyzer(any(Executor::class.java), any(ImageAnalysis.Analyzer::class.java))
+        .setAnalyzer(anyK<Executor>(), anyK<ImageAnalysis.Analyzer>())
     `when`(
             provider.bindToLifecycle(
-                any(LifecycleOwner::class.java),
-                any(androidx.camera.core.CameraSelector::class.java),
-                any(UseCaseGroup::class.java)))
+                anyK<LifecycleOwner>(), anyK<CameraSelector>(), anyK<UseCaseGroup>()))
         .thenReturn(camera)
     `when`(camera.cameraInfo).thenReturn(cameraInfo)
     `when`(camera.cameraControl).thenReturn(cameraControl)
@@ -95,7 +105,10 @@ class BarcodeScannerDialogTest {
         BarcodePhotoPicker(
             picker,
             confirmationError = "Product not found",
-            onImageConfirmed = null,
+            onImageConfirmed = { uri ->
+              galleryReads += uri
+              galleryRead(uri)
+            },
             onBarcodeDetected = { value ->
               lookups += value
               lookup(value)
@@ -138,8 +151,8 @@ class BarcodeScannerDialogTest {
   fun aBarcodeReadOnConsecutiveFramesIsLookedUpOnceAndClosesTheScanner() {
     show()
     frames("123", 2)
+    // A missed frame does not break the series: the next read confirms the barcode.
     frame(null)
-    frames("123", 2)
     compose.runOnIdle { assertTrue(lookups.isEmpty()) }
     frame("123")
     compose.runOnIdle {
@@ -247,16 +260,202 @@ class BarcodeScannerDialogTest {
     compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().assertExists()
   }
 
-  /** Reports [next] for every frame and closes it, like the ML Kit reader. */
+  private fun string(id: Int, vararg args: Any) =
+      RuntimeEnvironment.getApplication().getString(id, *args)
+
+  @Test
+  fun readingThatKeepsFailingShowsItsOwnErrorAndScanAgainResumes() {
+    show()
+    reader.failing = true
+    // Just below the limit: still reading, no error.
+    frames(null, BarcodeReadConfirmation.DEFAULT_MAX_FAILURES - 1)
+    compose.onNodeWithText(string(R.string.barcode_scanner_unavailable)).assertDoesNotExist()
+    // At the limit: reading stops with the camera's own message.
+    frame(null)
+    compose.onNodeWithText(string(R.string.barcode_scanner_unavailable)).assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.SCAN_AGAIN).performScrollTo().assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.STATUS).assertDoesNotExist()
+    val readsWhenStopped = reader.reads
+    frames(null, 3)
+    compose.runOnIdle {
+      assertEquals(readsWhenStopped, reader.reads)
+      assertTrue(picker.state.value.visible)
+      assertTrue(lookups.isEmpty())
+    }
+
+    reader.failing = false
+    compose.onNodeWithTag(BarcodeScannerTestTags.SCAN_AGAIN).performScrollTo().performClick()
+    compose.onNodeWithText(string(R.string.barcode_scanner_unavailable)).assertDoesNotExist()
+    // A later lookup failure shows the lookup error, not the camera one.
+    lookup = { throw IOException("Not found") }
+    frames("123", 3)
+    compose.onNodeWithText("Product not found").assertExists()
+    compose.onNodeWithText(string(R.string.barcode_scanner_unavailable)).assertDoesNotExist()
+    compose.runOnIdle { assertEquals(listOf("123"), lookups) }
+  }
+
+  @Test
+  fun aFewFailedFramesAmongReadsDoNotStopTheScanner() {
+    show()
+    reader.failing = true
+    frames(null, BarcodeReadConfirmation.DEFAULT_MAX_FAILURES - 1)
+    reader.failing = false
+    frame(null)
+    reader.failing = true
+    frames(null, BarcodeReadConfirmation.DEFAULT_MAX_FAILURES - 1)
+    compose.onNodeWithText(string(R.string.barcode_scanner_unavailable)).assertDoesNotExist()
+    reader.failing = false
+    frames("123", 3)
+    compose.runOnIdle { assertEquals(listOf("123"), lookups) }
+  }
+
+  @Test
+  fun theInstructionTurnsIntoAHintWhenNothingIsReadForAWhile() {
+    show()
+    compose.mainClock.advanceTimeBy(BARCODE_HINT_DELAY_MS - 1_000)
+    compose.onNodeWithText(string(R.string.barcode_scanner_aim)).assertExists()
+    compose.mainClock.advanceTimeBy(2_000)
+    compose.onNodeWithText(string(R.string.barcode_scanner_hint)).assertExists()
+    compose.onNodeWithText(string(R.string.barcode_scanner_aim)).assertDoesNotExist()
+  }
+
+  @Test
+  fun aGalleryPhotoIsPreviewedThenReadOnlyOnceConfirmed() {
+    show()
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
+    compose.onNodeWithTag(PhotoPickerTestTags.PREVIEW).assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertDoesNotExist()
+    compose.runOnIdle { assertTrue(galleryReads.isEmpty()) }
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
+    compose.runOnIdle {
+      assertEquals(listOf("content://gallery/barcode"), galleryReads)
+      assertTrue(picker.state.value.confirmed)
+      assertFalse(picker.state.value.visible)
+      assertTrue(lookups.isEmpty())
+    }
+  }
+
+  @Test
+  fun aGalleryPhotoWhoseLookupFailsShowsTheLookupError() {
+    galleryRead = { throw IOException("Not found") }
+    show()
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
+    compose.onNodeWithText("Product not found").assertExists()
+    compose.runOnIdle {
+      assertTrue(picker.state.value.visible)
+      assertFalse(picker.state.value.confirmed)
+    }
+  }
+
+  @Test
+  fun aRefusedGalleryPhotoExplainsWhy() {
+    show()
+    store.importFailure =
+        PhotoImportValidationException(PhotoImportRejection.PIXEL_LIMIT, "Too many pixels")
+    compose.runOnIdle { picker.select("content://gallery/huge") }
+    compose
+        .onNodeWithText(
+            string(R.string.photo_picker_pixel_limit, MAX_INPUT_PHOTO_PIXELS / 1_000_000))
+        .assertExists()
+    store.importFailure = IOException("Unreadable")
+    compose.runOnIdle { picker.select("content://gallery/broken") }
+    compose.onNodeWithText(string(R.string.photo_picker_failed)).assertExists()
+    compose.runOnIdle { assertTrue(galleryReads.isEmpty()) }
+  }
+
+  @Test
+  fun theCameraButtonOpensTheLiveCameraOnceAllowed() {
+    show(cameraAllowed = false)
+    shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA)
+    compose.onNodeWithTag(PhotoPickerTestTags.CAMERA).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(PhotoPage.CAMERA, picker.state.value.page) }
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertExists()
+  }
+
+  @Test
+  fun byDefaultTheScannerUsesTheCompositionCameraLoaderAndRealUseCases() {
+    shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA)
+    picker.open()
+    compose.setContent {
+      MaterialTheme {
+        CompositionLocalProvider(LocalCameraProviderLoader provides { future }) {
+          BarcodePhotoPicker(
+              picker, confirmationError = null, onImageConfirmed = null, onBarcodeDetected = {})
+        }
+      }
+    }
+    compose.runOnIdle { future.set(provider) }
+    compose.waitForIdle()
+    val binding =
+        mockingDetails(provider).invocations.single { it.method.name == "bindToLifecycle" }
+    val useCases = (binding.rawArguments[2] as UseCaseGroup).useCases
+    assertTrue(useCases.any { it is ImageAnalysis })
+    assertEquals(
+        ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST,
+        useCases.filterIsInstance<ImageAnalysis>().single().backpressureStrategy)
+  }
+
+  @Test
+  fun aCameraThatCannotBindFallsBackToTheSources() {
+    `when`(
+            provider.bindToLifecycle(
+                anyK<LifecycleOwner>(), anyK<CameraSelector>(), anyK<UseCaseGroup>()))
+        .thenThrow(IllegalArgumentException("No camera"))
+    show()
+    compose.runOnIdle {
+      assertEquals(PhotoPage.SOURCE, picker.state.value.page)
+      assertTrue(picker.state.value.failed)
+    }
+  }
+
+  /** The lens the scanner binds, given what the device reports. */
+  private fun boundLens(back: Boolean?): CameraSelector {
+    if (back == null)
+        `when`(provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
+            .thenThrow(IllegalStateException("Unknown"))
+    else `when`(provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)).thenReturn(back)
+    show()
+    return mockingDetails(provider)
+        .invocations
+        .single { it.method.name == "bindToLifecycle" }
+        .rawArguments[1]
+        as CameraSelector
+  }
+
+  @Test
+  fun scansWithTheBackCameraWhenTheDeviceHasOne() {
+    assertSame(CameraSelector.DEFAULT_BACK_CAMERA, boundLens(back = true))
+  }
+
+  @Test
+  fun scansWithTheFrontCameraOnDevicesWithoutABackOne() {
+    assertSame(CameraSelector.DEFAULT_FRONT_CAMERA, boundLens(back = false))
+  }
+
+  @Test
+  fun anUnknownBackCameraStillTriesTheBackOne() {
+    assertSame(CameraSelector.DEFAULT_BACK_CAMERA, boundLens(back = null))
+  }
+
+  /**
+   * Reports [next], or an empty frame when null, for every frame and closes it; with [failing],
+   * every frame fails to be read instead.
+   */
   private class FakeReader : LiveBarcodeReader {
     var next: String? = null
+    var failing = false
     var reads = 0
     var closed = false
 
-    override fun read(frame: ImageProxy, onResult: (String?) -> Unit) {
+    override fun read(frame: ImageProxy, onResult: (LiveBarcodeRead) -> Unit) {
       reads++
       frame.close()
-      onResult(next)
+      onResult(
+          when {
+            failing -> LiveBarcodeRead.Failed(IllegalStateException("Model unavailable"))
+            else -> next?.let(LiveBarcodeRead::Found) ?: LiveBarcodeRead.Empty
+          })
     }
 
     override fun close() {
@@ -264,11 +463,13 @@ class BarcodeScannerDialogTest {
     }
   }
 
-  /** The live scanner takes no photo; only the gallery path would use the store. */
+  /** The live scanner takes no photo; only the gallery path uses the store, which may refuse. */
   private class NoPhotoStore : TemporaryPhotoStore {
+    var importFailure: Exception? = null
+
     override suspend fun createCapture(): String = error("No capture")
 
-    override suspend fun importImage(uri: String): String = uri
+    override suspend fun importImage(uri: String): String = importFailure?.let { throw it } ?: uri
 
     override suspend fun validate(uri: String) {}
 

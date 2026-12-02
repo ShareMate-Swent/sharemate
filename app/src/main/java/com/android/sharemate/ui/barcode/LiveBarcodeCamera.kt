@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.barcode
 
-import android.content.Context
 import android.view.ViewOutlineProvider
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -68,8 +67,9 @@ import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeReadConfirmation
 import com.android.sharemate.model.barcode.LiveBarcodeReader
 import com.android.sharemate.model.barcode.MlKitLiveBarcodeReader
+import com.android.sharemate.ui.photo.CameraProviderLoader
+import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.theme.Dimens
-import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -95,12 +95,13 @@ internal object BarcodeScannerLayout {
 
 /**
  * Shows the live camera preview with a scan frame and reads barcodes from its frames, without
- * taking a photo. A barcode is reported once it was read the same way on
- * [BarcodeReadConfirmation.DEFAULT_REQUIRED_READS] frames in a row, then no other one until
- * [scanning] turns off and on again.
+ * taking a photo. [BarcodeReadConfirmation] decides when a barcode is confirmed; it is then
+ * reported once, and no other one until [scanning] turns off and on again.
  *
  * @param scanning Whether frames are read; turn it off while the reported barcode is used.
  * @param onBarcode Called on the main thread with the confirmed barcode.
+ * @param onUnavailable Called on the main thread when frames keep failing to be read, e.g. the ML
+ *   Kit model is unavailable; reading stops until [scanning] turns off and on again.
  * @param onFailure Called when the camera cannot be opened.
  * @param readerFactory Creates the frame reader; it is closed when this leaves composition.
  */
@@ -108,10 +109,10 @@ internal object BarcodeScannerLayout {
 internal fun LiveBarcodeCamera(
     scanning: Boolean,
     onBarcode: (String) -> Unit,
+    onUnavailable: () -> Unit,
     onFailure: () -> Unit,
     readerFactory: () -> LiveBarcodeReader = ::MlKitLiveBarcodeReader,
-    providerLoader: (Context) -> ListenableFuture<ProcessCameraProvider> =
-        ProcessCameraProvider::getInstance,
+    providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
     analysisFactory: () -> ImageAnalysis = ::defaultBarcodeAnalysis,
 ) {
   val context = LocalContext.current
@@ -135,6 +136,7 @@ internal fun LiveBarcodeCamera(
   // Read by the analysis thread, which must not wait for a recomposition to stop reading.
   val reading = remember { AtomicBoolean(scanning) }
   val latestOnBarcode by rememberUpdatedState(onBarcode)
+  val latestOnUnavailable by rememberUpdatedState(onUnavailable)
   val failure by rememberUpdatedState(onFailure)
   var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
   var camera by remember { mutableStateOf<Camera?>(null) }
@@ -149,13 +151,20 @@ internal fun LiveBarcodeCamera(
     analysis.setAnalyzer(analysisExecutor) { frame ->
       if (!reading.get()) frame.close()
       else
-          reader.read(frame) { value ->
+          reader.read(frame) { read ->
             mainExecutor.execute {
               if (reading.get()) {
-                confirmation.offer(value)?.let { barcode ->
-                  reading.set(false)
-                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                  latestOnBarcode(barcode)
+                when (val outcome = confirmation.offer(read)) {
+                  is BarcodeReadConfirmation.Outcome.Accepted -> {
+                    reading.set(false)
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestOnBarcode(outcome.value)
+                  }
+                  BarcodeReadConfirmation.Outcome.Unavailable -> {
+                    reading.set(false)
+                    latestOnUnavailable()
+                  }
+                  BarcodeReadConfirmation.Outcome.Pending -> Unit
                 }
               }
             }
@@ -245,7 +254,7 @@ internal fun LiveBarcodeCamera(
 
 /** Dims the preview around the scan frame and sweeps a line across it while [scanning]. */
 @Composable
-private fun ScanFrameOverlay(scanning: Boolean, modifier: Modifier) {
+internal fun ScanFrameOverlay(scanning: Boolean, modifier: Modifier) {
   val frameColor = MaterialTheme.colorScheme.primary
   val sweep =
       if (scanning) {

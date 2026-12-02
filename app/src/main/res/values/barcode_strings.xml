@@ -15,6 +15,7 @@
     <string name="barcode_scanner_viewfinder">Camera preview for barcode scanning</string>
     <string name="barcode_scanner_torch_on">Turn on flashlight</string>
     <string name="barcode_scanner_torch_off">Turn off flashlight</string>
+    <string name="barcode_scanner_unavailable">The camera cannot read barcodes right now. Try again or choose a photo from your gallery.</string>
     <string name="barcode_scanner_scan_again">Scan again</string>
     <string name="barcode_scanner_camera">Scan with the camera</string>
     <string name="barcode_scanner_cancel">Cancel and enter details manually</string>

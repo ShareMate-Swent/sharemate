@@ -2,9 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.barcode
 
-import android.content.Context
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +44,8 @@ import com.android.sharemate.model.barcode.MlKitLiveBarcodeReader
 import com.android.sharemate.model.image.MAX_INPUT_PHOTO_PIXELS
 import com.android.sharemate.model.image.PhotoImportRejection
 import com.android.sharemate.ui.photo.CameraPermissionDenied
+import com.android.sharemate.ui.photo.CameraProviderLoader
+import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.photo.PREVIEW_MAX_PIXELS
 import com.android.sharemate.ui.photo.PhotoFrameHeight
 import com.android.sharemate.ui.photo.PhotoPage
@@ -55,7 +55,6 @@ import com.android.sharemate.ui.photo.hasCameraPermission
 import com.android.sharemate.ui.photo.rememberCameraPermission
 import com.android.sharemate.ui.photo.rememberPhotoGalleryLauncher
 import com.android.sharemate.ui.theme.Dimens
-import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
 
 /** Test tags of the barcode form button and its lookup error. */
@@ -85,7 +84,8 @@ internal const val BARCODE_HINT_DELAY_MS = 8_000L
  * With the camera allowed, it opens on the live camera, which reads the barcode without taking a
  * photo and passes it to [onBarcodeDetected]. A photo from the gallery stays possible: it is
  * previewed, then passed to [onImageConfirmed] once confirmed. Either callback throws to keep the
- * scanner open with [confirmationError]; the camera then waits for "Scan again".
+ * scanner open with [confirmationError]; the camera then waits for "Scan again". The camera also
+ * waits for it, with its own message, when it keeps failing to read frames.
  *
  * @param picker Holds the scanner visibility, the gallery photo and the busy and failed states.
  * @param confirmationError Message shown when a callback failed.
@@ -100,8 +100,7 @@ internal fun BarcodePhotoPicker(
     onImageConfirmed: (suspend (String) -> Unit)?,
     onBarcodeDetected: (suspend (String) -> Unit)?,
     readerFactory: () -> LiveBarcodeReader = ::MlKitLiveBarcodeReader,
-    providerLoader: (Context) -> ListenableFuture<ProcessCameraProvider> =
-        ProcessCameraProvider::getInstance,
+    providerLoader: CameraProviderLoader = LocalCameraProviderLoader.current,
     analysisFactory: () -> ImageAnalysis = ::defaultBarcodeAnalysis,
 ) {
   val state by picker.state.collectAsStateWithLifecycle()
@@ -118,6 +117,9 @@ internal fun BarcodePhotoPicker(
     if (state.page == PhotoPage.SOURCE && !state.busy && context.hasCameraPermission())
         picker.showCamera()
   }
+  // Whether the current failure is the camera unable to read frames, which has its own message.
+  var cameraUnavailable by remember { mutableStateOf(false) }
+  LaunchedEffect(state.failed) { if (!state.failed) cameraUnavailable = false }
   Dialog(
       onDismissRequest = { if (!state.busy) picker.closePreview() },
       properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -136,10 +138,13 @@ internal fun BarcodePhotoPicker(
                         Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.LOADING))
                 if (state.failed)
                     Text(
-                        failureMessage(
-                            state.confirmationFailed,
-                            confirmationError,
-                            state.galleryImportRejection),
+                        if (cameraUnavailable && !state.confirmationFailed)
+                            stringResource(R.string.barcode_scanner_unavailable)
+                        else
+                            failureMessage(
+                                state.confirmationFailed,
+                                confirmationError,
+                                state.galleryImportRejection),
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 when (state.page) {
@@ -149,6 +154,10 @@ internal fun BarcodePhotoPicker(
                         scanning = scanning,
                         onBarcode = { value ->
                           picker.confirmWithoutPhoto { onBarcodeDetected?.invoke(value) }
+                        },
+                        onUnavailable = {
+                          cameraUnavailable = true
+                          picker.reportFailure()
                         },
                         onFailure = {
                           picker.showSources()
