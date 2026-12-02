@@ -1,7 +1,9 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
 
 import android.content.Intent
+import android.util.Log
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -26,10 +28,19 @@ import kotlinx.coroutines.delay
  * such as the chat of a private fridge, has no route in the graph, so it opens the fridge instead
  * of leaving the user on the current tab. Every other link is handled by Navigation as before.
  */
-internal fun NavController.openDeepLink(intent: Intent, type: FridgeType) {
+internal fun NavController.openDeepLink(
+    intent: Intent,
+    type: FridgeType,
+    householdId: String? = null
+) {
+  val linkedHousehold = intent.data?.getQueryParameter(AppDeepLinks.HOUSEHOLD_PARAMETER)
+  if (linkedHousehold != null && linkedHousehold != householdId) return
   val target = AppDeepLinks.destinationOf(intent.dataString)
-  if (target != null && !target.isAvailableIn(type)) selectTab(TopLevelDestination.FRIDGE)
-  else handleDeepLink(intent)
+  if (target != null && !target.isAvailableIn(type)) {
+    selectTab(TopLevelDestination.FRIDGE)
+  } else if (!handleDeepLink(intent)) {
+    Log.w("AppNavigation", "No destination matched the app deep link")
+  }
 }
 
 /**

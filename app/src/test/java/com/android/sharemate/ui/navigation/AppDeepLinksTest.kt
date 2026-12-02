@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
@@ -6,11 +7,15 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.navigation.NavDeepLinkRequest
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import com.android.sharemate.MainActivity
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.notifications.notificationTapIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -69,7 +74,12 @@ class AppDeepLinksTest {
     }
 
     TopLevelDestination.entries.forEach { destination ->
-      compose.runOnUiThread { navController.navigate(Uri.parse(AppDeepLinks.uri(destination))) }
+      compose.runOnUiThread {
+        navController.navigate(
+            NavDeepLinkRequest.Builder.fromUri(Uri.parse(AppDeepLinks.uri(destination)))
+                .setAction(Intent.ACTION_VIEW)
+                .build())
+      }
       compose.waitForIdle()
       assertEquals(destination.route, navController.currentBackStackEntry?.destination?.route)
     }
@@ -91,14 +101,24 @@ class AppDeepLinksTest {
     }
 
     TopLevelDestination.entries.forEach { destination ->
-      // Like a notification: no action, as the declared deep links have none.
-      val intent =
-          Intent()
-              .setData(Uri.parse(AppDeepLinks.uri(destination)))
-              .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      compose.runOnUiThread { navController.openDeepLink(intent, FridgeType.SHARED) }
+      val intent = tap(destination, "home")
+      compose.runOnUiThread { navController.openDeepLink(intent, FridgeType.SHARED, "home") }
       compose.waitForIdle()
       assertEquals(destination.route, navController.currentBackStackEntry?.destination?.route)
     }
+
+    compose.runOnUiThread {
+      navController.openDeepLink(
+          tap(TopLevelDestination.CHAT, "previous-home"), FridgeType.SHARED, "home")
+    }
+    compose.waitForIdle()
+    assertEquals(
+        TopLevelDestination.SETTINGS.route, navController.currentBackStackEntry?.destination?.route)
   }
+
+  private fun tap(destination: TopLevelDestination, household: String) =
+      notificationTapIntent(
+          ApplicationProvider.getApplicationContext(),
+          MainActivity::class.java,
+          AppDeepLinks.uri(destination, household))
 }

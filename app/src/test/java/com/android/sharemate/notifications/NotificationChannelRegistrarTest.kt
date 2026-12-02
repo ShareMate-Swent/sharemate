@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications
 
@@ -8,6 +9,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,43 @@ class NotificationChannelRegistrarTest {
     val expiration = systemManager.getNotificationChannel(AppNotificationChannel.EXPIRATION.id)
     assertEquals(NotificationManager.IMPORTANCE_HIGH, chat.importance)
     assertEquals(NotificationManager.IMPORTANCE_DEFAULT, expiration.importance)
+  }
+
+  @Test
+  fun migratesDefaultFridgeActivityToTheHighImportanceChannel() {
+    systemManager.createNotificationChannel(
+        NotificationChannel(
+            "fridge_activity", "Fridge activity", NotificationManager.IMPORTANCE_DEFAULT))
+
+    val id = registrar.register(AppNotificationChannel.FRIDGE_ACTIVITY)
+
+    assertEquals(AppNotificationChannel.FRIDGE_ACTIVITY.id, id)
+    assertEquals(
+        NotificationManager.IMPORTANCE_HIGH, systemManager.getNotificationChannel(id).importance)
+  }
+
+  @Test
+  fun keepsTheLegacyFridgeChannelIfItWasBlocked() {
+    val legacy =
+        NotificationChannel(
+            "fridge_activity", "Fridge activity", NotificationManager.IMPORTANCE_NONE)
+    systemManager.createNotificationChannel(legacy)
+
+    val id = registrar.register(AppNotificationChannel.FRIDGE_ACTIVITY)
+
+    assertEquals(legacy.id, id)
+    assertNull(systemManager.getNotificationChannel(AppNotificationChannel.FRIDGE_ACTIVITY.id))
+  }
+
+  @Test
+  fun keepsTheLegacyFridgeChannelIfTheUserSilencedItsSound() {
+    val legacy =
+        NotificationChannel(
+                "fridge_activity", "Fridge activity", NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { setSound(null, null) }
+    systemManager.createNotificationChannel(legacy)
+
+    assertEquals(legacy.id, registrar.register(AppNotificationChannel.FRIDGE_ACTIVITY))
   }
 
   @Test

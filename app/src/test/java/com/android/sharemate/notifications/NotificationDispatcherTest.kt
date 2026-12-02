@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.notifications
 
@@ -18,7 +19,7 @@ class NotificationDispatcherTest {
   }
 
   private fun notification(key: String) =
-      AppNotification(key, AppNotificationChannel.EXPIRATION, "title", "text", "sharemate://app/x")
+      AppNotification(key, AppNotificationType.EXPIRED, "title", "text", "sharemate://app/x")
 
   private val publisher = RecordingPublisher()
 

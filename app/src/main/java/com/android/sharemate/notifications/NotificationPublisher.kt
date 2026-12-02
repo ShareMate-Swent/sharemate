@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications
@@ -13,6 +14,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.android.sharemate.MainActivity
 import com.android.sharemate.R
 
 /** Shows notifications to the user. */
@@ -36,8 +38,8 @@ class AndroidNotificationPublisher(
   @SuppressLint("MissingPermission") // Checked by canPost().
   override fun publish(notification: AppNotification) {
     if (!canPost()) return
-    channels.register(notification.channel)
-    manager.notify(notification.key, NOTIFICATION_ID, build(notification))
+    val channelId = channels.register(notification.channel)
+    manager.notify(notification.key, NOTIFICATION_ID, build(notification, channelId))
   }
 
   private fun canPost(): Boolean {
@@ -48,21 +50,24 @@ class AndroidNotificationPublisher(
     return permitted && manager.areNotificationsEnabled()
   }
 
-  private fun build(notification: AppNotification) =
-      NotificationCompat.Builder(context, notification.channel.id)
+  private fun build(notification: AppNotification, channelId: String) =
+      NotificationCompat.Builder(context, channelId)
           .setSmallIcon(R.drawable.ic_notification)
           .setContentTitle(notification.title)
-          .setContentText(notification.text)
-          .setStyle(NotificationCompat.BigTextStyle().bigText(notification.text))
+          .apply {
+            notification.text?.let { details ->
+              setContentText(details)
+              setStyle(NotificationCompat.BigTextStyle().bigText(details))
+            }
+          }
           .setContentIntent(contentIntent(notification))
           .setAutoCancel(true)
+          .setOnlyAlertOnce(true)
           .build()
 
   // SINGLE_TOP and CLEAR_TOP deliver a tap to the running activity via onNewIntent.
   private fun contentIntent(notification: AppNotification): PendingIntent {
-    val intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse(notification.deepLink), context, entryActivity)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    val intent = notificationTapIntent(context, entryActivity, notification.deepLink)
     return PendingIntent.getActivity(
         context,
         notification.key.hashCode(),
@@ -70,8 +75,20 @@ class AndroidNotificationPublisher(
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  private companion object {
+  companion object {
+    fun from(context: Context): NotificationPublisher =
+        AndroidNotificationPublisher(
+            context, MainActivity::class.java, NotificationChannelRegistrar.from(context))
+
     // Identity comes from the tag (the notification key); the numeric id is unused.
-    const val NOTIFICATION_ID = 0
+    private const val NOTIFICATION_ID = 0
   }
 }
+
+internal fun notificationTapIntent(
+    context: Context,
+    entryActivity: Class<*>,
+    deepLink: String
+): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.parse(deepLink), context, entryActivity)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

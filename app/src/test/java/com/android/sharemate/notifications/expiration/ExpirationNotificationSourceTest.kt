@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.expiration
@@ -10,6 +11,7 @@ import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.notifications.AppNotificationChannel
+import com.android.sharemate.notifications.AppNotificationType
 import com.android.sharemate.notifications.NotificationRecipient
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.TopLevelDestination
@@ -52,18 +54,26 @@ class ExpirationNotificationSourceTest {
           sharing = sharing)
 
   @Test
-  fun buildsOneNotificationOpeningTheFridge() = runTest {
-    repository.emitItems(listOf(sharedItem("old", -1), sharedItem("soon", 2), sharedItem("ok", 30)))
+  fun groupsDueItemsSeparatelyAndOpensTheirFridge() = runTest {
+    repository.emitItems(
+        listOf(
+            sharedItem("old", -1),
+            sharedItem("soon", 2),
+            sharedItem("also-soon", 2),
+            sharedItem("ok", 30)))
 
     val notifications = source.dueNotifications()
 
-    assertEquals(1, notifications.size)
-    val notification = notifications.single()
-    assertEquals(ExpirationNotificationSource.KEY, notification.key)
-    assertEquals(AppNotificationChannel.EXPIRATION, notification.channel)
-    assertEquals("title", notification.title)
-    assertEquals("1/1", notification.text)
-    assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE), notification.deepLink)
+    assertEquals(
+        listOf(AppNotificationType.EXPIRED, AppNotificationType.EXPIRING_SOON),
+        notifications.map { it.type })
+    assertEquals(listOf("1/0", "0/2"), notifications.map { it.text })
+    assertEquals(2, notifications.map { it.key }.toSet().size)
+    notifications.forEach {
+      assertEquals(AppNotificationChannel.EXPIRATION, it.channel)
+      assertEquals("title", it.title)
+      assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE, "home"), it.deepLink)
+    }
   }
 
   @Test
@@ -105,7 +115,7 @@ class ExpirationNotificationSourceTest {
             sharedItem("shared", -1, ownerId = "bob", sharing = ItemSharing.SHARED),
             sharedItem("mine", 2, ownerId = "alice")))
 
-    assertEquals("1/1", source.dueNotifications().single().text)
+    assertEquals(listOf("1/0", "0/1"), source.dueNotifications().map { it.text })
   }
 
   @Test

@@ -102,6 +102,20 @@
     <string name="notification_channel_expiration_description">Reminders about food that has expired or is about to expire</string>
     <string name="notification_channel_chat_name">Household chat</string>
     <string name="notification_channel_chat_description">New messages from the members of your household</string>
+    <string name="notification_channel_fridge_activity_name">Fridge alerts</string>
+    <string name="notification_channel_fridge_activity_description">Updates about food eaten and groceries added</string>
+    <string name="notification_chat_title">%1$s</string>
+    <string name="notification_chat_empty_preview">New message</string>
+    <string name="notification_chat_truncated_preview">%1$s…</string>
+    <plurals name="notification_food_eaten_title">
+        <item quantity="one">%d item was marked as eaten</item>
+        <item quantity="other">%d items were marked as eaten</item>
+    </plurals>
+    <string name="notification_item_added_title">%1$s added %2$s</string>
+    <plurals name="notification_receipt_added_title">
+        <item quantity="one">%1$s added %2$d item from a receipt</item>
+        <item quantity="other">%1$s added %2$d items from a receipt</item>
+    </plurals>
     <string name="notification_expiration_title">Check your fridge</string>
     <plurals name="notification_expiration_expired">
         <item quantity="one">%d item has expired</item>
