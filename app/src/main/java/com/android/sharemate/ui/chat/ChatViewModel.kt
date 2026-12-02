@@ -24,12 +24,13 @@ import kotlinx.coroutines.launch
  * @property messages The household's messages, oldest first.
  * @property isLoading Whether the first snapshot has not arrived yet.
  * @property draft The text being typed.
- * @property isSending Whether a message is being sent.
- * @property error Whether loading or sending last failed.
+ * @property isSending Whether a message is being submitted locally.
+ * @property error A loading failure or a failure to queue the draft.
  * @property memberPhotos Profile photo URL of each household member who has a supported one, by
  *   uid.
  * @property incidentPhotos Incident photos requested by the chat, by Storage path, oldest change
  *   first. At most [ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS] are kept downloaded.
+ * @property hasRejectedSend A queued text was rejected by the server. Visible until the next send.
  */
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
@@ -39,6 +40,7 @@ data class ChatUiState(
     val error: ChatError? = null,
     val memberPhotos: Map<String, String> = emptyMap(),
     val incidentPhotos: Map<String, IncidentPhotoLoad> = emptyMap(),
+    val hasRejectedSend: Boolean = false,
 ) {
   val canSend: Boolean
     get() = !isSending && Message.isValidText(draft)
@@ -68,6 +70,7 @@ enum class ChatError {
  * optional: messages never wait for them, and a profile failure only leaves the photos out. Photos
  * from sources ShareMate does not support are dropped (see [supportedPhotoUrl]).
  *
+ * @param sendFailures Routes server refusals even after this screen leaves the back stack.
  * @param profileRepository Source of the members' photos; null shows no photos.
  * @param photoBucket Storage bucket of uploaded profile photos; null keeps Google photos only.
  * @param incidentPhotoRepository Source of the incident photos; null shows placeholders.
@@ -77,12 +80,14 @@ class ChatViewModel(
     private val householdId: String,
     val userId: String,
     private val userName: String,
+    private val sendFailures: ChatSendFailures,
     private val profileRepository: UserProfileRepository? = null,
     private val photoBucket: String? = null,
     private val incidentPhotoRepository: IncidentPhotoRepository? = null,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(ChatUiState())
   val state: StateFlow<ChatUiState> = mutableState.asStateFlow()
+  private var draftRevision = 0L
 
   init {
     viewModelScope.launch {
@@ -167,8 +172,9 @@ class ChatViewModel(
     }
   }
 
-  /** Updates the draft, cut to [Message.MAX_TEXT_LENGTH], and clears a previous send error. */
+  /** Updates the draft, cut to [Message.MAX_TEXT_LENGTH], and clears a failure to queue it. */
   fun onDraftChange(text: String) {
+    draftRevision++
     mutableState.update {
       it.copy(
           draft = text.take(Message.MAX_TEXT_LENGTH),
@@ -176,19 +182,29 @@ class ChatViewModel(
     }
   }
 
-  /** Sends the draft if it is valid and no message is being sent; keeps it if sending fails. */
+  internal fun observeSendFailures(): () -> Unit =
+      sendFailures.observe(userId, householdId) {
+        mutableState.update { it.copy(hasRejectedSend = true) }
+      }
+
+  /**
+   * Submits a valid draft, keeping it if the request cannot be queued. Once queued, a later refusal
+   * leaves the current draft alone and stays visible through edits until another send starts.
+   */
   fun send() {
     val current = mutableState.value
     if (!current.canSend) return
     val text = current.draft
-    mutableState.update { it.copy(isSending = true, error = null) }
+    val submittedRevision = draftRevision
+    mutableState.update { it.copy(isSending = true, error = null, hasRejectedSend = false) }
     viewModelScope.launch {
       try {
-        val id = chatRepository.sendMessage(householdId, userId, userName, text)
+        val write = chatRepository.sendMessage(householdId, userId, userName, text)
         mutableState.update {
-          if (id == null) it.copy(error = ChatError.SEND_FAILED)
-          else it.copy(draft = if (it.draft == text) "" else it.draft)
+          if (write == null) it.copy(error = ChatError.SEND_FAILED)
+          else it.copy(draft = if (draftRevision == submittedRevision) "" else it.draft)
         }
+        if (write != null) sendFailures.track(userId, householdId, write)
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {

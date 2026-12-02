@@ -22,7 +22,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.android.sharemate.R
 import com.android.sharemate.model.item.ItemQuantity
-import com.android.sharemate.model.staging.PriceInput
 import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.ui.TextLengthCounter
@@ -36,6 +35,7 @@ object StagedItemEditTestTags {
   const val ERROR = "staged_item_edit_error"
   const val SAVE = "staged_item_edit_save"
   const val CANCEL = "staged_item_edit_cancel"
+  const val COST_SHARING = "staged_item_edit_cost_sharing"
 }
 
 /**
@@ -50,6 +50,7 @@ fun StagedItemEditDialog(
     onPriceChange: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
+    onCostSharingChange: ((Boolean) -> Unit)? = null,
 ) {
   AlertDialog(
       containerColor = MaterialTheme.colorScheme.surface,
@@ -89,12 +90,24 @@ fun StagedItemEditDialog(
               onValueChange = onPriceChange,
               label = { Text(stringResource(R.string.staging_price_label)) },
               suffix = { Text(stringResource(R.string.staging_currency)) },
-              supportingText = { Text(stringResource(R.string.staging_price_hint)) },
+              supportingText = {
+                Text(
+                    stringResource(
+                        if (draft.includedInExpense) R.string.staging_price_hint
+                        else R.string.staging_optional_price_hint))
+              },
               isError = draft.error == StagedItemError.INVALID_PRICE,
               singleLine = true,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.PRICE),
           )
+          if (onCostSharingChange != null) {
+            CostSharingToggle(
+                draft.includedInExpense,
+                onCostSharingChange,
+                enabled = true,
+                Modifier.testTag(StagedItemEditTestTags.COST_SHARING))
+          }
           draft.error?.let { error ->
             Text(
                 text = stagedItemErrorText(error),
@@ -107,7 +120,7 @@ fun StagedItemEditDialog(
       confirmButton = {
         Button(
             onClick = onSave,
-            enabled = Prices.parse(draft.price) is PriceInput.Valid,
+            enabled = draft.acceptsPrice(Prices.parse(draft.price)),
             modifier = Modifier.testTag(StagedItemEditTestTags.SAVE)) {
               Text(
                   stringResource(

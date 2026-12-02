@@ -18,6 +18,7 @@ import com.google.firebase.firestore.Source
 import java.security.MessageDigest
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -79,10 +80,30 @@ class FirebaseChatRepository(
       senderId: String,
       senderName: String,
       text: String
-  ): String? {
+  ): QueuedChatMessage? {
     if (householdId.isBlank() || senderId.isBlank() || !Message.isValidText(text)) return null
-    return post(
-        householdId, senderId, senderName, mapOf(MessageFields.TEXT to Message.normalizeText(text)))
+    return try {
+      val document = messages(householdId).document()
+      val data =
+          messageData(document.id, senderId, senderName) +
+              (MessageFields.TEXT to Message.normalizeText(text))
+      val confirmation = CompletableDeferred<Unit>()
+      document.set(data).addOnCompleteListener(Executor { it.run() }) { write ->
+        if (write.isSuccessful) {
+          confirmation.complete(Unit)
+        } else {
+          val error = write.exception ?: IllegalStateException("Chat write was cancelled")
+          refreshProfileIfDenied(senderId, error)
+          confirmation.completeExceptionally(error)
+        }
+      }
+      QueuedChatMessage(document.id, confirmation)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      Log.w(TAG, "Unable to submit chat text", error)
+      null
+    }
   }
 
   override suspend fun sendActivity(
@@ -232,22 +253,25 @@ class FirebaseChatRepository(
     try {
       document.set(message).await()
     } catch (error: FirebaseFirestoreException) {
-      if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-        try {
-          firestore
-              .collection(FirestoreCollections.PROFILES)
-              .document(senderId)
-              .get(Source.SERVER)
-              .addOnFailureListener(Executor { it.run() }) { failure ->
-                Log.w(TAG, "Unable to refresh the chat sender profile", failure)
-              }
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (failure: RuntimeException) {
-          Log.w(TAG, "Unable to refresh the chat sender profile", failure)
-        }
-      }
+      refreshProfileIfDenied(senderId, error)
       throw error
+    }
+  }
+
+  private fun refreshProfileIfDenied(senderId: String, error: Throwable) {
+    if (error !is FirebaseFirestoreException ||
+        error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        return
+    try {
+      firestore
+          .collection(FirestoreCollections.PROFILES)
+          .document(senderId)
+          .get(Source.SERVER)
+          .addOnFailureListener(Executor { it.run() }) { failure ->
+            Log.w(TAG, "Unable to refresh the chat sender profile", failure)
+          }
+    } catch (failure: RuntimeException) {
+      Log.w(TAG, "Unable to refresh the chat sender profile", failure)
     }
   }
 

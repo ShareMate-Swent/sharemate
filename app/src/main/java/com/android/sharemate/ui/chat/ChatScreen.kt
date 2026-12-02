@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
@@ -120,6 +121,10 @@ fun ChatScreen(
     onReportIncident: (() -> Unit)? = null,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  LifecycleResumeEffect(viewModel) {
+    val stopObserving = viewModel.observeSendFailures()
+    onPauseOrDispose { stopObserving() }
+  }
   ChatContent(
       state = state,
       currentUserId = viewModel.userId,
@@ -200,13 +205,15 @@ fun ChatContent(
                 clock = clock)
       }
     }
-    state.error?.let {
+    val errors =
+        listOfNotNull(
+            R.string.chat_load_error.takeIf { state.error == ChatError.LOAD_FAILED },
+            R.string.chat_send_error.takeIf {
+              state.error == ChatError.SEND_FAILED || state.hasRejectedSend
+            })
+    if (errors.isNotEmpty()) {
       Text(
-          text =
-              when (it) {
-                ChatError.LOAD_FAILED -> stringResource(R.string.chat_load_error)
-                ChatError.SEND_FAILED -> stringResource(R.string.chat_send_error)
-              },
+          text = errors.map { stringResource(it) }.joinToString("\n"),
           modifier = Modifier.padding(horizontal = Dimens.spacingM).testTag(ChatTestTags.ERROR),
           color = MaterialTheme.colorScheme.error,
           style = MaterialTheme.typography.bodySmall)

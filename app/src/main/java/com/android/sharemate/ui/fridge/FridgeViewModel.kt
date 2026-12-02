@@ -23,6 +23,7 @@ import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpirationInput
 import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.ExpiryStatuses
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.FridgeAccessDeniedException
 import com.android.sharemate.model.item.FridgeSyncSnapshot
 import com.android.sharemate.model.item.Item
@@ -175,6 +176,8 @@ class FridgeViewModel(
   // failed transiently stays claimed and is retried by the next ViewModel's replay.
   private val inFlightActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
+  /** Pending write badges observed by the visible fridge cards. */
+  val pendingItemIndicators = PendingItemIndicators(viewModelScope)
   private var barcodeDialogGeneration = 0L
   private var barcodeScanJob: Job? = null
 
@@ -290,12 +293,14 @@ class FridgeViewModel(
       try {
         itemRepository.observeFridgeSync(householdId, userId).collect { sync ->
           latestSync = sync
+          pendingItemIndicators.update(sync.pendingWriteIds)
           viewModelScope.launch { flushPendingActivities() }
         }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
         Log.w(TAG, FRIDGE_SYNC_FAILURE_MESSAGE, exception)
+        pendingItemIndicators.update(emptySet())
       }
     }
   }
@@ -901,10 +906,13 @@ class FridgeViewModel(
           originalItemSharing = item.sharing,
           canChangeSharing = supportsSharing && item.ownerId == userId,
           itemName = item.name,
+          originalItemName = item.name,
           itemQuantity = item.quantity.toString(),
+          originalItemQuantity = item.quantity.toString(),
           itemCategory = item.category,
           originalItemCategory = item.category,
           expirationDateInput = ExpirationDates.formatInput(item.expirationDate),
+          originalExpirationDateInput = ExpirationDates.formatInput(item.expirationDate),
           formError = null)
     }
   }
@@ -945,6 +953,10 @@ class FridgeViewModel(
     if (personalPhotos?.draft?.value?.importing == true) return
     val state = uiState.value
     if (!state.isAddItemDialogOpen || state.isSaving || state.isScanningBarcode) return
+    if (state.editingItemId != null) {
+      submitEditForm(state, state.editingItemId)
+      return
+    }
     val name = state.itemName.trim()
     if (name.isEmpty()) {
       mutableUiState.update { it.copy(formError = FridgeFormError.NAME_REQUIRED) }
@@ -966,22 +978,6 @@ class FridgeViewModel(
     val quantity = ItemQuantity.parse(state.itemQuantity)
     if (quantity == null) {
       mutableUiState.update { it.copy(formError = FridgeFormError.INVALID_QUANTITY) }
-      return
-    }
-    if (state.editingItemId != null) {
-      saveEdit(
-          state.editingItemId,
-          ItemEdit(
-              name,
-              quantity,
-              state.itemCategory,
-              expirationDate,
-              // Compare to the opened draft, not live snapshots: untouched sharing must not
-              // overwrite a change made by another client while this dialog was open.
-              sharing =
-                  state.itemSharing.takeIf { supportsSharing && it != state.originalItemSharing },
-              // An untouched category keeps its stored value, even an older free-text one.
-              updatesCategory = state.itemCategory != state.originalItemCategory))
       return
     }
     val draftItem =
@@ -1052,19 +1048,33 @@ class FridgeViewModel(
     }
   }
 
+  // Sends only the fields the user changed; nothing changed means nothing is sent.
+  private fun submitEditForm(state: FridgeUiState, itemId: String) {
+    when (val composition = ItemEditComposer.compose(state, supportsSharing)) {
+      is EditComposition.Invalid -> mutableUiState.update { it.copy(formError = composition.error) }
+      EditComposition.NoChange ->
+          mutableUiState.update {
+            it.resetItemFields().copy(isAddItemDialogOpen = false, editingItemId = null)
+          }
+      is EditComposition.Ready -> saveEdit(itemId, composition.edit)
+    }
+  }
+
   private fun saveEdit(itemId: String, edit: ItemEdit) {
     val state = uiState.value
     val item = activeItem(state.items, itemId)
     if (itemId in state.pendingDeletionIds ||
         item == null ||
-        (edit.sharing != null && (!supportsSharing || item.ownerId != userId))) {
+        (edit.sharing is FieldEdit.Changed && (!supportsSharing || item.ownerId != userId))) {
       mutableUiState.update { it.copy(formError = FridgeFormError.SAVE_FAILED) }
       return
     }
+    val editedItemName = (edit.name as? FieldEdit.Changed)?.value ?: item.name
     mutableUiState.update { it.copy(isSaving = true, formError = null) }
     viewModelScope.launch {
       try {
-        if (edit.sharing != null && activeItem(uiState.value.items, itemId)?.ownerId != userId) {
+        if (edit.sharing is FieldEdit.Changed &&
+            activeItem(uiState.value.items, itemId)?.ownerId != userId) {
           mutableUiState.update {
             it.copy(isSaving = false, formError = FridgeFormError.SAVE_FAILED)
           }
@@ -1083,7 +1093,7 @@ class FridgeViewModel(
               it.resetItemFields()
                   .copy(isSaving = false, isAddItemDialogOpen = false, editingItemId = null)
             }
-            trackConfirmation(write) { reportEditSyncError(edit.name) }
+            trackConfirmation(write) { reportEditSyncError(editedItemName) }
           }
         }
       } catch (cancelled: CancellationException) {

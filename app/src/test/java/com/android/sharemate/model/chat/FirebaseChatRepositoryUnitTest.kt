@@ -27,10 +27,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -122,7 +125,10 @@ class FirebaseChatRepositoryUnitTest {
   @Test
   fun sendMessage_invalidInput_returnsNullWithoutWriting() =
       runBlocking<Unit> {
+        assertNull(repository.sendMessage("h1", "u1", "Ann", ""))
         assertNull(repository.sendMessage("h1", "u1", "Ann", "   "))
+        assertNull(
+            repository.sendMessage("h1", "u1", "Ann", "x".repeat(Message.MAX_TEXT_LENGTH + 1)))
         assertNull(repository.sendMessage("", "u1", "Ann", "hi"))
         assertNull(repository.sendMessage("h1", "", "Ann", "hi"))
         verify(document, never()).set(any())
@@ -132,7 +138,7 @@ class FirebaseChatRepositoryUnitTest {
   fun sendMessage_writesTrimmedMessageWithDocumentId() =
       runBlocking<Unit> {
         `when`(document.set(any())).thenReturn(Tasks.forResult(null))
-        assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "  hi  "))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "  hi  ")?.id)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals("m1", captor.value["id"])
@@ -150,17 +156,37 @@ class FirebaseChatRepositoryUnitTest {
         val captor = ArgumentCaptor.forClass(Map::class.java)
         for (name in listOf(null, "   ", "person@example.com")) {
           `when`(profile.getString("displayName")).thenReturn(name)
-          assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "hello"))
+          assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "hello")?.id)
         }
         verify(document, org.mockito.Mockito.times(3)).set(captor.capture())
         assertTrue(captor.allValues.all { it["senderName"] == DEFAULT_CHAT_SENDER_NAME })
       }
 
   @Test
-  fun sendMessage_returnsNullOnFailure() =
+  fun sendMessage_submissionFailureReturnsNull() =
       runBlocking<Unit> {
-        `when`(document.set(any())).thenReturn(Tasks.forException(RuntimeException("x")))
+        `when`(document.set(any())).thenThrow(IllegalStateException("terminated"))
         assertNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+      }
+
+  @Test
+  fun sendMessage_queuesMaximumLengthAndConfirmsLater() =
+      runBlocking<Unit> {
+        val write = TaskCompletionSource<Void>()
+        `when`(document.set(any())).thenReturn(write.task)
+        val text = "x".repeat(Message.MAX_TEXT_LENGTH)
+        val queued =
+            checkNotNull(withTimeout(1_000) { repository.sendMessage("h1", "u1", "Ann", text) })
+        assertEquals("m1", queued.id)
+        assertFalse(queued.confirmation.isCompleted)
+        val captor = ArgumentCaptor.forClass(Map::class.java)
+        verify(document).set(captor.capture())
+        assertEquals(text, captor.value["text"])
+
+        write.setResult(null)
+        queued.confirmation.await()
+        verify(document).set(any())
+        verify(profileReference, never()).get(Source.SERVER)
       }
 
   @Test
@@ -168,20 +194,21 @@ class FirebaseChatRepositoryUnitTest {
       runBlocking<Unit> {
         val refresh = TaskCompletionSource<DocumentSnapshot>()
         `when`(profileReference.get(Source.SERVER)).thenReturn(refresh.task)
-        `when`(document.set(any()))
-            .thenReturn(
-                Tasks.forException(
-                    FirebaseFirestoreException(
-                        "denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)),
-                Tasks.forResult(null))
-        assertNull(repository.sendMessage("h1", "u1", "New name", "hi"))
+        val firstWrite = TaskCompletionSource<Void>()
+        `when`(document.set(any())).thenReturn(firstWrite.task, Tasks.forResult(null))
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "New name", "hi"))
+        verify(profileReference, never()).get(Source.SERVER)
+        val denial =
+            FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        firstWrite.setException(denial)
+        assertSame(denial, runCatching { queued.confirmation.await() }.exceptionOrNull())
         verify(profileReference).get(Source.SERVER)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals("Ann", captor.value["senderName"])
         `when`(profile.getString("displayName")).thenReturn("New name")
         refresh.setResult(profile)
-        assertEquals("m1", repository.sendMessage("h1", "u1", "New name", "hi again"))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "New name", "hi again")?.id)
         verify(document, org.mockito.Mockito.times(2)).set(captor.capture())
         assertEquals("New name", captor.allValues.last()["senderName"])
       }
@@ -195,7 +222,11 @@ class FirebaseChatRepositoryUnitTest {
                 Tasks.forException(
                     FirebaseFirestoreException(
                         "denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)))
-        assertNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertEquals(
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            (failure as? FirebaseFirestoreException)?.code)
         verify(profileReference).get(Source.SERVER)
       }
 
@@ -208,31 +239,40 @@ class FirebaseChatRepositoryUnitTest {
                     FirebaseFirestoreException(
                         "cache unavailable", FirebaseFirestoreException.Code.UNAVAILABLE)))
         `when`(document.set(any())).thenReturn(Tasks.forResult(null))
-        assertEquals("m1", repository.sendMessage("h1", "u1", "person@example.com", "hi"))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "person@example.com", "hi")?.id)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals(DEFAULT_CHAT_SENDER_NAME, captor.value["senderName"])
       }
 
   @Test
-  fun sendMessage_knownAbsentProfileUsesMemberAndWaitsForWriteRejection() =
+  fun sendMessage_knownAbsentProfileUsesMemberAndReturnsBeforeWriteRejection() =
       runBlocking<Unit> {
         `when`(profile.exists()).thenReturn(false)
         val write = TaskCompletionSource<Void>()
         `when`(document.set(any())).thenReturn(write.task)
-        var result: String? = "pending"
-        val job =
-            launch(Dispatchers.Unconfined) {
-              result = repository.sendMessage("h1", "u1", "Ann", "hi")
-            }
+        val queued =
+            checkNotNull(withTimeout(1_000) { repository.sendMessage("h1", "u1", "Ann", "hi") })
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals(DEFAULT_CHAT_SENDER_NAME, captor.value["senderName"])
-        assertEquals("pending", result)
-        assertTrue(job.isActive)
-        write.setException(RuntimeException("permission denied"))
-        job.join()
-        assertNull(result)
+        assertFalse(queued.confirmation.isCompleted)
+        val rejection = IllegalStateException("refused")
+        write.setException(rejection)
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(rejection.message, failure?.message)
+        verify(document).set(any())
+      }
+
+  @Test
+  fun sendMessage_cancelledSdkWriteCompletesConfirmationWithFailure() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forCanceled())
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        verify(profileReference, never()).get(Source.SERVER)
       }
 
   @Test
