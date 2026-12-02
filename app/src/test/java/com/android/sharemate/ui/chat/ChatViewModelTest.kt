@@ -606,7 +606,7 @@ class ChatViewModelTest {
   }
 
   @Test
-  fun listenerErrorClearsIndicatorsAndReportsLoadFailure() = runTest {
+  fun listenerErrorKeepsPendingRowsMarkedAndReportsLoadFailure() = runTest {
     val fail = CompletableDeferred<Unit>()
     val pending = Message("m", "u1", "Alex", "hi", isPending = true)
     val failing =
@@ -625,8 +625,11 @@ class ChatViewModelTest {
     assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
 
     fail.complete(Unit)
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
     runCurrent()
-    assertTrue(vm.pendingIndicators.visibleIds.value.isEmpty())
+    // The message was never confirmed, so it stays on screen with its sending indicator.
+    assertEquals(listOf(pending), vm.state.value.messages)
+    assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
     assertEquals(ChatError.LOAD_FAILED, vm.state.value.error)
   }
 }

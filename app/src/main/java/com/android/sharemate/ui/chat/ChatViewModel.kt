@@ -104,7 +104,8 @@ class ChatViewModel(
       chatRepository
           .observeMessages(householdId)
           .catch {
-            pendingIndicators.update(emptySet())
+            // No confirmation can arrive any more, so pending rows keep their sending indicator
+            // rather than looking confirmed.
             mutableState.update { it.copy(isLoading = false, error = ChatError.LOAD_FAILED) }
           }
           .collect { messages ->

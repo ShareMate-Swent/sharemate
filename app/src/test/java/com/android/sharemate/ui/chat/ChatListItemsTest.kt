@@ -207,10 +207,11 @@ class ChatListItemsTest {
     val before = build(newer, pending)
     assertEquals(listOf("day:n", "message:n", "message:p"), before.map { it.key })
 
-    // Once confirmed, its server time (14:00) places it after the newer one; its key is unchanged.
-    val confirmed = pending.copy(timestamp = at(today, 14), isPending = false)
-    val after = build(newer, confirmed)
-    assertEquals(listOf("day:n", "message:n", "message:p"), after.map { it.key })
+    // Once confirmed, its server time (12:00) moves it ahead of the newer one, under the same key.
+    val confirmed = pending.copy(timestamp = at(today, 12), isPending = false)
+    val after = build(confirmed, newer)
+    assertEquals(listOf("message:p", "message:n"), after.messageItems().map { it.key })
+    assertEquals(1, after.count { it.key == "message:p" })
     assertEquals(after.map { it.key }.distinct(), after.map { it.key })
   }
 
