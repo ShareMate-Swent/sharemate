@@ -24,6 +24,9 @@ import com.android.sharemate.anyK
 import com.android.sharemate.model.barcode.BarcodeReadConfirmation
 import com.android.sharemate.model.barcode.LiveBarcodeRead
 import com.android.sharemate.model.barcode.LiveBarcodeReader
+import com.android.sharemate.model.image.MAX_INPUT_PHOTO_PIXELS
+import com.android.sharemate.model.image.PhotoImportRejection
+import com.android.sharemate.model.image.PhotoImportValidationException
 import com.android.sharemate.model.image.TemporaryPhotoStore
 import com.android.sharemate.ui.photo.LocalCameraProviderLoader
 import com.android.sharemate.ui.photo.PhotoPage
@@ -48,6 +51,7 @@ import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 
 /** Drives the live scanner with fake camera frames; no device camera is needed. */
 @RunWith(RobolectricTestRunner::class)
@@ -274,6 +278,61 @@ class BarcodeScannerDialogTest {
     compose.runOnIdle { assertEquals(listOf("123"), lookups) }
   }
 
+  @Test
+  fun aGalleryPhotoIsPreviewedThenConfirmed() {
+    show()
+    compose.runOnIdle { picker.select("content://gallery/barcode") }
+    compose.onNodeWithTag(PhotoPickerTestTags.PREVIEW).assertExists()
+    compose.onNodeWithTag(BarcodeScannerTestTags.VIEWFINDER).assertDoesNotExist()
+    compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
+    compose.runOnIdle {
+      assertTrue(picker.state.value.confirmed)
+      assertTrue(lookups.isEmpty())
+    }
+  }
+
+  @Test
+  fun aRefusedGalleryPhotoExplainsWhy() {
+    show()
+    store.importFailure =
+        PhotoImportValidationException(PhotoImportRejection.PIXEL_LIMIT, "Too many pixels")
+    compose.runOnIdle { picker.select("content://gallery/huge") }
+    compose
+        .onNodeWithText(
+            string(R.string.photo_picker_pixel_limit, MAX_INPUT_PHOTO_PIXELS / 1_000_000))
+        .assertExists()
+    store.importFailure = IOException("Unreadable")
+    compose.runOnIdle { picker.select("content://gallery/broken") }
+    compose.onNodeWithText(string(R.string.photo_picker_failed)).assertExists()
+  }
+
+  /** Presses back on the open scanner dialog. */
+  private fun pressBack() {
+    compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
+    compose.waitForIdle()
+  }
+
+  @Test
+  fun backClosesTheScannerUnlessAnOperationIsRunning() {
+    val gate = CompletableDeferred<Unit>()
+    lookup = { gate.await() }
+    show()
+    frames("123", 3)
+    compose.runOnIdle { assertTrue(picker.state.value.busy) }
+    // Busy with the lookup: back is ignored.
+    pressBack()
+    compose.runOnIdle { assertTrue(picker.state.value.visible) }
+    compose.runOnIdle { gate.complete(Unit) }
+    compose.waitForIdle()
+    compose.runOnIdle { picker.open() }
+    compose.waitForIdle()
+    pressBack()
+    compose.runOnIdle {
+      assertFalse(picker.state.value.visible)
+      assertEquals(listOf("123"), lookups)
+    }
+  }
+
   /**
    * Reports [next], or an empty frame when null, for every frame and closes it; with [failing],
    * every frame fails to be read instead.
@@ -304,7 +363,9 @@ class BarcodeScannerDialogTest {
 
     override suspend fun createCapture(): String = error("No capture")
 
-    override suspend fun importImage(uri: String): String = uri
+    var importFailure: Exception? = null
+
+    override suspend fun importImage(uri: String): String = importFailure?.let { throw it } ?: uri
 
     override suspend fun validate(uri: String) {}
 
