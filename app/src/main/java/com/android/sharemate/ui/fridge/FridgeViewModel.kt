@@ -5,6 +5,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -45,6 +46,7 @@ import com.android.sharemate.model.text.limitedTo
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.MemberNameRepository
 import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.STATE_STOP_TIMEOUT_MILLIS
 import com.android.sharemate.ui.navigation.AddItemMethod
 import java.time.LocalDate
@@ -177,7 +179,7 @@ class FridgeViewModel(
   private val inFlightActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
   /** Pending write badges observed by the visible fridge cards. */
-  val pendingItemIndicators = PendingItemIndicators(viewModelScope)
+  val pendingItemIndicators = PendingIndicators(viewModelScope, SystemClock::elapsedRealtime)
   private var barcodeDialogGeneration = 0L
   private var barcodeScanJob: Job? = null
 

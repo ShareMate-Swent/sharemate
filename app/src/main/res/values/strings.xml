@@ -272,6 +272,8 @@
     <string name="chat_send_error">Message not sent. Try again.</string>
     <string name="chat_input_placeholder">Message</string>
     <string name="chat_send">Send</string>
+    <string name="chat_message_sending">Sending</string>
+    <string name="chat_message_sending_at">Sending, estimated time %1$s</string>
     <string name="chat_default_sender_name">Member</string>
     <string name="chat_activity_eaten">%1$s ate %2$s</string>
     <string name="chat_activity_thrown">%1$s threw away %2$s</string>

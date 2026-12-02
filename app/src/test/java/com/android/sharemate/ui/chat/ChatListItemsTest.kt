@@ -198,4 +198,29 @@ class ChatListItemsTest {
     assertEquals(pizza + pizza, initials(pizza + pizza + pizza))
     assertEquals(pizza + "B", initials("$pizza Bob"))
   }
+
+  @Test
+  fun syncKeepsEachMessageOnceAndFollowsTheGivenOrder() {
+    // Offline, the pending message sorts last although its estimate (11:00) is earlier.
+    val pending = text("p", "me", at(today, 11)).copy(isPending = true)
+    val newer = text("n", "a", at(today, 13))
+    val before = build(newer, pending)
+    assertEquals(listOf("day:n", "message:n", "message:p"), before.map { it.key })
+
+    // Once confirmed, its server time (14:00) places it after the newer one; its key is unchanged.
+    val confirmed = pending.copy(timestamp = at(today, 14), isPending = false)
+    val after = build(newer, confirmed)
+    assertEquals(listOf("day:n", "message:n", "message:p"), after.map { it.key })
+    assertEquals(after.map { it.key }.distinct(), after.map { it.key })
+  }
+
+  @Test
+  fun equalEstimatedTimesKeepTheSnapshotOrder() {
+    val first = text("1", "me", at(today, 9)).copy(isPending = true)
+    val second = text("2", "me", at(today, 9)).copy(isPending = true)
+    assertEquals(
+        listOf("message:1", "message:2"), build(first, second).messageItems().map { it.key })
+    assertEquals(
+        listOf("message:2", "message:1"), build(second, first).messageItems().map { it.key })
+  }
 }
