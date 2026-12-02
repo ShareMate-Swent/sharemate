@@ -34,7 +34,6 @@ import com.android.sharemate.model.image.AndroidTemporaryPhotoStore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
@@ -57,6 +56,7 @@ import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -158,13 +158,13 @@ class ReceiptToFridgeE2ETest {
             .joinHousehold(household.inviteCode, member.uid)
       }
       val memberItems =
-          FirebaseItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
+          emulatorItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
       val context = compose.activity
       val ownerFridge = createOwnerFridge(ownerId, household.id)
       val store = AndroidInventorySubmissionStore(context)
       val photo = PhotoPickerViewModel(AndroidTemporaryPhotoStore(context), SavedStateHandle())
       val save =
-          InventorySaveViewModel(FirebaseItemRepository(firestore), store, ownerId, household.id)
+          InventorySaveViewModel(emulatorItemRepository(firestore), store, ownerId, household.id)
       compose.runOnIdle {
         models.put("ownerFridge", ownerFridge)
         models.put("photo", photo)
@@ -247,7 +247,7 @@ class ReceiptToFridgeE2ETest {
           override suspend fun searchByTitle(title: String) = FoodImageSearchResult.NotFound
         }
     return FridgeViewModel(
-        itemRepository = FirebaseItemRepository(firestore),
+        itemRepository = emulatorItemRepository(firestore),
         userId = ownerId,
         householdId = householdId,
         fridgeType = FridgeType.SHARED,

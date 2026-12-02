@@ -15,13 +15,14 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelection
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.toItemOrNull
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.withoutAttribution
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ class FridgeImageFirestoreTest {
   fun temporaryImageServiceFailureRecoversWithImageAndFirestoreReread() = runBlocking {
     val owner = FirebaseEmulator.signInAs("image-creation-owner")
     val householdId = HouseholdRepositoryFirestore(firestore).createHousehold("Home", owner).id
-    val repository = FirebaseItemRepository(firestore)
+    val repository = emulatorItemRepository(firestore)
     var lookupCalls = 0
     val selector =
         FoodImageSelector(
@@ -106,7 +107,9 @@ class FridgeImageFirestoreTest {
     assertNull(placeholder.image)
     assertFalse(lookup.isCompleted)
     val doc = firestore.collection(FirestoreCollections.ITEMS).document(placeholder.id)
-    assertEquals(placeholder, withTimeout(15_000) { doc.get(Source.SERVER).await() }.toItemOrNull())
+    assertEquals(
+        placeholder.withoutAttribution(),
+        withTimeout(15_000) { doc.get(Source.SERVER).await() }.toItemOrNull().withoutAttribution())
 
     val result =
         FoodImageSearchResult.Found(
@@ -132,12 +135,13 @@ class FridgeImageFirestoreTest {
     withContext(Dispatchers.Main) { store.clear() }
     val reread =
         withTimeout(15_000) {
-          FirebaseItemRepository(firestore).getFridgeItems(householdId, owner).first {
+          emulatorItemRepository(firestore).getFridgeItems(householdId, owner).first {
             it.singleOrNull()?.image != null
           }
         }
     assertEquals(enriched.items, reread)
     assertEquals(
-        reread.single(), withTimeout(15_000) { doc.get(Source.SERVER).await() }.toItemOrNull())
+        reread.single().withoutAttribution(),
+        withTimeout(15_000) { doc.get(Source.SERVER).await() }.toItemOrNull().withoutAttribution())
   }
 }

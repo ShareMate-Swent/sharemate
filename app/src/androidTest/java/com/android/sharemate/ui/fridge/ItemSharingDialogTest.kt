@@ -14,7 +14,6 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationChange
@@ -25,6 +24,8 @@ import com.android.sharemate.resources.C
 import com.android.sharemate.ui.barcode.BarcodeFormTestTags
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.withoutAttribution
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -125,7 +126,7 @@ class ItemSharingDialogTest {
 
   @Test
   fun runtimeFormCreatesBothChoicesEditsBothWaysAndDiscardsCancelledDraft() {
-    val repository = FirebaseItemRepository(FirebaseEmulator.firestore)
+    val repository = emulatorItemRepository(FirebaseEmulator.firestore)
     val owner = FirebaseEmulator.signInAs("sharing-ui-owner")
     val home = runBlocking {
       HouseholdRepositoryFirestore(FirebaseEmulator.firestore).createHousehold("Home", owner)
@@ -191,7 +192,11 @@ class ItemSharingDialogTest {
     assertEquals(home.id, saved.householdId)
     val withImage = saved.copy(image = ItemImage(reference = "content://photos/milk"))
     runBlocking {
-      FirebaseEmulator.firestore.collection("items").document(saved.id).set(withImage).await()
+      FirebaseEmulator.firestore
+          .collection("items")
+          .document(saved.id)
+          .update("image", withImage.image)
+          .await()
     }
     compose.waitUntil(5_000) { vm.uiState.value.items.singleOrNull()?.image == withImage.image }
     compose.waitForIdle()
@@ -225,7 +230,9 @@ class ItemSharingDialogTest {
               .await()
               .getString("sharing")
         })
-    assertEquals(withImage.copy(sharing = ItemSharing.SHARED), vm.uiState.value.items.single())
+    assertEquals(
+        withImage.copy(sharing = ItemSharing.SHARED).withoutAttribution(),
+        vm.uiState.value.items.single().withoutAttribution())
     compose.runOnIdle { vm.openEditItemDialog(saved.id) }
     compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().performClick()
     compose.onNodeWithTag(C.Tag.fridge_cancel_item).performClick()
@@ -247,7 +254,8 @@ class ItemSharingDialogTest {
       !vm.uiState.value.isAddItemDialogOpen &&
           vm.uiState.value.items.singleOrNull()?.sharing == ItemSharing.PERSONAL
     }
-    assertEquals(withImage, vm.uiState.value.items.single())
+    assertEquals(
+        withImage.withoutAttribution(), vm.uiState.value.items.single().withoutAttribution())
     assertEquals(
         "PERSONAL",
         runBlocking {

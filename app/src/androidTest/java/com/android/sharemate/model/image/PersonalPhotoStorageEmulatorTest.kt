@@ -12,7 +12,6 @@ import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
@@ -23,6 +22,9 @@ import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.attributed
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.updateAttributed
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
@@ -188,12 +190,12 @@ class PersonalPhotoStorageEmulatorTest {
     denied(repository.upload(itemId, temporary.newFile().apply { writeBytes(png) }))
 
     FirebaseEmulator.signInAs("photo-owner")
-    firestore.collection("items").document(itemId).update("sharing", "SHARED").await()
+    firestore.collection("items").document(itemId).updateAttributed("sharing", "SHARED").await()
     FirebaseEmulator.signInAs("photo-member")
     assertArrayEquals(png, repository.load(photo).getOrThrow())
 
     FirebaseEmulator.signInAs("photo-owner")
-    firestore.collection("items").document(itemId).update("sharing", "PERSONAL").await()
+    firestore.collection("items").document(itemId).updateAttributed("sharing", "PERSONAL").await()
     FirebaseEmulator.signInAs("photo-member")
     denied(repository.load(photo))
   }
@@ -357,12 +359,13 @@ class PersonalPhotoStorageEmulatorTest {
         .document(itemId)
         .set(
             mapOf(
-                "ownerId" to ownerId,
-                "householdId" to householdId,
-                "sharing" to sharing,
-                "quantity" to 1,
-                "status" to "ACTIVE",
-                "name" to "Photo item"))
+                    "ownerId" to ownerId,
+                    "householdId" to householdId,
+                    "sharing" to sharing,
+                    "quantity" to 1,
+                    "status" to "ACTIVE",
+                    "name" to "Photo item")
+                .attributed())
         .await()
   }
 
@@ -401,7 +404,7 @@ class PersonalPhotoStorageEmulatorTest {
     suspend fun fridge(user: String, photoCache: FridgeImageCacheSession? = null) =
         withContext(Dispatchers.Main) {
           FridgeViewModel(
-                  FirebaseItemRepository(firestore),
+                  emulatorItemRepository(firestore),
                   user,
                   home.id,
                   FoodImageSelector(

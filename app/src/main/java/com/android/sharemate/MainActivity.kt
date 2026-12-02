@@ -222,7 +222,8 @@ open class MainActivity : ComponentActivity() {
 
   private val googleSignIn by lazy { CredentialManagerGoogleSignIn(applicationContext) }
   private val itemRepository: ItemRepository by lazy {
-    FirebaseItemRepository(FirebaseFirestore.getInstance())
+    FirebaseItemRepository(
+        FirebaseFirestore.getInstance(), FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()))
   }
   private val memberNameRepository: MemberNameRepository by lazy {
     FirebaseMemberNameRepository(FirebaseFirestore.getInstance())
