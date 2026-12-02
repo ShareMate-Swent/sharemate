@@ -1,5 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
-const { HttpsError } = require("firebase-functions/v2/https");
+const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const RESULT_LIMIT = 10;
@@ -25,29 +25,30 @@ function decodeRecipes(rows) {
 
 /** HTTP transport is injectable; production always uses the fixed HTTPS provider endpoint. */
 async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMillis = TIMEOUT_MILLIS) {
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  if (!uid) throw recipeError("authentication");
   if (!data || Object.keys(data).sort().join() !== "householdId,ingredients" ||
       !isId(data.householdId) || !Array.isArray(data.ingredients) ||
       data.ingredients.length < 1 || data.ingredients.length > MAX_INGREDIENTS ||
       !data.ingredients.every(name => typeof name === "string" && name.trim().length > 0 &&
         name.length <= 80 && !/[\u0000-\u001f\u007f]/.test(name))) {
-    throw new HttpsError("invalid-argument", "Invalid recipe request.");
+    throw recipeError("invalid_request");
   }
   let home;
   try {
     home = (await db.collection("households").doc(data.householdId).get()).data();
   } catch (_) {
-    throw new HttpsError("internal", "Unable to verify household access.");
+    throw recipeError("service", {}, "internal");
   }
   if (!Array.isArray(home?.memberIds) || !home.memberIds.includes(uid))
-    throw new HttpsError("permission-denied", "Household membership required.");
+    throw recipeError("access");
   const controller = new AbortController();
   let timer;
+  let eligibleAt;
   try {
     const apiKey = key();
     if (typeof apiKey !== "string" || !apiKey.trim())
-      throw new HttpsError("failed-precondition", "Recipe service is not configured.");
-    await reserveRecipeRequest(db, uid);
+      throw recipeError("configuration");
+    eligibleAt = await reserveRecipeRequest(db, uid);
     const url = new URL("https://api.spoonacular.com/recipes/findByIngredients");
     url.searchParams.set("ingredients", data.ingredients.join(","));
     url.searchParams.set("number", String(RESULT_LIMIT));
@@ -55,22 +56,22 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
       (async () => {
         const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: controller.signal, redirect: "error" });
         if (response.status === 402 || response.status === 429)
-          throw new HttpsError("resource-exhausted", "Recipe service quota is temporarily unavailable.");
-        if (!response.ok) throw new HttpsError("internal", "Recipe service is unavailable.");
+          throw recipeError("provider_quota");
+        if (!response.ok) throw recipeError("service", {}, "internal");
         const text = await response.text();
-        if (text.length > 1000000) throw new Error("Oversized response");
-        return decodeRecipes(JSON.parse(text));
+        if (text.length > 1000000) throw recipeError("malformed");
+        try { return decodeRecipes(JSON.parse(text)); } catch (_) { throw recipeError("malformed"); }
       })(),
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
-          reject(new HttpsError("deadline-exceeded", "Recipe service timed out."));
+          reject(recipeError("timeout"));
         }, timeoutMillis);
       }),
     ]);
   } catch (error) {
-    if (error instanceof HttpsError) throw error;
-    throw new HttpsError("internal", "Recipe service is unavailable.");
+    const safe = safeRecipeError(error, "internal");
+    throw withRecipeCooldown(safe, eligibleAt);
   } finally {
     clearTimeout(timer);
   }

@@ -74,11 +74,11 @@ test("provider errors, quota and invalid payloads expose only safe errors", asyn
   }
   const invalid = [{}, [null], [{ ...row, id: 1.5 }], [{ ...row, title: "" }],
     [{ ...row, missedIngredientCount: -1 }], [{ ...row, image: "file:///secret" }], [row, row], Array(11).fill(row)];
-  for (const rows of invalid) await assert.rejects(call(async () => response(rows)), { code: "internal" });
-  for (const transport of [async () => { throw Error(secret); },
-    async () => ({ ok: true, text: async () => secret }),
-    async () => ({ ok: true, text: async () => "x".repeat(1000001) })])
-    await assert.rejects(call(transport), error => error.code === "internal" && !JSON.stringify(error).includes(secret));
+  for (const rows of invalid) await assert.rejects(call(async () => response(rows)), { code: "data-loss" });
+  for (const [transport, code] of [[async () => { throw Error(secret); }, "internal"],
+    [async () => ({ ok: true, text: async () => secret }), "data-loss"],
+    [async () => ({ ok: true, text: async () => "x".repeat(1000001) }), "data-loss"]])
+    await assert.rejects(call(transport), error => error.code === code && !JSON.stringify(error).includes(secret));
   await assert.rejects(suggestRecipes(db(), "alice", data, () => "", () => assert.fail()), { code: "failed-precondition" });
   await assert.rejects(suggestRecipes({ collection: () => { throw Error(secret); } }, "alice", data, () => secret),
     error => error.code === "internal" && !JSON.stringify(error).includes(secret));
