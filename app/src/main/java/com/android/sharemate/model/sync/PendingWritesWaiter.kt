@@ -16,9 +16,15 @@ fun interface PendingWritesWaiter {
   suspend fun awaitPendingWrites()
 }
 
-/** [PendingWritesWaiter] backed by [FirebaseFirestore.waitForPendingWrites]. */
-class FirestorePendingWritesWaiter(private val firestore: FirebaseFirestore) : PendingWritesWaiter {
+/**
+ * [PendingWritesWaiter] backed by [FirebaseFirestore.waitForPendingWrites].
+ *
+ * @param firestore Gives the Firestore instance when a wait starts, so nothing touches Firebase
+ *   when the waiter is built.
+ */
+class FirestorePendingWritesWaiter(private val firestore: () -> FirebaseFirestore) :
+    PendingWritesWaiter {
   override suspend fun awaitPendingWrites() {
-    firestore.waitForPendingWrites().await()
+    firestore().waitForPendingWrites().await()
   }
 }

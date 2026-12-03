@@ -4,11 +4,44 @@ package com.android.sharemate
 import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
+import com.android.sharemate.model.sync.AndroidNetworkStatusSource
+import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
+import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
+import com.android.sharemate.model.sync.PendingWriteTracker
+import com.android.sharemate.model.sync.SyncStatusHost
+import com.android.sharemate.model.sync.SyncStatusLog
+import com.android.sharemate.model.sync.SyncStatusMonitor
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
-/** Configures Firestore before an activity, worker, or push service can use it. */
-class ShareMateApplication : Application() {
+/**
+ * Configures Firestore before an activity, worker, or push service can use it, and owns the sync
+ * status objects, which must outlive every activity (see [SyncStatusHost]).
+ */
+class ShareMateApplication : Application(), SyncStatusHost {
+  private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }
+
+  override val syncStatusMonitor: SyncStatusMonitor by lazy {
+    SyncStatusMonitor(
+        network = AndroidNetworkStatusSource(this, ::logSyncError),
+        tracker = pendingWriteTracker,
+        waiter = FirestorePendingWritesWaiter { FirebaseFirestore.getInstance() },
+        scope = processScope,
+        offlineDelayMs = OFFLINE_BANNER_DEBOUNCE_MS,
+        syncingDelayMs = SYNC_INDICATOR_DELAY_MS,
+        logError = ::logSyncError)
+  }
+
+  private fun logSyncError(message: String, error: Throwable) {
+    Log.w(SyncStatusLog.TAG, message, error)
+  }
+
   override fun onCreate() {
     super.onCreate()
     if (FirebaseApp.initializeApp(this) == null) {

@@ -8,7 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -86,13 +85,8 @@ import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
-import com.android.sharemate.model.sync.AndroidNetworkStatusSource
-import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.MonitoredItemRepository
-import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
-import com.android.sharemate.model.sync.PendingWriteTracker
-import com.android.sharemate.model.sync.SyncStatusLog
-import com.android.sharemate.model.sync.SyncStatusMonitor
+import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -110,7 +104,6 @@ import com.android.sharemate.notifications.push.PushTokenRefreshScheduler
 import com.android.sharemate.notifications.push.PushTokenRegistrar
 import com.android.sharemate.notifications.push.PushTokenRegistrarFactory
 import com.android.sharemate.resources.C
-import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.auth.AuthViewModel
 import com.android.sharemate.ui.auth.CredentialManagerGoogleSignIn
 import com.android.sharemate.ui.chat.ChatScreen
@@ -233,26 +226,14 @@ open class MainActivity : ComponentActivity() {
   private val pendingActivityStore by lazy { AndroidPendingFridgeActivityStore(applicationContext) }
 
   private val googleSignIn by lazy { CredentialManagerGoogleSignIn(applicationContext) }
-  private val pendingWriteTracker by lazy { PendingWriteTracker() }
+  /** The tracker and the monitor belong to the process, so a rotation keeps them (see the host). */
+  private val syncStatusHost: SyncStatusHost
+    get() = application as SyncStatusHost
+
   private val itemRepository: ItemRepository by lazy {
     MonitoredItemRepository(
-        FirebaseItemRepository(FirebaseFirestore.getInstance()), pendingWriteTracker)
+        FirebaseItemRepository(FirebaseFirestore.getInstance()), syncStatusHost.pendingWriteTracker)
   }
-  private val syncStatusMonitor by lazy {
-    SyncStatusMonitor(
-        network = AndroidNetworkStatusSource(applicationContext, ::logSyncError),
-        tracker = pendingWriteTracker,
-        waiter = FirestorePendingWritesWaiter(FirebaseFirestore.getInstance()),
-        scope = lifecycleScope,
-        offlineDelayMs = OFFLINE_BANNER_DEBOUNCE_MS,
-        syncingDelayMs = SYNC_INDICATOR_DELAY_MS,
-        logError = ::logSyncError)
-  }
-
-  private fun logSyncError(message: String, error: Throwable) {
-    Log.w(SyncStatusLog.TAG, message, error)
-  }
-
   private val memberNameRepository: MemberNameRepository by lazy {
     FirebaseMemberNameRepository(FirebaseFirestore.getInstance())
   }
@@ -406,7 +387,7 @@ open class MainActivity : ComponentActivity() {
     NotificationChannelRegistrar.from(applicationContext).registerAll()
     NotificationScheduler.schedule(applicationContext)
     setContent {
-      val syncStatus by syncStatusMonitor.state.collectAsStateWithLifecycle()
+      val syncStatus by syncStatusHost.syncStatusMonitor.state.collectAsStateWithLifecycle()
       SyncAwareLaunch(syncStatus) {
         AuthHouseholdGate(
             authViewModel,

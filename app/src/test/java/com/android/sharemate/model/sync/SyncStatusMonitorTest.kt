@@ -5,6 +5,8 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -21,10 +23,20 @@ class SyncStatusMonitorTest {
   private var waits = 0
   private var waitBehaviour: suspend () -> Unit = {}
 
-  private fun TestScope.monitor(): SyncStatusMonitor {
+  private var networkSubscriptions = 0
+  private var activeNetworkSubscriptions = 0
+
+  private fun TestScope.monitor(collect: Boolean = true): SyncStatusMonitor {
     val monitor =
         SyncStatusMonitor(
-            network = { network },
+            network = {
+              network
+                  .onStart {
+                    networkSubscriptions++
+                    activeNetworkSubscriptions++
+                  }
+                  .onCompletion { activeNetworkSubscriptions-- }
+            },
             tracker = tracker,
             waiter = {
               waits++
@@ -34,7 +46,7 @@ class SyncStatusMonitorTest {
             offlineDelayMs = OFFLINE_MS,
             syncingDelayMs = SYNCING_MS,
             logError = { message, error -> errors += message to error })
-    backgroundScope.launch { monitor.state.collect {} }
+    if (collect) backgroundScope.launch { monitor.state.collect {} }
     runCurrent()
     return monitor
   }
@@ -266,6 +278,37 @@ class SyncStatusMonitorTest {
   }
 
   @Test
+  fun aCollectorThatLeavesAndComesBackWithinTheTimeoutKeepsTheStatusAndTheWait() = runTest {
+    val monitor = monitor(collect = false)
+    val first = backgroundScope.launch { monitor.state.collect {} }
+    network.emit(false)
+    pass(OFFLINE_MS)
+    assertEquals(SyncStatus.Offline, monitor.state.value)
+
+    // A rotation: the activity's collector goes away and a new one starts at once.
+    first.cancel()
+    pass(STOP_TIMEOUT_MS - 1)
+    backgroundScope.launch { monitor.state.collect {} }
+    runCurrent()
+    pass(STOP_TIMEOUT_MS * 2)
+    assertEquals(SyncStatus.Offline, monitor.state.value)
+    assertEquals(1, networkSubscriptions)
+  }
+
+  @Test
+  fun theNetworkIsReleasedWhenNobodyCollectsForLongerThanTheTimeout() = runTest {
+    val monitor = monitor(collect = false)
+    val collector = backgroundScope.launch { monitor.state.collect {} }
+    runCurrent()
+    assertEquals(1, activeNetworkSubscriptions)
+    collector.cancel()
+    pass(STOP_TIMEOUT_MS - 1)
+    assertEquals(1, activeNetworkSubscriptions)
+    pass(1)
+    assertEquals(0, activeNetworkSubscriptions)
+  }
+
+  @Test
   fun statusIsOnlineExceptWhenOffline() {
     assertEquals(true, SyncStatus.Online.isOnline)
     assertEquals(true, SyncStatus.Syncing.isOnline)
@@ -275,5 +318,6 @@ class SyncStatusMonitorTest {
   private companion object {
     const val OFFLINE_MS = 2_000L
     const val SYNCING_MS = 750L
+    const val STOP_TIMEOUT_MS = 5_000L
   }
 }

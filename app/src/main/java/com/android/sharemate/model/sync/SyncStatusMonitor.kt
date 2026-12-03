@@ -33,7 +33,9 @@ import kotlinx.coroutines.flow.transformLatest
  * @param network Source of the device network state.
  * @param tracker Metadata reported by the active listeners.
  * @param waiter Covers writes that no listener observes.
- * @param scope Scope in which [state] is shared.
+ * @param scope Scope in which [state] is shared. It must outlive every activity (a process-wide
+ *   scope, see [SyncStatusHost]), otherwise a rotation would restart the status from
+ *   [SyncStatus.Online].
  * @param offlineDelayMs Debounce of the offline state, see [OFFLINE_BANNER_DEBOUNCE_MS].
  * @param syncingDelayMs Delay of the syncing state, see the shared sync indicator delay.
  * @param logError Receives every error that is handled here.
@@ -119,7 +121,10 @@ class SyncStatusMonitor(
   }
 
   private companion object {
-    /** Keeps the network callback across a rotation but not while the app is in the background. */
+    /**
+     * How long the network callback is kept after the last collector leaves, so a rotation (the
+     * activity is recreated within this time) neither restarts it nor asks the waiter again.
+     */
     const val STOP_TIMEOUT_MS = 5_000L
   }
 }
