@@ -129,6 +129,8 @@ class FirebaseRecipeRepositoryTest {
             null,
             row() - "title",
             row() + ("title" to " "),
+            row() + ("title" to "x".repeat(201)),
+            row() + ("id" to "0"),
             row() + ("matchingIngredientCount" to -1),
             row() + ("missingIngredientCount" to 1.5),
             row() + ("missingIngredientCount" to Double.NaN),

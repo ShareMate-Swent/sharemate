@@ -1,12 +1,16 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
+import com.android.sharemate.model.recipes.RecipeFailureReason as Reason
+import com.google.firebase.firestore.FirebaseFirestoreException as StoreError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.mockito.Mockito.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeFailureTest {
@@ -14,10 +18,10 @@ class RecipeFailureTest {
   fun versionedReasonsCarryOnlySupportedSafeRecoveryInformation() {
     val cases =
         mapOf(
-            "cooldown" to RecipeFailureReason.COOLDOWN,
-            "user_daily" to RecipeFailureReason.DAILY_QUOTA,
-            "project_daily" to RecipeFailureReason.PROJECT_QUOTA,
-            "provider_quota" to RecipeFailureReason.PROVIDER_QUOTA)
+            "cooldown" to Reason.COOLDOWN,
+            "user_daily" to Reason.DAILY_QUOTA,
+            "project_daily" to Reason.PROJECT_QUOTA,
+            "provider_quota" to Reason.PROVIDER_QUOTA)
     for ((reason, expected) in cases) {
       val value =
           recipeFailureFromRpc(
@@ -28,13 +32,9 @@ class RecipeFailureTest {
                   "retryAfterMillis" to 30000L,
                   "resetAtEpochMillis" to 123456L))
       assertEquals(expected, value.reason)
+      assertEquals(if (expected == Reason.PROVIDER_QUOTA) null else 30000L, value.retryAfterMillis)
       assertEquals(
-          if (expected == RecipeFailureReason.PROVIDER_QUOTA) null else 30000L,
-          value.retryAfterMillis)
-      assertEquals(
-          if (expected in setOf(RecipeFailureReason.DAILY_QUOTA, RecipeFailureReason.PROJECT_QUOTA))
-              123456L
-          else null,
+          if (expected in setOf(Reason.DAILY_QUOTA, Reason.PROJECT_QUOTA)) 123456L else null,
           value.resetAtEpochMillis)
     }
     assertFalse(recipeFailureFromRpc("resource-exhausted", null).offersRetry)
@@ -48,10 +48,9 @@ class RecipeFailureTest {
             "raw secret message",
             mapOf("version" to 2, "reason" to "cooldown"),
             mapOf("version" to 1, "reason" to "unknown"))) assertEquals(
-        RecipeFailure(RecipeFailureReason.QUOTA),
-        recipeFailureFromRpc("resource-exhausted", details))
+        RecipeFailure(Reason.QUOTA), recipeFailureFromRpc("resource-exhausted", details))
     assertEquals(
-        RecipeFailure(RecipeFailureReason.ACCESS),
+        RecipeFailure(Reason.ACCESS),
         recipeFailureFromRpc(
             "permission-denied",
             mapOf("version" to 1, "reason" to "cooldown", "retryAfterMillis" to 1)))
@@ -74,61 +73,41 @@ class RecipeFailureTest {
   fun inventoryAbsenceNoMatchesAndInventoryFailureAreDifferentWithOneRead() = runTest {
     var reads = 0
     var requests = 0
-    val empty =
-        FirebaseRecipeRepository(
-            {
-              reads++
-              emptyList()
-            },
-            {
-              requests++
-              error("Must not call")
-            })
-    assertEquals(RecipeRequestResult.EmptyInventory, empty.suggestRecipes())
+    var names = emptyList<String>()
+    val response = mapOf("recipes" to emptyList<Any>())
+    val repo =
+        FirebaseRecipeRepository({ names.also { reads++ } }, { response.also { requests++ } })
+    assertEquals(RecipeRequestResult.EmptyInventory, repo.suggestRecipes())
     assertEquals(1, reads)
     assertEquals(0, requests)
-    val noMatches =
-        FirebaseRecipeRepository(
-            {
-              reads++
-              listOf("rice")
-            },
-            {
-              requests++
-              mapOf("recipes" to emptyList<Any>())
-            })
-    assertEquals(RecipeRequestResult.Success(emptyList()), noMatches.suggestRecipes())
+    names = listOf("rice")
+    assertEquals(RecipeRequestResult.Success(emptyList()), repo.suggestRecipes())
     assertEquals(2, reads)
     assertEquals(1, requests)
     val failed =
         FirebaseRecipeRepository(
                 { throw java.io.IOException("private inventory") }, { error("Must not call") })
             .suggestRecipes()
-    assertEquals(RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.NETWORK)), failed)
+    assertEquals(RecipeRequestResult.Failure(RecipeFailure(Reason.NETWORK)), failed)
     assertFalse(failed.toString().contains("private"))
   }
 
   @Test
   fun boundedInventoryAndDetailRequestsTimeoutWithoutBecomingEmptyOrHanging() = runTest {
+    val never = CompletableDeferred<Nothing>()
     val inventory = async {
-      FirebaseRecipeRepository(
-              { CompletableDeferred<List<String>>().await() }, { error("Must not call") })
-          .suggestRecipes()
+      FirebaseRecipeRepository({ never.await() }, { error("Must not call") }).suggestRecipes()
     }
-    val detail = async {
-      FirebaseRecipeDetailRepository { CompletableDeferred<Any?>().await() }.getDetails("12")
-    }
+    val detail = async { FirebaseRecipeDetailRepository { never.await() }.getDetails("12") }
     advanceTimeBy(RECIPE_REQUEST_TIMEOUT_MILLIS)
     runCurrent()
-    assertEquals(
-        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT)), inventory.await())
-    assertEquals(RecipeDetailResult.Failure(RecipeFailureReason.TIMEOUT), detail.await())
+    assertEquals(RecipeRequestResult.Failure(RecipeFailure(Reason.TIMEOUT)), inventory.await())
+    assertEquals(RecipeDetailResult.Failure(Reason.TIMEOUT), detail.await())
   }
 
   @Test
   fun failureAndExplicitRecoveryReadInventoryOnceEachAndNeverWriteIt() = runTest {
-    val items =
-        org.mockito.Mockito.mock(com.android.sharemate.model.item.ItemRepository::class.java)
+    val items = mock(com.android.sharemate.model.item.ItemRepository::class.java)
     val stock =
         com.android.sharemate.model.item.Item(
             id = "rice",
@@ -137,8 +116,7 @@ class RecipeFailureTest {
             householdId = "home",
             ownerId = "alice",
             sharing = com.android.sharemate.model.item.ItemSharing.SHARED)
-    org.mockito.Mockito.`when`(items.getFridgeItemsFromServer("home", "alice"))
-        .thenReturn(listOf(stock))
+    `when`(items.getFridgeItemsFromServer("home", "alice")).thenReturn(listOf(stock))
     val provider = RecipeIngredientProvider(items)
     var fail = true
     val repo =
@@ -151,47 +129,28 @@ class RecipeFailureTest {
     assertTrue(repo.suggestRecipes() is RecipeRequestResult.Failure)
     fail = false
     assertEquals(RecipeRequestResult.Success(emptyList()), repo.suggestRecipes())
-    org.mockito.Mockito.verify(items, org.mockito.Mockito.times(2))
-        .getFridgeItemsFromServer("home", "alice")
-    org.mockito.Mockito.verifyNoMoreInteractions(items)
+    verify(items, times(2)).getFridgeItemsFromServer("home", "alice")
+    verifyNoMoreInteractions(items)
   }
 
   @Test
   fun inventorySdkFailuresRemainDistinctFromEmptyInventoryAndNeverContactTheProvider() = runTest {
+    fun failure(code: StoreError.Code) = StoreError("private inventory", code)
     val cases =
         listOf(
-            com.google.firebase.firestore.FirebaseFirestoreException(
-                "private access",
-                com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) to
-                RecipeFailureReason.ACCESS,
-            com.google.firebase.firestore.FirebaseFirestoreException(
-                "private identity",
-                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED) to
-                RecipeFailureReason.AUTHENTICATION,
-            com.google.firebase.firestore.FirebaseFirestoreException(
-                "private network",
-                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) to
-                RecipeFailureReason.NETWORK,
-            com.google.firebase.firestore.FirebaseFirestoreException(
-                "private timeout",
-                com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED) to
-                RecipeFailureReason.TIMEOUT,
-            com.google.firebase.firestore.FirebaseFirestoreException(
-                "private internal",
-                com.google.firebase.firestore.FirebaseFirestoreException.Code.INTERNAL) to
-                RecipeFailureReason.SERVICE,
-            com.google.firebase.FirebaseNetworkException("private transport") to
-                RecipeFailureReason.NETWORK,
-            IllegalStateException("private unexpected") to RecipeFailureReason.UNKNOWN)
+            failure(StoreError.Code.PERMISSION_DENIED) to Reason.ACCESS,
+            failure(StoreError.Code.UNAUTHENTICATED) to Reason.AUTHENTICATION,
+            failure(StoreError.Code.UNAVAILABLE) to Reason.NETWORK,
+            failure(StoreError.Code.DEADLINE_EXCEEDED) to Reason.TIMEOUT,
+            failure(StoreError.Code.INTERNAL) to Reason.SERVICE,
+            com.google.firebase.FirebaseNetworkException("private transport") to Reason.NETWORK,
+            IllegalStateException("private unexpected") to Reason.UNKNOWN)
     var reads = 0
     var calls = 0
     for ((exception, expected) in cases) {
       val repo =
           FirebaseRecipeRepository(
-              {
-                reads++
-                throw exception
-              },
+              { throw exception.also { reads++ } },
               {
                 calls++
                 error("No provider after inventory failure")
@@ -202,5 +161,15 @@ class RecipeFailureTest {
     }
     assertEquals(cases.size, reads)
     assertEquals(0, calls)
+  }
+
+  @Test
+  fun cancellingInventoryReadNeverBecomesAServiceFailure() = runTest {
+    val request = async {
+      FirebaseRecipeRepository({ throw CancellationException() }, { error("No provider call") })
+          .suggestRecipes()
+    }
+    runCurrent()
+    assertTrue(request.isCancelled)
   }
 }

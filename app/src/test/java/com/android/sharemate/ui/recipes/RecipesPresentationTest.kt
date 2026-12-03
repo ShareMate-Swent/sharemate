@@ -35,8 +35,7 @@ import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.SuccessResult
 import com.android.sharemate.R
-import com.android.sharemate.model.recipes.FirebaseRecipeRepository
-import com.android.sharemate.model.recipes.RecipeRequestResult
+import com.android.sharemate.model.recipes.*
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -75,6 +74,7 @@ class RecipesPresentationTest {
   private val soup = RecipeCardData("soup", "Vegetable soup", null, 2, 1)
   private val state = mutableStateOf<RecipesUiState>(RecipesUiState.Loading)
   private var retries = 0
+  private var recoveries = 0
 
   @After
   fun tearDown() {
@@ -91,6 +91,9 @@ class RecipesPresentationTest {
             selectedOption = null,
             onOptionSelected = {},
             onRecipeSelected = {},
+            onBackToFridge = { recoveries++ },
+            onSignIn = { recoveries++ },
+            onAccess = { recoveries++ },
         )
       }
     }
@@ -485,4 +488,31 @@ class RecipesPresentationTest {
       val url: String,
       val success: CompletableDeferred<Boolean> = CompletableDeferred(),
   )
+
+  @Test
+  fun savedPreviewsStayHonestAndRefreshRequiresAnExplicitOnlineAction() {
+    val snapshot = RecipePreviewSnapshot(listOf(RecipePreview("12", "Saved soup", null)), 123)
+    state.value = RecipesUiState.Previews(snapshot, true)
+    render()
+    compose.onNodeWithTag("recipes_previews").assertIsDisplayed()
+    compose.onNodeWithTag("recipes_retrieved_at").assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.matching("12")).assertDoesNotExist()
+    compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
+    compose.runOnIdle { state.value = RecipesUiState.Previews(snapshot, false) }
+    assertEquals(0, retries)
+    compose.onNodeWithTag(RecipesTestTags.RETRY).performClick()
+    assertEquals(1, retries)
+    val offline = RecipeFailure(RecipeFailureReason.OFFLINE)
+    compose.runOnIdle { state.value = RecipesUiState.Previews(snapshot, true, offline) }
+    compose.onNodeWithTag(RecipesTestTags.RETRY).assertIsDisplayed()
+    val empty = snapshot.copy(recipes = emptyList())
+    compose.runOnIdle { state.value = RecipesUiState.Previews(empty, false) }
+    compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
+    val loaded = RecipesUiState.Success(listOf(soup), 123)
+    compose.runOnIdle { state.value = RecipesUiState.Refreshing(loaded) }
+    compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertExists()
+    compose.onNodeWithTag("recipes_back_fridge").performClick()
+    assertEquals(1, recoveries)
+  }
 }
