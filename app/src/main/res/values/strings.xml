@@ -184,7 +184,6 @@
     <string name="edit_profile_title">Edit profile</string>
     <string name="edit_profile_back">Back to Settings</string>
     <string name="edit_profile_photo_hint">Tap the photo to change it</string>
-    <string name="settings_pseudo_title">Your pseudo</string>
     <string name="settings_pseudo_label">Pseudo</string>
     <string name="settings_pseudo_save">Save pseudo</string>
     <string name="settings_pseudo_loading">Loading pseudo…</string>

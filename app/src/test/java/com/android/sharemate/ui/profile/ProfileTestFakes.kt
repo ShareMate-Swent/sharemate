@@ -12,7 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /**
  * Personal photo files kept in memory by the tests of the pseudo and photo editing.
@@ -101,7 +102,22 @@ internal class RecordingPseudoRepository(var stored: String? = null) : PseudoRep
   val requestedUserIds = mutableListOf<String>()
   var setGate: CompletableDeferred<Unit>? = null
 
-  override fun observePseudos(userIds: Set<String>): Flow<Map<String, String>> = flowOf(emptyMap())
+  /**
+   * The pseudos the listener reports, by user id; change it to simulate an update of the profile.
+   */
+  val observed = MutableStateFlow<Map<String, String>>(emptyMap())
+
+  /** When set, the observation fails with it. */
+  var observeFailure: Exception? = null
+  val observedUserIds = mutableListOf<Set<String>>()
+
+  override fun observePseudos(userIds: Set<String>): Flow<Map<String, String>> {
+    observedUserIds += userIds
+    observeFailure?.let { failure ->
+      return flow { throw failure }
+    }
+    return observed.map { all -> all.filterKeys { it in userIds } }
+  }
 
   override suspend fun getPseudo(userId: String): String? {
     requestedUserIds += userId
