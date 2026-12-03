@@ -35,6 +35,18 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "householdNotificationDeliveries",
+      "fieldPath": "notificationExpireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "events",
+      "fieldPath": "notificationExpireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "receiptBackups",
       "fieldPath": "householdId",
       "indexes": [

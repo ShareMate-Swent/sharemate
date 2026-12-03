@@ -38,10 +38,13 @@ import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.photo.findActivity
 import com.android.sharemate.ui.theme.Dimens
 import java.time.ZonedDateTime
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** Semantic test tags for the chat screen and its messages. */
 object ChatTestTags {
@@ -80,6 +83,9 @@ object ChatTestTags {
 
   /** Tag for messages sent by another household member. */
   const val OTHER_MESSAGE = "chat_message_other"
+
+  /** Tag for the sending indicator of a message not yet confirmed by the server. */
+  const val SENDING = "chat_message_sending"
 
   /** Tag for fridge activity badges. */
   const val ACTIVITY = "chat_activity"
@@ -134,7 +140,8 @@ fun ChatScreen(
       householdName = householdName,
       memberCount = memberCount,
       onReportIncident = onReportIncident,
-      onLoadIncidentPhoto = viewModel::loadIncidentPhoto)
+      onLoadIncidentPhoto = viewModel::loadIncidentPhoto,
+      pendingIndicators = viewModel.pendingIndicators)
 }
 
 /**
@@ -151,6 +158,7 @@ fun ChatScreen(
  * @param onReportIncident Opens the "Report an incident" form; null hides its button.
  * @param onLoadIncidentPhoto Called when an incident card with a photo is first shown, to download
  *   it into [ChatUiState.incidentPhotos].
+ * @param pendingIndicators Sending indicators of the messages not yet confirmed; null shows none.
  */
 @Composable
 fun ChatContent(
@@ -164,6 +172,7 @@ fun ChatContent(
     clock: () -> ZonedDateTime = { ZonedDateTime.now() },
     onReportIncident: (() -> Unit)? = null,
     onLoadIncidentPhoto: (IncidentPhotoReference) -> Unit = {},
+    pendingIndicators: PendingIndicators? = null,
 ) {
   ResizeWindowForKeyboard()
   val defaultName = stringResource(R.string.chat_default_sender_name)
@@ -202,7 +211,8 @@ fun ChatContent(
                 onLoadIncidentPhoto = onLoadIncidentPhoto,
                 defaultName = defaultName,
                 disambiguators = disambiguators,
-                clock = clock)
+                clock = clock,
+                pendingIndicators = pendingIndicators)
       }
     }
     val errors =
@@ -248,6 +258,9 @@ private fun ResizeWindowForKeyboard() {
 internal fun withAdjustResize(softInputMode: Int): Int =
     (softInputMode and SOFT_INPUT_MASK_ADJUST.inv()) or SOFT_INPUT_ADJUST_RESIZE
 
+/** Visible sending ids when the chat has no [PendingIndicators]. */
+private val noPendingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+
 /** Shows [messages], which is never empty: [ChatContent] shows the empty state instead. */
 @Composable
 private fun MessageList(
@@ -259,8 +272,10 @@ private fun MessageList(
     defaultName: String,
     disambiguators: Map<String, Int>,
     clock: () -> ZonedDateTime,
+    pendingIndicators: PendingIndicators?,
 ) {
   val listState = rememberLazyListState()
+  val sendingIds by (pendingIndicators?.visibleIds ?: noPendingIds).collectAsStateWithLifecycle()
   val (today, zone) = rememberChatDay(clock)
   val items =
       remember(messages, currentUserId, today, zone) {
@@ -287,10 +302,17 @@ private fun MessageList(
             is DaySeparator -> DaySeparatorLabel(item.day, today)
             is MessageItem -> {
               val message = item.message
+              // The delay of the sending indicator only runs while the row is on screen.
+              DisposableEffect(pendingIndicators, message.id) {
+                pendingIndicators?.observe(message.id)
+                onDispose { pendingIndicators?.unobserve(message.id) }
+              }
+              val sending = message.id in sendingIds
               val name = displaySenderName(message.senderName, defaultName)
               val label = chatSenderLabel(name, disambiguators[message.senderId])
               when {
-                message.isBubble -> MessageRow(item, label, name, memberPhotos[message.senderId])
+                message.isBubble ->
+                    MessageRow(item, label, name, memberPhotos[message.senderId], sending)
                 message.type == MessageType.INCIDENT ->
                     IncidentCard(
                         message,
@@ -300,8 +322,9 @@ private fun MessageList(
                             message.incidentPhoto?.let {
                               incidentPhotos[it.path] ?: IncidentPhotoLoad.Loading
                             },
-                        onLoadPhoto = onLoadIncidentPhoto)
-                else -> ActivityChip(message, item.own, label)
+                        onLoadPhoto = onLoadIncidentPhoto,
+                        sending = sending)
+                else -> ActivityChip(message, item.own, label, sending)
               }
             }
           }

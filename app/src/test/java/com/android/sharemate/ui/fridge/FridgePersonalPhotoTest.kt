@@ -265,9 +265,9 @@ class FridgePersonalPhotoTest {
 
   @Test
   fun savesBeforeUploadAndShowsTheAttachedReferenceFromInventory() = runTest {
-    val save = CompletableDeferred<Unit>()
+    val save = CompletableDeferred<Result<Unit>>()
     val transfer = CompletableDeferred<Unit>()
-    items.addGate = save
+    items.addConfirmation = save
     upload = {
       transfer.await()
       Result.success(reference)
@@ -276,10 +276,10 @@ class FridgePersonalPhotoTest {
     viewModel.saveItem()
     runCurrent()
     assertEquals(0, uploaded)
-    save.complete(Unit)
+    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
+    save.complete(Result.success(Unit))
     runCurrent()
     assertEquals(1, uploaded)
-    assertFalse(viewModel.uiState.value.isAddItemDialogOpen)
     val saved = viewModel.uiState.value.items.single()
     assertNull(saved.image)
     transfer.complete(Unit)
@@ -288,6 +288,26 @@ class FridgePersonalPhotoTest {
         saved.copy(image = ItemImage(reference = reference.path)),
         viewModel.uiState.value.items.single())
     assertEquals(1, items.addedItems.size)
+    assertEquals(0, automaticLookups)
+    assertFalse(selected.exists())
+  }
+
+  @Test
+  fun deletingAnItemWhoseAddIsPendingNeverUploadsItsPhoto() = runTest {
+    val save = CompletableDeferred<Result<Unit>>()
+    items.addConfirmation = save
+    selectPhoto()
+    viewModel.saveItem()
+    runCurrent()
+    viewModel.requestRemoval(viewModel.uiState.value.items.single().id)
+    viewModel.confirmRemoval()
+    runCurrent()
+
+    save.complete(Result.success(Unit))
+    runCurrent()
+
+    assertEquals(listOf("item-1"), items.queuedDeletionIds)
+    assertEquals(0, uploaded)
     assertEquals(0, automaticLookups)
     assertFalse(selected.exists())
   }

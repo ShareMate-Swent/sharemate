@@ -79,7 +79,8 @@ class ItemSharingDialogTest {
             onSharingChange = {
               changes++
               state.value = state.value.copy(itemSharing = it)
-            })
+            },
+            onBarcodeDetected = {})
       }
     }
     compose
@@ -116,7 +117,8 @@ class ItemSharingDialogTest {
             {},
             {},
             { saves++ },
-            {})
+            {},
+            onBarcodeDetected = {})
       }
     }
     compose.onNodeWithTag(C.Tag.fridge_sharing_selector).assertDoesNotExist()

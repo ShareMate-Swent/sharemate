@@ -215,7 +215,7 @@ class PrivateReceiptHistoryFlowTest {
 
     override fun getFridgeItems(householdId: String, userId: String): Flow<List<Item>> = emptyFlow()
 
-    override suspend fun addItem(item: Item): String? = error("No inventory write expected")
+    override fun addItem(item: Item): ItemAdd = error("No inventory write expected")
 
     override fun addItems(submission: InventorySubmission): ItemWrite =
         error("No inventory write expected")
@@ -229,8 +229,6 @@ class PrivateReceiptHistoryFlowTest {
         expectedName: String,
         image: ItemImage
     ): ItemImageUpdateResult = error("No image update expected")
-
-    override suspend fun deleteItem(itemId: String) = error("No item delete expected")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("No item update expected")

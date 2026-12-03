@@ -61,6 +61,17 @@ class PurchaseBarcodeViewModel(
    */
   suspend fun readBarcode(value: String): StagedItem? = resolve { value }
 
+  /**
+   * Looks up a barcode the camera read live, like [readBarcode], and passes the row to [append]
+   * only while the purchase can still be edited.
+   *
+   * @param editable Whether rows may still be added to the purchase.
+   * @throws Exception The lookup failure of [readBarcode], so the scanner shows its error.
+   */
+  suspend fun appendLiveBarcode(value: String, editable: Boolean, append: (StagedItem) -> Unit) {
+    readBarcode(value)?.let { if (editable) append(it) }
+  }
+
   private suspend fun resolve(barcodeOf: suspend () -> String?): StagedItem? {
     val token = saved.get<String>(SESSION) ?: return null
     if (busy || saved.get<String>(COMPLETED) == token) return null

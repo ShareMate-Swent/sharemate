@@ -125,12 +125,26 @@ class ItemMutationTest {
   @Test
   fun submissionDoesNotWaitForServerAndLaterFailureIsObservable() = runBlocking {
     val pending = TaskCompletionSource<Void>()
-    `when`(document.update("status", "EATEN")).thenReturn(pending.task)
+    `when`(document.update(statusFields(ItemStatus.EATEN))).thenReturn(pending.task)
     val result = repository.setItemStatus("item", ItemStatus.EATEN) as ItemWrite.Queued
     assertFalse(result.confirmation.isCompleted)
     val denied = IllegalStateException("Permission denied")
     pending.setException(denied)
     assertSame(denied, result.confirmation.await().exceptionOrNull())
+  }
+
+  @Test
+  fun everyStatusChangeCarriesTheServerTimeMarkerAndNothingElse() {
+    ItemStatus.values().forEach { status ->
+      val fields = statusFields(status)
+      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+
+      assertTrue(repository.setItemStatus("item", status) is ItemWrite.Queued)
+
+      verify(document).update(fields)
+    }
+    assertEquals(
+        setOf(ItemFields.STATUS, ItemFields.STATUS_CHANGED_AT), statusFields(ItemStatus.EATEN).keys)
   }
 
   @Test
@@ -175,7 +189,7 @@ class ItemMutationTest {
   @Test
   fun immediateAndSynchronousWriteFailuresAreRejected() {
     val failure = IllegalStateException("Missing item")
-    `when`(document.update("status", "ACTIVE")).thenReturn(Tasks.forException(failure))
+    `when`(document.update(statusFields(ItemStatus.ACTIVE))).thenReturn(Tasks.forException(failure))
     assertSame(
         failure, (repository.setItemStatus("item", ItemStatus.ACTIVE) as ItemWrite.Rejected).cause)
     `when`(document.delete()).thenThrow(failure)
@@ -248,7 +262,7 @@ class ItemMutationTest {
     assertTrue(fake.updateItem("missing", quantityEdit(1)) is ItemWrite.Rejected)
     assertTrue(fake.setItemStatus("missing", ItemStatus.EATEN) is ItemWrite.Rejected)
     assertTrue(fake.updateItem("personal", quantityEdit(0)) is ItemWrite.Rejected)
-    assertNull(fake.addItem(personalItem.copy(quantity = -1)))
+    assertTrue(fake.addItem(personalItem.copy(quantity = -1)) is ItemAdd.Rejected)
     assertTrue(fake.deleteItemQueued("personal") is ItemWrite.Queued)
     assertEquals(listOf(sharedItem), fake.getFridgeItems("home", "owner").first())
     assertTrue(fake.deleteItemQueued("personal") is ItemWrite.Queued)
@@ -307,4 +321,10 @@ class ItemMutationTest {
         repository.updateItem("item", quantityEdit(ItemQuantity.MAX + 1)) is ItemWrite.Rejected)
     verify(document).update(fields)
   }
+
+  /** The fields a status change writes: the status and the server-time marker. */
+  private fun statusFields(status: ItemStatus): Map<String, Any> =
+      mapOf(
+          ItemFields.STATUS to status.name,
+          ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp())
 }

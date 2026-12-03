@@ -1,9 +1,9 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications
 
 import android.content.Context
-import com.android.sharemate.MainActivity
 import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
@@ -37,9 +37,6 @@ object NotificationDispatcherFactory {
                         FirebaseExpirationPreferencesRepository(firestore)),
                 formatter = ResourceExpirationNotificationFormatter(context.resources)),
         )
-    return NotificationDispatcher(
-        sources,
-        AndroidNotificationPublisher(
-            context, MainActivity::class.java, NotificationChannelRegistrar.from(context)))
+    return NotificationDispatcher(sources, AndroidNotificationPublisher.from(context))
   }
 }
