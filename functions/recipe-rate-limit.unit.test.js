@@ -2,6 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { reserveRecipeRequest, recipeBudgetDocument } = require("./recipe-rate-limit");
+const logger = require("firebase-functions/logger");
 const start = Date.parse("2026-11-26T12:00:00Z");
 
 function fixture({ useBigInt = true } = {}) {
@@ -123,4 +124,20 @@ test("unsafe integers, coercible values and invalid stored metadata fail closed 
       assert.strictEqual(f.record("alice"), row);
     }
   }
+});
+
+test("internal failures log one safe warning; quota rejections do not log", async t => {
+  const warning = t.mock.method(logger, "warn", () => {});
+  const invalid = fixture();
+  invalid.records.set(recipeBudgetDocument(invalid.db, "private-uid").id, { private: "raw-value" });
+  await assert.rejects(reserveRecipeRequest(invalid.db, "private-uid", () => start), { code: "internal" });
+  const broken = fixture();
+  broken.db.runTransaction = async () => { throw Error("private-storage-details"); };
+  await assert.rejects(reserveRecipeRequest(broken.db, "private-uid", () => start), { code: "internal" });
+  assert.deepEqual(warning.mock.calls.map(call => call.arguments),
+    [["Recipe quota reservation failed."], ["Recipe quota reservation failed."]]);
+  const valid = fixture();
+  await reserveRecipeRequest(valid.db, "private-uid", () => start);
+  await assert.rejects(reserveRecipeRequest(valid.db, "private-uid", () => start), { code: "resource-exhausted" });
+  assert.equal(warning.mock.callCount(), 2);
 });
