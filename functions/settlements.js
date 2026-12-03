@@ -2,7 +2,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  EXPENSES, MAX_CENTS, isId } = require("./finance-common");
+  EXPENSES, LAST_SETTLEMENT_ID, MAX_CENTS, isId } = require("./finance-common");
 const INVALID_SETTLEMENT_CODE = "invalid-argument";
 const INVALID_SETTLEMENT_MESSAGE = "Invalid settlement.";
 const SETTLEMENTS = "settlements";
@@ -124,7 +124,7 @@ async function recordSettlement(db, uid, request) {
       }
 
       transaction.create(operation, payment);
-      transaction.set(revision, { lastSettlementId: payment.id });
+      transaction.set(revision, { [LAST_SETTLEMENT_ID]: payment.id });
     } catch (error) {
       // Complete an attempt with no writes before reporting an expected validation rejection.
       // The Firestore SDK can otherwise release its read locks asynchronously after rollback.
