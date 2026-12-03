@@ -16,8 +16,6 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -57,26 +55,21 @@ class NotificationSettingsEmulatorTest {
   fun offlineQuickChangesAreReportedInOrderAndTheLastOneWinsOnceBackOnline() =
       runBlocking<Unit> {
         val userId = FirebaseEmulator.signInAs("alice")
-        repository.save(userId, ExpirationPreferences(soonDays = INITIAL_DAYS))
+        repository.save(userId, ExpirationPreferences(soonDays = INITIAL_DAYS)).await().getOrThrow()
         val reported = CopyOnWriteArrayList<Int>()
         val listener = launch { repository.observe(userId).collect { reported += it.soonDays } }
         awaitUntil { reported.lastOrNull() == INITIAL_DAYS }
 
         Tasks.await(firestore.disableNetwork())
         // Started without waiting for the server, which cannot answer: only the order is kept.
-        val saves =
-            QUICK_CHANGES.map {
-              async(start = CoroutineStart.UNDISPATCHED) {
-                repository.update(userId, ExpirationChange.SoonDays(it))
-              }
-            }
+        val saves = QUICK_CHANGES.map { repository.update(userId, ExpirationChange.SoonDays(it)) }
         awaitQuiet(reported)
 
         assertEquals(QUICK_CHANGES.last(), reported.last())
         assertTrue("reported $reported", isInOrder(reported, listOf(INITIAL_DAYS) + QUICK_CHANGES))
 
         Tasks.await(firestore.enableNetwork())
-        withTimeout(TIMEOUT_MILLIS) { saves.awaitAll() }
+        withTimeout(TIMEOUT_MILLIS) { saves.awaitAll() }.forEach { it.getOrThrow() }
         awaitQuiet(reported)
 
         assertEquals(QUICK_CHANGES.last(), repository.get(userId).soonDays)
@@ -89,7 +82,7 @@ class NotificationSettingsEmulatorTest {
   fun aWriteRefusedByTheRulesIsFollowedByTheReportOfThePreviousValue() =
       runBlocking<Unit> {
         val userId = FirebaseEmulator.signInAs("alice")
-        repository.save(userId, ExpirationPreferences(soonDays = INITIAL_DAYS))
+        repository.save(userId, ExpirationPreferences(soonDays = INITIAL_DAYS)).await().getOrThrow()
         val reported = CopyOnWriteArrayList<Int>()
         val listener = launch { repository.observe(userId).collect { reported += it.soonDays } }
         awaitUntil { reported.lastOrNull() == INITIAL_DAYS }

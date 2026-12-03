@@ -75,7 +75,14 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
+      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+
+  /** Sends a queued manual debt using the server's authenticated-debtor checks. */
+  internal suspend fun recordManualDebt(expense: SharedExpense): SharedExpense =
+      submitExpense(expense, FinanceFunctions.RECORD_MANUAL_DEBT)
+
+  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
     val payload =
         mapOf(
             ID to expense.id,
@@ -86,7 +93,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
         )
     val response =
         try {
-          functions.getHttpsCallable(FinanceFunctions.RECORD_EXPENSE).call(payload).await().data
+          functions.getHttpsCallable(function).call(payload).await().data
         } catch (error: FirebaseFunctionsException) {
           val reason = FinanceCallablePolicy.rejectionReason(error.code)
           if (reason != null) throw ExpenseRejectedException(reason, error)

@@ -228,7 +228,8 @@ class ItemRemovalTest {
             onRemoveItem = viewModel::requestRemoval,
             onCancelRemoval = viewModel::cancelRemoval,
             onConfirmRemoval = viewModel::confirmRemoval,
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     composeTestRule.waitUntil(timeoutMillis = 5_000) { !viewModel.uiState.value.isLoading }

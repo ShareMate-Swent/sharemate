@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
 import android.util.Log
@@ -28,7 +29,8 @@ import kotlinx.coroutines.launch
  *   is restarted by a retry, until the restarted observation reports.
  * @property loadFailed Whether expiry preferences could not be read. The expiry timing controls
  *   stay hidden until a retry succeeds. It is never true together with [isLoaded].
- * @property saveFailed Whether the last change was refused and could not be saved.
+ * @property saveFailed Whether a change was refused by the server since the last change was made.
+ *   Only reported while this screen is open: a refusal that arrives later is not shown.
  * @property disabledTypes The notification types muted for this account on this device.
  */
 data class NotificationSettingsUiState(
@@ -124,19 +126,19 @@ class NotificationSettingsViewModel(
   fun dismissSaveError() = mutableState.update { it.copy(saveFailed = false) }
 
   /**
-   * Saves [change], unless the preferences are not being observed (not loaded yet, or the
-   * observation failed) or it changes nothing.
+   * Saves [change] without waiting for the server, unless the preferences are not being observed
+   * (not loaded yet, or the observation failed) or it changes nothing. The server's answer is
+   * watched only while this view model lives: a refusal sets
+   * [NotificationSettingsUiState.saveFailed] and is never retried. Offline the answer may never
+   * come; the waiting stops with the view model, and the SDK still sends the queued write later.
    */
   private fun submit(change: ExpirationChange) {
     val current = mutableState.value
     if (!current.isLoaded || change.applyTo(current.preferences) == current.preferences) return
     mutableState.update { it.copy(saveFailed = false) }
+    val confirmation = repository.update(userId, change)
     viewModelScope.launch {
-      try {
-        repository.update(userId, change)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Exception) {
+      confirmation.await().onFailure { error ->
         Log.w(TAG, "Unable to save the expiry preferences", error)
         mutableState.update { it.copy(saveFailed = true) }
       }

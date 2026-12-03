@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -32,7 +34,7 @@ class FridgePendingIndicatorTest {
   @Test
   fun pendingBadgeAndDescriptionAppearThenDisappearOnConfirmation() {
     val scope = TestScope(StandardTestDispatcher())
-    val indicators = PendingItemIndicators(scope) { scope.testScheduler.currentTime }
+    val indicators = PendingIndicators(scope) { scope.testScheduler.currentTime }
     val item = Item(id = "milk", name = "Milk", householdId = "household-1")
     compose.setContent {
       FridgeItem(

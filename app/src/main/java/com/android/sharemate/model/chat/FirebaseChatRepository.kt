@@ -13,6 +13,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import java.security.MessageDigest
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
@@ -63,16 +65,19 @@ class FirebaseChatRepository(
     if (householdId.isBlank()) return flowOf(emptyList())
     val query = messages(householdId).orderBy(MessageFields.TIMESTAMP, Query.Direction.ASCENDING)
     return callbackFlow {
-      val registration =
-          query.addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              close(error)
-              return@addSnapshotListener
-            }
-            trySend(snapshot?.documents?.mapNotNull { it.toMessageOrNull() }.orEmpty())
-          }
-      awaitClose { registration.remove() }
-    }
+          // Metadata changes are included so a message reports when the server confirms it.
+          val registration =
+              query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                  close(error)
+                  return@addSnapshotListener
+                }
+                trySend(snapshot?.documents?.mapNotNull { it.toMessageOrNull() }.orEmpty())
+              }
+          awaitClose { registration.remove() }
+        }
+        // A snapshot that changes nothing shown (for example only `isFromCache`) is dropped.
+        .distinctUntilChanged()
   }
 
   override suspend fun sendMessage(
@@ -153,7 +158,9 @@ class FirebaseChatRepository(
           listOf(householdId, senderId, type.name, itemName, itemImageUrl.orEmpty())
               .joinToString(SEPARATOR)
         } else {
-          listOf(householdId, senderId, activityId.trim()).joinToString(SEPARATOR)
+          // No sender: two members acting on the same item share one message, so the second
+          // post finds it and is skipped.
+          listOf(householdId, activityId.trim()).joinToString(SEPARATOR)
         }
     val digest =
         MessageDigest.getInstance(HASH_ALGORITHM).digest(source.toByteArray(Charsets.UTF_8))
@@ -323,7 +330,8 @@ internal fun DocumentSnapshot.toMessageOrNull(): Message? =
             type = type,
             itemName = itemName,
             itemImageUrl = getString(MessageFields.ITEM_IMAGE_URL)?.takeIf { it.isNotBlank() },
-            incidentPhoto = incidentPhoto)
+            incidentPhoto = incidentPhoto,
+            isPending = metadata.hasPendingWrites())
       }
     } catch (_: RuntimeException) {
       // Wrongly typed fields make the Firestore getters throw; skip the malformed document.

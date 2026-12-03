@@ -1,8 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
+import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
@@ -11,6 +13,7 @@ import com.android.sharemate.notifications.AppNotificationType
 import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -370,6 +373,58 @@ class NotificationSettingsViewModelTest {
     assertTrue(model.state.value.saveFailed)
   }
 
+  @Test
+  fun aWriteTheServerNeverAnswersDoesNotBlockTheScreenNorOutliveIt() = runTest {
+    val store = LocalFirstRepository()
+    val owner = ViewModelStore()
+    val model = viewModel(store = store).also { owner.put(KEY, it) }
+    advanceUntilIdle()
+
+    model.setSoonDays(8)
+    model.setSoonDays(9)
+    advanceUntilIdle()
+
+    assertEquals(listOf(8, 9), store.written.map { (it as ExpirationChange.SoonDays).days })
+    assertEquals(9, model.state.value.preferences.soonDays)
+    assertFalse(model.state.value.saveFailed)
+
+    owner.clear()
+    store.refuseAll()
+    advanceUntilIdle()
+
+    assertFalse(
+        "nothing waits for the answer once the screen is gone", model.state.value.saveFailed)
+  }
+
+  @Test
+  fun aRefusedChangeIsReportedOnceAndNeverRetried() = runTest {
+    val model = viewModel()
+    advanceUntilIdle()
+    repository.saveFailure = IOException("denied")
+
+    model.setSoonDays(9)
+    advanceUntilIdle()
+
+    assertTrue(model.state.value.saveFailed)
+    assertEquals(1, repository.updateAttempts)
+  }
+
+  @Test
+  fun aRefusalArrivingAfterANewerChangeIsStillReported() = runTest {
+    val store = LocalFirstRepository(initial = ExpirationPreferences(soonDays = 7))
+    val model = viewModel(store = store)
+    advanceUntilIdle()
+    model.setSoonDays(8)
+    model.setSoonRepeatDays(5)
+    advanceUntilIdle()
+
+    store.answer(1)
+    store.refuseAll()
+    advanceUntilIdle()
+
+    assertTrue(model.state.value.saveFailed)
+  }
+
   /**
    * The first observation reports [FIRST_REPORT] then fails, as a listener does when it loses its
    * access. A later observation reports [FIRST_REPORT] again only once [release] is completed.
@@ -393,10 +448,11 @@ class NotificationSettingsViewModelTest {
 
     override suspend fun get(userId: String) = FIRST_REPORT
 
-    override suspend fun save(userId: String, preferences: ExpirationPreferences) = Unit
+    override fun save(userId: String, preferences: ExpirationPreferences) = confirmed()
 
-    override suspend fun update(userId: String, change: ExpirationChange) {
+    override fun update(userId: String, change: ExpirationChange): Deferred<Result<Unit>> {
       updates += change
+      return confirmed()
     }
   }
 
@@ -414,52 +470,58 @@ class NotificationSettingsViewModelTest {
 
     override suspend fun get(userId: String) = ExpirationPreferences()
 
-    override suspend fun save(userId: String, preferences: ExpirationPreferences) = Unit
+    override fun save(userId: String, preferences: ExpirationPreferences) = confirmed()
 
-    override suspend fun update(userId: String, change: ExpirationChange) = Unit
+    override fun update(userId: String, change: ExpirationChange) = confirmed()
   }
 
   /**
-   * Behaves like Firestore: a write is reported to the listener at once, then the server confirms
-   * it ([answer], [answerAll]) or refuses it ([refuseAll]), in which case the previous value is
-   * reported again. Each write can be answered on its own, in any order.
+   * Behaves like Firestore: a write is reported to the listener at once and [update] returns
+   * without waiting, then the server confirms it ([answer], [answerAll]) or refuses it
+   * ([refuseAll]), in which case the previous value is reported again. Each write can be answered
+   * on its own, in any order, or never.
    */
   private class LocalFirstRepository(initial: ExpirationPreferences = ExpirationPreferences()) :
       ExpirationPreferencesRepository {
     private val snapshots = MutableStateFlow(initial)
-    private val answers = mutableListOf<CompletableDeferred<Boolean>>()
+    private val pending =
+        mutableListOf<Pair<ExpirationPreferences, CompletableDeferred<Result<Unit>>>>()
 
     /** The changes written so far, in order. */
     val written = mutableListOf<ExpirationChange>()
 
     /** Confirms the write number [index] (0 is the first one) and no other. */
-    fun answer(index: Int) = answers[index].complete(true)
+    fun answer(index: Int) = pending[index].second.complete(Result.success(Unit))
 
-    fun answerAll() = answers.forEach { it.complete(true) }
+    fun answerAll() = pending.indices.forEach(::answer)
 
-    fun refuseAll() = answers.forEach { it.complete(false) }
+    fun refuseAll() =
+        pending.forEach { (before, answer) ->
+          snapshots.value = before
+          answer.complete(Result.failure(IOException("refused by the rules")))
+        }
 
     override fun observe(userId: String): Flow<ExpirationPreferences> = snapshots
 
     override suspend fun get(userId: String) = snapshots.value
 
-    override suspend fun save(userId: String, preferences: ExpirationPreferences) = Unit
+    override fun save(userId: String, preferences: ExpirationPreferences) = confirmed()
 
-    override suspend fun update(userId: String, change: ExpirationChange) {
-      val before = snapshots.value
-      val answer = CompletableDeferred<Boolean>()
-      answers += answer
+    override fun update(userId: String, change: ExpirationChange): Deferred<Result<Unit>> {
+      val answer = CompletableDeferred<Result<Unit>>()
+      pending += snapshots.value to answer
       written += change
-      snapshots.value = change.applyTo(before)
-      if (!answer.await()) {
-        snapshots.value = before
-        throw IOException("refused by the rules")
-      }
+      snapshots.value = change.applyTo(snapshots.value)
+      return answer
     }
   }
 
   private companion object {
     const val USER = "alice"
+    const val KEY = "settings"
     val FIRST_REPORT = ExpirationPreferences(soonDays = 7)
+
+    /** A write the server has already accepted. */
+    fun confirmed(): Deferred<Result<Unit>> = CompletableDeferred(Result.success(Unit))
   }
 }

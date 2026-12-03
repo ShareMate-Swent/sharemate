@@ -87,6 +87,7 @@ class SettlementViewModelTest {
     val vm = create()
     advanceUntilIdle()
     assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(vm.manualDebtRecipients.first().isEmpty())
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 600))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList())
     advanceUntilIdle()
@@ -167,6 +168,7 @@ class SettlementViewModelTest {
     advanceTimeBy(1)
     runCurrent()
     assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(vm.manualDebtRecipients.first().isEmpty())
     silent = false
     vm.retryLoading()
     advanceUntilIdle()
@@ -175,6 +177,21 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertEquals(SettlementUiState.InvalidData, vm.state.value)
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 1))
+  }
+
+  @Test
+  fun manualDebtRecipientsExcludeTheDebtorAndProfilesOutsideTheHousehold() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    val names = listOf("alice" to "Alice", "bob" to "Bob", "outsider" to "Eve")
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                names.map { (id, name) ->
+                  com.android.sharemate.model.profile.UserProfile(id, name)
+                }))
+    val vm = create(profiles = profiles)
+    advanceUntilIdle()
+    assertEquals(mapOf("bob" to "Bob"), vm.manualDebtRecipients.first())
   }
 
   @Test

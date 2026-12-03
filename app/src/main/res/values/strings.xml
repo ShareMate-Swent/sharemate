@@ -304,6 +304,8 @@
     <string name="chat_send_error">Message not sent. Try again.</string>
     <string name="chat_input_placeholder">Message</string>
     <string name="chat_send">Send</string>
+    <string name="chat_message_sending">Sending</string>
+    <string name="chat_message_sending_at">Sending, estimated time %1$s</string>
     <string name="chat_default_sender_name">Member</string>
     <string name="chat_activity_eaten">%1$s ate %2$s</string>
     <string name="chat_activity_thrown">%1$s threw away %2$s</string>
@@ -368,4 +370,14 @@
     <string name="inventory_save_recovery_failed">The previous save could not be checked. Try again before submitting another receipt.</string>
     <string name="purchase_set_aside">Set expense aside and scan another receipt</string>
     <string name="purchase_recover_deferred">Recover saved expense: %1$s</string>
+    <string name="manual_debt_add">Add a debt</string>
+    <string name="manual_debt_recipient">I owe</string>
+    <string name="manual_debt_amount">Amount (%1$s)</string>
+    <string name="manual_debt_invalid">Enter a positive amount up to %1$s with at most two decimal places.</string>
+    <string name="manual_debt_review">Review debt</string>
+    <string name="manual_debt_save">Save debt</string>
+    <string name="manual_debt_saving">Saving debt on this device…</string>
+    <string name="manual_debt_pending">Debt queued. It will appear in your balance after syncing.</string>
+    <string name="manual_debt_recorded">Debt saved.</string>
+    <string name="manual_debt_failed">Could not confirm the debt. Check your balance before trying again.</string>
 </resources>
