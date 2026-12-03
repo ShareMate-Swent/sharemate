@@ -737,16 +737,20 @@ class FirestoreSecurityRulesTest {
     for (quantity in listOf(ItemQuantity.MIN, ItemQuantity.MAX)) {
       Tasks.await(
           itemReference("ok$quantity")
-              .set(itemData(ownerId, household.id, "PERSONAL") + ("quantity" to quantity)))
+              .set(
+                  (itemData(ownerId, household.id, "PERSONAL") + ("quantity" to quantity))
+                      .attributed()))
     }
     for (quantity in listOf(0, -1, ItemQuantity.MAX + 1, Int.MAX_VALUE)) {
       assertDenied(
           itemReference("denied$quantity")
-              .set(itemData(ownerId, household.id, "PERSONAL") + ("quantity" to quantity)))
+              .set(
+                  (itemData(ownerId, household.id, "PERSONAL") + ("quantity" to quantity))
+                      .attributed()))
     }
     assertDenied(
         itemReference("fraction")
-            .set(itemData(ownerId, household.id, "PERSONAL") + ("quantity" to 1.5)))
+            .set((itemData(ownerId, household.id, "PERSONAL") + ("quantity" to 1.5)).attributed()))
     val itemRef = itemReference("ok${ItemQuantity.MIN}")
     assertDenied(itemRef.updateAttributed("quantity", ItemQuantity.MAX + 1))
     assertDenied(itemRef.updateAttributed("quantity", 0))

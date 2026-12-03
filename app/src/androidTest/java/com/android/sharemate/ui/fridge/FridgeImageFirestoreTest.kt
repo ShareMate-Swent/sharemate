@@ -127,7 +127,9 @@ class FridgeImageFirestoreTest {
     val expectedImage = ItemImage.fromSelection(FoodImageSelection.RemoteImage(result.image))
     val enriched =
         withTimeout(15_000) { vm.uiState.first { it.items.singleOrNull()?.image != null } }
-    assertEquals(placeholder.copy(image = expectedImage), enriched.items.single())
+    assertEquals(
+        placeholder.copy(image = expectedImage).withoutAttribution(),
+        enriched.items.single().withoutAttribution())
     assertEquals(2, lookupCalls)
     assertFalse(enriched.isAddItemDialogOpen)
     assertNull(enriched.formError)
@@ -139,7 +141,8 @@ class FridgeImageFirestoreTest {
             it.singleOrNull()?.image != null
           }
         }
-    assertEquals(enriched.items, reread)
+    assertEquals(
+        enriched.items.map { it.withoutAttribution() }, reread.map { it.withoutAttribution() })
     assertEquals(
         reread.single().withoutAttribution(),
         withTimeout(15_000) { doc.get(Source.SERVER).await() }.toItemOrNull().withoutAttribution())
