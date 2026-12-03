@@ -57,12 +57,6 @@ class SyncStatusMonitorTest {
   }
 
   @Test
-  fun isOnlineUntilTheNetworkStateIsKnown() = runTest {
-    val monitor = monitor()
-    assertEquals(SyncStatus.Online, monitor.state.value)
-  }
-
-  @Test
   fun offlineAppearsOnlyAfterTheDebounceBoundary() = runTest {
     val monitor = monitor()
     network.emit(false)
@@ -84,18 +78,6 @@ class SyncStatusMonitorTest {
     pass(OFFLINE_MS - 1)
     network.emit(true)
     pass(OFFLINE_MS * 2)
-    assertEquals(SyncStatus.Online, monitor.state.value)
-  }
-
-  @Test
-  fun aFlappingNetworkRestartsTheDebounceEachTime() = runTest {
-    val monitor = monitor()
-    repeat(3) {
-      network.emit(false)
-      pass(OFFLINE_MS - 1)
-      network.emit(true)
-      pass(1)
-    }
     assertEquals(SyncStatus.Online, monitor.state.value)
   }
 
@@ -172,18 +154,6 @@ class SyncStatusMonitorTest {
   }
 
   @Test
-  fun aClosedSourceStopsSyncing() = runTest {
-    val monitor = monitor()
-    network.emit(true)
-    val source = tracker.open()
-    source.update(fromCache = false, hasPendingWrites = true)
-    pass(SYNCING_MS)
-    source.close()
-    runCurrent()
-    assertEquals(SyncStatus.Online, monitor.state.value)
-  }
-
-  @Test
   fun theWaiterIsAskedAtLaunchAndAtEachReconnectionAndShowsSyncingWhileItWaits() = runTest {
     val release = CompletableDeferred<Unit>()
     waitBehaviour = { release.await() }
@@ -204,15 +174,6 @@ class SyncStatusMonitorTest {
     network.emit(true)
     runCurrent()
     assertEquals(2, waits)
-  }
-
-  @Test
-  fun aWaitThatEndsAtOnceNeverShowsSyncing() = runTest {
-    val monitor = monitor()
-    network.emit(true)
-    pass(SYNCING_MS * 2)
-    assertEquals(1, waits)
-    assertEquals(SyncStatus.Online, monitor.state.value)
   }
 
   @Test

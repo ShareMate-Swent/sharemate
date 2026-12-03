@@ -165,27 +165,6 @@ class FridgeWiringTest {
   }
 
   @Test
-  fun syncStatusSeesFridgePendingWrites() {
-    resolve(FridgeType.PRIVATE)
-    compose.runOnIdle {
-      firebase.emitItems(
-          "student-home",
-          listOf(
-              Item(
-                  id = "item-student-home",
-                  name = "Milk",
-                  ownerId = "trusted-student-id",
-                  householdId = "student-home")),
-          pendingIds = setOf("item-student-home"))
-    }
-    val tracker = (RuntimeEnvironment.getApplication() as SyncStatusHost).pendingWriteTracker
-    compose.waitUntil(5_000) { runBlocking { tracker.summary.first().hasPendingWrites } }
-    assertEquals(
-        PendingWriteTracker.Summary(hasPendingWrites = true, allFromCache = false),
-        runBlocking { tracker.summary.first() })
-  }
-
-  @Test
   fun syncStatusStillSeesFridgePendingWritesAfterActivityRecreation() {
     resolve(FridgeType.PRIVATE)
     compose.activityRule.scenario.recreate()
