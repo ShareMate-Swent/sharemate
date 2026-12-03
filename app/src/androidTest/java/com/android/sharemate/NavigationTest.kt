@@ -13,10 +13,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.notifications.AndroidNotificationPublisher
-import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.notifications.push.PushNotificationFormatter
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.chat.ChatTestTags
@@ -45,6 +45,9 @@ class MainActivityTest : TestCase() {
   @get:Rule(order = 0) val authenticatedUser = AuthenticatedUserRule()
 
   @get:Rule(order = 1) val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+  private val foregroundChat
+    get() = ApplicationProvider.getApplicationContext<ShareMateApplication>().foregroundChat
 
   @Before
   fun waitForMembershipAndNavigation() {
@@ -90,7 +93,7 @@ class MainActivityTest : TestCase() {
             .isNotEmpty()
       }
       composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
-      composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+      composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
     } finally {
       manager.activeNotifications
           .filter { it.tag == notification.key }
@@ -103,16 +106,16 @@ class MainActivityTest : TestCase() {
     val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
     val householdId = householdIdFor(uid)
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
-    composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+    composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
 
     val scenario = composeTestRule.activityRule.scenario
     scenario.moveToState(Lifecycle.State.STARTED)
-    assertFalse(ForegroundChat.isShowing(uid, householdId))
+    assertFalse(foregroundChat.isShowing(uid, householdId))
     scenario.moveToState(Lifecycle.State.RESUMED)
-    composeTestRule.waitUntil(5_000) { ForegroundChat.isShowing(uid, householdId) }
+    composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
 
     composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
-    composeTestRule.waitUntil(5_000) { !ForegroundChat.isShowing(uid, householdId) }
+    composeTestRule.waitUntil(5_000) { !foregroundChat.isShowing(uid, householdId) }
   }
 
   private fun householdIdFor(uid: String): String = runBlocking {

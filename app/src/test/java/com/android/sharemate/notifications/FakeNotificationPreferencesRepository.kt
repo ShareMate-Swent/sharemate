@@ -7,7 +7,11 @@ internal class FakeNotificationPreferencesRepository : NotificationPreferencesRe
   override fun disabledTypes(userId: String): Set<AppNotificationType> =
       disabledByUser[userId].orEmpty()
 
-  override fun setEnabled(userId: String, types: Set<AppNotificationType>, enabled: Boolean) {
+  override suspend fun setEnabled(
+      userId: String,
+      types: Set<AppNotificationType>,
+      enabled: Boolean,
+  ) {
     val disabled = disabledTypes(userId)
     disabledByUser[userId] = if (enabled) disabled - types else disabled + types
   }

@@ -75,9 +75,10 @@ class NotificationSettingsScreenTest {
 
   private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
 
-  private fun days(count: Int) =
-      composeTestRule.activity.resources.getQuantityString(
-          R.plurals.notification_settings_days, count, count)
+  private fun quantityString(id: Int, count: Int, vararg args: Any) =
+      composeTestRule.activity.resources.getQuantityString(id, count, *args)
+
+  private fun days(count: Int) = quantityString(R.plurals.notification_settings_days, count, count)
 
   private fun tag(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
 
@@ -108,7 +109,7 @@ class NotificationSettingsScreenTest {
     tag(expand).performClick()
     composeTestRule.onNodeWithTag(item).assertDoesNotExist()
     composeTestRule
-        .onNodeWithText(string(R.string.notification_settings_enabled_count, 1, 2))
+        .onNodeWithText(quantityString(R.plurals.notification_settings_enabled_count, 1, 1, 2))
         .performScrollTo()
         .assertIsDisplayed()
 

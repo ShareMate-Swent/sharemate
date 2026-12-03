@@ -78,12 +78,15 @@ class NotificationSettingsViewModelTest {
 
     assertEquals(chat, model.state.value.disabledTypes)
     model.setNotificationTypesEnabled(groceries, false)
+    advanceUntilIdle()
     assertEquals(chat + groceries, model.state.value.disabledTypes)
 
     model.setNotificationTypesEnabled(groceries, true)
+    advanceUntilIdle()
     assertEquals(chat, model.state.value.disabledTypes)
 
     model.setNotificationTypesEnabled(setOf(AppNotificationType.ITEM_ADDED), false)
+    advanceUntilIdle()
     assertEquals(chat + AppNotificationType.ITEM_ADDED, notificationPreferences.disabledTypes(USER))
     assertTrue(notificationPreferences.disabledTypes("another-user").isEmpty())
   }

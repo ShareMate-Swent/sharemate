@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.push
 
-import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,13 +9,15 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.android.sharemate.ShareMateApplication
 import com.android.sharemate.notifications.AppNotificationChannel
 import com.android.sharemate.notifications.AppNotificationType
-import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
+import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationPermission
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -35,8 +36,13 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNotificationManager
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = PushMessagingServiceTest.TestApplication::class)
 class PushMessagingServiceTest {
-  private val context = ApplicationProvider.getApplicationContext<Application>()
+  class TestApplication : ShareMateApplication() {
+    internal override val notificationPreferences = FakeNotificationPreferencesRepository()
+  }
+
+  private val context = ApplicationProvider.getApplicationContext<TestApplication>()
   private val postedNotifications
     get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
@@ -68,8 +74,8 @@ class PushMessagingServiceTest {
   }
 
   @Test
-  fun allPushTypesHonorTheirOwnToggle() {
-    val preferences = LocalNotificationPreferencesRepository(context)
+  fun allPushTypesHonorTheirOwnToggle() = runTest {
+    val preferences = context.notificationPreferences
     val pushes =
         mapOf(
             AppNotificationType.CHAT_MESSAGE to chat,
@@ -93,9 +99,9 @@ class PushMessagingServiceTest {
   }
 
   @Test
-  fun aMuteForAnotherAccountDoesNotSilenceChat() {
-    LocalNotificationPreferencesRepository(context)
-        .setEnabled("bob", setOf(AppNotificationType.CHAT_MESSAGE), false)
+  fun aMuteForAnotherAccountDoesNotSilenceChat() = runTest {
+    context.notificationPreferences.setEnabled(
+        "bob", setOf(AppNotificationType.CHAT_MESSAGE), false)
 
     receiveChatPushAs("alice")
     assertEquals(AppNotificationChannel.CHAT.id, postedNotifications.single().channelId)
@@ -103,7 +109,7 @@ class PushMessagingServiceTest {
 
   @Test
   fun onlyTheVisibleHouseholdChatIsSilentUntilItCloses() {
-    val hideChat = ForegroundChat.show("alice", "home")
+    val hideChat = context.foregroundChat.show("alice", "home")
     try {
       receiveChatPushAs("alice")
       assertTrue(postedNotifications.isEmpty())

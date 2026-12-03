@@ -6,6 +6,7 @@ package com.android.sharemate.notifications.expiration
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
@@ -17,6 +18,7 @@ import com.android.sharemate.notifications.NotificationRecipient
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.TopLevelDestination
 import java.time.LocalDate
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,9 +31,11 @@ class ExpirationNotificationSourceTest {
   private val notificationPreferences = FakeNotificationPreferencesRepository()
   private var recipient: NotificationRecipient? = NotificationRecipient("alice", "home")
   private val formattedSummaries = mutableListOf<ExpirationSummary>()
-  private val source =
+  private val source = createSource()
+
+  private fun createSource(itemRepository: ItemRepository = repository) =
       ExpirationNotificationSource(
-          itemRepository = repository,
+          itemRepository = itemRepository,
           recipientProvider = { recipient },
           preferencesProvider = ExpirationPreferencesProvider(preferences),
           notificationPreferences = notificationPreferences,
@@ -85,6 +89,23 @@ class ExpirationNotificationSourceTest {
 
     notificationPreferences.setEnabled("alice", setOf(AppNotificationType.EXPIRATION), true)
     assertEquals("1/1", source.dueNotifications().single().text)
+  }
+
+  @Test
+  fun mutingExpiryWhileTheFridgeLoadsSkipsTheReminder() = runTest {
+    repository.emitItems(listOf(sharedItem("old", -1)))
+    val loadingRepository =
+        object : ItemRepository by repository {
+          override fun getFridgeItems(householdId: String, userId: String) =
+              repository.getFridgeItems(householdId, userId).onStart {
+                notificationPreferences.setEnabled(
+                    userId, setOf(AppNotificationType.EXPIRATION), false)
+              }
+        }
+
+    assertTrue(createSource(loadingRepository).dueNotifications().isEmpty())
+    assertEquals(listOf("home"), repository.requestedHouseholdIds)
+    assertTrue(formattedSummaries.isEmpty())
   }
 
   @Test

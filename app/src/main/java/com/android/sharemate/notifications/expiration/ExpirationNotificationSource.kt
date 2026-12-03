@@ -35,6 +35,7 @@ class ExpirationNotificationSource(
     val items = itemRepository.getFridgeItems(recipient.householdId, recipient.userId).first()
     val preferences = preferencesProvider.get(recipient.userId)
     val summary = ExpirationSummary.of(items, today(), preferences)
+    // The user may mute reminders while the fridge or reminder settings are loading.
     if (summary.isEmpty || type in notificationPreferences.disabledTypes(recipient.userId)) {
       return emptyList()
     }

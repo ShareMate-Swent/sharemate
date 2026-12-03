@@ -92,13 +92,11 @@ import com.android.sharemate.model.user.FirebaseMemberNameRepository
 import com.android.sharemate.model.user.FirebasePseudoRepository
 import com.android.sharemate.model.user.MemberNameRepository
 import com.android.sharemate.model.user.PseudoRepository
-import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationChannelRegistrar
 import com.android.sharemate.notifications.NotificationPermission
 import com.android.sharemate.notifications.NotificationScheduler
 import com.android.sharemate.notifications.push.DeviceId
 import com.android.sharemate.notifications.push.FirebaseCurrentUserIdProvider
-import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.notifications.push.PushTokenCleaningAuthRepository
 import com.android.sharemate.notifications.push.PushTokenRefreshScheduler
 import com.android.sharemate.notifications.push.PushTokenRegistrar
@@ -233,9 +231,8 @@ open class MainActivity : ComponentActivity() {
   private val pseudoRepository: PseudoRepository by lazy {
     FirebasePseudoRepository(FirebaseFirestore.getInstance())
   }
-  private val notificationPreferences by lazy {
-    LocalNotificationPreferencesRepository(applicationContext)
-  }
+  private val shareMateApplication
+    get() = application as ShareMateApplication
   private val expirationPreferencesRepository: ExpirationPreferencesRepository by lazy {
     FirebaseExpirationPreferencesRepository(FirebaseFirestore.getInstance())
   }
@@ -557,7 +554,8 @@ open class MainActivity : ComponentActivity() {
                         TopLevelDestination.CHAT.route,
                         deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.CHAT)) {
                           LifecycleResumeEffect(session.uid, household.id) {
-                            val hideChat = ForegroundChat.show(session.uid, household.id)
+                            val hideChat =
+                                shareMateApplication.foregroundChat.show(session.uid, household.id)
                             onPauseOrDispose { hideChat() }
                           }
                           val chatViewModel: ChatViewModel =
@@ -773,7 +771,7 @@ open class MainActivity : ComponentActivity() {
                                   initializer {
                                     NotificationSettingsViewModel(
                                         expirationPreferencesRepository,
-                                        notificationPreferences,
+                                        shareMateApplication.notificationPreferences,
                                         session.uid)
                                   }
                                 })

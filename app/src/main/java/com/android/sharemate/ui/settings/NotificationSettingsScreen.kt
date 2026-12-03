@@ -71,14 +71,22 @@ object NotificationSettingsTestTags {
   /** The button that opens the phone's notification settings. */
   const val OPEN_SYSTEM_SETTINGS = "notification_settings_open_system"
 
+  /** The card for a section of notification types. */
+  internal fun sectionCard(section: NotificationSection) =
+      "notification_settings_section_${section.name}"
+
+  /** The master switch for a section. */
   internal fun sectionSwitch(section: NotificationSection) =
       "notification_settings_section_switch_${section.name}"
 
+  /** The button that expands or collapses the section's individual options. */
   internal fun sectionExpand(section: NotificationSection) =
       "notification_settings_section_expand_${section.name}"
 
+  /** The switch for an individual notification type. */
   internal fun typeSwitch(type: AppNotificationType) =
       "notification_settings_type_switch_${type.name}"
+
   /** The card holding the "expiring soon" window. */
   const val SOON_CARD = "notification_settings_soon_card"
   /** The number of days of the "expiring soon" window. */
@@ -205,6 +213,7 @@ private fun SettingsCard(tag: String, content: @Composable () -> Unit) {
       }
 }
 
+/** Groups notification types under one title and master switch. */
 internal enum class NotificationSection(
     @StringRes val title: Int,
     val items: Map<AppNotificationType, Int>,
@@ -235,14 +244,17 @@ private fun NotificationSectionCard(
   val enabledCount = types.count { it !in disabledTypes }
   var expanded by rememberSaveable { mutableStateOf(false) }
 
-  SettingsCard("notification_settings_section_${section.name}") {
+  SettingsCard(NotificationSettingsTestTags.sectionCard(section)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(modifier = Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (enabledCount in 1 until types.size) {
           Text(
-              stringResource(
-                  R.string.notification_settings_enabled_count, enabledCount, types.size),
+              pluralStringResource(
+                  R.plurals.notification_settings_enabled_count,
+                  enabledCount,
+                  enabledCount,
+                  types.size),
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

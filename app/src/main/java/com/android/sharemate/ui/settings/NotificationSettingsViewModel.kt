@@ -98,8 +98,11 @@ class NotificationSettingsViewModel(
 
   /** Applies a group toggle in one write, or updates an individual type. */
   fun setNotificationTypesEnabled(types: Set<AppNotificationType>, enabled: Boolean) {
-    notificationPreferences.setEnabled(userId, types, enabled)
-    mutableState.update { it.copy(disabledTypes = notificationPreferences.disabledTypes(userId)) }
+    viewModelScope.launch {
+      notificationPreferences.setEnabled(userId, types, enabled)
+      val disabledTypes = notificationPreferences.disabledTypes(userId)
+      mutableState.update { it.copy(disabledTypes = disabledTypes) }
+    }
   }
 
   /** Saves the "expiring soon" window, brought into its allowed range. */
