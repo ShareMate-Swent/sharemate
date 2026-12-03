@@ -19,7 +19,13 @@ object FinanceAmounts {
   internal fun parseExpenseCents(input: String, locale: Locale): Long? {
     val symbols = DecimalFormatSymbols.getInstance(locale)
     val separator = symbols.groupingSeparator
-    val text = input.trim().let { if (separator == '’') it.replace('\'', '’') else it }
+    val trimmed = input.trim()
+    val text =
+        when {
+          separator == '’' -> trimmed.replace('\'', separator)
+          Character.isSpaceChar(separator) -> trimmed.replace(' ', separator)
+          else -> trimmed
+        }
     val group = Regex.escape(separator.toString())
     val decimal = Regex.escape(symbols.decimalSeparator.toString())
     val localized = Regex("(?:[0-9]+|[0-9]{1,3}(?:${group}[0-9]{3})+)(?:$decimal[0-9]{1,2})?")
