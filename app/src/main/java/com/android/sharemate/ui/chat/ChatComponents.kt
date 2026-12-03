@@ -23,10 +23,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +48,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -208,6 +212,7 @@ internal fun DaySeparatorLabel(day: LocalDate, today: LocalDate) {
  *
  * @param senderLabel Sender name shown above the bubble, disambiguated if needed.
  * @param avatarName Sender name used for the avatar's initials.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
  */
 @Composable
 internal fun MessageRow(
@@ -215,10 +220,11 @@ internal fun MessageRow(
     senderLabel: String,
     avatarName: String,
     photoUrl: String?,
+    sending: Boolean,
 ) {
   if (item.own) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-      MessageBubble(item.message, own = true)
+      MessageBubble(item.message, own = true, sending = sending)
     }
     return
   }
@@ -237,13 +243,13 @@ internal fun MessageRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
-          MessageBubble(item.message, own = false)
+          MessageBubble(item.message, own = false, sending = sending)
         }
       }
 }
 
 @Composable
-private fun MessageBubble(message: Message, own: Boolean) {
+private fun MessageBubble(message: Message, own: Boolean, sending: Boolean) {
   val contentColor =
       if (own) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
   Surface(
@@ -255,13 +261,11 @@ private fun MessageBubble(message: Message, own: Boolean) {
       contentColor = contentColor) {
         Column(Modifier.padding(horizontal = Dimens.spacingS, vertical = Dimens.spacingXs)) {
           Text(message.text, style = MaterialTheme.typography.bodyMedium)
-          message.timestamp?.let {
-            Text(
-                formatTime(it),
-                modifier = Modifier.align(Alignment.End),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (own) contentColor else MaterialTheme.colorScheme.onSurfaceVariant)
-          }
+          MessageTime(
+              message,
+              sending,
+              color = if (own) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.align(Alignment.End))
         }
       }
 }
@@ -271,9 +275,10 @@ private fun MessageBubble(message: Message, own: Boolean) {
  * Item" and the time. Own activities sit on the right, the others' on the left.
  *
  * @param senderLabel Sender name shown in bold, disambiguated if needed.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
  */
 @Composable
-internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
+internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String, sending: Boolean) {
   val isEaten = message.type == MessageType.EATEN
   val status =
       if (isEaten) ShareMateTheme.statusColors.fresh else ShareMateTheme.statusColors.expired
@@ -319,12 +324,8 @@ internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
                         annotated,
                         modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.bodySmall)
-                    message.timestamp?.let {
-                      Text(
-                          formatTime(it),
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    MessageTime(
+                        message, sending, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   }
             }
       }
@@ -338,6 +339,7 @@ internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
  *
  * @param senderLabel Reporter's name, disambiguated if needed.
  * @param photo The photo's loading state, or null when the message has no photo reference.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
  */
 @Composable
 internal fun IncidentCard(
@@ -346,6 +348,7 @@ internal fun IncidentCard(
     senderLabel: String,
     photo: IncidentPhotoLoad?,
     onLoadPhoto: (IncidentPhotoReference) -> Unit,
+    sending: Boolean,
 ) {
   val reference = message.incidentPhoto
   LaunchedEffect(reference, photo) { reference?.let(onLoadPhoto) }
@@ -383,12 +386,11 @@ internal fun IncidentCard(
                           stringResource(R.string.chat_incident_reporter, senderLabel),
                           modifier = Modifier.weight(1f, fill = false),
                           style = MaterialTheme.typography.labelMedium)
-                      message.timestamp?.let {
-                        Text(
-                            formatTime(it),
-                            modifier = Modifier.padding(start = Dimens.spacingXs),
-                            style = MaterialTheme.typography.labelSmall)
-                      }
+                      MessageTime(
+                          message,
+                          sending,
+                          color = LocalContentColor.current,
+                          modifier = Modifier.padding(start = Dimens.spacingXs))
                     }
                   }
             }
@@ -488,6 +490,42 @@ internal fun ChatComposer(
                         contentDescription = stringResource(R.string.chat_send))
                   }
             }
+      }
+}
+
+/**
+ * The time of [message]. While [sending], a clock icon precedes it: the time is then the local
+ * estimate, replaced by the server time once the message is confirmed. While sending, the row is
+ * read as one element ("Sending, estimated time 10:42") by accessibility services.
+ */
+@Composable
+private fun MessageTime(
+    message: Message,
+    sending: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+  val time = message.timestamp?.let(::formatTime)
+  if (time == null && !sending) return
+  val sendingDescription =
+      if (time == null) stringResource(R.string.chat_message_sending)
+      else stringResource(R.string.chat_message_sending_at, time)
+  Row(
+      if (sending) {
+        modifier.semantics(mergeDescendants = true) { contentDescription = sendingDescription }
+      } else {
+        modifier
+      },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXxs)) {
+        if (sending) {
+          Icon(
+              Icons.Outlined.Schedule,
+              contentDescription = null,
+              modifier = Modifier.size(ChatLayout.sendingIconSize).testTag(ChatTestTags.SENDING),
+              tint = color)
+        }
+        time?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = color) }
       }
 }
 

@@ -10,6 +10,7 @@ import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.profile.supportedPhotoUrl
+import com.android.sharemate.ui.PendingIndicators
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +75,8 @@ enum class ChatError {
  * @param profileRepository Source of the members' photos; null shows no photos.
  * @param photoBucket Storage bucket of uploaded profile photos; null keeps Google photos only.
  * @param incidentPhotoRepository Source of the incident photos; null shows placeholders.
+ * @param nowMillis Monotonic clock in milliseconds for the sending indicators, for example
+ *   `SystemClock::elapsedRealtime`.
  */
 class ChatViewModel(
     private val chatRepository: ChatRepository,
@@ -84,19 +87,30 @@ class ChatViewModel(
     private val profileRepository: UserProfileRepository? = null,
     private val photoBucket: String? = null,
     private val incidentPhotoRepository: IncidentPhotoRepository? = null,
+    nowMillis: () -> Long,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(ChatUiState())
   val state: StateFlow<ChatUiState> = mutableState.asStateFlow()
   private var draftRevision = 0L
+
+  /**
+   * Sending indicators of the messages not yet confirmed by the server, shown only after
+   * [com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS] and only while their row is on screen.
+   */
+  val pendingIndicators = PendingIndicators(viewModelScope, nowMillis)
 
   init {
     viewModelScope.launch {
       chatRepository
           .observeMessages(householdId)
           .catch {
+            // No confirmation can arrive any more, so pending rows keep their sending indicator
+            // rather than looking confirmed.
             mutableState.update { it.copy(isLoading = false, error = ChatError.LOAD_FAILED) }
           }
           .collect { messages ->
+            // A rejected message leaves the snapshot, so its indicator is removed here too.
+            pendingIndicators.update(messages.filter { it.isPending }.mapTo(HashSet()) { it.id })
             mutableState.update {
               it.copy(
                   messages = messages,

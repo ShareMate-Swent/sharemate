@@ -39,4 +39,7 @@ internal object ChatLayout {
 
   /** Height of the photo in an incident card. */
   val incidentPhotoHeight = 180.dp
+
+  /** Size of the clock icon shown next to the time of a message being sent. */
+  val sendingIconSize = 12.dp
 }

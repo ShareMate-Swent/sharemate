@@ -496,6 +496,9 @@ internal fun ReceiptHistoryFlow(
               confirmationError = stringResource(barcodeError.messageResource()),
               onImageConfirmed = { uri ->
                 barcode.read(uri)?.let { if (reviewEditable) staging.appendBarcode(it) }
+              },
+              onBarcodeDetected = { value ->
+                barcode.appendLiveBarcode(value, reviewEditable, staging::appendBarcode)
               })
         }
         StagingScreen(
@@ -1060,6 +1063,9 @@ internal fun ReceiptScanFlow(
             confirmationError = stringResource(barcodeError.messageResource()),
             onImageConfirmed = { uri ->
               barcode.read(uri)?.let { item -> if (editable) staging.appendBarcode(item) }
+            },
+            onBarcodeDetected = { value ->
+              barcode.appendLiveBarcode(value, editable, staging::appendBarcode)
             })
       }
       StagingScreen(
