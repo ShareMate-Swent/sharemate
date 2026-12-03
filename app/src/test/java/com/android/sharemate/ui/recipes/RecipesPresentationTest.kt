@@ -84,7 +84,14 @@ class RecipesPresentationTest {
 
   private fun render() {
     compose.setContent {
-      MaterialTheme { RecipesContent(state.value, { retries++ }, imageLoader = loader) }
+      MaterialTheme {
+        RecipesContent(
+            state.value,
+            { retries++ },
+            imageLoader = loader,
+            selectedOption = null,
+            onOptionSelected = {})
+      }
     }
   }
 

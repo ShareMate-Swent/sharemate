@@ -38,6 +38,8 @@ import com.android.sharemate.ui.theme.Dimens
 fun RecipesContent(
     state: RecipesUiState,
     onRetry: () -> Unit,
+    selectedOption: RecipePresentationOption?,
+    onOptionSelected: (RecipePresentationOption?) -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ) {
@@ -52,6 +54,9 @@ fun RecipesContent(
             stringResource(R.string.recipes_title),
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT).semantics { heading() })
+        if (state is RecipesUiState.Success) {
+          RecipeOptionsBar(selectedOption, onOptionSelected)
+        }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
           when (state) {
             RecipesUiState.Idle ->
