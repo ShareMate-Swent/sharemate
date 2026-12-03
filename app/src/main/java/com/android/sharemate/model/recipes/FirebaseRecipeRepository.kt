@@ -2,12 +2,7 @@
 package com.android.sharemate.model.recipes
 
 import android.util.Log
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
-import java.io.IOException
-import java.net.URI
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -34,7 +29,7 @@ class FirebaseRecipeRepository
 internal constructor(
     private val ingredients: suspend () -> List<String>,
     private val request: suspend (List<String>) -> Any?,
-    private val diagnostic: (String, RecipeDiagnosticReason) -> Unit,
+    private val diagnostic: (String, RecipeDiagnosticReason) -> Unit = ::logRecipeMetadata,
     private val ingredientExpiry: (suspend () -> List<IngredientWithExpiry>)? = null,
 ) : RecipeRepository {
   constructor(
@@ -58,45 +53,46 @@ internal constructor(
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
-        // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
-        val fresh = ingredientExpiry?.invoke()
-        val names = fresh?.map { it.ingredient.name }?.distinct()?.sorted() ?: ingredients()
-        coroutineContext.ensureActive()
-        if (names.isEmpty()) RecipeRequestResult.Success(emptyList())
-        else {
-          val response = request(names)
+        kotlinx.coroutines.withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) {
+          // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
+          val fresh = ingredientExpiry?.invoke()
+          val names = fresh?.map { it.ingredient.name }?.distinct()?.sorted() ?: ingredients()
           coroutineContext.ensureActive()
-          val soonNames =
-              fresh
-                  .orEmpty()
-                  .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
-                  .map { normalizeRecipeIngredientName(it.ingredient.name) }
-                  .filter { it.isNotEmpty() }
-                  .toSet()
-          RecipeRequestResult.Success(
-              decode(response).map { recipe ->
-                recipe.copy(
-                    usesExpiresSoonIngredients =
-                        recipe.usedIngredients.any {
-                          normalizeRecipeIngredientName(it.name) in soonNames
-                        })
-              })
+          if (names.isEmpty()) RecipeRequestResult.EmptyInventory
+          else {
+            val response = request(names)
+            coroutineContext.ensureActive()
+            val soonNames =
+                fresh
+                    .orEmpty()
+                    .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
+                    .map { normalizeRecipeIngredientName(it.ingredient.name) }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+            try {
+              RecipeRequestResult.Success(
+                  decode(response).map { recipe ->
+                    recipe.copy(
+                        usesExpiresSoonIngredients =
+                            recipe.usedIngredients.any {
+                              normalizeRecipeIngredientName(it.name) in soonNames
+                            })
+                  })
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (_: Exception) {
+              RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+            }
+          }
         }
+      } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+        coroutineContext.ensureActive()
+        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
         coroutineContext.ensureActive()
-        val offline =
-            when (failure) {
-              is IOException,
-              is FirebaseNetworkException -> true
-              is FirebaseFunctionsException ->
-                  failure.code == FirebaseFunctionsException.Code.UNAVAILABLE
-              is FirebaseFirestoreException ->
-                  failure.code == FirebaseFirestoreException.Code.UNAVAILABLE
-              else -> false
-            }
-        if (offline) RecipeRequestResult.Offline else RecipeRequestResult.ServiceError
+        RecipeRequestResult.Failure(firebaseRecipeFailure(failure))
       }
 
   private fun decode(response: Any?): List<RecipeSuggestion> {
@@ -108,16 +104,11 @@ internal constructor(
           val row = value as? Map<*, *> ?: error("Invalid recipe")
           val id = row["id"] as? String ?: error("Missing recipe ID")
           val title = row["title"] as? String ?: error("Missing title")
-          require(
-              id.isNotBlank() &&
-                  id.length <= 128 &&
-                  title.isNotBlank() &&
-                  title.length <= MAX_RECIPE_TEXT_LENGTH)
+          require(isRecipeDetailId(id) && title.isNotBlank() && title.length <= 200)
           val image =
               row["imageUrl"]?.let {
-                require(it is String && it.length <= 2048)
-                require(URI(it).scheme == "https" && !URI(it).host.isNullOrBlank())
-                it
+                require(it is String)
+                recipeHttpsUrl(it) ?: error("Invalid image")
               }
           val missingCount = count(row["missingIngredientCount"])
           val missingNames = decodeMissingNames(row, missingCount)

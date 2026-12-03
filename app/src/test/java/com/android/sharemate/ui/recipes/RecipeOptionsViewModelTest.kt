@@ -113,7 +113,7 @@ class RecipeOptionsViewModelTest {
   }
 
   @Test
-  fun clearingDuringLoadingDoesNotResurrectAnOlderSuccess() = runTest {
+  fun clearingDuringRefreshRetainsTheLatestResponse() = runTest {
     val pending = CompletableDeferred<RecipeRequestResult>()
     val vm =
         model(
@@ -124,7 +124,8 @@ class RecipeOptionsViewModelTest {
     vm.selectOption(RecipePresentationOption.TITLE_ASCENDING)
     vm.requestRecipes()
     vm.selectOption(null)
-    assertEquals(RecipesUiState.Loading, vm.uiState.value)
+    val refreshing = vm.uiState.value as RecipesUiState.Refreshing
+    assertEquals(input.map { it.id }, refreshing.previous.recipes.map { it.id })
     pending.complete(RecipeRequestResult.Success(input.reversed()))
     runCurrent()
     assertEquals(listOf("a2", "a", "z"), ids(vm))
