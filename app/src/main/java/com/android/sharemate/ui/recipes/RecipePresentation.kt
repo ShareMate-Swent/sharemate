@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** ViewModel-owned presentation state; never requests data and never mutates the default order. */
 class RecipePresentation {
   private val mutableSelectedOption = MutableStateFlow<RecipePresentationOption?>(null)
+  /** Current local sort choice; null means the retained response order. Not persisted. */
   val selectedOption = mutableSelectedOption.asStateFlow()
   private var defaultRecipes: List<RecipeCardData> = emptyList()
 

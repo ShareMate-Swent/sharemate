@@ -38,10 +38,10 @@ import com.android.sharemate.ui.theme.Dimens
 fun RecipesContent(
     state: RecipesUiState,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-    imageLoader: ImageLoader = LocalContext.current.imageLoader,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
+    modifier: Modifier = Modifier,
+    imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ) {
   val loadingDescription = stringResource(R.string.recipes_loading)
   Column(

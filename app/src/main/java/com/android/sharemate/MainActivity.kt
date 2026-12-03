@@ -130,6 +130,7 @@ import com.android.sharemate.ui.navigation.startAddItem
 import com.android.sharemate.ui.profile.ProfilePhotoPicker
 import com.android.sharemate.ui.profile.profilePhotoCamera
 import com.android.sharemate.ui.receipts.ReceiptsScreen
+import com.android.sharemate.ui.recipes.RecipePresentation
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
 import com.android.sharemate.ui.settings.NotificationSettingsScreen
@@ -256,7 +257,11 @@ open class MainActivity : ComponentActivity() {
         viewModelStoreOwner = owner,
         factory =
             viewModelFactory {
-              initializer { RecipesViewModel(createRecipeRepository(session.uid, household.id)) }
+              initializer {
+                RecipesViewModel(
+                    createRecipeRepository(session.uid, household.id),
+                    presentation = RecipePresentation())
+              }
             })
   }
 

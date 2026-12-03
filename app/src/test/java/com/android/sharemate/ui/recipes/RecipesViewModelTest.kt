@@ -25,7 +25,9 @@ class RecipesViewModelTest {
   }
 
   private fun model(repository: RecipeRepository) =
-      RecipesViewModel(repository).also { store.put("recipes", it) }
+      RecipesViewModel(repository, presentation = RecipePresentation()).also {
+        store.put("recipes", it)
+      }
 
   @Test
   fun noRequestUntilExplicitActionAndLoadingUntilCompletion() = runTest {
