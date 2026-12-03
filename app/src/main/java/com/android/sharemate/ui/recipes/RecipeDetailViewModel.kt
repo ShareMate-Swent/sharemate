@@ -3,81 +3,151 @@ package com.android.sharemate.ui.recipes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.recipes.RecipeClock
 import com.android.sharemate.model.recipes.RecipeDetail
 import com.android.sharemate.model.recipes.RecipeDetailFailure
 import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeDetailResult
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
+import com.android.sharemate.model.recipes.RecipeFailure
+import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.SystemRecipeClock
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 sealed interface RecipeDetailUiState {
   data object Loading : RecipeDetailUiState
 
+  data object NotLoaded : RecipeDetailUiState
+
   data class Success(val recipe: RecipeDetail) : RecipeDetailUiState
 
-  data class Error(val reason: RecipeDetailFailure) : RecipeDetailUiState
+  data class Error(val failure: RecipeFailure) : RecipeDetailUiState {
+    constructor(reason: RecipeDetailFailure) : this(RecipeFailure(reason))
+
+    val reason: RecipeDetailFailure
+      get() = failure.reason
+  }
 }
-/**
- * Destination-owned state; rotation retains success, leaving cancels pending work. No persistent
- * caching.
- */
-class RecipeDetailViewModel(private val repository: RecipeDetailRepository) : ViewModel() {
+/** Destination-owned live state only: ingredients/instructions never form an offline cache. */
+class RecipeDetailViewModel(
+    private val repository: RecipeDetailRepository,
+    clock: RecipeClock = SystemRecipeClock,
+    private val invalidatePreviews: suspend (RecipeFailureReason) -> Unit = {},
+    invalidations: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
+) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipeDetailUiState>(RecipeDetailUiState.Loading)
   val uiState = mutableState.asStateFlow()
+  private val gate = RecipeRetryGate(viewModelScope, clock)
+  val retryRemainingMillis = gate.remainingMillis
   private var selectedId: String? = null
   private var request: Job? = null
   private var generation = 0
+  private var online: Boolean? = null
+  private var accessLost = false
+  private var recoveryFailure: RecipeFailure? = null
 
-  /** Same recipe success/in-flight calls are idempotent; a new identity cancels its predecessor. */
+  init {
+    viewModelScope.launch {
+      invalidations.collect {
+        accessLost = true
+        generation++
+        request?.cancel()
+        request = null
+        mutableState.value = RecipeDetailUiState.Error(RecipeFailureReason.ACCESS)
+      }
+    }
+  }
+
+  fun connectivityChanged(connected: Boolean?) {
+    if (online == connected) return
+    online = connected
+    if (connected == false && !accessLost) {
+      generation++
+      request?.cancel()
+      request = null
+      mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
+    }
+    if (connected == true &&
+        (mutableState.value as? RecipeDetailUiState.Error)?.reason == RecipeDetailFailure.OFFLINE)
+        mutableState.value =
+            RecipeDetailUiState.Error(recoveryFailure ?: RecipeFailure(RecipeDetailFailure.NETWORK))
+    // Reconnection only enables an explicit retry; it never calls open/load.
+  }
+
   fun open(id: String) {
     if (selectedId == id &&
         (request?.isActive == true ||
             mutableState.value is RecipeDetailUiState.Success ||
             mutableState.value is RecipeDetailUiState.Error))
         return
+    if (selectedId != id) {
+      generation++
+      request?.cancel()
+      request = null
+    }
     selectedId = id
     load(id)
   }
 
   fun retry() {
-    val error = mutableState.value as? RecipeDetailUiState.Error ?: return
-    if (error.reason.retryable) selectedId?.let(::load)
+    val state = mutableState.value
+    if (state == RecipeDetailUiState.NotLoaded ||
+        (state is RecipeDetailUiState.Error && gate.permits(state.failure)))
+        selectedId?.let(::load)
   }
-  /** Called on actual destination departure, not on configuration recreation. */
+
   fun leave() {
     generation++
     request?.cancel()
     request = null
+    mutableState.value = RecipeDetailUiState.NotLoaded
   }
 
   private fun load(id: String) {
-    request?.cancel()
+    if (accessLost || request?.isActive == true || retryRemainingMillis.value > 0) return
+    if (online == false) {
+      mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
+      return
+    }
     val token = ++generation
+    recoveryFailure = null
+    gate.accept(null)
     mutableState.value = RecipeDetailUiState.Loading
     request =
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
           try {
             val result = repository.getDetails(id)
             ensureActive()
-            if (generation == token)
-                mutableState.value =
-                    when (result) {
-                      is RecipeDetailResult.Success ->
-                          if (result.recipe.id == id) RecipeDetailUiState.Success(result.recipe)
-                          else RecipeDetailUiState.Error(RecipeDetailFailure.MALFORMED)
-                      is RecipeDetailResult.Failure -> RecipeDetailUiState.Error(result.reason)
-                    }
+            if (generation != token) return@launch
+            when (result) {
+              is RecipeDetailResult.Success ->
+                  mutableState.value =
+                      if (result.recipe.id == id) RecipeDetailUiState.Success(result.recipe)
+                      else RecipeDetailUiState.Error(RecipeDetailFailure.MALFORMED)
+              is RecipeDetailResult.Failure -> {
+                recoveryFailure = result.failure
+                gate.accept(result.failure)
+                // Render recovery before asynchronous disk invalidation can suspend.
+                mutableState.value = RecipeDetailUiState.Error(result.failure)
+                if (result.reason in
+                    setOf(RecipeDetailFailure.AUTHENTICATION, RecipeDetailFailure.ACCESS)) {
+                  accessLost = true
+                  try {
+                    invalidatePreviews(result.reason)
+                  } catch (e: CancellationException) {
+                    throw e
+                  } catch (_: Exception) {}
+                }
+              }
+            }
           } catch (e: CancellationException) {
+            if (generation == token) mutableState.value = RecipeDetailUiState.NotLoaded
             throw e
           } catch (_: Exception) {
             ensureActive()
             if (generation == token)
-                mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.SERVICE)
+                mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.UNKNOWN)
           }
         }
   }

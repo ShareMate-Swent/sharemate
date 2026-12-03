@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<resources>
+<string name="recipes_empty_inventory">No available ingredients. Add food to your fridge before requesting recipes.</string>
+<string name="recipes_no_matches">No matching recipes found. You can change the available ingredients in your fridge.</string>
+<string name="recipes_back_fridge">Back to fridge</string>
+<string name="recipes_refresh">Refresh recipes</string>
+<string name="recipes_sign_in">Sign in again</string>
+<string name="recipes_check_household">Check household access</string>
+<string name="recipes_network_failure">The request could not reach the service. Check your connection and try again.</string>
+<string name="recipes_timeout">The request took too long. You can try again.</string>
+<string name="recipes_auth_failure">Sign in again to request recipes.</string>
+<string name="recipes_access_failure">You no longer have access to this household.</string>
+<string name="recipes_invalid_request">This request could not be accepted. Check your available ingredients.</string>
+<string name="recipes_service_failure">The recipe service is temporarily unavailable.</string>
+<string name="recipes_malformed_failure">The recipe response could not be read. You can try again.</string>
+<string name="recipes_cooldown">Please wait before requesting recipes again.</string>
+<string name="recipes_daily_quota">Your daily recipe allowance has been reached.</string>
+<string name="recipes_project_quota">The shared daily recipe allowance has been reached.</string>
+<string name="recipes_provider_quota">The recipe provider is limiting requests. Its recovery time is not known.</string>
+<string name="recipes_unknown_quota">The recipe request limit has been reached. Immediate retry may not help.</string>
+<string name="recipes_not_configured">The recipe service is not available yet.</string>
+<string name="recipes_wait">Retry available in %1$d s.</string>
+<string name="recipes_known_reset">Daily allowance resets at %1$s.</string>
+<string name="recipes_loaded_at">Retrieved: %1$s</string>
+<string name="recipes_previous_content">Showing previously loaded recipes. Ingredient availability may have changed.</string>
+<string name="recipes_offline_previews">You are offline. Showing saved recipe previews.</string>
+<string name="recipes_saved_previews">Showing saved recipe previews. Refresh explicitly to request current suggestions.</string>
+<string name="recipes_preview_limitations">These previews may no longer match your fridge. Ingredient matching and expiry information need a new online request.</string>
+<string name="recipes_no_previews">No recipe previews are saved for this account and household.</string>
+<string name="recipes_empty_previews">The last successful search returned no matching recipes.</string>
+<string name="recipes_details_online_only">Recipe ingredients and instructions require a connection. They are not stored for offline use.</string>
+<string name="recipes_details_not_loaded">Recipe details have not been loaded.</string>
+<string name="recipes_load_details">Load recipe details</string>
+</resources>
