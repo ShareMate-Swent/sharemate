@@ -9,8 +9,6 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.household.PrivateHouseholdLeaveException
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.utils.FirebaseEmulator
-import com.android.sharemate.utils.attributed
-import com.android.sharemate.utils.updateAttributed
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
@@ -155,18 +153,17 @@ class PrivateFridgeSecurityRulesTest {
             "householdId" to fridge.id,
             "storeName" to "Shop",
             "totalAmountCents" to 100L)
-    Tasks.await(item.set(itemData.attributed()))
+    Tasks.await(item.set(itemData))
     // A private fridge only holds personal items: sharing one is never allowed, not even by its
     // owner.
-    assertDenied(item.updateAttributed("sharing", ItemSharing.SHARED.name))
-    assertDenied(
-        item.parent.document("shared").set((itemData + ("sharing" to "SHARED")).attributed()))
-    Tasks.await(item.updateAttributed("sharing", ItemSharing.PERSONAL.name))
+    assertDenied(item.update("sharing", ItemSharing.SHARED.name))
+    assertDenied(item.parent.document("shared").set(itemData + ("sharing" to "SHARED")))
+    Tasks.await(item.update("sharing", ItemSharing.PERSONAL.name))
     assertEquals("PERSONAL", Tasks.await(item.get()).getString("sharing"))
     Tasks.await(receipt.set(receiptData))
     assertEquals("Apple", Tasks.await(item.get()).getString("name"))
     assertEquals("Shop", Tasks.await(receipt.get()).getString("storeName"))
-    Tasks.await(item.updateAttributed("name", "Pear"))
+    Tasks.await(item.update("name", "Pear"))
     Tasks.await(receipt.update("storeName", "Other shop"))
     assertEquals(
         listOf("food"),
@@ -193,19 +190,18 @@ class PrivateFridgeSecurityRulesTest {
     }
     assertDenied(
         item.parent.whereEqualTo("householdId", fridge.id).whereEqualTo("ownerId", owner).get())
-    assertDenied(item.updateAttributed("name", "Stolen"))
-    assertDenied(item.updateAttributed("sharing", "SHARED"))
+    assertDenied(item.update("name", "Stolen"))
+    assertDenied(item.update("sharing", "SHARED"))
     assertDenied(receipt.update("storeName", "Stolen"))
-    assertDenied(
-        item.parent.document("outsider").set((itemData + ("ownerId" to outsider)).attributed()))
+    assertDenied(item.parent.document("outsider").set(itemData + ("ownerId" to outsider)))
     assertDenied(receipt.parent.document("outsider").set(receiptData + ("ownerId" to outsider)))
-    assertDenied(item.parent.document("forged").set(itemData.attributed()))
+    assertDenied(item.parent.document("forged").set(itemData))
     assertDenied(receipt.parent.document("forged").set(receiptData))
 
     FirebaseEmulator.signOut()
     assertDenied(item.get())
     assertDenied(receipt.get())
-    assertDenied(item.updateAttributed("name", "Signed out"))
+    assertDenied(item.update("name", "Signed out"))
     assertDenied(receipt.delete())
     FirebaseEmulator.signInAs("owner")
     Tasks.await(item.delete())
@@ -250,8 +246,8 @@ class PrivateFridgeSecurityRulesTest {
             "quantity" to 1,
             "status" to "ACTIVE",
             "sharing" to sharing.name)
-    Tasks.await(items.document("personal").set(data(ItemSharing.PERSONAL).attributed()))
-    assertDenied(items.document("shared").set(data(ItemSharing.SHARED).attributed()))
+    Tasks.await(items.document("personal").set(data(ItemSharing.PERSONAL)))
+    assertDenied(items.document("shared").set(data(ItemSharing.SHARED)))
 
     FirebaseEmulator.signInAs("sharing-private-outsider")
     val item = items.document("personal")
@@ -259,7 +255,7 @@ class PrivateFridgeSecurityRulesTest {
     assertDenied(items.whereEqualTo("householdId", fridge.id).get())
     assertDenied(
         items.whereEqualTo("householdId", fridge.id).whereEqualTo("sharing", "SHARED").get())
-    assertDenied(item.updateAttributed("sharing", "SHARED"))
+    assertDenied(item.update("sharing", "SHARED"))
     assertDenied(item.delete())
     Unit
   }

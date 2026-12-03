@@ -9,9 +9,7 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.utils.FirebaseEmulator
-import com.android.sharemate.utils.attributed
 import com.android.sharemate.utils.emulatorItemRepository
-import com.android.sharemate.utils.updateAttributed
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -111,10 +109,10 @@ class ItemStatusRulesTest {
   }
 
   @Test
-  fun aStatusChangeWithoutTheMarkerIsAcceptedFromActive() {
+  fun aStatusChangeWithoutTheMarkerIsAcceptedFromActiveForOlderApps() {
     val id = sharedItem()
 
-    await(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
+    await(document(id).update(ItemFields.STATUS, ItemStatus.EATEN.name))
 
     val stored = await(document(id).get(Source.SERVER))
     assertEquals(ItemStatus.EATEN.name, stored.getString(ItemFields.STATUS))
@@ -127,7 +125,7 @@ class ItemStatusRulesTest {
 
     assertDenied(
         document(id)
-            .updateAttributed(
+            .update(
                 mapOf(
                     ItemFields.STATUS to ItemStatus.EATEN.name,
                     ItemFields.STATUS_CHANGED_AT to Timestamp(OLD_TIMESTAMP_MS, 0))))
@@ -146,8 +144,8 @@ class ItemStatusRulesTest {
       val id = sharedItem()
       confirm(repository.setItemStatus(id, first))
 
-      assertDenied(document(id).updateAttributed(statusFields(second)))
-      assertDenied(document(id).updateAttributed(ItemFields.STATUS, second.name))
+      assertDenied(document(id).update(statusFields(second)))
+      assertDenied(document(id).update(ItemFields.STATUS, second.name))
 
       assertEquals(first, statusOf(id))
     }
@@ -159,20 +157,19 @@ class ItemStatusRulesTest {
     confirm(repository.setItemStatus(id, ItemStatus.EATEN))
     val firstMarker = markerOf(id)
 
-    assertDenied(document(id).updateAttributed(statusFields(ItemStatus.EATEN)))
-    assertDenied(
-        document(id).updateAttributed(ItemFields.STATUS_CHANGED_AT, FieldValue.serverTimestamp()))
+    assertDenied(document(id).update(statusFields(ItemStatus.EATEN)))
+    assertDenied(document(id).update(ItemFields.STATUS_CHANGED_AT, FieldValue.serverTimestamp()))
 
     assertEquals(firstMarker, markerOf(id))
   }
 
   @Test
-  fun aRepeatedStatusWithoutAMarkerIsAcceptedAndChangesNothing() {
+  fun aRepeatedStatusWithoutAMarkerFromAnOlderAppIsAcceptedAndChangesNothing() {
     val id = sharedItem()
     confirm(repository.setItemStatus(id, ItemStatus.EATEN))
     val firstMarker = markerOf(id)
 
-    await(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
+    await(document(id).update(ItemFields.STATUS, ItemStatus.EATEN.name))
 
     assertEquals(ItemStatus.EATEN, statusOf(id))
     assertEquals(firstMarker, markerOf(id))
@@ -220,7 +217,7 @@ class ItemStatusRulesTest {
     }
     val id = sharedItem()
 
-    assertDenied(document(id).updateAttributed(ItemFields.STATUS_CHANGED_AT, "yesterday"))
+    assertDenied(document(id).update(ItemFields.STATUS_CHANGED_AT, "yesterday"))
   }
 
   @Test
@@ -380,13 +377,12 @@ class ItemStatusRulesTest {
   /** A valid new shared item, as the rules expect it. */
   private fun newItemData(): Map<String, Any?> =
       mapOf(
-              ItemFields.OWNER_ID to ownerId,
-              ItemFields.HOUSEHOLD_ID to householdId,
-              ItemFields.NAME to ITEM_NAME,
-              ItemFields.QUANTITY to 1,
-              ItemFields.STATUS to ItemStatus.ACTIVE.name,
-              ItemFields.SHARING to ItemSharing.SHARED.name)
-          .attributed(ownerId)
+          ItemFields.OWNER_ID to ownerId,
+          ItemFields.HOUSEHOLD_ID to householdId,
+          ItemFields.NAME to ITEM_NAME,
+          ItemFields.QUANTITY to 1,
+          ItemFields.STATUS to ItemStatus.ACTIVE.name,
+          ItemFields.SHARING to ItemSharing.SHARED.name)
 
   private fun document(id: String): DocumentReference =
       firestore.collection(FirestoreCollections.ITEMS).document(id)

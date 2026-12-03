@@ -583,8 +583,6 @@ service cloud.firestore {
           && data.name.size() > 0
           && (data.get('expirationDate', null) == null || data.expirationDate is timestamp)
           && (data.get('statusChangedAt', null) == null || data.statusChangedAt is timestamp)
-          && (data.get('lastEditedBy', null) == null || data.lastEditedBy is string)
-          && (data.get('lastEditedAt', null) == null || data.lastEditedAt is timestamp)
           && (data.get('category', null) == null || data.category is string);
     }
 
@@ -615,29 +613,11 @@ service cloud.firestore {
               && (markerKept || after.get('statusChangedAt', null) == request.time));
     }
 
-    // Every user write of an item names its author and the server time (policy 2.2): the caller's
-    // uid and request.time. Items saved before these fields existed, and items changed by a server
-    // job, may lack them.
-    function hasValidAttribution(data) {
-      return data.get('lastEditedBy', null) == request.auth.uid
-          && data.get('lastEditedAt', null) == request.time;
-    }
-
-    // An update carries a fresh attribution, except one that touches nothing but the automatic
-    // image field: that is not an edit and leaves the attribution as it was.
-    function hasValidEditAttribution(before, after) {
-      return hasValidAttribution(after)
-          || (after.get('lastEditedBy', null) == before.get('lastEditedBy', null)
-              && after.get('lastEditedAt', null) == before.get('lastEditedAt', null)
-              && after.diff(before).affectedKeys().hasOnly(['image']));
-    }
-
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner
     // may change the sharing, and never to SHARED in a private fridge.
     function canUpdateItem(before, after) {
       return canAccessItem(before)
           && hasValidItemData(after)
-          && hasValidEditAttribution(before, after)
           && hasValidStatusChange(before, after)
           && hasValidChangedItemLimits(before, after)
           && after.ownerId == before.ownerId
@@ -655,7 +635,6 @@ service cloud.firestore {
       allow create: if signedIn()
           && hasValidItemData(request.resource.data)
           && hasValidNewItemLimits(request.resource.data)
-          && hasValidAttribution(request.resource.data)
           && isOwner(request.resource.data)
           && isCurrentMember(request.resource.data.householdId)
           && sharingAllowedIn(request.resource.data.householdId, request.resource.data.sharing);
