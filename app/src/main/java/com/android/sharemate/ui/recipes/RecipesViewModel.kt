@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 /** Shared by the fridge action and Recipes destination; only explicit actions start requests. */
 class RecipesViewModel(
     private val repository: RecipeRepository,
-    private val presentation: RecipePresentation = RecipePresentation(),
+    private val presentation: RecipePresentation,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipesUiState>(RecipesUiState.Idle)
   val uiState = mutableState.asStateFlow()

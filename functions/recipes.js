@@ -3,6 +3,10 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const RESULT_LIMIT = 10;
+const MISSING_NAME_REASONS = Object.freeze({ NOT_LIST: "not-list", COUNT_MISMATCH: "count-mismatch", INVALID_NAME: "invalid-name" });
+const PARAM_NUMBER = "number";
+const PARAM_RANKING = "ranking";
+const RANKING_MINIMIZE_MISSING = "2";
 // Shared ceiling for recipe titles and missing-ingredient names in the application contract.
 const MAX_RECIPE_TEXT_LENGTH = 200;
 const MAX_INGREDIENTS = 50;
@@ -12,10 +16,10 @@ const TIMEOUT_MILLIS = 8000;
 function missingNames(row, diagnostic) {
   const names = row.missedIngredients;
   let reason;
-  if (!Array.isArray(names)) reason = "not-list";
-  else if (names.length !== row.missedIngredientCount) reason = "count-mismatch";
+  if (!Array.isArray(names)) reason = MISSING_NAME_REASONS.NOT_LIST;
+  else if (names.length !== row.missedIngredientCount) reason = MISSING_NAME_REASONS.COUNT_MISMATCH;
   else if (names.some(item => !item || typeof item.name !== "string" ||
-      !item.name.trim() || item.name.length > MAX_RECIPE_TEXT_LENGTH)) reason = "invalid-name";
+      !item.name.trim() || item.name.trim().length > MAX_RECIPE_TEXT_LENGTH)) reason = MISSING_NAME_REASONS.INVALID_NAME;
   if (reason) {
     diagnostic(String(row.id), reason);
     return undefined;
@@ -70,9 +74,9 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     await reserveRecipeRequest(db, uid);
     const url = new URL("https://api.spoonacular.com/recipes/findByIngredients");
     url.searchParams.set("ingredients", data.ingredients.join(","));
-    url.searchParams.set("number", String(RESULT_LIMIT));
+    url.searchParams.set(PARAM_NUMBER, String(RESULT_LIMIT));
     // Rank the bounded provider result pool by missing ingredients before Android's stable sort.
-    url.searchParams.set("ranking", "2");
+    url.searchParams.set(PARAM_RANKING, RANKING_MINIMIZE_MISSING);
     return await Promise.race([
       (async () => {
         const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: controller.signal, redirect: "error" });
@@ -97,4 +101,4 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     clearTimeout(timer);
   }
 }
-module.exports = { suggestRecipes };
+module.exports = { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING };

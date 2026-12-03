@@ -40,7 +40,10 @@ class RecipeOptionsViewModelTest {
         calls++
         response
       }
-  ) = RecipesViewModel(repository).also { store.put("recipes", it) }
+  ) =
+      RecipesViewModel(repository, presentation = RecipePresentation()).also {
+        store.put("recipes", it)
+      }
 
   private fun ids(vm: RecipesViewModel) =
       (vm.uiState.value as RecipesUiState.Success).recipes.map { it.id }
@@ -71,7 +74,7 @@ class RecipeOptionsViewModelTest {
   }
 
   @Test
-  fun clearingRestoresFullMatchDefaultPresentationInsteadOfAlphabeticalOrder() = runTest {
+  fun clearingRestoresTheResponseOrder() = runTest {
     val default =
         listOf(
             RecipeSuggestion("z", "Zucchini", null, 2, 0),

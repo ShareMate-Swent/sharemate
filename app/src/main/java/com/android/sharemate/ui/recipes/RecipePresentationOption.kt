@@ -6,7 +6,10 @@ import com.android.sharemate.R
 import java.text.Collator
 import java.util.Locale
 
-/** Central registry of local-only options. Null selection preserves the default list order. */
+/**
+ * Registry of local title-sort options only; this story does not ship filters or other transforms.
+ * Null selection preserves the default response order. New title-sort entries need no screen edits.
+ */
 enum class RecipePresentationOption(
     /**
      * Stable UI/test identity, independent of enum renaming and translated labels; not persisted.

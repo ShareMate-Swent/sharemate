@@ -43,7 +43,8 @@ class RecipeOptionsBarTest {
             RecipeRepository {
               calls++
               fake.suggestRecipes()
-            })
+            },
+            presentation = RecipePresentation())
     store.put("recipes", vm)
     compose.setContent { MaterialTheme { RecipesScreen(vm) } }
     compose.runOnIdle { vm.requestRecipes() }
@@ -79,7 +80,8 @@ class RecipeOptionsBarTest {
 
   @Test
   fun emptyListKeepsOptionsUsableWithoutHidingTheEmptyMessage() {
-    val vm = RecipesViewModel(FakeRecipeRepository(delayMillis = 0))
+    val vm =
+        RecipesViewModel(FakeRecipeRepository(delayMillis = 0), presentation = RecipePresentation())
     store.put("recipes", vm)
     compose.setContent { MaterialTheme { RecipesScreen(vm) } }
     compose.runOnIdle { vm.requestRecipes() }

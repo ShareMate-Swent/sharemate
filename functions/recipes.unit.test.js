@@ -1,7 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { suggestRecipes } = require("./recipes");
+const { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING } = require("./recipes");
 const secret = "test-secret-not-a-real-key";
 const data = { householdId: "home", ingredients: ["milk", "apple"] };
 const row = { id: 12, title: "Soup", image: "https://example.org/soup.jpg", usedIngredientCount: 2, missedIngredientCount: 1, missedIngredients: [{ name: "salt" }] };
@@ -53,8 +53,8 @@ test("maps only the application contract and keeps the key out of URLs and respo
     assert.equal(url.origin, "https://api.spoonacular.com");
     assert.equal(url.pathname, "/recipes/findByIngredients");
     assert.equal(url.searchParams.get("ingredients"), "milk,apple");
-    assert.equal(url.searchParams.get("number"), "10");
-    assert.equal(url.searchParams.get("ranking"), "2");
+    assert.equal(url.searchParams.get(PARAM_NUMBER), "10");
+    assert.equal(url.searchParams.get(PARAM_RANKING), RANKING_MINIMIZE_MISSING);
     assert.equal(options.headers["x-api-key"], secret);
     assert.equal(options.redirect, "error");
     assert.equal(url.toString().includes(secret), false);
@@ -159,10 +159,10 @@ test("missing ingredient names are forwarded in provider order for zero, one and
 });
 
 test("malformed cosmetic names degrade only their row with safe diagnostics", async () => {
-  for (const [missing, reason] of [[null, "not-list"], ["salt", "not-list"],
-    [[], "count-mismatch"], [[{ name: "salt" }, { name: "onion" }], "count-mismatch"],
-    ...[[{ name: "" }], [{ name: 12 }], [{}], [{ name: "x".repeat(201) }],
-      [{ name: "   " }], [null]].map(names => [names, "invalid-name"])]) {
+  for (const [missing, reason] of [[null, MISSING_NAME_REASONS.NOT_LIST], ["salt", MISSING_NAME_REASONS.NOT_LIST],
+    [[], MISSING_NAME_REASONS.COUNT_MISMATCH], [[{ name: "salt" }, { name: "onion" }], MISSING_NAME_REASONS.COUNT_MISMATCH],
+    ...[[{ name: "" }], [{ name: 12 }], [{}], [{ name: "  " + "x".repeat(201) + "  " }],
+      [{ name: "   " }], [null]].map(names => [names, MISSING_NAME_REASONS.INVALID_NAME])]) {
     const diagnostics = [];
     const result = await suggestRecipes(db(), "alice", data, () => secret,
       async () => response([row, { ...row, id: 13, missedIngredients: missing }, { ...row, id: 14 }]),
@@ -177,7 +177,7 @@ test("malformed cosmetic names degrade only their row with safe diagnostics", as
 });
 
 test("ingredient name boundary accepts 200 characters and trims padding", async () => {
-  for (const [raw, expected] of [["x".repeat(200), "x".repeat(200)], [" salt ", "salt"]]) {
+  for (const [raw, expected] of [["x".repeat(200), "x".repeat(200)], [" salt ", "salt"], ["  " + "x".repeat(200) + "  ", "x".repeat(200)]]) {
     const result = await call(async () => response([{ ...row, missedIngredientCount: 1, missedIngredients: [{ name: raw }] }]));
     assert.deepEqual(result.recipes[0].missingIngredients, [expected]);
   }
