@@ -4,11 +4,20 @@ package com.android.sharemate
 import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
+import com.android.sharemate.notifications.NotificationPreferencesRepository
+import com.android.sharemate.notifications.push.ForegroundChat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 
-/** Configures Firestore before an activity, worker, or push service can use it. */
-class ShareMateApplication : Application() {
+/** Owns app-scoped dependencies and configures Firestore at startup. */
+open class ShareMateApplication : Application() {
+  internal open val notificationPreferences: NotificationPreferencesRepository by lazy {
+    LocalNotificationPreferencesRepository(this)
+  }
+
+  internal val foregroundChat = ForegroundChat()
+
   override fun onCreate() {
     super.onCreate()
     if (FirebaseApp.initializeApp(this) == null) {

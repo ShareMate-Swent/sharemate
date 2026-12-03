@@ -87,7 +87,8 @@ class FridgeScreenTest {
         FridgeScreen(
             modifier = androidx.compose.ui.Modifier.width(360.dp),
             uiState = FridgeUiState(items = items, fridgeType = FridgeType.SHARED),
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     val squares =
@@ -118,7 +119,10 @@ class FridgeScreenTest {
     val type = mutableStateOf(FridgeType.PRIVATE)
     composeRule.setContent {
       MaterialTheme {
-        FridgeScreen(uiState = FridgeUiState(fridgeType = type.value), expiryStatuses = emptyMap())
+        FridgeScreen(
+            uiState = FridgeUiState(fridgeType = type.value),
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     composeRule
@@ -151,7 +155,7 @@ class FridgeScreenTest {
             expiryStatuses =
                 mapOf(expired.id to ExpiryStatus.EXPIRED, soon.id to ExpiryStatus.SOON),
             sortOrder = sort.value,
-        )
+            onBarcodeDetected = {})
       }
     }
     composeRule.onNodeWithText("Use soon").assertIsDisplayed()
@@ -182,7 +186,8 @@ class FridgeScreenTest {
             selectedCategory = category.value,
             selectedOwnerId = owner.value,
             onCategoryFilterChange = { category.value = it },
-            onOwnerFilterChange = { owner.value = it })
+            onOwnerFilterChange = { owner.value = it },
+            onBarcodeDetected = {})
       }
     }
     composeRule.onNodeWithText("Clear filters").assertIsDisplayed().performClick()
@@ -235,7 +240,8 @@ class FridgeScreenTest {
                     fridgeType = FridgeType.SHARED),
             onStatusChange = { _, _ -> },
             onEditItem = {},
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     openActions(item.id)
@@ -326,7 +332,8 @@ class FridgeScreenTest {
         FridgeScreen(
             uiState = state.value,
             onDismissRemovalSyncError = { dismissed += it },
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     composeRule.mainClock.advanceTimeBy(9_000)
@@ -362,7 +369,8 @@ class FridgeScreenTest {
                     fridgeType = FridgeType.SHARED),
             onDismissEditSyncError = { dismissedEdits += it },
             onDismissCreationSyncError = { dismissedCreations += it },
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     composeRule.mainClock.advanceTimeBy(100)
@@ -393,7 +401,8 @@ class FridgeScreenTest {
         FridgeScreen(
             uiState = FridgeUiState(items = items, fridgeType = FridgeType.SHARED),
             onRemoveItem = { requests += it },
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
 
@@ -424,7 +433,8 @@ class FridgeScreenTest {
                 FridgeUiState(
                     items = listOf(Item(id = "milk", name = "Milk", householdId = "household-1")),
                     fridgeType = FridgeType.SHARED),
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     openActions("milk")
@@ -442,7 +452,8 @@ class FridgeScreenTest {
                     isDeleting = true,
                     fridgeType = FridgeType.SHARED),
             onRemoveItem = {},
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     openActions("milk")
@@ -455,7 +466,9 @@ class FridgeScreenTest {
     composeRule.setContent {
       MaterialTheme {
         FridgeScreen(
-            uiState = FridgeUiState(fridgeType = FridgeType.SHARED), expiryStatuses = emptyMap())
+            uiState = FridgeUiState(fridgeType = FridgeType.SHARED),
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
 
@@ -696,7 +709,8 @@ class FridgeScreenTest {
             onSortOrderChange = {},
             onCategoryFilterChange = { selectedCategory.value = it },
             onOwnerFilterChange = {},
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     composeRule.onNodeWithTag(C.Tag.fridge_filter_category_all).assertIsSelected()
@@ -736,7 +750,8 @@ class FridgeScreenTest {
             onSortOrderChange = { sortOrder.value = it },
             onOwnerFilterChange = {},
             onAddItem = { requests++ },
-            expiryStatuses = emptyMap())
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
       }
     }
     val add = composeRule.onNodeWithTag(C.Tag.fridge_add_item)
@@ -769,7 +784,8 @@ class FridgeScreenTest {
             modifier = androidx.compose.ui.Modifier.width(250.dp),
             uiState = FridgeUiState(items = listOf(item), fridgeType = FridgeType.SHARED),
             expiryStatuses = mapOf(item.id to ExpiryStatus.SOON),
-            onEditItem = {})
+            onEditItem = {},
+            onBarcodeDetected = {})
       }
     }
     composeRule.onNodeWithText("Expires soon").assertIsDisplayed()

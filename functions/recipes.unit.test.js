@@ -1,10 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { suggestRecipes } = require("./recipes");
+const { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING } = require("./recipes");
 const secret = "test-secret-not-a-real-key";
 const data = { householdId: "home", ingredients: ["milk", "apple"] };
-const row = { id: 12, title: "Soup", image: "https://example.org/soup.jpg", usedIngredientCount: 2, missedIngredientCount: 1 };
+const row = { id: 12, title: "Soup", image: "https://example.org/soup.jpg", usedIngredientCount: 2, missedIngredientCount: 1, missedIngredients: [{ name: "salt" }] };
 const db = (members = ["alice"]) => {
   const budgets = new Map();
   return {
@@ -53,14 +53,15 @@ test("maps only the application contract and keeps the key out of URLs and respo
     assert.equal(url.origin, "https://api.spoonacular.com");
     assert.equal(url.pathname, "/recipes/findByIngredients");
     assert.equal(url.searchParams.get("ingredients"), "milk,apple");
-    assert.equal(url.searchParams.get("number"), "10");
+    assert.equal(url.searchParams.get(PARAM_NUMBER), "10");
+    assert.equal(url.searchParams.get(PARAM_RANKING), RANKING_MINIMIZE_MISSING);
     assert.equal(options.headers["x-api-key"], secret);
     assert.equal(options.redirect, "error");
     assert.equal(url.toString().includes(secret), false);
     return response([{ ...row, providerSecret: secret }]);
   });
   assert.deepEqual(result, { recipes: [{ id: "12", title: "Soup", imageUrl: row.image,
-    matchingIngredientCount: 2, missingIngredientCount: 1 }] });
+    matchingIngredientCount: 2, missingIngredientCount: 1, missingIngredients: ["salt"] }] });
   assert.equal(JSON.stringify(result).includes(secret), false);
   assert.deepEqual(await call(async () => response([])), { recipes: [] });
   assert.equal((await call(async () => response([{ ...row, image: undefined }]))).recipes[0].imageUrl, null);
@@ -146,4 +147,43 @@ test("provider failures and timeouts never refund a committed reservation", asyn
     await assert.rejects(suggestRecipes(store, "alice", data, () => secret, http, 10), { code: "resource-exhausted" });
     assert.equal(calls, 1);
   }
+});
+
+test("missing ingredient names are forwarded in provider order for zero, one and many", async () => {
+  for (const names of [[], ["salt"], ["salt", "onion", "pepper"]]) {
+    const result = await call(async () => response([{ ...row, missedIngredientCount: names.length,
+      missedIngredients: names.map(name => ({ name, unusedProviderField: secret })) }]));
+    assert.deepEqual(result.recipes[0].missingIngredients, names);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+});
+
+test("malformed cosmetic names degrade only their row with safe diagnostics", async () => {
+  for (const [missing, reason] of [[null, MISSING_NAME_REASONS.NOT_LIST], ["salt", MISSING_NAME_REASONS.NOT_LIST],
+    [[], MISSING_NAME_REASONS.COUNT_MISMATCH], [[{ name: "salt" }, { name: "onion" }], MISSING_NAME_REASONS.COUNT_MISMATCH],
+    ...[[{ name: "" }], [{ name: 12 }], [{}], [{ name: "  " + "x".repeat(201) + "  " }],
+      [{ name: "   " }], [null]].map(names => [names, MISSING_NAME_REASONS.INVALID_NAME])]) {
+    const diagnostics = [];
+    const result = await suggestRecipes(db(), "alice", data, () => secret,
+      async () => response([row, { ...row, id: 13, missedIngredients: missing }, { ...row, id: 14 }]),
+      100, (id, why) => diagnostics.push({ id, reason: why }));
+    assert.deepEqual(result.recipes.map(r => r.id), ["12", "13", "14"]);
+    assert.equal(result.recipes[1].missingIngredientCount, 1);
+    assert.equal(Object.hasOwn(result.recipes[1], "missingIngredients"), false);
+    assert.deepEqual(result.recipes[0].missingIngredients, ["salt"]);
+    assert.deepEqual(result.recipes[2].missingIngredients, ["salt"]);
+    assert.deepEqual(diagnostics, [{ id: "13", reason }]);
+  }
+});
+
+test("ingredient name boundary accepts 200 characters and trims padding", async () => {
+  for (const [raw, expected] of [["x".repeat(200), "x".repeat(200)], [" salt ", "salt"], ["  " + "x".repeat(200) + "  ", "x".repeat(200)]]) {
+    const result = await call(async () => response([{ ...row, missedIngredientCount: 1, missedIngredients: [{ name: raw }] }]));
+    assert.deepEqual(result.recipes[0].missingIngredients, [expected]);
+  }
+ });
+
+test("invalid count still rejects a batch even with malformed cosmetic names", async () => {
+  await assert.rejects(call(async () => response([row,
+    { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), { code: "internal" });
 });

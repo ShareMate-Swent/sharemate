@@ -177,7 +177,10 @@ class ReceiptToFridgeE2ETest {
             Screen.RECEIPTS -> ReceiptScanFlow(photo, reader, save)
             Screen.MEMBER_FRIDGE -> {
               val items by memberItems.collectAsState(emptyList())
-              FridgeScreen(FridgeUiState(FridgeType.SHARED, items), expiryStatuses = emptyMap())
+              FridgeScreen(
+                  FridgeUiState(FridgeType.SHARED, items),
+                  expiryStatuses = emptyMap(),
+                  onBarcodeDetected = {})
             }
           }
         }

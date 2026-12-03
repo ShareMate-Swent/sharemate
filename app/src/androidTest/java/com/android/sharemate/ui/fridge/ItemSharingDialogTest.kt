@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.activity.ComponentActivity
@@ -27,6 +28,8 @@ import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
 import com.android.sharemate.utils.withoutAttribution
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -77,7 +80,8 @@ class ItemSharingDialogTest {
             onSharingChange = {
               changes++
               state.value = state.value.copy(itemSharing = it)
-            })
+            },
+            onBarcodeDetected = {})
       }
     }
     compose
@@ -114,7 +118,8 @@ class ItemSharingDialogTest {
             {},
             {},
             { saves++ },
-            {})
+            {},
+            onBarcodeDetected = {})
       }
     }
     compose.onNodeWithTag(C.Tag.fridge_sharing_selector).assertDoesNotExist()
@@ -152,14 +157,14 @@ class ItemSharingDialogTest {
 
                         override suspend fun get(userId: String) = ExpirationPreferences()
 
-                        override suspend fun save(
-                            userId: String,
-                            preferences: ExpirationPreferences
-                        ) {}
+                        override fun save(userId: String, preferences: ExpirationPreferences) =
+                            CompletableDeferred(Result.success(Unit))
 
-                        override suspend fun update(userId: String, change: ExpirationChange) {
-                          error("Preference updates are not used by this dialog test")
-                        }
+                        override fun update(
+                            userId: String,
+                            change: ExpirationChange
+                        ): Deferred<Result<Unit>> =
+                            error("Preference updates are not used by this dialog test")
                       }),
               fridgeType = FridgeType.SHARED,
               memberNameRepository = testMemberNameRepository(),

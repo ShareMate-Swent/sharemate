@@ -38,6 +38,7 @@ object NotificationDispatcherFactory {
                 preferencesProvider =
                     ExpirationPreferencesProvider(
                         FirebaseExpirationPreferencesRepository(firestore)),
+                notificationPreferences = LocalNotificationPreferencesRepository(context),
                 formatter = ResourceExpirationNotificationFormatter(context.resources)),
         )
     return NotificationDispatcher(sources, AndroidNotificationPublisher.from(context))

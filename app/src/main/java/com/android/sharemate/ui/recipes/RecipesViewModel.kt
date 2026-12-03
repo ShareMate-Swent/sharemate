@@ -14,10 +14,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** Shared by the fridge action and Recipes destination; only explicit actions start requests. */
-class RecipesViewModel(private val repository: RecipeRepository) : ViewModel() {
+class RecipesViewModel(
+    private val repository: RecipeRepository,
+    private val presentation: RecipePresentation,
+) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipesUiState>(RecipesUiState.Idle)
   val uiState = mutableState.asStateFlow()
   private var request: Job? = null
+  /** Presentation choice retained with this graph-scoped ViewModel across configuration changes. */
+  val selectedOption = presentation.selectedOption
+
+  /** Changes local presentation only; null restores the untouched default presentation order. */
+  fun selectOption(option: RecipePresentationOption?) {
+    presentation.select(option)
+    if (mutableState.value is RecipesUiState.Success) mutableState.value = presentation.present()
+  }
+
+  private fun responseState(result: RecipeRequestResult): RecipesUiState =
+      when (result) {
+        is RecipeRequestResult.Success ->
+            RecipesUiState.Success(
+                fullMatchesFirst(result.recipes).map {
+                  RecipeCardData(
+                      it.id,
+                      it.title,
+                      it.imageUrl,
+                      it.matchingIngredientCount,
+                      it.missingIngredientCount,
+                      it.missingIngredients,
+                  )
+                })
+        RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
+        RecipeRequestResult.ServiceError -> RecipesUiState.Error(RecipesErrorReason.SERVICE)
+      }
 
   /** A new press replaces an older request; an obsolete response cannot overwrite its result. */
   fun requestRecipes() {
@@ -28,26 +57,12 @@ class RecipesViewModel(private val repository: RecipeRepository) : ViewModel() {
           try {
             val result = repository.suggestRecipes()
             ensureActive()
-            mutableState.value =
-                when (result) {
-                  is RecipeRequestResult.Success ->
-                      RecipesUiState.Success(
-                          result.recipes.map {
-                            RecipeCardData(
-                                it.id,
-                                it.title,
-                                it.imageUrl,
-                                it.matchingIngredientCount,
-                                it.missingIngredientCount)
-                          })
-                  RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
-                  RecipeRequestResult.ServiceError ->
-                      RecipesUiState.Error(RecipesErrorReason.SERVICE)
-                }
+            mutableState.value = presentation.accept(responseState(result))
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
-            // Defensive boundary for a faulty repository; cancellation still takes precedence.
+            // Defensive boundary for a faulty repository; cancellation still takes
+            // precedence.
             ensureActive()
             mutableState.value = RecipesUiState.Error(RecipesErrorReason.SERVICE)
           }

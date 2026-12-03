@@ -24,7 +24,10 @@ class FridgeSuggestRecipesTest {
     val state = mutableStateOf(FridgeUiState(fridgeType = FridgeType.SHARED))
     var clicks = 0
     compose.setContent {
-      MaterialTheme { FridgeScreen(state.value, emptyMap(), onSuggestRecipes = { clicks++ }) }
+      MaterialTheme {
+        FridgeScreen(
+            state.value, emptyMap(), onBarcodeDetected = {}, onSuggestRecipes = { clicks++ })
+      }
     }
     compose
         .onNodeWithTag(C.Tag.fridge_suggest_recipes)

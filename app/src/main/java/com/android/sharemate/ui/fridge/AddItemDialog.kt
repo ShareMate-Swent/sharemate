@@ -52,6 +52,8 @@ import com.android.sharemate.ui.theme.Dimens
  *
  * @param onBarcodeScanOpened Called once the form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
+ * @param onBarcodeDetected Looks up a barcode the camera read live; throws to keep the scanner open
+ *   with the lookup error. Required, so no caller can open a scanner whose reads are not looked up.
  * @param isOnline Whether the device is online, or null when unknown. Offline, the personal photo
  *   button is disabled with an explanation, because a photo needs Storage (policy section 3).
  */
@@ -63,6 +65,7 @@ fun AddItemDialog(
     onExpirationDateChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    onBarcodeDetected: suspend (String) -> Unit,
     onQuantityChange: (String) -> Unit = {},
     onSharingChange: (ItemSharing) -> Unit = {},
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
@@ -100,8 +103,11 @@ fun AddItemDialog(
   val inputEnabled = !uiState.isSaving && !uiState.isScanningBarcode && !photo.busy
   DiscardPhotoOnDispose(photoViewModel)
   BarcodePhotoPicker(
-      photoViewModel, confirmationError = lookupError, onImageConfirmed = onBarcodeImageConfirmed)
-  // Opened only to scan a barcode: the camera shows alone until a photo is read, so the form does
+      photoViewModel,
+      confirmationError = lookupError,
+      onImageConfirmed = onBarcodeImageConfirmed,
+      onBarcodeDetected = onBarcodeDetected)
+  // Opened only to scan a barcode: the camera shows alone until a barcode is read, so the form does
   // not flash before it, open over it after a failed lookup, or show while it closes.
   if (uiState.addButtonMethod == AddItemMethod.BARCODE &&
       (uiState.scanBarcodeOnOpen || uiState.closeOnBarcodeCancel || photo.visible))
