@@ -40,6 +40,7 @@ fun RecipesContent(
     onRetry: () -> Unit,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
+    onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ) {
@@ -102,7 +103,10 @@ fun RecipesContent(
                       modifier = Modifier.fillMaxSize().testTag(RecipesTestTags.LIST),
                       verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
                         items(state.recipes, key = { it.id }) { recipe ->
-                          RecipeCard(recipe, imageLoader = imageLoader)
+                          RecipeCard(
+                              recipe,
+                              onClick = { onRecipeSelected(recipe.id) },
+                              imageLoader = imageLoader)
                         }
                       }
                 }
