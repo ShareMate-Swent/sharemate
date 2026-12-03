@@ -11,6 +11,9 @@ import com.android.sharemate.model.sync.PendingWriteTracker
 import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.model.sync.SyncStatusLog
 import com.android.sharemate.model.sync.SyncStatusMonitor
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
+import com.android.sharemate.notifications.NotificationPreferencesRepository
+import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
@@ -19,10 +22,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * Configures Firestore before an activity, worker, or push service can use it, and owns the sync
- * status objects, which must outlive every activity (see [SyncStatusHost]).
+ * Owns app-scoped dependencies, configures Firestore at startup, and owns the sync status objects,
+ * which must outlive every activity (see [SyncStatusHost]).
  */
-class ShareMateApplication : Application(), SyncStatusHost {
+open class ShareMateApplication : Application(), SyncStatusHost {
+  internal open val notificationPreferences: NotificationPreferencesRepository by lazy {
+    LocalNotificationPreferencesRepository(this)
+  }
+
+  internal val foregroundChat = ForegroundChat()
+
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }

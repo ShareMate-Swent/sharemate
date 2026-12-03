@@ -1,7 +1,9 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.user
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -77,7 +79,14 @@ sealed interface ExpirationChange {
   }
 }
 
-/** Stores the [ExpirationPreferences] of each user, linked to their account. */
+/**
+ * Stores the [ExpirationPreferences] of each user, linked to their account.
+ *
+ * Writes never wait for the server (offline policy §2.8): [save] and [update] return as soon as the
+ * write is queued, and [observe] reports the new value at once. Each returns the server's answer,
+ * which may stay pending while offline: success, or the error the write was refused with, after
+ * which [observe] reports the previous value again. Nothing retries a refused write.
+ */
 interface ExpirationPreferencesRepository {
   /** Emits the user's preferences, then every change. Defaults when none were saved. */
   fun observe(userId: String): Flow<ExpirationPreferences>
@@ -85,9 +94,18 @@ interface ExpirationPreferencesRepository {
   /** Reads the user's current preferences. Defaults when none were saved. */
   suspend fun get(userId: String): ExpirationPreferences
 
-  /** Saves all the user's preferences, replacing the stored ones. */
-  suspend fun save(userId: String, preferences: ExpirationPreferences)
+  /**
+   * Saves all the user's preferences, replacing the stored ones, without waiting for the server.
+   *
+   * @return the server's answer, which may stay pending while offline.
+   */
+  fun save(userId: String, preferences: ExpirationPreferences): Deferred<Result<Unit>>
 
-  /** Saves only the value touched by [change], leaving the other stored values as they are. */
-  suspend fun update(userId: String, change: ExpirationChange)
+  /**
+   * Saves only the value touched by [change], leaving the other stored values as they are, without
+   * waiting for the server.
+   *
+   * @return the server's answer, which may stay pending while offline.
+   */
+  fun update(userId: String, change: ExpirationChange): Deferred<Result<Unit>>
 }

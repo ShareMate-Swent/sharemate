@@ -2,7 +2,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { createHash } = require("node:crypto");
 const { parseExpense, sameExpense, sharedSubtotal } = require("./expenses");
-const { HOUSEHOLDS, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
+const { HOUSEHOLDS, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId, MANUAL_DEBT_PREFIX } = require("./finance-common");
 
 const LEGACY_ROW_KEYS = "id,name,priceCents,quantity";
 const EXPENSE_ROW_KEYS = `id,${INCLUDED_IN_EXPENSE},name,priceCents,quantity`;
@@ -58,7 +58,7 @@ async function correctReceipt(db, uid, request) {
   const { id, householdId } = identity ?? {};
   const originalExpense = request.originalExpense === null ? null : parseExpense(request.originalExpense);
   const original = rows(request.originalRows), revised = rows(request.rows);
-  if (!isId(id) || id.length > 128 || !isId(householdId) || !original || !revised ||
+  if (!isId(id) || id.startsWith(MANUAL_DEBT_PREFIX) || id.length > 128 || !isId(householdId) || !original || !revised ||
       (inventoryOnly && Object.keys(identity).sort().join() !== "householdId,id") ||
       (request.originalExpense !== null && !originalExpense) ||
       (originalExpense && (originalExpense.id !== id || originalExpense.householdId !== householdId)) ||

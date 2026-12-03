@@ -1,12 +1,12 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { HttpsError } = require('firebase-functions/v2/https');
-const { isId } = require('./finance-common');
+const { MANUAL_DEBT_PREFIX, isId } = require('./finance-common');
 
 /** Delete only the authenticated owner's receipt and its explicitly linked records. */
 async function deleteReceipt(db, uid, request, deletePhoto = async () => {}) {
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (!request || Object.keys(request).sort().join() !== 'householdId,id' ||
-      !isId(request.id) || !isId(request.householdId)) {
+      !isId(request.id) || request.id.startsWith(MANUAL_DEBT_PREFIX) || !isId(request.householdId)) {
     throw new HttpsError('invalid-argument', 'Invalid receipt.');
   }
   const user = db.collection('users').doc(uid);
