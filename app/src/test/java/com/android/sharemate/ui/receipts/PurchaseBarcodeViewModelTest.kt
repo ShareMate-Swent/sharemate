@@ -249,6 +249,37 @@ class PurchaseBarcodeViewModelTest {
   }
 
   @Test
+  fun aLiveBarcodeIsAppendedOnlyWhileThePurchaseCanBeEdited() = runTest {
+    val appended = mutableListOf<String>()
+    val vm = model()
+    vm.startScan()
+    vm.appendLiveBarcode("123", editable = true) { appended += it.name }
+    assertEquals(listOf("Milk"), appended)
+    // The same scan is not replayed, whatever the form says.
+    vm.appendLiveBarcode("123", editable = true) { appended += it.name }
+    assertEquals(listOf("Milk"), appended)
+    // A purchase that is being saved takes no new row, even for a new scan.
+    vm.startScan()
+    vm.appendLiveBarcode("123", editable = false) { appended += it.name }
+    assertEquals(listOf("Milk"), appended)
+    // The replay was not looked up; the read-only scan was, but its row was dropped.
+    assertEquals(2, calls)
+  }
+
+  @Test
+  fun aFailedLiveLookupAppendsNothingAndKeepsItsError() = runTest {
+    result = ProductLookupResult.NotFound
+    val appended = mutableListOf<String>()
+    val vm = model()
+    vm.startScan()
+    assertTrue(
+        runCatching { vm.appendLiveBarcode("123", editable = true) { appended += it.name } }
+            .isFailure)
+    assertTrue(appended.isEmpty())
+    assertEquals(PurchaseBarcodeError.NOT_FOUND, vm.error.value)
+  }
+
+  @Test
   fun emptyPurchaseDraftIsRetainedButCannotBeSubmitted() {
     val id = UUID.randomUUID().toString()
     assertTrue(InventorySubmission(id, "alice", "home", emptyList(), draft = true).items.isEmpty())
