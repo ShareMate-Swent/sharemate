@@ -3,28 +3,52 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const RESULT_LIMIT = 10;
+const MISSING_NAME_REASONS = Object.freeze({ NOT_LIST: "not-list", COUNT_MISMATCH: "count-mismatch", INVALID_NAME: "invalid-name" });
+const PARAM_NUMBER = "number";
+const PARAM_RANKING = "ranking";
+const RANKING_MINIMIZE_MISSING = "2";
+// Shared ceiling for recipe titles and missing-ingredient names in the application contract.
+const MAX_RECIPE_TEXT_LENGTH = 200;
 const MAX_INGREDIENTS = 50;
 const TIMEOUT_MILLIS = 8000;
 
-function decodeRecipes(rows) {
+/** Cosmetic metadata degrades one card only; diagnostics contain no provider text. */
+function missingNames(row, diagnostic) {
+  const names = row.missedIngredients;
+  let reason;
+  if (!Array.isArray(names)) reason = MISSING_NAME_REASONS.NOT_LIST;
+  else if (names.length !== row.missedIngredientCount) reason = MISSING_NAME_REASONS.COUNT_MISMATCH;
+  else if (names.some(item => !item || typeof item.name !== "string" ||
+      !item.name.trim() || item.name.trim().length > MAX_RECIPE_TEXT_LENGTH)) reason = MISSING_NAME_REASONS.INVALID_NAME;
+  if (reason) {
+    diagnostic(String(row.id), reason);
+    return undefined;
+  }
+  return names.map(item => item.name.trim());
+}
+
+function decodeRecipes(rows, diagnostic) {
   if (!Array.isArray(rows) || rows.length > RESULT_LIMIT) throw new Error("Invalid recipes");
   const recipes = rows.map(row => {
     if (!row || !Number.isSafeInteger(row.id) || row.id <= 0 ||
-        typeof row.title !== "string" || !row.title.trim() || row.title.length > 200 ||
+        typeof row.title !== "string" || !row.title.trim() || row.title.length > MAX_RECIPE_TEXT_LENGTH ||
         ![row.usedIngredientCount, row.missedIngredientCount].every(n =>
           Number.isInteger(n) && n >= 0 && n <= 2147483647)) throw new Error("Invalid recipe");
     const imageUrl = row.image ?? null;
     if (imageUrl !== null && (typeof imageUrl !== "string" || imageUrl.length > 2048 ||
         new URL(imageUrl).protocol !== "https:")) throw new Error("Invalid image");
+    const missing = missingNames(row, diagnostic);
     return { id: String(row.id), title: row.title, imageUrl,
-      matchingIngredientCount: row.usedIngredientCount, missingIngredientCount: row.missedIngredientCount };
+      matchingIngredientCount: row.usedIngredientCount, missingIngredientCount: row.missedIngredientCount,
+      ...(missing === undefined ? {} : { missingIngredients: missing }) };
   });
   if (new Set(recipes.map(row => row.id)).size !== recipes.length) throw new Error("Duplicate recipes");
   return { recipes };
 }
 
 /** HTTP transport is injectable; production always uses the fixed HTTPS provider endpoint. */
-async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMillis = TIMEOUT_MILLIS) {
+async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMillis = TIMEOUT_MILLIS,
+  diagnostic = (id, reason) => console.warn({ recipeId: id, reason })) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
   if (!data || Object.keys(data).sort().join() !== "householdId,ingredients" ||
       !isId(data.householdId) || !Array.isArray(data.ingredients) ||
@@ -50,7 +74,9 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     await reserveRecipeRequest(db, uid);
     const url = new URL("https://api.spoonacular.com/recipes/findByIngredients");
     url.searchParams.set("ingredients", data.ingredients.join(","));
-    url.searchParams.set("number", String(RESULT_LIMIT));
+    url.searchParams.set(PARAM_NUMBER, String(RESULT_LIMIT));
+    // Rank the bounded provider result pool by missing ingredients before Android's stable sort.
+    url.searchParams.set(PARAM_RANKING, RANKING_MINIMIZE_MISSING);
     return await Promise.race([
       (async () => {
         const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: controller.signal, redirect: "error" });
@@ -59,7 +85,7 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
         if (!response.ok) throw new HttpsError("internal", "Recipe service is unavailable.");
         const text = await response.text();
         if (text.length > 1000000) throw new Error("Oversized response");
-        return decodeRecipes(JSON.parse(text));
+        return decodeRecipes(JSON.parse(text), diagnostic);
       })(),
       new Promise((_, reject) => {
         timer = setTimeout(() => {
@@ -75,4 +101,4 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     clearTimeout(timer);
   }
 }
-module.exports = { suggestRecipes };
+module.exports = { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING };
