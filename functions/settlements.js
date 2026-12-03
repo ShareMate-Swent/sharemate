@@ -2,10 +2,9 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  MAX_CENTS, isId } = require("./finance-common");
+  EXPENSES, MAX_CENTS, isId } = require("./finance-common");
 const INVALID_SETTLEMENT_CODE = "invalid-argument";
 const INVALID_SETTLEMENT_MESSAGE = "Invalid settlement.";
-const EXPENSES = "expenses";
 const SETTLEMENTS = "settlements";
 const settlementFields = ["id", "householdId", "payerId", "recipientId", "amountCents"];
 const expenseFields = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];

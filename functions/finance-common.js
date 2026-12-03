@@ -1,11 +1,21 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+const USERS = "users";
+const ITEMS = "items";
+const EXPENSES = "expenses";
+const RECEIPT_BACKUPS = "receiptBackups";
+const RECEIPT_CORRECTIONS = "receiptCorrections";
+const RECEIPT_DELETIONS = "receiptDeletions";
+const RECEIPT_ITEM_LINKS = "receiptItemLinks";
 const EXPENSE_SUBMISSIONS = "expenseSubmissions";
 const INVENTORY_SUBMISSIONS = "inventorySubmissions";
 const INCLUDED_IN_EXPENSE = "includedInExpense";
 const HOUSEHOLDS = "households";
 const FINANCE_METADATA = "financeMetadata";
 const SETTLEMENT_REVISION = "settlementRevision";
+const LAST_EXPENSE_ID = "lastExpenseId";
+const LAST_RECEIPT_CORRECTION = "lastReceiptCorrection";
+const LAST_RECEIPT_DELETION = "lastReceiptDeletion";
 const SHARED_FRIDGE_TYPE = "SHARED";
 const PRIVATE_FRIDGE_TYPE = "PRIVATE";
 const MANUAL_DEBT_PREFIX = "manual-debt-";
@@ -18,4 +28,9 @@ function isId(value) {
     !/^__.*__$/.test(value) && Buffer.byteLength(value) <= MAX_DOCUMENT_ID_BYTES;
 }
 
-module.exports = { EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE, PRIVATE_FRIDGE_TYPE, MAX_CENTS, MANUAL_DEBT_PREFIX, isId };
+module.exports = {
+  USERS, ITEMS, EXPENSES, RECEIPT_BACKUPS, RECEIPT_CORRECTIONS, RECEIPT_DELETIONS,
+  RECEIPT_ITEM_LINKS, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE,
+  HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, LAST_EXPENSE_ID, LAST_RECEIPT_CORRECTION,
+  LAST_RECEIPT_DELETION, SHARED_FRIDGE_TYPE, PRIVATE_FRIDGE_TYPE, MAX_CENTS, MANUAL_DEBT_PREFIX, isId,
+};
