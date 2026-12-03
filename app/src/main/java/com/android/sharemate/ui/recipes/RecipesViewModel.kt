@@ -40,7 +40,9 @@ class RecipesViewModel(
                       it.title,
                       it.imageUrl,
                       it.matchingIngredientCount,
-                      it.missingIngredientCount, it.missingIngredients)
+                      it.missingIngredientCount,
+                      it.missingIngredients,
+                      it.usesExpiresSoonIngredients)
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
         RecipeRequestResult.ServiceError -> RecipesUiState.Error(RecipesErrorReason.SERVICE)

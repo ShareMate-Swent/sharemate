@@ -35,12 +35,14 @@ internal constructor(
     private val ingredients: suspend () -> List<String>,
     private val request: suspend (List<String>) -> Any?,
     private val diagnostic: (String, RecipeDiagnosticReason) -> Unit,
+    private val ingredientExpiry: (suspend () -> List<IngredientWithExpiry>)? = null,
 ) : RecipeRepository {
   constructor(
       functions: () -> FirebaseFunctions,
       provider: RecipeIngredientProvider,
       householdId: String,
       userId: String,
+      expiryProvider: RecipeIngredientExpiryProvider? = null,
   ) : this(
       { provider.ingredients(householdId, userId) },
       { names ->
@@ -50,17 +52,35 @@ internal constructor(
             .await()
             .data
       },
-      ::logRecipeMetadata)
+      ::logRecipeMetadata,
+      expiryProvider?.let { expiry -> suspend { expiry.ingredients(householdId, userId) } },
+  )
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
-        val names = ingredients()
+        // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
+        val fresh = ingredientExpiry?.invoke()
+        val names = fresh?.map { it.ingredient.name }?.distinct()?.sorted() ?: ingredients()
         coroutineContext.ensureActive()
         if (names.isEmpty()) RecipeRequestResult.Success(emptyList())
         else {
           val response = request(names)
           coroutineContext.ensureActive()
-          RecipeRequestResult.Success(decode(response))
+          val soonNames =
+              fresh
+                  .orEmpty()
+                  .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
+                  .map { normalizeRecipeIngredientName(it.ingredient.name) }
+                  .filter { it.isNotEmpty() }
+                  .toSet()
+          RecipeRequestResult.Success(
+              decode(response).map { recipe ->
+                recipe.copy(
+                    usesExpiresSoonIngredients =
+                        recipe.usedIngredients.any {
+                          normalizeRecipeIngredientName(it.name) in soonNames
+                        })
+              })
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -101,8 +121,21 @@ internal constructor(
               }
           val missingCount = count(row["missingIngredientCount"])
           val missingNames = decodeMissingNames(row, missingCount)
-          RecipeSuggestion(
-              id, title, image, count(row["matchingIngredientCount"]), missingCount, missingNames)
+          val matchingCount = count(row["matchingIngredientCount"])
+          val used =
+              if (!row.containsKey("usedIngredients")) emptyList()
+              else {
+                val entries =
+                    row["usedIngredients"] as? List<*> ?: error("Invalid used ingredients")
+                require(entries.size == matchingCount)
+                entries.map {
+                  val name = (it as? Map<*, *>)?.get("name")
+                  require(
+                      name is String && name.isNotBlank() && name.length <= MAX_RECIPE_TEXT_LENGTH)
+                  UsedRecipeIngredient(name)
+                }
+              }
+          RecipeSuggestion(id, title, image, matchingCount, missingCount, missingNames, used)
         }
     require(recipes.map { it.id }.distinct().size == recipes.size)
     return recipes
