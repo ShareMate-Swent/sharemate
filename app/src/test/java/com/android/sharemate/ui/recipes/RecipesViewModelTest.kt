@@ -242,4 +242,51 @@ class RecipesViewModelTest {
     assertEquals(loaded, failed.previous)
     assertEquals(2, calls)
   }
+
+  @Test
+  fun savedPreviewsRecoverExplicitlyAndAccessLossBlocksFurtherCalls() = runTest {
+    var calls = 0
+    val cache =
+        object : RecipePreviewStore by NoRecipePreviewStore {
+          override suspend fun read() =
+              if (calls == 0) RecipePreviewSnapshot(emptyList(), 123) else error("cache read")
+
+          override suspend fun write(snapshot: RecipePreviewSnapshot): Unit =
+              throw CancellationException()
+
+          private var clears = 0
+
+          override suspend fun clear(): Unit =
+              if (clears++ == 0) error("disk failure") else throw CancellationException()
+        }
+    val success = RecipeRequestResult.Success(listOf(soup))
+    val vm = RecipesViewModel({ success.also { calls++ } }, cache)
+    store.put("cached", vm)
+    vm.connectivityChanged(false)
+    runCurrent()
+    assertTrue(vm.uiState.value is RecipesUiState.Previews)
+    vm.retry()
+    vm.connectivityChanged(true)
+    assertEquals(0, calls)
+    assertFalse((vm.uiState.value as RecipesUiState.Previews).offline)
+    vm.retry()
+    runCurrent()
+    assertTrue(vm.uiState.value is RecipesUiState.Success)
+    vm.connectivityChanged(false)
+    assertTrue(vm.uiState.value is RecipesUiState.Previews)
+    vm.accessRevoked(RecipeFailureReason.ACCESS)
+    runCurrent()
+    vm.accessRevoked(RecipeFailureReason.ACCESS)
+    runCurrent()
+    vm.connectivityChanged(true)
+    vm.requestRecipes()
+    assertEquals(1, calls)
+    assertEquals(RecipeFailureReason.ACCESS, (vm.uiState.value as RecipesUiState.Error).reason)
+    // A restored screen must survive a cache read failure without requesting recipes.
+    val restored = RecipesViewModel({ success }, cache).also { store.put("restored", it) }
+    restored.connectivityChanged(false)
+    runCurrent()
+    restored.connectivityChanged(true)
+    assertEquals(RecipesUiState.Error(RecipeFailureReason.NETWORK), restored.uiState.value)
+  }
 }
