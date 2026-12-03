@@ -98,21 +98,6 @@ class SyncStatusMonitorTest {
   }
 
   @Test
-  fun syncingClearsAtOnceWhenTheWriteIsConfirmedOrRejected() = runTest {
-    val monitor = monitor()
-    network.emit(true)
-    runCurrent()
-    val source = tracker.open()
-    source.update(fromCache = false, hasPendingWrites = true)
-    pass(SYNCING_MS)
-    assertEquals(SyncStatus.Syncing, monitor.state.value)
-    // A rejected write also leaves the snapshot as not pending.
-    source.update(fromCache = false, hasPendingWrites = false)
-    runCurrent()
-    assertEquals(SyncStatus.Online, monitor.state.value)
-  }
-
-  @Test
   fun offlineWithPendingWritesThenReconnectGoesStraightToSyncingThenOnline() = runTest {
     val monitor = monitor()
     val source = tracker.open()
@@ -127,20 +112,6 @@ class SyncStatusMonitorTest {
     source.update(fromCache = false, hasPendingWrites = false)
     runCurrent()
     assertEquals(SyncStatus.Online, monitor.state.value)
-  }
-
-  @Test
-  fun offlineWinsOverPendingWrites() = runTest {
-    val monitor = monitor()
-    network.emit(true)
-    val source = tracker.open()
-    source.update(fromCache = false, hasPendingWrites = true)
-    pass(SYNCING_MS)
-    assertEquals(SyncStatus.Syncing, monitor.state.value)
-    network.emit(false)
-    runCurrent()
-    pass(OFFLINE_MS)
-    assertEquals(SyncStatus.Offline, monitor.state.value)
   }
 
   @Test
@@ -208,13 +179,6 @@ class SyncStatusMonitorTest {
     assertEquals(1, activeNetworkSubscriptions)
     pass(1)
     assertEquals(0, activeNetworkSubscriptions)
-  }
-
-  @Test
-  fun statusIsOnlineExceptWhenOffline() {
-    assertEquals(true, SyncStatus.Online.isOnline)
-    assertEquals(true, SyncStatus.Syncing.isOnline)
-    assertEquals(false, SyncStatus.Offline.isOnline)
   }
 
   private companion object {

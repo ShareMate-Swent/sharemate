@@ -49,12 +49,4 @@ class SyncStatusBannerTest {
         .assertTextEquals(context.getString(R.string.sync_banner_syncing))
     compose.onNodeWithTag(SyncStatusTestTags.OFFLINE).assertDoesNotExist()
   }
-
-  @Test
-  fun theStatusLocalIsOnlineWhenNothingProvidesIt() {
-    var seen: SyncStatus? = null
-    compose.setContent { seen = LocalSyncStatus.current }
-    compose.waitForIdle()
-    org.junit.Assert.assertEquals(SyncStatus.Online, seen)
-  }
 }

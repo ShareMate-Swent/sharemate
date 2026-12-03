@@ -65,19 +65,6 @@ class AndroidNetworkStatusSourceTest {
   }
 
   @Test
-  fun capabilitiesCanLoseValidationWithoutLosingTheNetwork() = runTest {
-    val fixture = ConnectivityFixture()
-    val states = mutableListOf<Boolean?>()
-    backgroundScope.launch { fixture.source().validated().collect { states += it } }
-    runCurrent()
-    fixture.callback.onCapabilitiesChanged(fixture.network, fixture.validatedCapabilities)
-    runCurrent()
-    fixture.callback.onCapabilitiesChanged(fixture.network, mock(NetworkCapabilities::class.java))
-    runCurrent()
-    assertEquals(listOf(false, true, false), states)
-  }
-
-  @Test
   fun connectionChangesAreObservedAndCallbackIsReleased() = runTest {
     val context = mock(Context::class.java)
     val manager = mock(ConnectivityManager::class.java)

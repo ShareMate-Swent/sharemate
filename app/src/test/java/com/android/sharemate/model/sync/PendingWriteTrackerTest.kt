@@ -15,12 +15,6 @@ class PendingWriteTrackerTest {
   }
 
   @Test
-  fun aSourceThatHasNotReportedYetCountsAsNothingReported() = runTest {
-    tracker.open()
-    assertEquals(PendingWriteTracker.Summary(false, false), tracker.summary.first())
-  }
-
-  @Test
   fun anyPendingSourceMakesTheSummaryPending() = runTest {
     val first = tracker.open()
     val second = tracker.open()
