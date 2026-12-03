@@ -212,4 +212,30 @@ class RecipeDetailContentTest {
       loader.shutdown()
     }
   }
+
+  @Test
+  fun recoveryActionsRespectEveryReasonAndKnownResetWithoutProviderMessages() {
+    render()
+    for (reason in RecipeFailureReason.entries) {
+      val failure = RecipeFailure(reason, 1000, 123456)
+      compose.runOnIdle { state.value = RecipeDetailUiState.Error(failure) }
+      compose.onNodeWithTag(RecipeDetailTags.ERROR).assertIsDisplayed()
+      val action =
+          when (reason) {
+            RecipeFailureReason.AUTHENTICATION -> "recipe_recover_auth"
+            RecipeFailureReason.ACCESS -> "recipe_recover_access"
+            else -> RecipeDetailTags.RETRY
+          }
+      if (reason == RecipeFailureReason.AUTHENTICATION ||
+          reason == RecipeFailureReason.ACCESS ||
+          failure.offersRetry) {
+        val before = backs + retries
+        compose.onNodeWithTag(action).performClick()
+        assertEquals(before + 1, backs + retries)
+      } else compose.onNodeWithTag(action).assertDoesNotExist()
+    }
+    compose.runOnIdle { state.value = RecipeDetailUiState.NotLoaded }
+    compose.onNodeWithTag(RecipeDetailTags.RETRY).performClick()
+    assertTrue(retries > 0)
+  }
 }
