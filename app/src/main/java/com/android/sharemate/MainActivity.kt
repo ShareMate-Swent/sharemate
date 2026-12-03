@@ -231,8 +231,7 @@ open class MainActivity : ComponentActivity() {
   private val pseudoRepository: PseudoRepository by lazy {
     FirebasePseudoRepository(FirebaseFirestore.getInstance())
   }
-  private val shareMateApplication
-    get() = application as ShareMateApplication
+  private val shareMateApp by lazy { application as ShareMateApplication }
   private val expirationPreferencesRepository: ExpirationPreferencesRepository by lazy {
     FirebaseExpirationPreferencesRepository(FirebaseFirestore.getInstance())
   }
@@ -553,9 +552,9 @@ open class MainActivity : ComponentActivity() {
                     composable(
                         TopLevelDestination.CHAT.route,
                         deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.CHAT)) {
+                          val foregroundChat = shareMateApp.foregroundChat
                           LifecycleResumeEffect(session.uid, household.id) {
-                            val hideChat =
-                                shareMateApplication.foregroundChat.show(session.uid, household.id)
+                            val hideChat = foregroundChat.show(session.uid, household.id)
                             onPauseOrDispose { hideChat() }
                           }
                           val chatViewModel: ChatViewModel =
@@ -771,7 +770,7 @@ open class MainActivity : ComponentActivity() {
                                   initializer {
                                     NotificationSettingsViewModel(
                                         expirationPreferencesRepository,
-                                        shareMateApplication.notificationPreferences,
+                                        shareMateApp.notificationPreferences,
                                         session.uid)
                                   }
                                 })
