@@ -224,6 +224,21 @@ class RecipePreviewRestartNavigationTest {
       compose.onNodeWithTag(RecipesTestTags.matching("1"), true).assertDoesNotExist()
       assertEquals(1, RecoveryFixture.suggestions)
       assertEquals(0, RecoveryFixture.details)
+      compose.onNodeWithTag(RecipesTestTags.card("1")).performClick()
+      compose.onNodeWithTag(RecipeDetailTags.ERROR).assertExists()
+      compose.onNodeWithTag(RecipeDetailTags.TITLE).assertDoesNotExist()
+      compose.onNodeWithTag(RecipeDetailTags.BACK).performClick()
+      compose.runOnIdle { RecoveryFixture.online.value = true }
+      compose.waitUntil(5000) {
+        compose.onAllNodesWithTag(RecipesTestTags.RETRY).fetchSemanticsNodes().size == 1
+      }
+      assertEquals(1, RecoveryFixture.suggestions)
+      assertEquals(0, RecoveryFixture.details)
+      compose.onNodeWithTag(RecipesTestTags.RETRY).performScrollTo().performClick()
+      compose.onNodeWithTag(RecipesTestTags.LIST).performScrollToIndex(0)
+      compose.onNodeWithTag(RecipesTestTags.matching("1"), true).assertExists()
+      assertEquals(2, RecoveryFixture.suggestions)
+      assertEquals(0, RecoveryFixture.details)
     }
   }
 }

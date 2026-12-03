@@ -5,8 +5,6 @@
     <string name="recipes_demo_notice">Demo suggestions — not connected to your fridge yet.</string>
     <string name="recipes_demo_title">Example vegetable soup</string>
     <string name="recipes_loading">Loading recipe suggestions</string>
-    <string name="recipes_empty">No recipes found for these ingredients.</string>
-    <string name="recipes_error">Recipes could not be loaded. Please try again.</string>
     <string name="recipes_offline">You are offline. Check your connection and try again.</string>
     <string name="recipes_retry">Try again</string>
     <string name="recipes_image_description">Photo of %1$s</string>
