@@ -22,8 +22,10 @@ import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.Filter
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
 import org.junit.rules.ExternalResource
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.MockedStatic
@@ -75,9 +77,40 @@ class FirebaseAuthTestRule(
     listener?.onAuthStateChanged(auth)
   }
 
-  fun emitItems(householdId: String, items: List<Item>) {
+  /**
+   * Emits [items] for [householdId]; the items whose id is in [pendingIds] have a pending write.
+   */
+  fun emitItems(householdId: String, items: List<Item>, pendingIds: Set<String> = emptySet()) {
     inventory[householdId] = items
-    callbacks[householdId]?.toList()?.forEach { it.onEvent(itemSnapshot(items), null) }
+    callbacks[householdId]?.toList()?.forEach { it.onEvent(itemSnapshot(items, pendingIds), null) }
+  }
+
+  /**
+   * Registers [callback] for the fridge of [householdId] and sends it the current inventory. Only
+   * the listeners with [track] set are counted in [observedHouseholds], [observedUsers] and
+   * [removedListeners]; the sync stream's listener is a second view of the same fridge.
+   */
+  private fun listen(
+      householdId: String,
+      userId: String,
+      callback: EventListener<QuerySnapshot>,
+      track: Boolean
+  ): ListenerRegistration {
+    if (track) {
+      observedHouseholds += householdId
+      observedUsers += userId
+    }
+    callbacks.getOrPut(householdId) { mutableListOf() }.add(callback)
+    callback.onEvent(itemSnapshot(inventory[householdId].orEmpty()), null)
+    return mock(ListenerRegistration::class.java).also { registration ->
+      doAnswer {
+            callbacks[householdId]?.remove(callback)
+            if (track) removedListeners += householdId
+            null
+          }
+          .`when`(registration)
+          .remove()
+    }
   }
 
   private fun householdSnapshot(
@@ -99,12 +132,15 @@ class FirebaseAuthTestRule(
     return snapshot
   }
 
-  private fun itemSnapshot(items: List<Item>): QuerySnapshot {
+  private fun itemSnapshot(items: List<Item>, pendingIds: Set<String> = emptySet()): QuerySnapshot {
     val snapshot = mock(QuerySnapshot::class.java)
     val documents =
         items.map { item ->
           mock(DocumentSnapshot::class.java).also { document ->
             `when`(document.id).thenReturn(item.id)
+            val metadata = mock(SnapshotMetadata::class.java)
+            `when`(metadata.hasPendingWrites()).thenReturn(item.id in pendingIds)
+            `when`(document.metadata).thenReturn(metadata)
             `when`(document.getString("name")).thenReturn(item.name)
             `when`(document.getString("ownerId")).thenReturn(item.ownerId)
             `when`(document.getString("householdId")).thenReturn(item.householdId)
@@ -164,21 +200,14 @@ class FirebaseAuthTestRule(
       val (householdId, userId) = fridgeQueryOf(invocation.getArgument<Filter>(0))
       val query = mock(Query::class.java)
       `when`(query.addSnapshotListener(any<EventListener<QuerySnapshot>>())).thenAnswer {
-        val callback = it.getArgument<EventListener<QuerySnapshot>>(0)
-        observedHouseholds += householdId
-        observedUsers += userId
-        callbacks.getOrPut(householdId) { mutableListOf() }.add(callback)
-        callback.onEvent(itemSnapshot(inventory[householdId].orEmpty()), null)
-        mock(ListenerRegistration::class.java).also { registration ->
-          doAnswer {
-                callbacks[householdId]?.remove(callback)
-                removedListeners += householdId
-                null
-              }
-              .`when`(registration)
-              .remove()
-        }
+        listen(householdId, userId, it.getArgument<EventListener<QuerySnapshot>>(0), track = true)
       }
+      // The fridge sync stream listens with snapshot metadata, like the SDK overload it calls.
+      `when`(query.addSnapshotListener(any<MetadataChanges>(), any<EventListener<QuerySnapshot>>()))
+          .thenAnswer {
+            listen(
+                householdId, userId, it.getArgument<EventListener<QuerySnapshot>>(1), track = false)
+          }
       query
     }
     val lookupTask =
