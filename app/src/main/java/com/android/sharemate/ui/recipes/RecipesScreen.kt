@@ -20,6 +20,7 @@ import com.android.sharemate.ui.theme.Dimens
 @Composable
 fun RecipesScreen(
     viewModel: RecipesViewModel,
+    onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isDemo: Boolean = false,
 ) {
@@ -40,7 +41,8 @@ fun RecipesScreen(
           state = state,
           onRetry = viewModel::requestRecipes,
           selectedOption = selectedOption,
-          onOptionSelected = viewModel::selectOption)
+          onOptionSelected = viewModel::selectOption,
+          onRecipeSelected = onRecipeSelected)
     }
   }
 }
