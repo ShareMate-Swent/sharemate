@@ -61,19 +61,19 @@ class FirebaseRecipeRepositoryTest {
             listOf(null) to RecipeDiagnosticReason.INVALID_NAME,
             listOf("  " + "x".repeat(201) + "  ") to RecipeDiagnosticReason.INVALID_NAME)) {
       val diagnostics = mutableListOf<Pair<String, RecipeDiagnosticReason>>()
-      val bad = row() + mapOf("id" to "bad", "missingIngredients" to names)
-      val good = row() + mapOf("id" to "good", "missingIngredients" to listOf("salt"))
+      val bad = row() + mapOf("id" to "13", "missingIngredients" to names)
+      val good = row() + mapOf("id" to "14", "missingIngredients" to listOf("salt"))
       val repo =
           FirebaseRecipeRepository(
               { listOf("milk") },
-              { mapOf("recipes" to listOf(good, bad, row() + ("id" to "legacy"))) },
+              { mapOf("recipes" to listOf(good, bad, row() + ("id" to "15"))) },
               diagnostic = { id, why -> diagnostics += id to why })
       val actual = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
-      assertEquals(listOf("good", "bad", "legacy"), actual.map { it.id })
+      assertEquals(listOf("14", "13", "15"), actual.map { it.id })
       assertEquals(listOf("salt"), actual[0].missingIngredients)
       assertEquals(1, actual[1].missingIngredientCount)
       assertTrue(actual[1].missingIngredients.isEmpty())
-      assertEquals(listOf("bad" to reason), diagnostics)
+      assertEquals(listOf("13" to reason), diagnostics)
     }
   }
 
@@ -136,16 +136,18 @@ class FirebaseRecipeRepositoryTest {
             row(12),
             row() + ("missingIngredientCount" to 2147483648L))
     for (r in invalidRows) assertEquals(
-        RecipeRequestResult.ServiceError,
+        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
         repository(mapOf("recipes" to listOf(r))).suggestRecipes())
     for (response in
         listOf(
             null,
             emptyMap<String, Any>(),
-            mapOf("recipes" to "bad"),
+            mapOf("recipes" to "13"),
             mapOf("recipes" to listOf(row(), row())),
             mapOf("recipes" to List(11) { row() }))) {
-      assertEquals(RecipeRequestResult.ServiceError, repository(response).suggestRecipes())
+      assertEquals(
+          RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
+          repository(response).suggestRecipes())
     }
   }
 
@@ -156,14 +158,16 @@ class FirebaseRecipeRepositoryTest {
   fun mapsNetworkServiceAndInventoryFailures() = runTest {
     for ((failure, expected) in
         listOf(
-            IOException("offline") to RecipeRequestResult.Offline,
+            IOException("offline") to
+                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.NETWORK)),
             functionFailure(FirebaseFunctionsException.Code.UNAVAILABLE) to
-                RecipeRequestResult.Offline,
+                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.SERVICE)),
             functionFailure(FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED) to
-                RecipeRequestResult.ServiceError,
+                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.QUOTA)),
             functionFailure(FirebaseFunctionsException.Code.INTERNAL) to
-                RecipeRequestResult.ServiceError,
-            IllegalStateException("bad response") to RecipeRequestResult.ServiceError)) {
+                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.SERVICE)),
+            IllegalStateException("bad response") to
+                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.UNKNOWN)))) {
       assertEquals(
           expected,
           FirebaseRecipeRepository({ listOf("milk") }, { throw failure }, diagnostic = { _, _ -> })
@@ -179,7 +183,7 @@ class FirebaseRecipeRepositoryTest {
   @Test
   fun emptyFridgeDoesNotCallFunctions() = runTest {
     assertEquals(
-        RecipeRequestResult.Success(emptyList()),
+        RecipeRequestResult.EmptyInventory,
         FirebaseRecipeRepository(
                 { emptyList() }, { error("Must not call") }, diagnostic = { _, _ -> })
             .suggestRecipes())
@@ -249,7 +253,7 @@ class FirebaseRecipeRepositoryTest {
             RecipeIngredientProvider(items),
             "home",
             "alice")
-    assertEquals(RecipeRequestResult.Success(emptyList()), repository.suggestRecipes())
+    assertEquals(RecipeRequestResult.EmptyInventory, repository.suggestRecipes())
   }
 
   @Test

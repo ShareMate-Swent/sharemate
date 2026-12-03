@@ -170,7 +170,7 @@ class RecipeExpiryMatchingTest {
             emptyList<Any>(),
         )) {
       assertEquals(
-          RecipeRequestResult.ServiceError,
+          RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
           result(row(listOf("milk")) + ("usedIngredients" to bad)),
       )
     }
@@ -223,6 +223,6 @@ class RecipeExpiryMatchingTest {
             diagnostic = { _, _ -> },
             ingredientExpiry = { emptyList() },
         )
-    assertEquals(RecipeRequestResult.Success(emptyList()), empty.suggestRecipes())
+    assertEquals(RecipeRequestResult.EmptyInventory, empty.suggestRecipes())
   }
 }
