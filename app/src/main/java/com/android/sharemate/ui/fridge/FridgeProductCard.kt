@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
@@ -76,7 +78,7 @@ fun FridgeItem(
     ownership: ItemOwnership,
     personalPhotos: PersonalPhotoController? = null,
     showOwnership: Boolean = true,
-    pendingItemIndicators: PendingItemIndicators? = null,
+    pendingItemIndicators: PendingIndicators? = null,
 ) {
   DisposableEffect(pendingItemIndicators, item.id) {
     pendingItemIndicators?.observe(item.id)

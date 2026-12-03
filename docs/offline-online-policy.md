@@ -235,7 +235,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Chat and settings**
 
-- The chat sending indicator and estimated-time label for pending text messages are tracked in [#531](https://github.com/ShareMate-Swent/sharemate/issues/531).
 - User settings writes (expiry reminders) wait for the server. They must be queued.
 
 **Finances (phase 2)**

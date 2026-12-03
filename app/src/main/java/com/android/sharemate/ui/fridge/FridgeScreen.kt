@@ -44,6 +44,7 @@ import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.SingleLineText
@@ -102,7 +103,7 @@ fun FridgeScreen(
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
     personalPhotos: PersonalPhotoController? = null,
     isOnline: Boolean? = null,
-    pendingItemIndicators: PendingItemIndicators? = null,
+    pendingItemIndicators: PendingIndicators? = null,
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
