@@ -192,13 +192,26 @@
     <string name="settings_pseudo_save_failed">Could not save your pseudo. Check your connection and try again.</string>
     <string name="settings_household">Household</string>
     <string name="notification_settings_entry_title">Notification settings</string>
-    <string name="notification_settings_entry_description">Choose when and how often you are reminded about expiring food</string>
+    <string name="notification_settings_entry_description">Manage chat, food and grocery notifications</string>
     <string name="notification_settings_title">Notification settings</string>
     <string name="notification_settings_back">Back</string>
     <string name="notification_settings_system_title">Phone notifications</string>
     <string name="notification_settings_system_allowed">Notifications are allowed on this phone.</string>
-    <string name="notification_settings_system_blocked">Notifications are turned off on this phone, so you will not receive any reminder.</string>
+    <string name="notification_settings_system_blocked">Notifications are turned off on this phone.</string>
     <string name="notification_settings_open_system">Open phone settings</string>
+    <string name="notification_settings_chat">Chat</string>
+    <string name="notification_settings_food">Food tracking</string>
+    <string name="notification_settings_groceries">Groceries</string>
+    <string name="notification_settings_eaten">Food marked as eaten</string>
+    <string name="notification_settings_expiry">Expiry reminders</string>
+    <string name="notification_settings_item_added">Individual fridge addition</string>
+    <string name="notification_settings_receipt_added">Items added from a receipt</string>
+    <plurals name="notification_settings_enabled_count">
+        <item quantity="one">%1$d of %2$d enabled</item>
+        <item quantity="other">%1$d of %2$d enabled</item>
+    </plurals>
+    <string name="notification_settings_expand_section">Expand %1$s</string>
+    <string name="notification_settings_collapse_section">Collapse %1$s</string>
     <string name="notification_settings_soon_title">Expiring soon</string>
     <string name="notification_settings_soon_description">Food counts as expiring soon this many days before its expiration date.</string>
     <string name="notification_settings_frequency_title">Reminder frequency</string>
@@ -207,7 +220,7 @@
     <string name="notification_settings_expired_repeat">Keep reminding me once expired</string>
     <string name="notification_settings_increase">Increase</string>
     <string name="notification_settings_decrease">Decrease</string>
-    <string name="notification_settings_load_failed">Could not load your saved settings. Check your connection and try again.</string>
+    <string name="notification_settings_load_failed">Could not load your expiry reminder settings. Check your connection and try again.</string>
     <string name="notification_settings_retry">Retry</string>
     <string name="notification_settings_save_failed">Your change was refused and could not be saved. Please try again.</string>
     <plurals name="notification_settings_days">

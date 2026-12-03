@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -8,6 +9,8 @@ import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -35,6 +38,7 @@ import org.junit.Test
 class NotificationSettingsViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private val repository = FakeExpirationPreferencesRepository()
+  private val notificationPreferences = FakeNotificationPreferencesRepository()
 
   @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -43,7 +47,7 @@ class NotificationSettingsViewModelTest {
   private fun viewModel(
       userId: String = USER,
       store: ExpirationPreferencesRepository = repository,
-  ) = NotificationSettingsViewModel(store, userId)
+  ) = NotificationSettingsViewModel(store, notificationPreferences, userId)
 
   private val saved =
       ExpirationPreferences(soonDays = 10, soonRepeatDays = 4, expiredRepeatDays = null)
@@ -66,6 +70,28 @@ class NotificationSettingsViewModelTest {
 
     assertTrue(model.state.value.isLoaded)
     assertEquals(ExpirationPreferences(), model.state.value.preferences)
+  }
+
+  @Test
+  fun groupAndIndividualSwitchesOnlyChangeTheirTypesForThisAccount() = runTest {
+    val groceries = setOf(AppNotificationType.ITEM_ADDED, AppNotificationType.RECEIPT_ADDED)
+    val chat = setOf(AppNotificationType.CHAT_MESSAGE)
+    notificationPreferences.setEnabled(USER, chat, false)
+    val model = viewModel()
+
+    assertEquals(chat, model.state.value.disabledTypes)
+    model.setNotificationTypesEnabled(groceries, false)
+    advanceUntilIdle()
+    assertEquals(chat + groceries, model.state.value.disabledTypes)
+
+    model.setNotificationTypesEnabled(groceries, true)
+    advanceUntilIdle()
+    assertEquals(chat, model.state.value.disabledTypes)
+
+    model.setNotificationTypesEnabled(setOf(AppNotificationType.ITEM_ADDED), false)
+    advanceUntilIdle()
+    assertEquals(chat + AppNotificationType.ITEM_ADDED, notificationPreferences.disabledTypes(USER))
+    assertTrue(notificationPreferences.disabledTypes("another-user").isEmpty())
   }
 
   @Test

@@ -1,12 +1,15 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.UserExpirationFields
 import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
 import com.android.sharemate.utils.FirebaseEmulator
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -113,7 +116,11 @@ class NotificationSettingsEmulatorTest {
   fun theViewModelFollowsQuickChangesMadeWithoutAConnection() =
       runBlocking<Unit> {
         val userId = FirebaseEmulator.signInAs("alice")
-        val model = NotificationSettingsViewModel(repository, userId)
+        val model =
+            NotificationSettingsViewModel(
+                repository,
+                LocalNotificationPreferencesRepository(ApplicationProvider.getApplicationContext()),
+                userId)
         awaitUntil { model.state.value.isLoaded }
         Tasks.await(firestore.disableNetwork())
 
