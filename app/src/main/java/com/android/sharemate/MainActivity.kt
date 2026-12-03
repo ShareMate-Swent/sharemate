@@ -113,6 +113,7 @@ import com.android.sharemate.ui.finance.canViewBalances
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
+import com.android.sharemate.ui.fridge.rememberIsOnline
 import com.android.sharemate.ui.household.AuthHouseholdGate
 import com.android.sharemate.ui.household.DeletePrivateHouseholdViewModel
 import com.android.sharemate.ui.household.HouseholdMembersScreen
@@ -582,6 +583,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     composable(ChildRoutes.INCIDENT_REPORT) {
                       IncidentReportRoute(
+                          isOnline = rememberIsOnline(),
                           // One sender per form, so a retry can reuse the uploaded photo.
                           sender =
                               remember(household.id, session.uid) {

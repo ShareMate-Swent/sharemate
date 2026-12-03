@@ -3,6 +3,7 @@ package com.android.sharemate.ui.incident
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +50,7 @@ class IncidentReportScreenTest {
       initial: String = "",
       canSend: Boolean = false,
       status: IncidentSendStatus = IncidentSendStatus.IDLE,
+      isOffline: Boolean = false,
   ): Counters {
     val counters = Counters()
     compose.setContent {
@@ -55,6 +58,7 @@ class IncidentReportScreenTest {
       IncidentReportForm(
           description = description,
           canSend = canSend,
+          isOffline = isOffline,
           status = status,
           onDescriptionChange = { description = it },
           onSend = { counters.sends++ },
@@ -124,7 +128,9 @@ class IncidentReportScreenTest {
 
   @Test
   fun routeCannotSendWithoutAPhoto() {
-    compose.setContent { IncidentReportRoute(FakeIncidentReportSender(), onBack = {}, onSent = {}) }
+    compose.setContent {
+      IncidentReportRoute(FakeIncidentReportSender(), isOnline = true, onBack = {}, onSent = {})
+    }
     compose.onNodeWithTag(IncidentPhotoTags.SELECT).assertIsDisplayed()
     compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).performTextInput("Leak")
     compose.onNodeWithTag(IncidentReportTestTags.SEND).assertIsNotEnabled()
@@ -136,7 +142,9 @@ class IncidentReportScreenTest {
     val photoViewModel = attachedPhoto(photo)
     val sender = FakeIncidentReportSender()
     var sent = 0
-    compose.setContent { IncidentReportRoute(sender, onBack = {}, onSent = { sent++ }) }
+    compose.setContent {
+      IncidentReportRoute(sender, isOnline = true, onBack = {}, onSent = { sent++ })
+    }
     val send = compose.onNodeWithTag(IncidentReportTestTags.SEND)
     send.performScrollTo().assertIsNotEnabled()
     compose
@@ -163,10 +171,107 @@ class IncidentReportScreenTest {
   fun routeBackLeavesWithoutSending() {
     var backs = 0
     val sender = FakeIncidentReportSender()
-    compose.setContent { IncidentReportRoute(sender, onBack = { backs++ }, onSent = {}) }
+    compose.setContent {
+      IncidentReportRoute(sender, isOnline = true, onBack = { backs++ }, onSent = {})
+    }
     compose.onNodeWithTag(IncidentReportTestTags.BACK).performClick()
     assertEquals(1, backs)
     assertTrue(sender.calls.isEmpty())
+  }
+
+  @Test
+  fun offlineBannerIsShownOnlyWhenOffline() {
+    showForm(isOffline = true)
+    compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertIsDisplayed()
+    compose.onNodeWithText(string(R.string.incident_report_offline)).assertExists()
+  }
+
+  @Test
+  fun offlineBannerIsHiddenWhenOnline() {
+    showForm(isOffline = false)
+    compose.onAllNodesWithTag(IncidentReportTestTags.OFFLINE).assertCountEquals(0)
+  }
+
+  @Test
+  fun offlineFormKeepsTheDescriptionEditable() {
+    showForm(isOffline = true)
+    compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).assertIsEnabled()
+  }
+
+  /** A valid draft (a confirmed photo and a description) shown with the connectivity [online]. */
+  private fun showRouteWithValidDraft(online: State<Boolean?>) {
+    val photo = File(compose.activity.cacheDir, "incident.jpg").apply { writeText("jpeg") }
+    attachedPhoto(photo)
+    compose.setContent {
+      IncidentReportRoute(
+          FakeIncidentReportSender(), isOnline = online.value, onBack = {}, onSent = {})
+    }
+    compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).performTextReplacement("Leak")
+  }
+
+  @Test
+  fun routeOfflineDisablesSendAndShowsBannerButKeepsTheDraftEditable() {
+    showRouteWithValidDraft(mutableStateOf<Boolean?>(false))
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertExists()
+    compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).assertIsEnabled()
+    compose.onNodeWithTag(IncidentPhotoTags.REMOVE).assertIsEnabled()
+  }
+
+  @Test
+  fun routeOnlineEnablesSendAndHidesBanner() {
+    showRouteWithValidDraft(mutableStateOf<Boolean?>(true))
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsEnabled()
+    compose.onAllNodesWithTag(IncidentReportTestTags.OFFLINE).assertCountEquals(0)
+  }
+
+  @Test
+  fun routeUnknownConnectivityEnablesSend() {
+    showRouteWithValidDraft(mutableStateOf<Boolean?>(null))
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsEnabled()
+    compose.onAllNodesWithTag(IncidentReportTestTags.OFFLINE).assertCountEquals(0)
+  }
+
+  @Test
+  fun routeEnablesSendAgainWhenTheConnectionReturnsAndKeepsTheDraft() {
+    val online = mutableStateOf<Boolean?>(false)
+    showRouteWithValidDraft(online)
+    val send = compose.onNodeWithTag(IncidentReportTestTags.SEND)
+    send.performScrollTo().assertIsNotEnabled()
+    online.value = true
+    compose.waitForIdle()
+    send.performScrollTo().assertIsEnabled()
+    compose.onAllNodesWithTag(IncidentReportTestTags.OFFLINE).assertCountEquals(0)
+    compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).assertTextContains("Leak")
+  }
+
+  @Test
+  fun routeOnlineKeepsSendDisabledForAnInvalidForm() {
+    compose.setContent {
+      IncidentReportRoute(FakeIncidentReportSender(), isOnline = true, onBack = {}, onSent = {})
+    }
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsNotEnabled()
+  }
+
+  @Test
+  fun routeFailedSendStaysRetryableOnlineAndBlockedOffline() {
+    val photo = File(compose.activity.cacheDir, "incident.jpg").apply { writeText("jpeg") }
+    attachedPhoto(photo)
+    val sender = FakeIncidentReportSender()
+    val online = mutableStateOf<Boolean?>(true)
+    compose.setContent {
+      IncidentReportRoute(sender, isOnline = online.value, onBack = {}, onSent = {})
+    }
+    compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).performTextReplacement("Leak")
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().performClick()
+    sender.pending.complete(false)
+    compose.waitForIdle()
+    compose.onNodeWithTag(IncidentReportTestTags.SEND_ERROR).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsEnabled()
+    online.value = false
+    compose.waitForIdle()
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertExists()
   }
 
   /** Registers the form's photo draft under its key with [photo] already confirmed. */

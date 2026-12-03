@@ -34,6 +34,8 @@ import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.incident.IncidentReportSender
 import com.android.sharemate.ui.components.AppBackButton
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.theme.Dimens
 
 /** Stable selectors for the incident report form. */
@@ -55,6 +57,9 @@ object IncidentReportTestTags {
 
   /** Tag for the error shown when sending failed and the report can be sent again. */
   const val SEND_ERROR = "incident_report_send_error"
+
+  /** Tag for the banner explaining that a report cannot be sent while the device is offline. */
+  const val OFFLINE = "incident_report_offline"
 }
 
 /**
@@ -64,12 +69,19 @@ object IncidentReportTestTags {
  * with a retry if sending fails.
  *
  * @param sender Sends the report; the photo it receives stays valid until it returns.
+ * @param isOnline Whether the device is online, or null while that is not known yet. Offline, the
+ *   send button is disabled and a banner explains why; the draft stays editable.
  * @param onBack Called when the user leaves the form. Leaving cancels a report being sent.
  * @param onSent Called once the report is posted, to close the form. It may be called again after a
  *   configuration change, so it must do nothing when the form is already closed.
  */
 @Composable
-fun IncidentReportRoute(sender: IncidentReportSender, onBack: () -> Unit, onSent: () -> Unit) {
+fun IncidentReportRoute(
+    sender: IncidentReportSender,
+    isOnline: Boolean?,
+    onBack: () -> Unit,
+    onSent: () -> Unit
+) {
   val photoViewModel = incidentPhotoViewModel(INCIDENT_REPORT_PHOTO_KEY)
   val reportViewModel: IncidentReportViewModel =
       viewModel(factory = viewModelFactory { initializer { IncidentReportViewModel(sender) } })
@@ -80,7 +92,10 @@ fun IncidentReportRoute(sender: IncidentReportSender, onBack: () -> Unit, onSent
   val locked = status.locksDraft
   IncidentReportForm(
       description = description,
-      canSend = !locked && IncidentReportRules.canSend(description, photo),
+      canSend =
+          IncidentSendAvailability.canSend(
+              !locked && IncidentReportRules.canSend(description, photo), isOnline),
+      isOffline = IncidentSendAvailability.isOffline(isOnline),
       status = status,
       onDescriptionChange = reportViewModel::onDescriptionChange,
       onSend = { photo.file?.let(reportViewModel::send) },
@@ -94,7 +109,10 @@ fun IncidentReportRoute(sender: IncidentReportSender, onBack: () -> Unit, onSent
  * Renders the incident report form from its state.
  *
  * @param description The description as typed.
- * @param canSend Whether the send button is enabled; see [IncidentReportRules.canSend].
+ * @param canSend Whether the send button is enabled; see [IncidentReportRules.canSend] and
+ *   [IncidentSendAvailability.canSend].
+ * @param isOffline Whether the device is known to be offline: shows the banner explaining why the
+ *   report cannot be sent.
  * @param status Where the report is in its sending: locks the description while sending and shows
  *   an error with a retry after a failure.
  * @param onDescriptionChange Called when the description changes.
@@ -107,6 +125,7 @@ fun IncidentReportRoute(sender: IncidentReportSender, onBack: () -> Unit, onSent
 fun IncidentReportForm(
     description: String,
     canSend: Boolean,
+    isOffline: Boolean,
     status: IncidentSendStatus,
     onDescriptionChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -177,6 +196,12 @@ fun IncidentReportForm(
                         else -> R.string.incident_report_send
                       }))
             }
+        if (isOffline) {
+          AppBanner(
+              message = stringResource(R.string.incident_report_offline),
+              tone = AppBannerTone.WARNING,
+              testTag = IncidentReportTestTags.OFFLINE)
+        }
         if (status == IncidentSendStatus.FAILED) {
           Text(
               stringResource(R.string.incident_report_send_failed),
