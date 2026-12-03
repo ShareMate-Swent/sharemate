@@ -5,6 +5,7 @@ import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
+import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
 import com.android.sharemate.model.sync.PendingWriteTracker
 import com.android.sharemate.model.sync.SyncStatusHost
@@ -39,9 +40,11 @@ open class ShareMateApplication : Application(), SyncStatusHost {
     SyncStatusMonitor(
         network = AndroidNetworkStatusSource(this, ::logSyncError),
         tracker = pendingWriteTracker,
+        waiter = FirestorePendingWritesWaiter { FirebaseFirestore.getInstance() },
         scope = processScope,
         offlineDelayMs = OFFLINE_BANNER_DEBOUNCE_MS,
-        syncingDelayMs = SYNC_INDICATOR_DELAY_MS)
+        syncingDelayMs = SYNC_INDICATOR_DELAY_MS,
+        logError = ::logSyncError)
   }
 
   private fun logSyncError(message: String, error: Throwable) {

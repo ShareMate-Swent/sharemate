@@ -1,6 +1,8 @@
 // Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate.model.sync
 
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onCompletion
@@ -17,6 +19,9 @@ import org.junit.Test
 class SyncStatusMonitorTest {
   private val network = MutableSharedFlow<Boolean?>(replay = 1)
   private val tracker = PendingWriteTracker()
+  private val errors = mutableListOf<Pair<String, Throwable>>()
+  private var waits = 0
+  private var waitBehaviour: suspend () -> Unit = {}
 
   private var networkSubscriptions = 0
   private var activeNetworkSubscriptions = 0
@@ -33,9 +38,14 @@ class SyncStatusMonitorTest {
                   .onCompletion { activeNetworkSubscriptions-- }
             },
             tracker = tracker,
+            waiter = {
+              waits++
+              waitBehaviour()
+            },
             scope = backgroundScope,
             offlineDelayMs = OFFLINE_MS,
-            syncingDelayMs = SYNCING_MS)
+            syncingDelayMs = SYNCING_MS,
+            logError = { message, error -> errors += message to error })
     if (collect) backgroundScope.launch { monitor.state.collect {} }
     runCurrent()
     return monitor
@@ -144,6 +154,54 @@ class SyncStatusMonitorTest {
   }
 
   @Test
+  fun theWaiterIsAskedAtLaunchAndAtEachReconnectionAndShowsSyncingWhileItWaits() = runTest {
+    val release = CompletableDeferred<Unit>()
+    waitBehaviour = { release.await() }
+    val monitor = monitor()
+    network.emit(true)
+    runCurrent()
+    assertEquals(1, waits)
+    pass(SYNCING_MS - 1)
+    assertEquals(SyncStatus.Online, monitor.state.value)
+    pass(1)
+    assertEquals(SyncStatus.Syncing, monitor.state.value)
+    release.complete(Unit)
+    runCurrent()
+    assertEquals(SyncStatus.Online, monitor.state.value)
+
+    network.emit(false)
+    runCurrent()
+    network.emit(true)
+    runCurrent()
+    assertEquals(2, waits)
+  }
+
+  @Test
+  fun aFailingWaitIsLoggedNotRetriedInALoopAndDoesNotBlockTheStatus() = runTest {
+    waitBehaviour = { throw IOException("cancelled by a user change") }
+    val monitor = monitor()
+    network.emit(true)
+    pass(SYNCING_MS * 2)
+    assertEquals(1, waits)
+    assertEquals(listOf(SyncStatusLog.PENDING_WAIT_FAILED), errors.map { it.first })
+    assertEquals(SyncStatus.Online, monitor.state.value)
+  }
+
+  @Test
+  fun losingTheNetworkCancelsTheWaitWithoutLoggingIt() = runTest {
+    waitBehaviour = { CompletableDeferred<Unit>().await() }
+    val monitor = monitor()
+    network.emit(true)
+    pass(SYNCING_MS)
+    assertEquals(SyncStatus.Syncing, monitor.state.value)
+    network.emit(false)
+    runCurrent()
+    pass(OFFLINE_MS)
+    assertEquals(SyncStatus.Offline, monitor.state.value)
+    assertEquals(emptyList<Pair<String, Throwable>>(), errors)
+  }
+
+  @Test
   fun anUnreadableNetworkFallsBackToMetadataThatIsAllFromCache() = runTest {
     val monitor = monitor()
     val source = tracker.open()
@@ -177,10 +235,11 @@ class SyncStatusMonitorTest {
     tracker.open().update(fromCache = false, hasPendingWrites = true)
     pass(SYNCING_MS)
     assertEquals(SyncStatus.Syncing, monitor.state.value)
+    assertEquals(0, waits)
   }
 
   @Test
-  fun aCollectorThatLeavesAndComesBackWithinTheTimeoutKeepsTheStatus() = runTest {
+  fun aCollectorThatLeavesAndComesBackWithinTheTimeoutKeepsTheStatusAndTheWait() = runTest {
     val monitor = monitor(collect = false)
     val first = backgroundScope.launch { monitor.state.collect {} }
     network.emit(false)
