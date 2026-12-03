@@ -192,7 +192,11 @@ class ItemSharingDialogTest {
     assertEquals(home.id, saved.householdId)
     val withImage = saved.copy(image = ItemImage(reference = "content://photos/milk"))
     runBlocking {
-      FirebaseEmulator.firestore.collection("items").document(saved.id).set(withImage).await()
+      FirebaseEmulator.firestore
+          .collection("items")
+          .document(saved.id)
+          .update("image", withImage.image)
+          .await()
     }
     compose.waitUntil(5_000) { vm.uiState.value.items.singleOrNull()?.image == withImage.image }
     compose.waitForIdle()
