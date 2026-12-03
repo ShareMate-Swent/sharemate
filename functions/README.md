@@ -167,22 +167,14 @@ cases, and `recipe-rate-limit.test.js` with local Auth/Firestore emulators for r
 transaction contention, UTC rollover, UID isolation and client-rule enforcement.
 Per-UID protection does not impose an overall project budget across multiple accounts.
 
-### Recipe ordering and missing names (#343)
-The callable forwards `missedIngredients[].name` as `missingIngredients`, retaining
-provider order and validating consistency with `missingIngredientCount`. It does not
-recompute matches or rank recipes. Android performs a stable ascending sort by the
-provider count in `RecipesViewModel`: zero first, then one or more; ties retain the
-repository order. Cards display all supplied names without truncation. Older callable
-responses without the new field remain readable (counts only); deploy the updated
-callable to display actual missing names. No names are inferred from counts.
-
-### #493 review decisions
+### Recipe ordering and missing-name contract
 
 The provider request explicitly uses `ranking=2` (minimize missing ingredients), as documented
 at https://spoonacular.com/food-api/docs#search-recipes-by-ingredients. This selects a result
 pool consistent with full matches first; it is still a bounded ten-result search, not an
-exhaustive guarantee that every possible complete match will be returned. Android applies
-`fullMatchesFirst` once per response; ties preserve repository order, with no extra matched
+exhaustive guarantee that every possible complete match will be returned. Partial matches
+can still be returned: ranking is not a full-match filter. Android applies
+`fullMatchesFirst` from `RecipeOrdering.kt` once per response; ties preserve repository order, with no extra matched
 count or title tie-breaker.
 
 Malformed cosmetic missing-name metadata degrades only the affected recipe to count-only.
@@ -193,7 +185,7 @@ Non-list, count mismatch, non-string, blank and over-length entries emit only th
 recipe ID and a fixed reason (`not-list`, `count-mismatch`, or `invalid-name`). Diagnostic
 callbacks are injectable; no provider text, ingredient names or credentials are logged.
 Invalid counts, IDs, titles and images still reject the complete response. Valid names
-up to 200 raw characters are trimmed. Sorting always uses the unchanged validated count.
+are trimmed before validation and accept up to 200 useful characters. Sorting always uses the unchanged validated count.
 
 All missing names remain readable: no arbitrary ingredient-count limit or UI ellipsis is
 introduced, because #343 requires listing what is missing. Spoonacular does not document a

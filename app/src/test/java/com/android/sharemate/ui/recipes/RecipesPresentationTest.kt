@@ -35,9 +35,13 @@ import coil.decode.DataSource
 import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.SuccessResult
+import com.android.sharemate.R
+import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeRequestResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -129,9 +133,8 @@ class RecipesPresentationTest {
     val app = RuntimeEnvironment.getApplication()
     val expected =
         app.getString(
-            com.android.sharemate.R.string.recipes_missing_names,
-            names.joinToString(
-                app.getString(com.android.sharemate.R.string.recipes_missing_names_separator)))
+            R.string.recipes_missing_names,
+            names.joinToString(app.getString(R.string.recipes_missing_names_separator)))
     val node = compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true)
     node.assertTextEquals(expected).performScrollTo().assertIsDisplayed()
     val card =
@@ -152,12 +155,8 @@ class RecipesPresentationTest {
                         "matchingIngredientCount" to 2,
                         "missingIngredientCount" to 1,
                         "missingIngredients" to listOf(12))))
-    val repo =
-        com.android.sharemate.model.recipes.FirebaseRecipeRepository(
-            { listOf("milk") }, { wire }, { _, _ -> })
-    val result =
-        kotlinx.coroutines.runBlocking { repo.suggestRecipes() }
-            as com.android.sharemate.model.recipes.RecipeRequestResult.Success
+    val repo = FirebaseRecipeRepository({ listOf("milk") }, { wire }, { _, _ -> })
+    val result = runBlocking { repo.suggestRecipes() } as RecipeRequestResult.Success
     val recipe = result.recipes.single()
     state.value =
         RecipesUiState.Success(

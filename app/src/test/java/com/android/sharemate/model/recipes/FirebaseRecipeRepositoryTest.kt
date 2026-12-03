@@ -13,9 +13,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.Mockito.*
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class FirebaseRecipeRepositoryTest {
   private fun row(image: Any? = "https://example.org/soup.jpg") =
       mapOf(
@@ -26,7 +32,7 @@ class FirebaseRecipeRepositoryTest {
           "missingIngredientCount" to 1L)
 
   private fun repository(response: Any?) =
-      FirebaseRecipeRepository({ listOf("milk") }, { response })
+      FirebaseRecipeRepository({ listOf("milk") }, { response }, diagnostic = { _, _ -> })
 
   @Test
   fun missingNamesAreDecodedWithoutReorderingOrRecomputingMatches() = runTest {
@@ -45,16 +51,16 @@ class FirebaseRecipeRepositoryTest {
   fun malformedMissingNamesDegradeOnlyTheirRowAndEmitSafeDiagnostics() = runTest {
     for ((names, reason) in
         listOf(
-            null to "not-list",
-            "Salt" to "not-list",
-            emptyList<String>() to "count-mismatch",
-            listOf("Salt", "Onion") to "count-mismatch",
-            listOf(12) to "invalid-name",
-            listOf("") to "invalid-name",
-            listOf("   ") to "invalid-name",
-            listOf(null) to "invalid-name",
-            listOf("x".repeat(201)) to "invalid-name")) {
-      val diagnostics = mutableListOf<Pair<String, String>>()
+            null to RecipeDiagnosticReason.NOT_LIST,
+            "Salt" to RecipeDiagnosticReason.NOT_LIST,
+            emptyList<String>() to RecipeDiagnosticReason.COUNT_MISMATCH,
+            listOf("Salt", "Onion") to RecipeDiagnosticReason.COUNT_MISMATCH,
+            listOf(12) to RecipeDiagnosticReason.INVALID_NAME,
+            listOf("") to RecipeDiagnosticReason.INVALID_NAME,
+            listOf("   ") to RecipeDiagnosticReason.INVALID_NAME,
+            listOf(null) to RecipeDiagnosticReason.INVALID_NAME,
+            listOf("  " + "x".repeat(201) + "  ") to RecipeDiagnosticReason.INVALID_NAME)) {
+      val diagnostics = mutableListOf<Pair<String, RecipeDiagnosticReason>>()
       val bad = row() + mapOf("id" to "bad", "missingIngredients" to names)
       val good = row() + mapOf("id" to "good", "missingIngredients" to listOf("salt"))
       val repo =
@@ -82,7 +88,11 @@ class FirebaseRecipeRepositoryTest {
 
   @Test
   fun missingNameBoundariesAndPaddingFollowTheBackendContract() = runTest {
-    for ((raw, expected) in listOf("x".repeat(200) to "x".repeat(200), " salt " to "salt")) {
+    for ((raw, expected) in
+        listOf(
+            "x".repeat(200) to "x".repeat(200),
+            " salt " to "salt",
+            "  " + "x".repeat(200) + "  " to "x".repeat(200))) {
       val wire = row() + mapOf("missingIngredientCount" to 1, "missingIngredients" to listOf(raw))
       val actual =
           repository(mapOf("recipes" to listOf(wire))).suggestRecipes()
@@ -156,10 +166,13 @@ class FirebaseRecipeRepositoryTest {
             IllegalStateException("bad response") to RecipeRequestResult.ServiceError)) {
       assertEquals(
           expected,
-          FirebaseRecipeRepository({ listOf("milk") }, { throw failure }).suggestRecipes())
+          FirebaseRecipeRepository({ listOf("milk") }, { throw failure }, diagnostic = { _, _ -> })
+              .suggestRecipes())
       assertEquals(
           expected,
-          FirebaseRecipeRepository({ throw failure }, { error("Must not call") }).suggestRecipes())
+          FirebaseRecipeRepository(
+                  { throw failure }, { error("Must not call") }, diagnostic = { _, _ -> })
+              .suggestRecipes())
     }
   }
 
@@ -167,7 +180,9 @@ class FirebaseRecipeRepositoryTest {
   fun emptyFridgeDoesNotCallFunctions() = runTest {
     assertEquals(
         RecipeRequestResult.Success(emptyList()),
-        FirebaseRecipeRepository({ emptyList() }, { error("Must not call") }).suggestRecipes())
+        FirebaseRecipeRepository(
+                { emptyList() }, { error("Must not call") }, diagnostic = { _, _ -> })
+            .suggestRecipes())
   }
 
   @Test
@@ -185,7 +200,9 @@ class FirebaseRecipeRepositoryTest {
       }
       val repo =
           FirebaseRecipeRepository(
-              { if (duringInventory) pending() else listOf("milk") }, { pending() })
+              { if (duringInventory) pending() else listOf("milk") },
+              { pending() },
+              diagnostic = { _, _ -> })
       val job = launch {
         repo.suggestRecipes()
         fail("Cancellation must not become a result")
@@ -209,7 +226,8 @@ class FirebaseRecipeRepositoryTest {
                 entered.complete(Unit)
                 response.await()
               }
-            })
+            },
+            diagnostic = { _, _ -> })
     val job = launch {
       repo.suggestRecipes()
       published = true
@@ -258,5 +276,26 @@ class FirebaseRecipeRepositoryTest {
     }
     verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
     verify(callable).call(mapOf("householdId" to "other", "ingredients" to listOf("milk")))
+  }
+
+  @Test
+  fun publicConstructorExplicitlyUsesSafeProductionLogger() = runTest {
+    val items = mock(ItemRepository::class.java)
+    `when`(items.getFridgeItemsFromServer("home", "alice"))
+        .thenReturn(
+            listOf(Item(id = "milk", name = "Milk", ownerId = "alice", householdId = "home")))
+    val functions = mock(FirebaseFunctions::class.java)
+    val callable = mock(HttpsCallableReference::class.java)
+    `when`(functions.getHttpsCallable("suggestRecipes")).thenReturn(callable)
+    val wire = mapOf("recipes" to listOf(row() + ("missingIngredients" to listOf(" "))))
+    val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(wire)
+    `when`(callable.call(any())).thenReturn(Tasks.forResult(result))
+    val actual =
+        FirebaseRecipeRepository({ functions }, RecipeIngredientProvider(items), "home", "alice")
+            .suggestRecipes() as RecipeRequestResult.Success
+    assertTrue(actual.recipes.single().missingIngredients.isEmpty())
+    val logs = ShadowLog.getLogsForTag(RECIPE_DIAGNOSTIC_TAG)
+    assertTrue(
+        logs.any { it.msg == "recipeId=12 reason=${RecipeDiagnosticReason.INVALID_NAME.value}" })
   }
 }
