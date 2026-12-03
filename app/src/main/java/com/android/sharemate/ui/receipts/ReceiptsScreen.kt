@@ -376,13 +376,14 @@ internal fun ReceiptHistoryFlow(
         LaunchedEffect(purchaseState?.phase, purchaseState?.correctionPending, submittedHere) {
           if (purchaseState?.correctionPending == true) submittedHere = true
           if (purchaseState?.phase == InventorySavePhase.PENDING) history.refresh()
-          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-            history.refresh()
-            if (submittedHere) {
-              kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
-              nav.popBackStack(RECEIPTS_ROUTE, false)
-            }
+          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) history.refresh()
+        }
+        val saveExit = receiptSaveExit(submittedHere, purchaseState?.phase, online)
+        LaunchedEffect(saveExit) {
+          if (saveExit == ReceiptSaveExit.LEAVE_AFTER_MESSAGE) {
+            kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
           }
+          if (saveExit != ReceiptSaveExit.STAY) nav.popBackStack(RECEIPTS_ROUTE, false)
         }
         var awaitingConfirmation by remember(entry) { mutableStateOf(false) }
         LaunchedEffect(receipt.phase, awaitingConfirmation) {
