@@ -169,6 +169,12 @@ Per-UID protection does not impose an overall project budget across multiple acc
 
 ### Recipe ordering and missing-name contract
 
+Android stably sorts by `missingIngredientCount` ascending (zero first). The callable
+forwards valid `missedIngredients[].name` as `missingIngredients` in provider order;
+it does not recompute matches or rank recipes. Older responses without this field remain
+readable as count-only. The updated callable must be deployed for cards to display real
+missing-ingredient names; names are never inferred from counts.
+
 The provider request explicitly uses `ranking=2` (minimize missing ingredients), as documented
 at https://spoonacular.com/food-api/docs#search-recipes-by-ingredients. This selects a result
 pool consistent with full matches first; it is still a bounded ten-result search, not an

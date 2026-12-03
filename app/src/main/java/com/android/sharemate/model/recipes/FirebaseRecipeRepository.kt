@@ -16,15 +16,24 @@ import kotlinx.coroutines.tasks.await
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
 private const val MAX_RECIPE_TEXT_LENGTH = 200
 
-internal enum class RecipeDiagnosticReason(val value: String) {
+/**
+ * Fixed diagnostic reasons matching backend MISSING_NAME_REASONS in functions/recipes.js. Reasons
+ * must never contain provider text.
+ */
+internal enum class RecipeDiagnosticReason(
+    /** Fixed wire value shared with the backend diagnostic contract. */
+    val value: String
+) {
   NOT_LIST("not-list"),
   COUNT_MISMATCH("count-mismatch"),
   INVALID_NAME("invalid-name")
 }
 
+/** Log tag for recipe metadata diagnostics, also read by tests. */
 internal const val RECIPE_DIAGNOSTIC_TAG = "RecipeMetadata"
 private const val RECIPE_DIAGNOSTIC_FORMAT = "recipeId=%s reason=%s"
 
+/** Production logger emitting only the validated recipe ID and fixed diagnostic reason. */
 private fun logRecipeMetadata(id: String, reason: RecipeDiagnosticReason) {
   Log.w(RECIPE_DIAGNOSTIC_TAG, RECIPE_DIAGNOSTIC_FORMAT.format(id, reason.value))
 }
