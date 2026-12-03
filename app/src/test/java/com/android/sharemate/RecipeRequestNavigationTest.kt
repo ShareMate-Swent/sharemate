@@ -165,19 +165,19 @@ class RecipeRequestNavigationTest {
   }
 
   @Test
-  fun anotherButtonPressMakesOneNewRequestAndCancelsPreviousOne() {
+  fun anotherButtonPressWhileLoadingCoalescesTheSameRequest() {
     resolve()
     request()
     tab(NavigationTestTags.FRIDGE_TAB)
     request()
-    assertCalls(2)
-    compose.runOnIdle { assertEquals(1, RecipeNavigationFixture.cancelled) }
+    assertCalls(1)
+    compose.runOnIdle { assertEquals(0, RecipeNavigationFixture.cancelled) }
     complete(RecipeRequestResult.Success(emptyList()))
     compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
     tab(NavigationTestTags.FRIDGE_TAB)
     tab(NavigationTestTags.RECIPES_TAB)
     compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
-    assertCalls(2)
+    assertCalls(1)
   }
 
   @Test
