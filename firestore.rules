@@ -16,6 +16,13 @@ service cloud.firestore {
           && (resource.data.ownerId == request.auth.uid || resource.data.draft == false);
     }
     match /users/{receiptOwner}/receiptBackups/{receiptId} {
+      function hasConfirmedPrivateInventory() {
+        let home = get(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data;
+        let marker = get(/databases/$(database)/documents/users/$(receiptOwner)/inventorySubmissions/$(receiptId)).data;
+        return home.type == 'PRIVATE' && home.createdBy == request.auth.uid
+            && marker.ownerId == request.auth.uid
+            && marker.householdId == request.resource.data.householdId;
+      }
       function currentRevision() {
         let path = /databases/$(database)/documents/users/$(receiptOwner)/receiptItemLinks/$(receiptId);
         return exists(path) ? get(path).data.get('revision', 0) : 0;
@@ -41,7 +48,8 @@ service cloud.firestore {
               && (resource.data.draft == true ||
                   request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoReady']))))
           && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(receiptId))
-          && (request.resource.data.draft == true || exists(/databases/$(database)/documents/users/$(request.auth.uid)/expenseSubmissions/$(receiptId)));
+          && (request.resource.data.draft == true || exists(/databases/$(database)/documents/users/$(request.auth.uid)/expenseSubmissions/$(receiptId))
+              || hasConfirmedPrivateInventory());
     }
     function signedIn() {
       return request.auth != null;
@@ -574,6 +582,7 @@ service cloud.firestore {
           && data.name is string
           && data.name.size() > 0
           && (data.get('expirationDate', null) == null || data.expirationDate is timestamp)
+          && (data.get('statusChangedAt', null) == null || data.statusChangedAt is timestamp)
           && (data.get('category', null) == null || data.category is string);
     }
 
@@ -592,11 +601,24 @@ service cloud.firestore {
           && (after.quantity == before.quantity || hasValidItemQuantity(after.quantity));
     }
 
+    // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, so a
+    // terminal status never changes and a repeated one (which carries a new marker) is refused.
+    // When the marker changes it must be the server time. A change without a marker is accepted
+    // from ACTIVE (older apps), and items saved without the marker stay valid.
+    function hasValidStatusChange(before, after) {
+      let statusKept = after.status == before.status;
+      let markerKept = after.get('statusChangedAt', null) == before.get('statusChangedAt', null);
+      return (statusKept && markerKept)
+          || (before.status == 'ACTIVE'
+              && (markerKept || after.get('statusChangedAt', null) == request.time));
+    }
+
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner
     // may change the sharing, and never to SHARED in a private fridge.
     function canUpdateItem(before, after) {
       return canAccessItem(before)
           && hasValidItemData(after)
+          && hasValidStatusChange(before, after)
           && hasValidChangedItemLimits(before, after)
           && after.ownerId == before.ownerId
           && after.householdId == before.householdId

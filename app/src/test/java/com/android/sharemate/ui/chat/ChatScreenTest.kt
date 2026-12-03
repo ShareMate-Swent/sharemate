@@ -40,7 +40,10 @@ import com.android.sharemate.R
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.ui.PendingIndicators
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.theme.Dimens
 import java.text.DateFormat
 import java.time.LocalDate
@@ -48,11 +51,20 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -64,6 +76,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatScreenTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -79,6 +92,26 @@ class ChatScreenTest {
       senderDisambiguators(messages, "Member") { name, number ->
         composeTestRule.activity.getString(R.string.chat_sender_identity, name, number)
       }
+
+  @Test
+  fun reportIncidentButtonOpensTheForm() {
+    var opened = 0
+    composeTestRule.setContent {
+      ChatContent(ChatUiState(isLoading = false), "me", {}, {}, onReportIncident = { opened++ })
+    }
+    composeTestRule
+        .onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.incident_report_action))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ChatTestTags.REPORT_INCIDENT).performClick()
+    assertEquals(1, opened)
+  }
+
+  @Test
+  fun reportIncidentButtonIsHiddenWithoutAnAction() {
+    show(ChatUiState(isLoading = false))
+    composeTestRule.onAllNodesWithTag(ChatTestTags.REPORT_INCIDENT).assertCountEquals(0)
+  }
 
   @Test
   fun showsLoading() {
@@ -212,6 +245,16 @@ class ChatScreenTest {
   }
 
   @Test
+  fun showsRejectedSendWhileComposerHasAnotherDraft() {
+    show(ChatUiState(isLoading = false, draft = "next message", hasRejectedSend = true))
+    composeTestRule
+        .onNodeWithTag(ChatTestTags.ERROR)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.chat_send_error))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND).assertIsEnabled()
+  }
+
+  @Test
   fun showsLoadError() {
     show(ChatUiState(isLoading = false, error = ChatError.LOAD_FAILED))
     composeTestRule
@@ -321,12 +364,13 @@ class ChatScreenTest {
               senderId: String,
               senderName: String,
               text: String
-          ): String? {
+          ): QueuedChatMessage? {
             sent += text
-            return "id"
+            return QueuedChatMessage("id", CompletableDeferred(Unit))
           }
         }
-    val viewModel = ChatViewModel(repository, "h", "me", "Alex")
+    val viewModel =
+        ChatViewModel(repository, "h", "me", "Alex", ChatSendFailures(), nowMillis = { 0L })
     composeTestRule.setContent { ChatScreen(viewModel) }
     composeTestRule.onNodeWithText("Hi").assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("yo")
@@ -336,23 +380,90 @@ class ChatScreenTest {
   }
 
   @Test
-  fun incidentShowsItsDescriptionInABubble() {
+  fun anIncidentIsAnAlertCardWithItsDescriptionReporterAndTime() {
+    val incident = incident()
+    show(ChatUiState(isLoading = false, messages = listOf(incident)))
+
+    composeTestRule.onNodeWithTag(ChatTestTags.INCIDENT).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.chat_incident_title)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("The washing machine is leaking").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.chat_incident_reporter, "Sam")).assertExists()
+    composeTestRule.onNodeWithText(time(incident.timestamp!!)).assertExists()
+    composeTestRule.onAllNodesWithTag(ChatTestTags.OTHER_MESSAGE).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(ChatTestTags.ACTIVITY).assertCountEquals(0)
+  }
+
+  @Test
+  fun anIncidentCardRequestsItsPhotoAndShowsItOnceLoaded() {
+    val requested = mutableListOf<IncidentPhotoReference>()
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(
+              isLoading = false,
+              messages = listOf(incident()),
+              incidentPhotos = mapOf(INCIDENT_PHOTO.path to IncidentPhotoLoad.Loaded(PNG))),
+          "me",
+          {},
+          {},
+          onLoadIncidentPhoto = { requested += it })
+    }
+
+    composeTestRule.onNodeWithTag(ChatTestTags.INCIDENT_PHOTO).assertExists()
+    composeTestRule.onAllNodesWithTag(ChatTestTags.INCIDENT_PHOTO_PLACEHOLDER).assertCountEquals(0)
+    assertEquals(listOf(INCIDENT_PHOTO), requested)
+  }
+
+  @Test
+  fun anIncidentCardRequestsItsPhotoAgainOnceTheChatDropsIt() {
+    val requested = mutableListOf<IncidentPhotoReference>()
+    var photos by
+        mutableStateOf(
+            mapOf<String, IncidentPhotoLoad>(INCIDENT_PHOTO.path to IncidentPhotoLoad.Loaded(PNG)))
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(isLoading = false, messages = listOf(incident()), incidentPhotos = photos),
+          "me",
+          {},
+          {},
+          onLoadIncidentPhoto = { requested += it })
+    }
+
+    composeTestRule.runOnIdle { photos = emptyMap() }
+
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(INCIDENT_PHOTO, INCIDENT_PHOTO), requested)
+  }
+
+  @Test
+  fun aPhotoThatCannotBeLoadedShowsAPlaceholder() {
     show(
         ChatUiState(
             isLoading = false,
-            messages =
-                listOf(
-                    Message(
-                        "1",
-                        "member",
-                        "Sam",
-                        "The washing machine is leaking",
-                        type = MessageType.INCIDENT))))
+            messages = listOf(incident()),
+            incidentPhotos = mapOf(INCIDENT_PHOTO.path to IncidentPhotoLoad.Failed)))
 
-    composeTestRule.onNodeWithText("The washing machine is leaking").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(ChatTestTags.OTHER_MESSAGE).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(ChatTestTags.ACTIVITY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.INCIDENT_PHOTO_PLACEHOLDER).assertExists()
+    composeTestRule.onNodeWithText(string(R.string.chat_incident_photo_unavailable)).assertExists()
   }
+
+  @Test
+  fun anIncidentWithoutAPhotoReferenceShowsAPlaceholder() {
+    show(ChatUiState(isLoading = false, messages = listOf(incident().copy(incidentPhoto = null))))
+
+    composeTestRule.onNodeWithTag(ChatTestTags.INCIDENT_PHOTO_PLACEHOLDER).assertExists()
+  }
+
+  private fun incident() =
+      Message(
+          "1",
+          "member",
+          "Sam",
+          "The washing machine is leaking",
+          Date(),
+          type = MessageType.INCIDENT,
+          incidentPhoto = INCIDENT_PHOTO)
+
+  private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
 
   @Test
   fun withAdjustResizeReplacesOnlyTheAdjustFlags() {
@@ -670,7 +781,9 @@ class ChatScreenTest {
 
   @Test
   fun screenPassesHouseholdToHeader() {
-    val viewModel = ChatViewModel(EmptyChatRepository, "h", "me", "Alex")
+    val viewModel =
+        ChatViewModel(
+            EmptyChatRepository, "h", "me", "Alex", ChatSendFailures(), nowMillis = { 0L })
     composeTestRule.setContent {
       ChatScreen(viewModel, householdName = "Casa Rosa", memberCount = 3)
     }
@@ -700,7 +813,7 @@ class ChatScreenTest {
         senderId: String,
         senderName: String,
         text: String
-    ): String? = null
+    ): QueuedChatMessage? = null
 
     override suspend fun sendActivity(
         householdId: String,
@@ -723,5 +836,77 @@ class ChatScreenTest {
 
   private companion object {
     const val HOUR = 3_600_000L
+    val INCIDENT_PHOTO =
+        IncidentPhotoReference.forUpload(
+            "home", "member", UUID.fromString("12345678-1234-1234-1234-123456789abc"))
+
+    /** A 1x1 PNG, so the downloaded photo decodes. */
+    val PNG: ByteArray =
+        Base64.getDecoder()
+            .decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+  }
+
+  @Test
+  fun pendingMessageShowsSendingIndicatorAfterDelayWithItsDescription() {
+    val scope = TestScope(StandardTestDispatcher())
+    val indicators = PendingIndicators(scope) { scope.testScheduler.currentTime }
+    val time = Date(0)
+    val pending = Message("p", "me", "Alex", "Hi", time, isPending = true)
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(messages = listOf(pending), isLoading = false),
+          "me",
+          onDraftChange = {},
+          onSend = {},
+          pendingIndicators = indicators)
+    }
+    val sending = composeTestRule.onNodeWithTag(ChatTestTags.SENDING, useUnmergedTree = true)
+    sending.assertDoesNotExist()
+
+    composeTestRule.runOnIdle {
+      indicators.update(setOf(pending.id))
+      scope.testScheduler.runCurrent()
+      scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+      scope.testScheduler.runCurrent()
+    }
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithTag(ChatTestTags.SENDING, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    val formatted = DateFormat.getTimeInstance(DateFormat.SHORT).format(time)
+    composeTestRule
+        .onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.chat_message_sending_at, formatted))
+        .assertExists()
+
+    composeTestRule.runOnIdle { indicators.update(emptySet()) }
+    sending.assertDoesNotExist()
+    composeTestRule.onNodeWithText(formatted).assertExists()
+    composeTestRule.runOnIdle { scope.cancel() }
+  }
+
+  @Test
+  fun pendingMessageWithoutTimeIsDescribedAsSending() {
+    val scope = TestScope(StandardTestDispatcher())
+    val indicators = PendingIndicators(scope) { scope.testScheduler.currentTime }
+    val pending = Message("p", "me", "Alex", "Hi", null, isPending = true)
+    indicators.update(setOf(pending.id))
+    scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(messages = listOf(pending), isLoading = false),
+          "me",
+          onDraftChange = {},
+          onSend = {},
+          pendingIndicators = indicators)
+    }
+    composeTestRule
+        .onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.chat_message_sending))
+        .assertExists()
+    composeTestRule.runOnIdle { scope.cancel() }
   }
 }

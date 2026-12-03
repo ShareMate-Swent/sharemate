@@ -23,7 +23,7 @@ class FakeItemRepository : ItemRepository {
   var returnNullOnAdd = false
   var addFailure: Exception? = null
   var readFailure: Exception? = null
-  var addGate: CompletableDeferred<Unit>? = null
+  var addConfirmation: CompletableDeferred<Result<Unit>>? = null
   val deletedItemIds = mutableListOf<String>()
   val queuedDeletionIds = mutableListOf<String>()
   var deleteConfirmation: CompletableDeferred<Result<Unit>>? = null
@@ -94,15 +94,16 @@ class FakeItemRepository : ItemRepository {
         .distinctUntilChanged()
   }
 
-  override suspend fun addItem(item: Item): String? {
+  override fun addItem(item: Item): ItemAdd {
     addedItems += item
-    addGate?.await()
-    addFailure?.let { throw it }
+    addFailure?.let {
+      return ItemAdd.Rejected(it)
+    }
     if (returnNullOnAdd || item.name.isBlank() || item.ownerId.isBlank() || item.quantity <= 0)
-        return null
+        return ItemAdd.Rejected(IllegalArgumentException("Invalid item"))
     val itemId = "item-${++nextId}"
     items.value += item.copy(id = itemId)
-    return itemId
+    return ItemAdd.Queued(itemId, addConfirmation ?: CompletableDeferred(Result.success(Unit)))
   }
 
   override suspend fun updateItemImageIfAbsent(
@@ -130,16 +131,6 @@ class FakeItemRepository : ItemRepository {
     return result
   }
 
-  override suspend fun deleteItem(itemId: String): Boolean {
-    deletedItemIds += itemId
-    deleteGate?.await()
-    deleteFailure?.let { throw it }
-    if (returnFalseOnDelete) return false
-    val existed = items.value.any { it.id == itemId }
-    if (emitOnDelete) items.value = items.value.filterNot { it.id == itemId }
-    return existed
-  }
-
   fun emitItems(updatedItems: List<Item>) {
     items.value = updatedItems
   }
@@ -150,16 +141,18 @@ class FakeItemRepository : ItemRepository {
     editFailure?.let {
       return ItemWrite.Rejected(it)
     }
-    if (edit.name.isBlank() || edit.quantity <= 0) {
+    val name = (edit.name as? FieldEdit.Changed)?.value
+    val quantity = (edit.quantity as? FieldEdit.Changed)?.value
+    if (edit.isEmpty || name?.isBlank() == true || (quantity != null && quantity <= 0)) {
       return ItemWrite.Rejected(IllegalArgumentException("Name and positive quantity are required"))
     }
     return change(itemId, editConfirmation) {
       it.copy(
-          name = edit.name.trim(),
-          quantity = edit.quantity,
-          category = if (edit.updatesCategory) edit.category else it.category,
-          expirationDate = edit.expirationDate,
-          sharing = edit.sharing ?: it.sharing)
+          name = name?.trim() ?: it.name,
+          quantity = quantity ?: it.quantity,
+          category = edit.category.valueOr(it.category),
+          expirationDate = edit.expirationDate.valueOr(it.expirationDate),
+          sharing = edit.sharing.valueOr(it.sharing))
     }
   }
 
@@ -205,3 +198,6 @@ class FakeItemRepository : ItemRepository {
     return ItemWrite.Queued(confirmation ?: CompletableDeferred(Result.success(Unit)))
   }
 }
+
+private fun <T> FieldEdit<T>.valueOr(current: T): T =
+    if (this is FieldEdit.Changed) value else current

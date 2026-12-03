@@ -49,13 +49,14 @@ class FirebaseItemRepositoryFirestoreTest {
             authorUrl = "https://example.org/jane")
 
     val itemId =
-        repository.addItem(
-            Item(
-                name = "Milk",
-                ownerId = userId,
-                householdId = household.id,
-                category = ItemCategory.DAIRY,
-                image = expectedImage))
+        (repository.addItem(
+                Item(
+                    name = "Milk",
+                    ownerId = userId,
+                    householdId = household.id,
+                    category = ItemCategory.DAIRY,
+                    image = expectedImage)) as ItemAdd.Queued)
+            .itemId
 
     val stored =
         repository

@@ -13,14 +13,17 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import java.security.MessageDigest
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
@@ -62,16 +65,19 @@ class FirebaseChatRepository(
     if (householdId.isBlank()) return flowOf(emptyList())
     val query = messages(householdId).orderBy(MessageFields.TIMESTAMP, Query.Direction.ASCENDING)
     return callbackFlow {
-      val registration =
-          query.addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              close(error)
-              return@addSnapshotListener
-            }
-            trySend(snapshot?.documents?.mapNotNull { it.toMessageOrNull() }.orEmpty())
-          }
-      awaitClose { registration.remove() }
-    }
+          // Metadata changes are included so a message reports when the server confirms it.
+          val registration =
+              query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                  close(error)
+                  return@addSnapshotListener
+                }
+                trySend(snapshot?.documents?.mapNotNull { it.toMessageOrNull() }.orEmpty())
+              }
+          awaitClose { registration.remove() }
+        }
+        // A snapshot that changes nothing shown (for example only `isFromCache`) is dropped.
+        .distinctUntilChanged()
   }
 
   override suspend fun sendMessage(
@@ -79,10 +85,30 @@ class FirebaseChatRepository(
       senderId: String,
       senderName: String,
       text: String
-  ): String? {
+  ): QueuedChatMessage? {
     if (householdId.isBlank() || senderId.isBlank() || !Message.isValidText(text)) return null
-    return post(
-        householdId, senderId, senderName, mapOf(MessageFields.TEXT to Message.normalizeText(text)))
+    return try {
+      val document = messages(householdId).document()
+      val data =
+          messageData(document.id, senderId, senderName) +
+              (MessageFields.TEXT to Message.normalizeText(text))
+      val confirmation = CompletableDeferred<Unit>()
+      document.set(data).addOnCompleteListener(Executor { it.run() }) { write ->
+        if (write.isSuccessful) {
+          confirmation.complete(Unit)
+        } else {
+          val error = write.exception ?: IllegalStateException("Chat write was cancelled")
+          refreshProfileIfDenied(senderId, error)
+          confirmation.completeExceptionally(error)
+        }
+      }
+      QueuedChatMessage(document.id, confirmation)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      Log.w(TAG, "Unable to submit chat text", error)
+      null
+    }
   }
 
   override suspend fun sendActivity(
@@ -132,7 +158,9 @@ class FirebaseChatRepository(
           listOf(householdId, senderId, type.name, itemName, itemImageUrl.orEmpty())
               .joinToString(SEPARATOR)
         } else {
-          listOf(householdId, senderId, activityId.trim()).joinToString(SEPARATOR)
+          // No sender: two members acting on the same item share one message, so the second
+          // post finds it and is skipped.
+          listOf(householdId, activityId.trim()).joinToString(SEPARATOR)
         }
     val digest =
         MessageDigest.getInstance(HASH_ALGORITHM).digest(source.toByteArray(Charsets.UTF_8))
@@ -232,22 +260,25 @@ class FirebaseChatRepository(
     try {
       document.set(message).await()
     } catch (error: FirebaseFirestoreException) {
-      if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-        try {
-          firestore
-              .collection(FirestoreCollections.PROFILES)
-              .document(senderId)
-              .get(Source.SERVER)
-              .addOnFailureListener(Executor { it.run() }) { failure ->
-                Log.w(TAG, "Unable to refresh the chat sender profile", failure)
-              }
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (failure: RuntimeException) {
-          Log.w(TAG, "Unable to refresh the chat sender profile", failure)
-        }
-      }
+      refreshProfileIfDenied(senderId, error)
       throw error
+    }
+  }
+
+  private fun refreshProfileIfDenied(senderId: String, error: Throwable) {
+    if (error !is FirebaseFirestoreException ||
+        error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        return
+    try {
+      firestore
+          .collection(FirestoreCollections.PROFILES)
+          .document(senderId)
+          .get(Source.SERVER)
+          .addOnFailureListener(Executor { it.run() }) { failure ->
+            Log.w(TAG, "Unable to refresh the chat sender profile", failure)
+          }
+    } catch (failure: RuntimeException) {
+      Log.w(TAG, "Unable to refresh the chat sender profile", failure)
     }
   }
 
@@ -299,7 +330,8 @@ internal fun DocumentSnapshot.toMessageOrNull(): Message? =
             type = type,
             itemName = itemName,
             itemImageUrl = getString(MessageFields.ITEM_IMAGE_URL)?.takeIf { it.isNotBlank() },
-            incidentPhoto = incidentPhoto)
+            incidentPhoto = incidentPhoto,
+            isPending = metadata.hasPendingWrites())
       }
     } catch (_: RuntimeException) {
       // Wrongly typed fields make the Firestore getters throw; skip the malformed document.

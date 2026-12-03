@@ -23,6 +23,7 @@ data class FridgeUiState(
     val editingItemId: String? = null,
     val itemQuantity: String = DEFAULT_ITEM_QUANTITY,
     val editSyncError: FridgeEditSyncError? = null,
+    val creationSyncError: FridgeCreationSyncError? = null,
     val pendingStatusIds: Set<String> = emptySet(),
     val statusError: FridgeStatusError? = null,
     val itemName: String = "",
@@ -30,6 +31,12 @@ data class FridgeUiState(
     val itemCategory: ItemCategory? = null,
     /** Category of the item when its edit form opened, to save the category only if it changed. */
     val originalItemCategory: ItemCategory? = null,
+    /** Name of the item when its edit form opened, to save the name only if it changed. */
+    val originalItemName: String? = null,
+    /** Quantity text of the item when its edit form opened, to save it only if it changed. */
+    val originalItemQuantity: String? = null,
+    /** Expiration text of the item when its edit form opened, to save it only if it changed. */
+    val originalExpirationDateInput: String? = null,
     /** Sharing chosen for the item being created; items are private unless shared explicitly. */
     val itemSharing: ItemSharing = ItemSharing.PERSONAL,
     val expirationDateInput: String = "",
@@ -74,6 +81,9 @@ internal fun FridgeUiState.resetItemFields(): FridgeUiState =
         itemName = "",
         itemCategory = null,
         originalItemCategory = null,
+        originalItemName = null,
+        originalItemQuantity = null,
+        originalExpirationDateInput = null,
         itemSharing = ItemSharing.PERSONAL,
         originalItemSharing = null,
         canChangeSharing = false,
@@ -120,6 +130,15 @@ enum class FridgeFormError {
 
 /** Each rejection is a distinct event, even when the item name is unchanged. */
 class FridgeEditSyncError(val itemName: String)
+
+/**
+ * The creations the server refused, in one notice that names every item refused since it was last
+ * dismissed, so refusals that arrive together never replace each other. It is kept apart from
+ * [FridgeEditSyncError], so a refused edit cannot replace it either.
+ *
+ * @property itemNames The names of the refused items, joined.
+ */
+class FridgeCreationSyncError(val itemNames: String)
 
 class FridgeStatusError(val itemName: String, val isSyncFailure: Boolean)
 

@@ -72,7 +72,8 @@ class CameraCaptureDeviceTest {
                 {},
                 {},
                 { form.value = form.value.copy(formError = FridgeFormError.NAME_REQUIRED) },
-                {})
+                {},
+                onBarcodeDetected = {})
           }
         }
       }
@@ -123,7 +124,8 @@ class CameraCaptureDeviceTest {
               {},
               {},
               {},
-              { dismissed = true })
+              { dismissed = true },
+              onBarcodeDetected = {})
         }
       }
     }

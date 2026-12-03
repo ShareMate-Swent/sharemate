@@ -1,13 +1,23 @@
 <resources>
-    <string name="barcode_photo_title">Barcode photo</string>
+    <string name="barcode_photo_title">Scan a barcode</string>
     <string name="barcode_photo_scanner">Barcode Scanner</string>
     <string name="barcode_photo_manual">or enter details manually</string>
-    <string name="barcode_photo_choose">Take a clear photo of the barcode or choose one from your gallery.</string>
+    <string name="barcode_photo_choose">Point your camera at the barcode, or choose a photo of it from your gallery.</string>
     <string name="barcode_photo_preview">Selected barcode photo</string>
-    <string name="barcode_photo_selected">Barcode photo selected</string>
-    <string name="barcode_lookup_unreadable">No readable barcode found. Try a clearer photo or cancel to enter details manually.</string>
+    <string name="barcode_photo_selected">Barcode read</string>
+    <string name="barcode_lookup_unreadable">No readable barcode found. Try again, choose a clearer photo or cancel to enter details manually.</string>
     <string name="barcode_lookup_scanner_failed">Barcode scanning failed. Try again or cancel to enter details manually.</string>
     <string name="barcode_lookup_not_found">Product not found. Try another barcode or cancel to enter details manually.</string>
     <string name="barcode_lookup_failed">Product lookup failed. Try again or cancel to enter details manually.</string>
     <string name="barcode_lookup_no_details">The catalog has no name or brand for this product. Cancel to enter details manually.</string>
+    <string name="barcode_scanner_aim">Point the camera at a barcode. It is read automatically.</string>
+    <string name="barcode_scanner_hint">Still nothing? Move closer, keep the barcode inside the frame and add light.</string>
+    <string name="barcode_scanner_viewfinder">Camera preview for barcode scanning</string>
+    <string name="barcode_scanner_torch_on">Turn on flashlight</string>
+    <string name="barcode_scanner_torch_off">Turn off flashlight</string>
+    <string name="barcode_scanner_unavailable">The camera cannot read barcodes right now. Try again or choose a photo from your gallery.</string>
+    <string name="barcode_scanner_cannot_open">The camera cannot be opened. Allow it or choose a photo from your gallery.</string>
+    <string name="barcode_scanner_scan_again">Scan again</string>
+    <string name="barcode_scanner_camera">Scan with the camera</string>
+    <string name="barcode_scanner_cancel">Cancel and enter details manually</string>
 </resources>

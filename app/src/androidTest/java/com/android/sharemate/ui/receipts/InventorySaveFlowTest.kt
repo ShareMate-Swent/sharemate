@@ -629,7 +629,11 @@ class InventorySaveFlowTest {
         .onNodeWithText(context.getString(R.string.staging_title))
         .performScrollTo()
         .performClick()
-    compose.onNodeWithText("Corrected milk").assertExists()
+    // The fixed total leaves less room in this compact viewport; the item can start off-screen.
+    compose
+        .onNodeWithTag(StagingTestTags.LIST)
+        .performScrollToNode(hasTestTag(StagingTestTags.item("milk")))
+    compose.onNodeWithText("Corrected milk").assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
     compose.onNodeWithTag(StagingTestTags.LIST).performScrollToNode(hasTestTag(StagingTestTags.ADD))
     compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().assertIsNotEnabled()
@@ -794,15 +798,13 @@ class InventorySaveFlowTest {
 
     override fun getFridgeItems(householdId: String, userId: String) = flowOf(emptyList<Item>())
 
-    override suspend fun addItem(item: Item): String? = error("Unexpected single-item save")
+    override fun addItem(item: Item): ItemAdd = error("Unexpected single-item save")
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
         expectedName: String,
         image: ItemImage
     ): ItemImageUpdateResult = error("Unexpected image update")
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Unexpected deletion")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("Unexpected edit")
 

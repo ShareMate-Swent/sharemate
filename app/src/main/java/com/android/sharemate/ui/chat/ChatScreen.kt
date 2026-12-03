@@ -32,13 +32,19 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
+import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.photo.findActivity
 import com.android.sharemate.ui.theme.Dimens
 import java.time.ZonedDateTime
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** Semantic test tags for the chat screen and its messages. */
 object ChatTestTags {
@@ -69,14 +75,29 @@ object ChatTestTags {
   /** Tag for the send button. */
   const val SEND = "chat_send"
 
+  /** Tag for the button opening the "Report an incident" form. */
+  const val REPORT_INCIDENT = "chat_report_incident"
+
   /** Tag for messages sent by the current user. */
   const val OWN_MESSAGE = "chat_message_own"
 
   /** Tag for messages sent by another household member. */
   const val OTHER_MESSAGE = "chat_message_other"
 
+  /** Tag for the sending indicator of a message not yet confirmed by the server. */
+  const val SENDING = "chat_message_sending"
+
   /** Tag for fridge activity badges. */
   const val ACTIVITY = "chat_activity"
+
+  /** Tag for an incident alert card. */
+  const val INCIDENT = "chat_incident"
+
+  /** Tag for the photo of an incident card, once downloaded. */
+  const val INCIDENT_PHOTO = "chat_incident_photo"
+
+  /** Tag for the placeholder shown when an incident photo cannot be loaded. */
+  const val INCIDENT_PHOTO_PLACEHOLDER = "chat_incident_photo_placeholder"
 
   /** Tag for the label before the first message of a day. */
   const val DAY_SEPARATOR = "chat_day_separator"
@@ -95,6 +116,7 @@ object ChatTestTags {
  * @param modifier Modifier applied to the screen.
  * @param householdName Name of the household, shown under the title.
  * @param memberCount Number of household members, shown under the title when positive.
+ * @param onReportIncident Opens the "Report an incident" form; null hides its button.
  */
 @Composable
 fun ChatScreen(
@@ -102,8 +124,13 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
     householdName: String = "",
     memberCount: Int = 0,
+    onReportIncident: (() -> Unit)? = null,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  LifecycleResumeEffect(viewModel) {
+    val stopObserving = viewModel.observeSendFailures()
+    onPauseOrDispose { stopObserving() }
+  }
   ChatContent(
       state = state,
       currentUserId = viewModel.userId,
@@ -111,7 +138,10 @@ fun ChatScreen(
       onSend = viewModel::send,
       modifier = modifier,
       householdName = householdName,
-      memberCount = memberCount)
+      memberCount = memberCount,
+      onReportIncident = onReportIncident,
+      onLoadIncidentPhoto = viewModel::loadIncidentPhoto,
+      pendingIndicators = viewModel.pendingIndicators)
 }
 
 /**
@@ -125,6 +155,10 @@ fun ChatScreen(
  * @param householdName Name of the household, shown under the title.
  * @param memberCount Number of household members, shown under the title when positive.
  * @param clock Current local date and time zone; read again when the date or the zone changes.
+ * @param onReportIncident Opens the "Report an incident" form; null hides its button.
+ * @param onLoadIncidentPhoto Called when an incident card with a photo is first shown, to download
+ *   it into [ChatUiState.incidentPhotos].
+ * @param pendingIndicators Sending indicators of the messages not yet confirmed; null shows none.
  */
 @Composable
 fun ChatContent(
@@ -136,6 +170,9 @@ fun ChatContent(
     householdName: String = "",
     memberCount: Int = 0,
     clock: () -> ZonedDateTime = { ZonedDateTime.now() },
+    onReportIncident: (() -> Unit)? = null,
+    onLoadIncidentPhoto: (IncidentPhotoReference) -> Unit = {},
+    pendingIndicators: PendingIndicators? = null,
 ) {
   ResizeWindowForKeyboard()
   val defaultName = stringResource(R.string.chat_default_sender_name)
@@ -170,18 +207,23 @@ fun ChatContent(
                 messages = state.messages,
                 currentUserId = currentUserId,
                 memberPhotos = state.memberPhotos,
+                incidentPhotos = state.incidentPhotos,
+                onLoadIncidentPhoto = onLoadIncidentPhoto,
                 defaultName = defaultName,
                 disambiguators = disambiguators,
-                clock = clock)
+                clock = clock,
+                pendingIndicators = pendingIndicators)
       }
     }
-    state.error?.let {
+    val errors =
+        listOfNotNull(
+            R.string.chat_load_error.takeIf { state.error == ChatError.LOAD_FAILED },
+            R.string.chat_send_error.takeIf {
+              state.error == ChatError.SEND_FAILED || state.hasRejectedSend
+            })
+    if (errors.isNotEmpty()) {
       Text(
-          text =
-              when (it) {
-                ChatError.LOAD_FAILED -> stringResource(R.string.chat_load_error)
-                ChatError.SEND_FAILED -> stringResource(R.string.chat_send_error)
-              },
+          text = errors.map { stringResource(it) }.joinToString("\n"),
           modifier = Modifier.padding(horizontal = Dimens.spacingM).testTag(ChatTestTags.ERROR),
           color = MaterialTheme.colorScheme.error,
           style = MaterialTheme.typography.bodySmall)
@@ -190,7 +232,8 @@ fun ChatContent(
         draft = state.draft,
         canSend = state.canSend,
         onDraftChange = onDraftChange,
-        onSend = onSend)
+        onSend = onSend,
+        onReportIncident = onReportIncident)
   }
 }
 
@@ -215,17 +258,24 @@ private fun ResizeWindowForKeyboard() {
 internal fun withAdjustResize(softInputMode: Int): Int =
     (softInputMode and SOFT_INPUT_MASK_ADJUST.inv()) or SOFT_INPUT_ADJUST_RESIZE
 
+/** Visible sending ids when the chat has no [PendingIndicators]. */
+private val noPendingIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+
 /** Shows [messages], which is never empty: [ChatContent] shows the empty state instead. */
 @Composable
 private fun MessageList(
     messages: List<Message>,
     currentUserId: String,
     memberPhotos: Map<String, String>,
+    incidentPhotos: Map<String, IncidentPhotoLoad>,
+    onLoadIncidentPhoto: (IncidentPhotoReference) -> Unit,
     defaultName: String,
     disambiguators: Map<String, Int>,
     clock: () -> ZonedDateTime,
+    pendingIndicators: PendingIndicators?,
 ) {
   val listState = rememberLazyListState()
+  val sendingIds by (pendingIndicators?.visibleIds ?: noPendingIds).collectAsStateWithLifecycle()
   val (today, zone) = rememberChatDay(clock)
   val items =
       remember(messages, currentUserId, today, zone) {
@@ -252,12 +302,29 @@ private fun MessageList(
             is DaySeparator -> DaySeparatorLabel(item.day, today)
             is MessageItem -> {
               val message = item.message
+              // The delay of the sending indicator only runs while the row is on screen.
+              DisposableEffect(pendingIndicators, message.id) {
+                pendingIndicators?.observe(message.id)
+                onDispose { pendingIndicators?.unobserve(message.id) }
+              }
+              val sending = message.id in sendingIds
               val name = displaySenderName(message.senderName, defaultName)
               val label = chatSenderLabel(name, disambiguators[message.senderId])
-              if (message.isBubble) {
-                MessageRow(item, label, name, memberPhotos[message.senderId])
-              } else {
-                ActivityChip(message, item.own, label)
+              when {
+                message.isBubble ->
+                    MessageRow(item, label, name, memberPhotos[message.senderId], sending)
+                message.type == MessageType.INCIDENT ->
+                    IncidentCard(
+                        message,
+                        item.own,
+                        label,
+                        photo =
+                            message.incidentPhoto?.let {
+                              incidentPhotos[it.path] ?: IncidentPhotoLoad.Loading
+                            },
+                        onLoadPhoto = onLoadIncidentPhoto,
+                        sending = sending)
+                else -> ActivityChip(message, item.own, label, sending)
               }
             }
           }

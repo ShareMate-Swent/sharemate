@@ -111,11 +111,12 @@ class ChatListItemsTest {
   }
 
   @Test
-  fun incidentsJoinTextRuns() {
+  fun anIncidentEndsTheRunAndShowsNoNameOrAvatar() {
     val incident = text("2", "a").copy(type = MessageType.INCIDENT)
-    val items = build(text("1", "a"), incident).messageItems()
-    assertEquals(listOf(true, false), items.map { it.showName })
-    assertEquals(listOf(false, true), items.map { it.showAvatar })
+    val items = build(text("1", "a"), incident, text("3", "a")).messageItems()
+    assertEquals(listOf("1", "2", "3"), items.map { it.message.id })
+    assertEquals(listOf(true, false, true), items.map { it.showName })
+    assertEquals(listOf(true, false, true), items.map { it.showAvatar })
   }
 
   @Test
@@ -196,5 +197,31 @@ class ChatListItemsTest {
     val pizza = "🍕"
     assertEquals(pizza + pizza, initials(pizza + pizza + pizza))
     assertEquals(pizza + "B", initials("$pizza Bob"))
+  }
+
+  @Test
+  fun syncKeepsEachMessageOnceAndFollowsTheGivenOrder() {
+    // Offline, the pending message sorts last although its estimate (11:00) is earlier.
+    val pending = text("p", "me", at(today, 11)).copy(isPending = true)
+    val newer = text("n", "a", at(today, 13))
+    val before = build(newer, pending)
+    assertEquals(listOf("day:n", "message:n", "message:p"), before.map { it.key })
+
+    // Once confirmed, its server time (12:00) moves it ahead of the newer one, under the same key.
+    val confirmed = pending.copy(timestamp = at(today, 12), isPending = false)
+    val after = build(confirmed, newer)
+    assertEquals(listOf("message:p", "message:n"), after.messageItems().map { it.key })
+    assertEquals(1, after.count { it.key == "message:p" })
+    assertEquals(after.map { it.key }.distinct(), after.map { it.key })
+  }
+
+  @Test
+  fun equalEstimatedTimesKeepTheSnapshotOrder() {
+    val first = text("1", "me", at(today, 9)).copy(isPending = true)
+    val second = text("2", "me", at(today, 9)).copy(isPending = true)
+    assertEquals(
+        listOf("message:1", "message:2"), build(first, second).messageItems().map { it.key })
+    assertEquals(
+        listOf("message:2", "message:1"), build(second, first).messageItems().map { it.key })
   }
 }

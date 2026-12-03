@@ -22,9 +22,11 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ExpirationDates
+import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -33,6 +35,7 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.fullItemEdit
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
@@ -156,7 +159,8 @@ class FridgeEditTest {
     compose.runOnIdle {
       val date = ExpirationDates.toDate(LocalDate.of(2026, 12, 31))
       assertEquals(
-          listOf(item.id to ItemEdit("Cheese", 4, ItemCategory.MEAT_FISH, date)), repository.edits)
+          listOf(item.id to fullItemEdit("Cheese", 4, ItemCategory.MEAT_FISH, date)),
+          repository.edits)
       assertEquals(
           listOf(
               item.copy(
@@ -264,7 +268,9 @@ class FridgeEditTest {
     compose.runOnIdle {
       assertFalse(first.isCompleted)
       assertFalse(second.isCompleted)
-      assertEquals(listOf("Cheese", "Yogurt"), repository.edits.map { it.second.name })
+      assertEquals(
+          listOf(FieldEdit.Changed("Cheese"), FieldEdit.Changed("Yogurt")),
+          repository.edits.map { it.second.name })
       assertEquals(item.copy(name = "Yogurt"), repository.items.value.first())
       assertEquals(otherItem, repository.items.value.last())
     }
@@ -332,18 +338,16 @@ class FridgeEditTest {
           items.value.map {
             if (it.id == itemId)
                 it.copy(
-                    name = edit.name,
-                    quantity = edit.quantity,
-                    category = edit.category,
-                    expirationDate = edit.expirationDate)
+                    name = edit.name.valueOr(it.name),
+                    quantity = edit.quantity.valueOr(it.quantity),
+                    category = edit.category.valueOr(it.category),
+                    expirationDate = edit.expirationDate.valueOr(it.expirationDate))
             else it
           }
       return ItemWrite.Queued(editConfirmation ?: CompletableDeferred(Result.success(Unit)))
     }
 
-    override suspend fun addItem(item: Item): String? = error("Editing must never add an item")
-
-    override suspend fun deleteItem(itemId: String) = error("Unexpected deletion")
+    override fun addItem(item: Item): ItemAdd = error("Editing must never add an item")
 
     override fun deleteItemQueued(itemId: String) = error("Unexpected deletion")
 
@@ -356,3 +360,6 @@ class FridgeEditTest {
         error("Unexpected status change")
   }
 }
+
+private fun <T> FieldEdit<T>.valueOr(current: T): T =
+    if (this is FieldEdit.Changed) value else current

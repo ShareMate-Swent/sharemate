@@ -35,9 +35,13 @@ import coil.decode.DataSource
 import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.SuccessResult
+import com.android.sharemate.R
+import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeRequestResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -89,6 +93,103 @@ class RecipesPresentationTest {
             onOptionSelected = {})
       }
     }
+  }
+
+  @Test
+  fun cardShowsActualMissingNamesForOneAndManyAndRemovesThemForFullMatches() {
+    state.value =
+        RecipesUiState.Success(
+            listOf(soup.copy(missingIngredientCount = 0, missingIngredients = emptyList())))
+    render()
+    compose
+        .onNodeWithTag(RecipesTestTags.missing(soup.id), true)
+        .assertTextEquals("Ready to cook with your available ingredients")
+    compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true).assertDoesNotExist()
+    for (names in listOf(listOf("Salt"), listOf("Salt", "Onion", "Pepper"))) {
+      compose.runOnIdle {
+        state.value =
+            RecipesUiState.Success(
+                listOf(soup.copy(missingIngredientCount = names.size, missingIngredients = names)))
+      }
+      compose
+          .onNodeWithTag(RecipesTestTags.missingNames(soup.id), true)
+          .assertIsDisplayed()
+          .assertTextEquals("Missing: " + names.joinToString(", "))
+    }
+    compose.runOnIdle {
+      state.value = RecipesUiState.Success(listOf(soup.copy(missingIngredientCount = 0)))
+    }
+    compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true).assertDoesNotExist()
+  }
+
+  @Test
+  fun localizedSeparatorAndLongMissingNamesRemainCompleteAndWrapAtDoubleFontSize() {
+    val names = (1..20).map { "Ingredient $it " + "seasonal vegetables ".repeat(5) }
+    compose.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+        MaterialTheme {
+          Column(Modifier.verticalScroll(rememberScrollState())) {
+            RecipeCard(
+                soup.copy(missingIngredientCount = names.size, missingIngredients = names),
+                imageLoader = loader)
+          }
+        }
+      }
+    }
+    val app = RuntimeEnvironment.getApplication()
+    val expected =
+        app.getString(
+            R.string.recipes_missing_names,
+            names.joinToString(app.getString(R.string.recipes_missing_names_separator)))
+    val node = compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true)
+    node.assertTextEquals(expected).performScrollTo().assertIsDisplayed()
+    val card =
+        compose.onNodeWithTag(RecipesTestTags.card(soup.id)).fetchSemanticsNode().boundsInRoot
+    val text = node.fetchSemanticsNode().boundsInRoot
+    assertTrue(text.left >= card.left && text.right <= card.right)
+  }
+
+  @Test
+  fun degradedRecipeCardKeepsCountAndHidesInvalidNames() {
+    val wire =
+        mapOf(
+            "recipes" to
+                listOf(
+                    mapOf(
+                        "id" to "soup",
+                        "title" to "Vegetable soup",
+                        "matchingIngredientCount" to 2,
+                        "missingIngredientCount" to 1,
+                        "missingIngredients" to listOf(12))))
+    val repo = FirebaseRecipeRepository({ listOf("milk") }, { wire }, { _, _ -> })
+    val result = runBlocking { repo.suggestRecipes() } as RecipeRequestResult.Success
+    val recipe = result.recipes.single()
+    state.value =
+        RecipesUiState.Success(
+            listOf(
+                RecipeCardData(
+                    recipe.id,
+                    recipe.title,
+                    recipe.imageUrl,
+                    recipe.matchingIngredientCount,
+                    recipe.missingIngredientCount,
+                    recipe.missingIngredients)))
+    render()
+    compose
+        .onNodeWithTag(RecipesTestTags.missing("soup"), true)
+        .assertTextEquals("1 missing ingredient")
+    compose.onNodeWithTag(RecipesTestTags.missingNames("soup"), true).assertDoesNotExist()
+  }
+
+  @Test
+  fun countOnlyLegacyCardDoesNotInventIngredientNames() {
+    state.value = RecipesUiState.Success(listOf(soup))
+    render()
+    compose
+        .onNodeWithTag(RecipesTestTags.missing(soup.id), true)
+        .assertTextEquals("1 missing ingredient")
+    compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true).assertDoesNotExist()
   }
 
   @Test
@@ -163,7 +264,7 @@ class RecipesPresentationTest {
         .assertTextEquals("1 matching ingredient")
     compose
         .onNodeWithTag(RecipesTestTags.missing("a"), true)
-        .assertTextEquals("0 missing ingredients")
+        .assertTextEquals("Ready to cook with your available ingredients")
     val firstBounds =
         compose.onNodeWithTag(RecipesTestTags.card("z")).fetchSemanticsNode().boundsInRoot
     val secondBounds =

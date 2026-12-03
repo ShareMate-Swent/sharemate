@@ -4,6 +4,8 @@
 package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.WRITE_CANCELLED_MESSAGE
+import com.android.sharemate.model.serverConfirmation
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
 import com.google.android.gms.tasks.Task
@@ -15,9 +17,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
-import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -87,20 +87,20 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
                   Filter.equalTo(ItemFields.SHARING, ItemSharing.SHARED.name),
                   Filter.equalTo(ItemFields.OWNER_ID, userId))))
 
-  override suspend fun addItem(item: Item): String? {
-    if (item.name.isBlank() || item.ownerId.isBlank() || item.quantity !in ItemQuantity.RANGE) {
-      return null
+  override fun addItem(item: Item): ItemAdd {
+    invalidFields(item.name, item.quantity)?.let {
+      return ItemAdd.Rejected(it)
     }
-    if (!itemNameFits(item.name)) return null
+    if (item.ownerId.isBlank()) return ItemAdd.Rejected(IllegalArgumentException(OWNER_REQUIRED))
     return try {
       val document = items.document()
       val savedItem = item.copy(id = document.id, name = item.name.trim())
-      document.set(savedItem).await()
-      document.id
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (_: Exception) {
-      null
+      when (val write = submit(document.id) { document.set(savedItem) }) {
+        is ItemWrite.Queued -> ItemAdd.Queued(document.id, write.confirmation)
+        is ItemWrite.Rejected -> ItemAdd.Rejected(write.cause)
+      }
+    } catch (failure: Exception) {
+      ItemAdd.Rejected(failure)
     }
   }
 
@@ -132,10 +132,14 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
           InventorySubmissionFields.ROWS to
               items.map { row ->
                 mapOf(
-                    InventorySubmissionFields.ID to row.id,
-                    InventorySubmissionFields.NAME to row.name,
-                    InventorySubmissionFields.QUANTITY to row.quantity.toLong(),
-                    InventorySubmissionFields.PRICE to row.priceCents)
+                        InventorySubmissionFields.ID to row.id,
+                        InventorySubmissionFields.NAME to row.name,
+                        InventorySubmissionFields.QUANTITY to row.quantity.toLong(),
+                        InventorySubmissionFields.PRICE to row.priceCents)
+                    .let { fields ->
+                      if (row.includedInExpense) fields
+                      else fields + (InventorySubmissionFields.INCLUDED_IN_EXPENSE to false)
+                    }
               })
 
   override fun observeSubmission(submission: InventorySubmission): Flow<InventorySubmissionStatus> =
@@ -202,33 +206,41 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     }
   }
 
-  override suspend fun deleteItem(itemId: String): Boolean {
-    return when (val write = deleteItemQueued(itemId)) {
-      is ItemWrite.Rejected -> false
-      is ItemWrite.Queued -> write.confirmation.await().isSuccess
+  override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite {
+    val failure = editRefusal(edit)
+    if (failure != null) return ItemWrite.Rejected(failure)
+    val fields = changedFields(edit)
+    return submit(itemId) { items.document(itemId).update(fields) }
+  }
+
+  /** Why [edit] must not be sent, or null. Only changed fields are checked (policy 2.3). */
+  private fun editRefusal(edit: ItemEdit): Exception? {
+    val name = (edit.name as? FieldEdit.Changed)?.value
+    val quantity = (edit.quantity as? FieldEdit.Changed)?.value
+    return when {
+      edit.isEmpty -> IllegalArgumentException("An edit must change at least one field")
+      name != null && name.isBlank() -> IllegalArgumentException("A name is required")
+      name != null && !itemNameFits(name) -> IllegalArgumentException(NAME_TOO_LONG)
+      quantity != null && quantity !in ItemQuantity.RANGE ->
+          IllegalArgumentException(
+              "A quantity from ${ItemQuantity.MIN} to ${ItemQuantity.MAX} is required")
+      else -> null
     }
   }
 
-  override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite {
-    if (edit.name.isBlank() || edit.quantity !in ItemQuantity.RANGE) {
-      return ItemWrite.Rejected(
-          IllegalArgumentException(
-              "A name and a quantity from 1 to ${ItemQuantity.MAX} are required"))
+  private fun changedFields(edit: ItemEdit): Map<String, Any?> {
+    val fields = mutableMapOf<String, Any?>()
+    (edit.name as? FieldEdit.Changed)?.let { fields[ItemFields.NAME] = it.value.trim() }
+    (edit.quantity as? FieldEdit.Changed)?.let { fields[ItemFields.QUANTITY] = it.value }
+    (edit.category as? FieldEdit.Changed)?.let { fields[ItemFields.CATEGORY] = it.value?.name }
+    (edit.expirationDate as? FieldEdit.Changed)?.let {
+      fields[ItemFields.EXPIRATION_DATE] = it.value
     }
-    if (!itemNameFits(edit.name)) {
-      return ItemWrite.Rejected(IllegalArgumentException("Name is too long"))
-    }
-    val fields =
-        mutableMapOf<String, Any?>(
-            ItemFields.NAME to edit.name.trim(),
-            ItemFields.QUANTITY to edit.quantity,
-            ItemFields.EXPIRATION_DATE to edit.expirationDate)
-    if (edit.updatesCategory) fields[ItemFields.CATEGORY] = edit.category?.name
-    edit.sharing?.let {
-      fields[ItemFields.SHARING] = it.name
+    (edit.sharing as? FieldEdit.Changed)?.let {
+      fields[ItemFields.SHARING] = it.value.name
       fields[ItemFields.LEGACY_SHARED] = FieldValue.delete()
     }
-    return submit(itemId) { items.document(itemId).update(fields) }
+    return fields
   }
 
   override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
@@ -242,7 +254,14 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
       }
 
   override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
-      submit(itemId) { items.document(itemId).update(ItemFields.STATUS, status.name) }
+      submit(itemId) {
+        items
+            .document(itemId)
+            .update(
+                mapOf(
+                    ItemFields.STATUS to status.name,
+                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()))
+      }
 
   override fun deleteItemQueued(itemId: String): ItemWrite =
       submit(itemId) { items.document(itemId).delete() }
@@ -254,15 +273,9 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     return try {
       val task = write()
       if (task.isComplete && !task.isSuccessful) {
-        ItemWrite.Rejected(task.exception ?: IllegalStateException("Write cancelled"))
+        ItemWrite.Rejected(task.exception ?: IllegalStateException(WRITE_CANCELLED_MESSAGE))
       } else {
-        val confirmation = CompletableDeferred<Result<Unit>>()
-        task.addOnCompleteListener(Executor { it.run() }) { completed ->
-          confirmation.complete(
-              if (completed.isSuccessful) Result.success(Unit)
-              else Result.failure(completed.exception ?: IllegalStateException("Write cancelled")))
-        }
-        ItemWrite.Queued(confirmation)
+        ItemWrite.Queued(task.serverConfirmation())
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
@@ -327,6 +340,11 @@ internal fun DocumentSnapshot.toItemOrNull(): Item? =
               image = getItemImageOrNull(),
               quantity = quantity,
               status = status,
+              statusChangedAt =
+                  getTimestamp(
+                          ItemFields.STATUS_CHANGED_AT,
+                          DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                      ?.toDate(),
               sharing = sharing)
     } catch (_: RuntimeException) {
       // A malformed document must not terminate a flow containing other valid items.
@@ -358,6 +376,19 @@ private fun DocumentSnapshot.getItemImageOrNull(): ItemImage? {
 private fun Map<*, *>.optionalImageString(key: String): String? =
     (this[key] as? String)?.takeIf { it.isNotBlank() }
 
+private const val OWNER_REQUIRED = "An owner is required"
+private const val NAME_TOO_LONG = "Name is too long"
+
+/** Why [name] and [quantity] cannot be written to an item, or null when they can. */
+private fun invalidFields(name: String, quantity: Int): IllegalArgumentException? =
+    when {
+      name.isBlank() || quantity !in ItemQuantity.RANGE ->
+          IllegalArgumentException(
+              "A name and a quantity from 1 to ${ItemQuantity.MAX} are required")
+      !itemNameFits(name) -> IllegalArgumentException(NAME_TOO_LONG)
+      else -> null
+    }
+
 /** The trimmed [name] is within [TextLimits.ITEM_NAME], as `firestore.rules` also requires. */
 private fun itemNameFits(name: String): Boolean = !name.trim().exceeds(TextLimits.ITEM_NAME)
 
@@ -370,6 +401,7 @@ internal object ItemFields {
   const val EXPIRATION_DATE = "expirationDate"
   const val CATEGORY = "category"
   const val STATUS = "status"
+  const val STATUS_CHANGED_AT = "statusChangedAt"
   const val SHARING = "sharing"
   const val LEGACY_SHARED = "shared"
   const val IMAGE = "image"

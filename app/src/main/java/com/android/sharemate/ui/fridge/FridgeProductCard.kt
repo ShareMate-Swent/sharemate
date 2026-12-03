@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -23,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.ImageLoader
 import coil.imageLoader
 import com.android.sharemate.R
@@ -48,6 +52,7 @@ import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
@@ -73,7 +78,15 @@ fun FridgeItem(
     ownership: ItemOwnership,
     personalPhotos: PersonalPhotoController? = null,
     showOwnership: Boolean = true,
+    pendingItemIndicators: PendingIndicators? = null,
 ) {
+  DisposableEffect(pendingItemIndicators, item.id) {
+    pendingItemIndicators?.observe(item.id)
+    onDispose { pendingItemIndicators?.unobserve(item.id) }
+  }
+  val pendingIds = pendingItemIndicators?.visibleIds?.collectAsStateWithLifecycle()
+  val showPending = pendingIds?.value?.contains(item.id) == true
+  val pendingLabel = stringResource(R.string.fridge_item_sync_pending)
   val sharingLabel =
       stringResource(
           when {
@@ -108,6 +121,7 @@ fun FridgeItem(
                             sharingLabel.takeIf { showOwnership },
                             ownerDescription.takeIf { showOwnership },
                             expiryDescription,
+                            pendingLabel.takeIf { showPending },
                         )
                         .joinToString(", ")
               }
@@ -149,13 +163,26 @@ fun FridgeItem(
         )
       }
     }
-    if (expiryText != null || showOwnership) {
+    if (expiryText != null || showOwnership || showPending) {
       val colors = ShareMateTheme.statusColors
       Column(
           modifier = Modifier.widthIn(max = FridgeLayout.itemBadgeWidth),
           horizontalAlignment = Alignment.End,
           verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs),
       ) {
+        if (showPending) {
+          Row(
+              modifier = Modifier.testTag(C.Tag.fridge_pending_prefix + item.id),
+              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXxs),
+              verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+                Icons.Default.Schedule,
+                contentDescription = null,
+                modifier = Modifier.size(Dimens.iconSmall))
+            Text(pendingLabel, style = MaterialTheme.typography.labelSmall)
+          }
+        }
         if (expiryText != null) {
           when (expiryStatus) {
             ExpiryStatus.EXPIRED -> AppTag(stringResource(R.string.fridge_expired), colors.expired)

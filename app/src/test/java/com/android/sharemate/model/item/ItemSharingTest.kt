@@ -78,10 +78,11 @@ class ItemSharingTest {
     val personal = Item("personal", "Milk", "owner", "home", sharing = ItemSharing.PERSONAL)
     fake.emitItems(listOf(personal))
     assertTrue(
-        fake.updateItem(personal.id, ItemEdit("Oat milk", 2, null, null)) is ItemWrite.Queued)
+        fake.updateItem(personal.id, ItemEdit(name = FieldEdit.Changed("Oat milk")))
+            is ItemWrite.Queued)
     assertTrue(fake.setItemStatus(personal.id, ItemStatus.EATEN) is ItemWrite.Queued)
     assertEquals(
-        personal.copy(name = "Oat milk", quantity = 2, status = ItemStatus.EATEN),
+        personal.copy(name = "Oat milk", status = ItemStatus.EATEN),
         fake.getFridgeItems("home", "owner").first().single())
     assertTrue(fake.deleteItemQueued(personal.id) is ItemWrite.Queued)
     assertTrue(fake.getFridgeItems("home", "owner").first().isEmpty())
@@ -92,7 +93,7 @@ class ItemSharingTest {
     `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
     for (sharing in ItemSharing.values()) {
       val item = Item(name = "Milk", ownerId = "owner", householdId = "home", sharing = sharing)
-      assertEquals("item", repository.addItem(item))
+      assertEquals("item", (repository.addItem(item) as ItemAdd.Queued).itemId)
     }
     val captor = ArgumentCaptor.forClass(Item::class.java)
     verify(document, times(2)).set(captor.capture())

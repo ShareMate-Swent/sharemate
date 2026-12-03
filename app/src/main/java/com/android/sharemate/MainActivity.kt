@@ -7,6 +7,8 @@ package com.android.sharemate
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,12 +28,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -54,7 +59,9 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
+import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
@@ -66,6 +73,7 @@ import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.FridgeImageCache
+import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -100,6 +108,7 @@ import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AuthViewModel
 import com.android.sharemate.ui.auth.CredentialManagerGoogleSignIn
 import com.android.sharemate.ui.chat.ChatScreen
+import com.android.sharemate.ui.chat.ChatSendFailures
 import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
@@ -112,6 +121,7 @@ import com.android.sharemate.ui.household.DeletePrivateHouseholdViewModel
 import com.android.sharemate.ui.household.HouseholdMembersScreen
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.household.LeaveHouseholdViewModel
+import com.android.sharemate.ui.incident.IncidentReportRoute
 import com.android.sharemate.ui.navigation.AddItemMenuViewModel
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AddItemSheet
@@ -133,6 +143,8 @@ import com.android.sharemate.ui.receipts.ReceiptsScreen
 import com.android.sharemate.ui.recipes.RecipePresentation
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
+import com.android.sharemate.ui.settings.EditProfileScreen
+import com.android.sharemate.ui.settings.EditProfileViewModel
 import com.android.sharemate.ui.settings.NotificationSettingsScreen
 import com.android.sharemate.ui.settings.NotificationSettingsViewModel
 import com.android.sharemate.ui.settings.SettingsScreen
@@ -206,9 +218,10 @@ open class MainActivity : ComponentActivity() {
     FirestoreUserProfileRepository(FirebaseFirestore.getInstance())
   }
 
+  private val incidentPhotoRepository by lazy { FirebaseIncidentPhotoRepository.create() }
+
   private val chatRepository: ChatRepository by lazy {
-    FirebaseChatRepository(
-        FirebaseFirestore.getInstance(), FirebaseIncidentPhotoRepository.create())
+    FirebaseChatRepository(FirebaseFirestore.getInstance(), incidentPhotoRepository)
   }
   private val pendingActivityStore by lazy { AndroidPendingFridgeActivityStore(applicationContext) }
 
@@ -222,6 +235,7 @@ open class MainActivity : ComponentActivity() {
   private val pseudoRepository: PseudoRepository by lazy {
     FirebasePseudoRepository(FirebaseFirestore.getInstance())
   }
+  private val shareMateApp by lazy { application as ShareMateApplication }
   private val expirationPreferencesRepository: ExpirationPreferencesRepository by lazy {
     FirebaseExpirationPreferencesRepository(FirebaseFirestore.getInstance())
   }
@@ -280,9 +294,14 @@ open class MainActivity : ComponentActivity() {
     FirebaseFunctions.getInstance(FirebasePrivateHouseholdDeletionRepository.REGION)
   }
 
-  private val deletedHouseholdStore by lazy {
-    AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
-  }
+  /**
+   * Creates the store that remembers the households the server confirmed deleted. Tests replace it
+   * with one that answers without leaving the calling thread.
+   */
+  protected open fun createDeletedHouseholdStore(): DeletedHouseholdStore =
+      AndroidDeletedHouseholdStore(applicationContext, Dispatchers.IO)
+
+  private val deletedHouseholdStore by lazy { createDeletedHouseholdStore() }
   private val privateHouseholdDeletionRepository by lazy {
     createPrivateHouseholdDeletionRepository()
   }
@@ -328,6 +347,16 @@ open class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        chatSendFailures.hasRefusals.collect { pending ->
+          if (!pending) return@collect
+          chatSendFailures.deliverPending(FirebaseAuth.getInstance().currentUser?.uid) {
+            Toast.makeText(applicationContext, R.string.chat_send_error, Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+    }
+    lifecycleScope.launch {
       authRepository.session.collectLatest { session ->
         if (session != null) {
           val cache = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
@@ -351,6 +380,10 @@ open class MainActivity : ComponentActivity() {
         } else {
           intent.takeIf(Intent::isAppDeepLink)
         }
+    // The household gate handles notification links after authenticating and loading membership.
+    // Remove the original URI so the NavHost cannot consume it automatically when setting its
+    // graph.
+    if (intent.isAppDeepLink()) setIntent(Intent(intent).setAction(null).setData(null))
     NotificationChannelRegistrar.from(applicationContext).registerAll()
     NotificationScheduler.schedule(applicationContext)
     setContent {
@@ -373,7 +406,13 @@ open class MainActivity : ComponentActivity() {
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
                 deepLinkIntent?.let {
-                  navController.openDeepLink(it, household.type)
+                  navController.openDeepLink(it, household.type, household.id) {
+                    Toast.makeText(
+                            this@MainActivity,
+                            R.string.notification_other_household,
+                            Toast.LENGTH_SHORT)
+                        .show()
+                  }
                   if (pendingDeepLinkIntent === it) pendingDeepLinkIntent = null
                 }
               }
@@ -506,6 +545,8 @@ open class MainActivity : ComponentActivity() {
                         }
                       }
                   composable(BALANCES_ROUTE) {
+                    val context = LocalContext.current
+                    val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
                     BalancesRoute(
                         financeRepository,
                         householdRepository,
@@ -513,6 +554,7 @@ open class MainActivity : ComponentActivity() {
                         household,
                         session.uid,
                         profileRepository,
+                        manualDebts = manualDebts,
                         onBack = { navController.popBackStack() })
                   }
                   // A private fridge has no chat: no tab, no route, so a chat deep link opens the
@@ -521,6 +563,11 @@ open class MainActivity : ComponentActivity() {
                     composable(
                         TopLevelDestination.CHAT.route,
                         deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.CHAT)) {
+                          val foregroundChat = shareMateApp.foregroundChat
+                          LifecycleResumeEffect(session.uid, household.id) {
+                            val hideChat = foregroundChat.show(session.uid, household.id)
+                            onPauseOrDispose { hideChat() }
+                          }
                           val chatViewModel: ChatViewModel =
                               viewModel(
                                   key = "chat_${session.uid}_${household.id}",
@@ -533,15 +580,43 @@ open class MainActivity : ComponentActivity() {
                                               session.uid,
                                               session.displayName
                                                   ?: getString(R.string.chat_default_sender_name),
+                                              chatSendFailures,
                                               profileRepository,
-                                              profilePhotoBucket)
+                                              profilePhotoBucket,
+                                              incidentPhotoRepository,
+                                              nowMillis = SystemClock::elapsedRealtime)
                                         }
                                       })
                           ChatScreen(
                               chatViewModel,
                               householdName = household.name,
-                              memberCount = household.memberIds.size)
+                              memberCount = household.memberIds.size,
+                              onReportIncident = {
+                                navController.navigate(ChildRoutes.INCIDENT_REPORT) {
+                                  launchSingleTop = true
+                                }
+                              })
                         }
+                    composable(ChildRoutes.INCIDENT_REPORT) {
+                      IncidentReportRoute(
+                          // One sender per form, so a retry can reuse the uploaded photo.
+                          sender =
+                              remember(household.id, session.uid) {
+                                ChatIncidentReportSender(
+                                    incidentPhotoRepository,
+                                    chatRepository,
+                                    household.id,
+                                    session.uid,
+                                    session.displayName
+                                        ?: getString(R.string.chat_default_sender_name))
+                              },
+                          onBack = { navController.popBackStack() },
+                          // Pops only this form, so a second call after rotation does nothing.
+                          onSent = {
+                            navController.popBackStack(
+                                ChildRoutes.INCIDENT_REPORT, inclusive = true)
+                          })
+                    }
                   }
                   composable(
                       TopLevelDestination.SETTINGS.route,
@@ -584,14 +659,11 @@ open class MainActivity : ComponentActivity() {
                                             authRepository,
                                             householdRepository,
                                             pseudoRepository,
-                                            household,
-                                            profilePhotoRepository,
-                                            AndroidPersonalPhotoFiles(applicationContext))
+                                            household)
                                       }
                                     })
                         val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
                         val settingsScope = rememberCoroutineScope()
-                        val photoCamera = profilePhotoCamera()
                         SettingsScreen(
                             state = settingsState,
                             leaveState = if (deletesOnLeave) deleteState else leaveState,
@@ -622,21 +694,49 @@ open class MainActivity : ComponentActivity() {
                                 }
                               }
                             },
-                            onPseudoChanged = settingsViewModel::updatePseudo,
-                            onSavePseudo = settingsViewModel::savePseudo,
-                            onRetryLoadPseudo = settingsViewModel::retryLoadPseudo,
                             onSignOut = authViewModel::signOut,
                             onOpenNotificationSettings = {
                               navController.navigate(ChildRoutes.NOTIFICATION_SETTINGS)
                             },
-                            onChangePhoto = photoCamera::open,
-                            onRetryPhotoUpload = settingsViewModel::retryPhotoUpload,
+                            onEditProfile = {
+                              navController.navigate(ChildRoutes.EDIT_PROFILE) {
+                                launchSingleTop = true
+                              }
+                            },
                             onBack = navController::leaveSettings)
-                        ProfilePhotoPicker(
-                            onPhotoConfirmed = settingsViewModel::changePhoto,
-                            camera = photoCamera,
-                            title = R.string.settings_change_photo)
                       }
+                  composable(ChildRoutes.EDIT_PROFILE) {
+                    val editProfileViewModel: EditProfileViewModel =
+                        viewModel(
+                            key = ChildRoutes.editProfileViewModelKey(session.uid),
+                            factory =
+                                viewModelFactory {
+                                  initializer {
+                                    EditProfileViewModel(
+                                        authRepository,
+                                        pseudoRepository,
+                                        profilePhotoRepository,
+                                        AndroidPersonalPhotoFiles(applicationContext))
+                                  }
+                                })
+                    val editProfileState by editProfileViewModel.state.collectAsStateWithLifecycle()
+                    val photoCamera = profilePhotoCamera()
+                    EditProfileScreen(
+                        state = editProfileState,
+                        onPseudoChanged = editProfileViewModel::updatePseudo,
+                        onSavePseudo = editProfileViewModel::savePseudo,
+                        onRetryLoadPseudo = editProfileViewModel::retryLoadPseudo,
+                        onChangePhoto = photoCamera::open,
+                        onRetryPhotoUpload = editProfileViewModel::retryPhotoUpload,
+                        onBack = {
+                          // Pops only this page, even if Back is tapped twice.
+                          navController.popBackStack(ChildRoutes.EDIT_PROFILE, inclusive = true)
+                        })
+                    ProfilePhotoPicker(
+                        onPhotoConfirmed = editProfileViewModel::changePhoto,
+                        camera = photoCamera,
+                        title = R.string.settings_change_photo)
+                  }
                   composable(ChildRoutes.HOUSEHOLD_MEMBERS) {
                     // Scoped to this screen, so the members listener stops when it is closed.
                     val membersViewModel: HouseholdMembersViewModel =
@@ -669,7 +769,9 @@ open class MainActivity : ComponentActivity() {
                                 viewModelFactory {
                                   initializer {
                                     NotificationSettingsViewModel(
-                                        expirationPreferencesRepository, session.uid)
+                                        expirationPreferencesRepository,
+                                        shareMateApp.notificationPreferences,
+                                        session.uid)
                                   }
                                 })
                     val notificationState by
@@ -681,6 +783,8 @@ open class MainActivity : ComponentActivity() {
                         onOpenSystemSettings = {
                           openSystemNotificationSettings(this@MainActivity)
                         },
+                        onNotificationTypesChange =
+                            notificationViewModel::setNotificationTypesEnabled,
                         onSoonDaysChange = notificationViewModel::setSoonDays,
                         onSoonRepeatChange = notificationViewModel::setSoonRepeatDays,
                         onExpiredRepeatChange = notificationViewModel::setExpiredRepeatDays,
@@ -732,8 +836,11 @@ open class MainActivity : ComponentActivity() {
 
   public override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    setIntent(intent)
-    if (intent.isAppDeepLink()) pendingDeepLinkIntent = intent
+    if (intent.isAppDeepLink()) {
+      pendingDeepLinkIntent = intent
+    } else {
+      setIntent(intent)
+    }
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -742,6 +849,8 @@ open class MainActivity : ComponentActivity() {
   }
 
   private companion object {
+    val chatSendFailures = ChatSendFailures()
+
     const val PENDING_DEEP_LINK_URI = "pending_deep_link_uri"
     var processImageCache: FridgeImageCache? = null
 

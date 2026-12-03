@@ -34,13 +34,15 @@ class RecipesViewModel(
       when (result) {
         is RecipeRequestResult.Success ->
             RecipesUiState.Success(
-                result.recipes.map {
+                fullMatchesFirst(result.recipes).map {
                   RecipeCardData(
                       it.id,
                       it.title,
                       it.imageUrl,
                       it.matchingIngredientCount,
-                      it.missingIngredientCount)
+                      it.missingIngredientCount,
+                      it.missingIngredients,
+                  )
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
         RecipeRequestResult.ServiceError -> RecipesUiState.Error(RecipesErrorReason.SERVICE)
@@ -59,7 +61,8 @@ class RecipesViewModel(
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
-            // Defensive boundary for a faulty repository; cancellation still takes precedence.
+            // Defensive boundary for a faulty repository; cancellation still takes
+            // precedence.
             ensureActive()
             mutableState.value = RecipesUiState.Error(RecipesErrorReason.SERVICE)
           }

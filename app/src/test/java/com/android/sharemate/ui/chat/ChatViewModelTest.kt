@@ -5,18 +5,28 @@ package com.android.sharemate.ui.chat
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.model.profile.ProfilePhotoPaths
 import com.android.sharemate.model.profile.UserProfile
 import com.android.sharemate.model.profile.UserProfileRepository
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +39,8 @@ import org.junit.Test
 class ChatViewModelTest {
   private class FakeChatRepository : ChatRepository {
     val messages = MutableStateFlow<List<Message>>(emptyList())
-    var sendResult: String? = "id"
+    var sendResult: QueuedChatMessage? = QueuedChatMessage("id", CompletableDeferred(Unit))
+    var beforeSubmit: suspend () -> Unit = {}
     var failObserve = false
     val sent = mutableListOf<List<String>>()
 
@@ -59,19 +70,22 @@ class ChatViewModelTest {
         senderId: String,
         senderName: String,
         text: String
-    ): String? {
+    ): QueuedChatMessage? {
       sent += listOf(householdId, senderId, senderName, text)
+      beforeSubmit()
       return sendResult
     }
   }
 
   private val repository = FakeChatRepository()
+  private val failures = ChatSendFailures()
 
   @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
   @After fun tearDown() = Dispatchers.resetMain()
 
-  private fun viewModel() = ChatViewModel(repository, "h1", "u1", "Alex")
+  private fun viewModel() =
+      ChatViewModel(repository, "h1", "u1", "Alex", failures, nowMillis = { 0L })
 
   @Test
   fun exposesMessagesInRealTime() {
@@ -91,6 +105,93 @@ class ChatViewModelTest {
     assertEquals("", vm.state.value.draft)
     assertFalse(vm.state.value.isSending)
     assertEquals(null, vm.state.value.error)
+  }
+
+  @Test
+  fun pendingConfirmationLeavesComposerAvailableAndLateRefusalKeepsNewDraft() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    repository.sendResult = QueuedChatMessage("id", confirmation)
+    val vm = viewModel()
+    val stop = vm.observeSendFailures()
+
+    vm.onDraftChange("hello")
+    vm.send()
+    assertEquals("", vm.state.value.draft)
+    assertFalse(vm.state.value.isSending)
+    assertFalse(confirmation.isCompleted)
+    assertEquals(null, vm.state.value.error)
+    assertFalse(vm.state.value.hasRejectedSend)
+
+    vm.onDraftChange("another message")
+    assertTrue(vm.state.value.canSend)
+    confirmation.completeExceptionally(IllegalStateException("denied"))
+    assertTrue(failures.hasRefusals.first())
+    failures.deliverPending("u1") {
+      throw AssertionError("Visible chat should receive the refusal")
+    }
+    stop()
+    assertEquals("another message", vm.state.value.draft)
+    assertTrue(vm.state.value.hasRejectedSend)
+    vm.onDraftChange("another message!")
+    assertEquals("another message!", vm.state.value.draft)
+    assertTrue(vm.state.value.hasRejectedSend)
+    assertEquals(1, repository.sent.size)
+
+    repository.sendResult = QueuedChatMessage("next", CompletableDeferred(Unit))
+    vm.send()
+    assertFalse(vm.state.value.hasRejectedSend)
+    assertEquals(2, repository.sent.size)
+  }
+
+  @Test
+  fun lateRefusalGoesToActivityAfterChatCloses() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    repository.sendResult = QueuedChatMessage("id", confirmation)
+    val vm = viewModel()
+    val stop = vm.observeSendFailures()
+    vm.onDraftChange("hello")
+    vm.send()
+    stop()
+    confirmation.completeExceptionally(IllegalStateException("denied"))
+
+    assertTrue(failures.hasRefusals.first())
+    var shown = 0
+    failures.deliverPending("u1") { shown++ }
+    assertEquals(1, shown)
+    assertEquals(null, vm.state.value.error)
+    assertFalse(vm.state.value.hasRejectedSend)
+    assertFalse(failures.hasRefusals.first())
+  }
+
+  @Test
+  fun refusalFromPreviousAccountIsDiscarded() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    repository.sendResult = QueuedChatMessage("id", confirmation)
+    val vm = viewModel()
+    vm.onDraftChange("hello")
+    vm.send()
+    confirmation.completeExceptionally(IllegalStateException("denied"))
+
+    failures.deliverPending("other user") {
+      throw AssertionError("Refusal belongs to another account")
+    }
+    assertFalse(failures.hasRefusals.first())
+  }
+
+  @Test
+  fun submissionDoesNotClearAnEditedDraftWithTheSameText() {
+    val submission = CompletableDeferred<Unit>()
+    repository.beforeSubmit = { submission.await() }
+    val vm = viewModel()
+    vm.onDraftChange("hello")
+    vm.send()
+    assertTrue(vm.state.value.isSending)
+    vm.onDraftChange("")
+    vm.onDraftChange("hello")
+    submission.complete(Unit)
+
+    assertFalse(vm.state.value.isSending)
+    assertEquals("hello", vm.state.value.draft)
   }
 
   @Test
@@ -158,11 +259,13 @@ class ChatViewModelTest {
                   senderId: String,
                   senderName: String,
                   text: String
-              ): String? = throw IllegalStateException("x")
+              ): QueuedChatMessage? = throw IllegalStateException("x")
             },
             "h1",
             "u1",
-            "Alex")
+            "Alex",
+            failures,
+            nowMillis = { 0L })
     vm.onDraftChange("hi")
     vm.send()
     assertEquals(ChatError.SEND_FAILED, vm.state.value.error)
@@ -210,11 +313,13 @@ class ChatViewModelTest {
                   senderId: String,
                   senderName: String,
                   text: String
-              ): String? = throw kotlinx.coroutines.CancellationException("cancelled")
+              ): QueuedChatMessage? = throw kotlinx.coroutines.CancellationException("cancelled")
             },
             "h1",
             "u1",
-            "Alex")
+            "Alex",
+            failures,
+            nowMillis = { 0L })
     vm.onDraftChange("hi")
     vm.send()
     assertEquals(null, vm.state.value.error)
@@ -238,7 +343,7 @@ class ChatViewModelTest {
   private val profiles = FakeProfileRepository()
 
   private fun viewModelWithPhotos(bucket: String? = BUCKET) =
-      ChatViewModel(repository, "h1", "u1", "Alex", profiles, bucket)
+      ChatViewModel(repository, "h1", "u1", "Alex", failures, profiles, bucket, nowMillis = { 0L })
 
   @Test
   fun exposesSupportedMemberPhotosInRealTime() {
@@ -306,7 +411,8 @@ class ChatViewModelTest {
             throw IllegalStateException("member profile unreadable")
           }
         }
-    val vm = ChatViewModel(repository, "h1", "u1", "Alex", failing, BUCKET)
+    val vm =
+        ChatViewModel(repository, "h1", "u1", "Alex", failures, failing, BUCKET, nowMillis = { 0L })
     assertEquals(mapOf("u2" to GOOGLE_PHOTO), vm.state.value.memberPhotos)
 
     // For example a member left and a remaining member's profile could not be read.
@@ -321,8 +427,209 @@ class ChatViewModelTest {
     assertTrue(vm.state.value.memberPhotos.isEmpty())
   }
 
+  @Test
+  fun loadsAnIncidentPhotoOnceWhenItsCardIsShown() {
+    val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1, 2)))
+    val vm =
+        ChatViewModel(
+            repository,
+            "h1",
+            "u1",
+            "Alex",
+            failures,
+            incidentPhotoRepository = photos,
+            nowMillis = { 0L })
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    val load = vm.state.value.incidentPhotos[INCIDENT_PHOTO.path]
+    assertEquals(listOf<Byte>(1, 2), (load as IncidentPhotoLoad.Loaded).bytes.toList())
+    assertEquals(listOf(INCIDENT_PHOTO), photos.loads)
+  }
+
+  @Test
+  fun aPhotoThatCannotBeLoadedStaysFailedWithoutRetrying() {
+    val photos = FakeIncidentPhotos(Result.failure(IllegalStateException("offline")))
+    val vm =
+        ChatViewModel(
+            repository,
+            "h1",
+            "u1",
+            "Alex",
+            failures,
+            incidentPhotoRepository = photos,
+            nowMillis = { 0L })
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    assertEquals(IncidentPhotoLoad.Failed, vm.state.value.incidentPhotos[INCIDENT_PHOTO.path])
+    assertEquals(1, photos.loads.size)
+  }
+
+  @Test
+  fun onlyTheMostRecentPhotosStayLoadedAndADroppedOneIsDownloadedAgain() {
+    val photos = FakeIncidentPhotos(Result.success(byteArrayOf(1)))
+    val vm =
+        ChatViewModel(
+            repository,
+            "h1",
+            "u1",
+            "Alex",
+            failures,
+            incidentPhotoRepository = photos,
+            nowMillis = { 0L })
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    val kept = vm.state.value.incidentPhotos
+    assertEquals(ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS, kept.size)
+    assertTrue(references.drop(1).all { kept[it.path] is IncidentPhotoLoad.Loaded })
+    assertEquals(null, kept[references.first().path])
+
+    vm.loadIncidentPhoto(references.first())
+
+    assertTrue(vm.state.value.incidentPhotos[references.first().path] is IncidentPhotoLoad.Loaded)
+    assertEquals(null, vm.state.value.incidentPhotos[references[1].path])
+    assertEquals(references + references.first(), photos.loads)
+  }
+
+  @Test
+  fun failedPhotosAreKeptBesideTheLoadedOnes() {
+    val vm = viewModel()
+    val references =
+        (0..ChatViewModel.MAX_LOADED_INCIDENT_PHOTOS).map {
+          IncidentPhotoReference.forUpload(
+              "h1", "u2", UUID.nameUUIDFromBytes(byteArrayOf(it.toByte())))
+        }
+
+    references.forEach(vm::loadIncidentPhoto)
+
+    assertEquals(references.size, vm.state.value.incidentPhotos.size)
+  }
+
+  @Test
+  fun withoutAPhotoSourceIncidentPhotosFail() {
+    val vm = viewModel()
+
+    vm.loadIncidentPhoto(INCIDENT_PHOTO)
+
+    assertEquals(IncidentPhotoLoad.Failed, vm.state.value.incidentPhotos[INCIDENT_PHOTO.path])
+  }
+
+  /** Answers every download with [result] and records what was requested. */
+  private class FakeIncidentPhotos(private val result: Result<ByteArray>) :
+      IncidentPhotoRepository {
+    val loads = mutableListOf<IncidentPhotoReference>()
+
+    override suspend fun load(reference: IncidentPhotoReference) =
+        result.also { loads += reference }
+
+    override suspend fun upload(householdId: String, expectedAuthorId: String, source: File) =
+        error("Not used")
+
+    override suspend fun exists(reference: IncidentPhotoReference) = error("Not used")
+  }
+
   private companion object {
+    val INCIDENT_PHOTO =
+        IncidentPhotoReference.forUpload(
+            "h1", "u2", UUID.fromString("12345678-1234-1234-1234-123456789abc"))
     const val BUCKET = "sharemate.appspot.com"
     const val GOOGLE_PHOTO = "https://lh3.googleusercontent.com/a/photo"
+  }
+
+  /** A ViewModel whose sending indicators run on [scope]'s virtual clock. */
+  private fun TestScope.pendingViewModel(chat: ChatRepository = repository): ChatViewModel {
+    Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+    return ChatViewModel(
+        chat, "h1", "u1", "Alex", ChatSendFailures(), nowMillis = { testScheduler.currentTime })
+  }
+
+  @Test
+  fun pendingMessageShowsIndicatorAtDelayAndConfirmationClearsIt() = runTest {
+    val vm = pendingViewModel()
+    val pending = Message("m", "u1", "Alex", "hi", isPending = true)
+    vm.pendingIndicators.observe(pending.id)
+    repository.messages.value = listOf(pending)
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS - 1)
+    runCurrent()
+    assertTrue(vm.pendingIndicators.visibleIds.value.isEmpty())
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
+
+    repository.messages.value = listOf(pending.copy(isPending = false))
+    runCurrent()
+    assertTrue(vm.pendingIndicators.visibleIds.value.isEmpty())
+    assertEquals(listOf(pending.copy(isPending = false)), vm.state.value.messages)
+  }
+
+  @Test
+  fun confirmationBeforeDelayNeverShowsIndicator() = runTest {
+    val vm = pendingViewModel()
+    val pending = Message("m", "u1", "Alex", "hi", isPending = true)
+    vm.pendingIndicators.observe(pending.id)
+    repository.messages.value = listOf(pending)
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS - 1)
+    repository.messages.value = listOf(pending.copy(isPending = false))
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertTrue(vm.pendingIndicators.visibleIds.value.isEmpty())
+  }
+
+  @Test
+  fun rejectedMessageLeavesTheListAndItsIndicator() = runTest {
+    val vm = pendingViewModel()
+    val confirmed = Message("c", "u2", "Sam", "hello")
+    val pending = Message("m", "u1", "Alex", "hi", isPending = true)
+    vm.pendingIndicators.observe(pending.id)
+    repository.messages.value = listOf(confirmed, pending)
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
+
+    // The server refused the write: the local document leaves the snapshot.
+    repository.messages.value = listOf(confirmed)
+    runCurrent()
+    assertTrue(vm.pendingIndicators.visibleIds.value.isEmpty())
+    assertEquals(listOf(confirmed), vm.state.value.messages)
+  }
+
+  @Test
+  fun listenerErrorKeepsPendingRowsMarkedAndReportsLoadFailure() = runTest {
+    val fail = CompletableDeferred<Unit>()
+    val pending = Message("m", "u1", "Alex", "hi", isPending = true)
+    val failing =
+        object : ChatRepository by repository {
+          override fun observeMessages(householdId: String): Flow<List<Message>> = flow {
+            emit(listOf(pending))
+            fail.await()
+            throw IllegalStateException("listener failed")
+          }
+        }
+    val vm = pendingViewModel(failing)
+    vm.pendingIndicators.observe(pending.id)
+    runCurrent()
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
+
+    fail.complete(Unit)
+    advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    runCurrent()
+    // The message was never confirmed, so it stays on screen with its sending indicator.
+    assertEquals(listOf(pending), vm.state.value.messages)
+    assertEquals(setOf("m"), vm.pendingIndicators.visibleIds.value)
+    assertEquals(ChatError.LOAD_FAILED, vm.state.value.error)
   }
 }

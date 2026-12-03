@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -18,15 +20,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +48,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +57,7 @@ import coil.compose.AsyncImage
 import com.android.sharemate.R
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
+import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
 import java.text.DateFormat
@@ -191,12 +207,12 @@ internal fun DaySeparatorLabel(day: LocalDate, today: LocalDate) {
 }
 
 /**
- * A text or incident message. Own messages are accent bubbles on the right; the others are white
- * bubbles on the left, with the sender's name above the first of a run and their avatar next to the
- * last.
+ * A text message. Own messages are accent bubbles on the right; the others are white bubbles on the
+ * left, with the sender's name above the first of a run and their avatar next to the last.
  *
  * @param senderLabel Sender name shown above the bubble, disambiguated if needed.
  * @param avatarName Sender name used for the avatar's initials.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
  */
 @Composable
 internal fun MessageRow(
@@ -204,10 +220,11 @@ internal fun MessageRow(
     senderLabel: String,
     avatarName: String,
     photoUrl: String?,
+    sending: Boolean,
 ) {
   if (item.own) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-      MessageBubble(item.message, own = true)
+      MessageBubble(item.message, own = true, sending = sending)
     }
     return
   }
@@ -226,13 +243,13 @@ internal fun MessageRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
-          MessageBubble(item.message, own = false)
+          MessageBubble(item.message, own = false, sending = sending)
         }
       }
 }
 
 @Composable
-private fun MessageBubble(message: Message, own: Boolean) {
+private fun MessageBubble(message: Message, own: Boolean, sending: Boolean) {
   val contentColor =
       if (own) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
   Surface(
@@ -244,13 +261,11 @@ private fun MessageBubble(message: Message, own: Boolean) {
       contentColor = contentColor) {
         Column(Modifier.padding(horizontal = Dimens.spacingS, vertical = Dimens.spacingXs)) {
           Text(message.text, style = MaterialTheme.typography.bodyMedium)
-          message.timestamp?.let {
-            Text(
-                formatTime(it),
-                modifier = Modifier.align(Alignment.End),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (own) contentColor else MaterialTheme.colorScheme.onSurfaceVariant)
-          }
+          MessageTime(
+              message,
+              sending,
+              color = if (own) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.align(Alignment.End))
         }
       }
 }
@@ -260,9 +275,10 @@ private fun MessageBubble(message: Message, own: Boolean) {
  * Item" and the time. Own activities sit on the right, the others' on the left.
  *
  * @param senderLabel Sender name shown in bold, disambiguated if needed.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
  */
 @Composable
-internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
+internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String, sending: Boolean) {
   val isEaten = message.type == MessageType.EATEN
   val status =
       if (isEaten) ShareMateTheme.statusColors.fresh else ShareMateTheme.statusColors.expired
@@ -308,24 +324,131 @@ internal fun ActivityChip(message: Message, own: Boolean, senderLabel: String) {
                         annotated,
                         modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.bodySmall)
-                    message.timestamp?.let {
+                    MessageTime(
+                        message, sending, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+            }
+      }
+}
+
+/**
+ * An incident: an alert card in the error colours, with an alert icon, the photo, the description,
+ * the reporter's name and the time. Own incidents sit on the right, the others' on the left. The
+ * photo is requested with [onLoadPhoto] when the card is first shown, and again if the chat dropped
+ * it from memory.
+ *
+ * @param senderLabel Reporter's name, disambiguated if needed.
+ * @param photo The photo's loading state, or null when the message has no photo reference.
+ * @param sending Whether the sending indicator is shown next to the estimated time.
+ */
+@Composable
+internal fun IncidentCard(
+    message: Message,
+    own: Boolean,
+    senderLabel: String,
+    photo: IncidentPhotoLoad?,
+    onLoadPhoto: (IncidentPhotoReference) -> Unit,
+    sending: Boolean,
+) {
+  val reference = message.incidentPhoto
+  LaunchedEffect(reference, photo) { reference?.let(onLoadPhoto) }
+  val colors = MaterialTheme.colorScheme
+  Box(
+      Modifier.fillMaxWidth(),
+      contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(
+            modifier =
+                Modifier.widthIn(max = ChatLayout.bubbleMaxWidth).testTag(ChatTestTags.INCIDENT),
+            shape = RoundedCornerShape(ChatLayout.bubbleCornerRadius),
+            color = colors.errorContainer,
+            contentColor = colors.onErrorContainer,
+            border = BorderStroke(Dimens.borderWidth, colors.error)) {
+              Column(
+                  Modifier.padding(Dimens.spacingS),
+                  verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+                          Icon(
+                              Icons.Outlined.ReportProblem,
+                              contentDescription = null,
+                              modifier = Modifier.size(Dimens.iconSmall),
+                              tint = colors.error)
+                          Text(
+                              stringResource(R.string.chat_incident_title),
+                              style = MaterialTheme.typography.titleSmall,
+                              fontWeight = FontWeight.Bold)
+                        }
+                    IncidentPhoto(photo)
+                    Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                       Text(
-                          formatTime(it),
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant)
+                          stringResource(R.string.chat_incident_reporter, senderLabel),
+                          modifier = Modifier.weight(1f, fill = false),
+                          style = MaterialTheme.typography.labelMedium)
+                      MessageTime(
+                          message,
+                          sending,
+                          color = LocalContentColor.current,
+                          modifier = Modifier.padding(start = Dimens.spacingXs))
                     }
                   }
             }
       }
 }
 
-/** The message field and the accent send button, enabled only when [canSend]. */
+/** The incident photo, a spinner while it downloads, or a placeholder when it cannot be shown. */
+@Composable
+private fun IncidentPhoto(photo: IncidentPhotoLoad?) {
+  val frame =
+      Modifier.fillMaxWidth()
+          .height(ChatLayout.incidentPhotoHeight)
+          .clip(RoundedCornerShape(Dimens.cornerRadiusS))
+          .background(MaterialTheme.colorScheme.surfaceVariant)
+  // Bytes that download but do not decode also end on the placeholder.
+  var undecodable by remember(photo) { mutableStateOf(false) }
+  when {
+    photo is IncidentPhotoLoad.Loaded && !undecodable ->
+        AsyncImage(
+            model = photo.bytes,
+            contentDescription = stringResource(R.string.chat_incident_photo),
+            contentScale = ContentScale.Crop,
+            onError = { undecodable = true },
+            modifier = frame.testTag(ChatTestTags.INCIDENT_PHOTO))
+    photo == IncidentPhotoLoad.Loading ->
+        Box(frame, contentAlignment = Alignment.Center) {
+          CircularProgressIndicator(
+              modifier = Modifier.size(Dimens.progressSize),
+              strokeWidth = Dimens.progressStrokeWidth)
+        }
+    else ->
+        Column(
+            frame.testTag(ChatTestTags.INCIDENT_PHOTO_PLACEHOLDER),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+              Icon(
+                  Icons.Outlined.BrokenImage,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                  stringResource(R.string.chat_incident_photo_unavailable),
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+  }
+}
+
+/**
+ * The message field and the accent send button, enabled only when [canSend]. A "Report an incident"
+ * button comes first when [onReportIncident] is not null.
+ */
 @Composable
 internal fun ChatComposer(
     draft: String,
     canSend: Boolean,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
+    onReportIncident: (() -> Unit)? = null,
 ) {
   Surface(
       Modifier.fillMaxWidth().padding(Dimens.spacingXs),
@@ -334,6 +457,15 @@ internal fun ChatComposer(
         Row(
             Modifier.padding(end = Dimens.spacingXs),
             verticalAlignment = Alignment.CenterVertically) {
+              onReportIncident?.let {
+                IconButton(
+                    onClick = it, modifier = Modifier.testTag(ChatTestTags.REPORT_INCIDENT)) {
+                      Icon(
+                          Icons.Outlined.ReportProblem,
+                          contentDescription = stringResource(R.string.incident_report_action),
+                          tint = MaterialTheme.colorScheme.error)
+                    }
+              }
               TextField(
                   value = draft,
                   onValueChange = onDraftChange,
@@ -358,6 +490,42 @@ internal fun ChatComposer(
                         contentDescription = stringResource(R.string.chat_send))
                   }
             }
+      }
+}
+
+/**
+ * The time of [message]. While [sending], a clock icon precedes it: the time is then the local
+ * estimate, replaced by the server time once the message is confirmed. While sending, the row is
+ * read as one element ("Sending, estimated time 10:42") by accessibility services.
+ */
+@Composable
+private fun MessageTime(
+    message: Message,
+    sending: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+  val time = message.timestamp?.let(::formatTime)
+  if (time == null && !sending) return
+  val sendingDescription =
+      if (time == null) stringResource(R.string.chat_message_sending)
+      else stringResource(R.string.chat_message_sending_at, time)
+  Row(
+      if (sending) {
+        modifier.semantics(mergeDescendants = true) { contentDescription = sendingDescription }
+      } else {
+        modifier
+      },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXxs)) {
+        if (sending) {
+          Icon(
+              Icons.Outlined.Schedule,
+              contentDescription = null,
+              modifier = Modifier.size(ChatLayout.sendingIconSize).testTag(ChatTestTags.SENDING),
+              tint = color)
+        }
+        time?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = color) }
       }
 }
 

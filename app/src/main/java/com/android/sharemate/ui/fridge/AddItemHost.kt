@@ -64,10 +64,12 @@ fun AddItemHost(
         onExpirationDateChange = viewModel::updateExpirationDate,
         onSave = viewModel::saveItem,
         onDismiss = viewModel::dismissAddItemDialog,
+        onBarcodeDetected = viewModel::confirmBarcodeValue,
         onQuantityChange = viewModel::updateQuantity,
         onSharingChange = viewModel::updateSharing,
         onBarcodeImageConfirmed = viewModel::confirmBarcodeImage,
         personalPhotos = viewModel.personalPhotos,
-        onBarcodeScanOpened = viewModel::barcodeScanOpened)
+        onBarcodeScanOpened = viewModel::barcodeScanOpened,
+        isOnline = rememberIsOnline())
   }
 }

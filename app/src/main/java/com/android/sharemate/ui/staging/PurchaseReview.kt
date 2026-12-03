@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
 
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.staging.StagedItem
 
 enum class PurchaseReviewError {
@@ -57,6 +58,7 @@ data class PurchaseReview(
   fun preview(items: List<StagedItem>): PurchasePreview {
     var total = 0L
     for (item in items) {
+      if (!item.includedInExpense) continue
       val cents =
           item.priceCents ?: return PurchasePreview(null, error = PurchaseReviewError.MISSING_PRICE)
       // priceCents is already the row total, regardless of quantity.
@@ -93,7 +95,7 @@ data class PurchaseReview(
 
   companion object {
     // Matches the deployed recordExpense contract.
-    const val MAX_PURCHASE_CENTS = 100_000_000L
+    const val MAX_PURCHASE_CENTS = FinanceAmounts.MAX_EXPENSE_CENTS
 
     fun forUser(currentUserId: String?, members: Map<String, String>): PurchaseReview =
         PurchaseReview(

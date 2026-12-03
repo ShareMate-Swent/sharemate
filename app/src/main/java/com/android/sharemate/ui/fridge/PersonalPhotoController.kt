@@ -100,6 +100,14 @@ class PersonalPhotoController(
     scope.launch(start = CoroutineStart.UNDISPATCHED) { release(file) }
   }
 
+  /**
+   * Deletes a copy obtained from [takeDraft] that will never be uploaded, because the item it was
+   * meant for was not created. Can also run after the session scope has been cancelled.
+   */
+  fun discard(file: File) {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { release(file) }
+  }
+
   /** Transfers the private copy to the upload after item creation is confirmed. */
   fun takeDraft(): File? {
     val file = draft.value.file

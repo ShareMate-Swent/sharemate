@@ -14,6 +14,32 @@ import org.junit.Test
 
 class StagingViewModelTest {
   @Test
+  fun privateReceiptTotalTracksEditsWithoutSharingAndDoesNotMultiplyRowPrices() {
+    val vm =
+        StagingViewModel(
+            listOf(StagedItem("drinks", "Drinks", 2, 760), StagedItem("curry", "Curry", 1, 1750)))
+    assertNull(vm.state.value.purchase)
+    assertEquals(2510L, vm.state.value.totalCents)
+    vm.startAdding()
+    vm.updateDraftName("Rolls")
+    vm.updateDraftPrice("9.80")
+    vm.saveDraft()
+    assertEquals(3490L, vm.state.value.totalCents)
+    vm.deleteItem("drinks")
+    assertEquals(2730L, vm.state.value.totalCents)
+    assertNull(StagingUiState(listOf(StagedItem("unknown", "Unknown"))).totalCents)
+    assertNull(StagingUiState().totalCents)
+  }
+
+  @Test
+  fun standaloneTotalIsUnavailableForUnpricedPersonalRowsOrOverflow() {
+    val priced = StagedItem("priced", "Priced", priceCents = Long.MAX_VALUE)
+    val personal = StagedItem("personal", "Personal", includedInExpense = false)
+    assertNull(StagingUiState(listOf(priced, personal)).totalCents)
+    assertNull(StagingUiState(listOf(priced, personal.copy(priceCents = 1))).totalCents)
+  }
+
+  @Test
   fun restoredDraftSharingSurvivesInitialMemberLoading() {
     val vm =
         StagingViewModel(
@@ -37,6 +63,48 @@ class StagingViewModelTest {
   private val bread = StagedItem("bread", "Bread")
 
   private fun viewModel(vararg items: StagedItem) = StagingViewModel(items.toList())
+
+  @Test
+  fun changingSharedRowsUpdatesTotalsAndKeepsEveryInventoryRow() {
+    val shared = milk.copy(priceCents = 1800)
+    val personal = bread.copy(priceCents = 1200)
+    val review = PurchaseReview.forUser("alice", mapOf("alice" to "Alice", "bob" to "Bob"))
+    val vm = StagingViewModel(listOf(shared, personal), review)
+    vm.toggleParticipant("alice")
+    vm.toggleParticipant("bob")
+    assertEquals(ReceiptTotals(3000, 3000, 0), vm.state.value.receiptTotals)
+
+    vm.setIncludedInExpense(personal.id, false)
+    assertEquals(ReceiptTotals(3000, 1800, 1200), vm.state.value.receiptTotals)
+    assertEquals(
+        ReviewedPurchase(
+            listOf(shared, personal.copy(includedInExpense = false)),
+            "alice",
+            1800,
+            mapOf("alice" to 900L, "bob" to 900L)),
+        vm.confirmedPurchase())
+
+    vm.setIncludedInExpense(shared.id, false)
+    assertEquals(ReceiptTotals(3000, 0, 3000), vm.state.value.receiptTotals)
+    assertNull(vm.confirmedPurchase())
+    assertEquals(listOf(shared.id, personal.id), vm.confirmedItems()?.map { it.id })
+  }
+
+  @Test
+  fun unavailablePricesOnlyAffectTheirOwnSubtotalAndTheFullTotal() {
+    val personal = bread.copy(includedInExpense = false)
+    val review = PurchaseReview.forUser("alice", mapOf("alice" to "Alice"))
+    fun totals(vararg items: StagedItem) =
+        StagingUiState(items.toList(), purchase = review).receiptTotals
+
+    assertEquals(ReceiptTotals(null, 189, null), totals(milk, personal))
+    assertEquals(
+        ReceiptTotals(null, Long.MAX_VALUE, 1),
+        totals(milk.copy(priceCents = Long.MAX_VALUE), personal.copy(priceCents = 1)))
+    assertEquals(
+        ReceiptTotals(null, null, 0),
+        totals(milk.copy(priceCents = Long.MAX_VALUE), bread.copy(priceCents = 1)))
+  }
 
   @Test
   fun showsTheInitialItems() {
@@ -75,7 +143,7 @@ class StagingViewModelTest {
 
   @Test
   fun savingAValidDraftUpdatesOnlyThatItem() {
-    val viewModel = viewModel(milk, bread)
+    val viewModel = viewModel(milk.copy(includedInExpense = false), bread)
     viewModel.startEditing("milk")
     viewModel.updateDraftName("  Oat milk ")
     viewModel.updateDraftQuantity(" 3 ")
@@ -84,7 +152,9 @@ class StagingViewModelTest {
     viewModel.saveDraft()
 
     val state = viewModel.state.value
-    assertEquals(listOf(StagedItem("milk", "Oat milk", 3, 240), bread), state.items)
+    assertEquals(
+        listOf(StagedItem("milk", "Oat milk", 3, 240, includedInExpense = false), bread),
+        state.items)
     assertNull(state.draft)
   }
 

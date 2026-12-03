@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.expiration
@@ -5,15 +6,19 @@ package com.android.sharemate.notifications.expiration
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.notifications.AppNotificationChannel
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationRecipient
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.TopLevelDestination
 import java.time.LocalDate
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,13 +28,17 @@ class ExpirationNotificationSourceTest {
   private val today = LocalDate.of(2026, 10, 15)
   private val repository = FakeItemRepository()
   private val preferences = FakeExpirationPreferencesRepository()
+  private val notificationPreferences = FakeNotificationPreferencesRepository()
   private var recipient: NotificationRecipient? = NotificationRecipient("alice", "home")
   private val formattedSummaries = mutableListOf<ExpirationSummary>()
-  private val source =
+  private val source = createSource()
+
+  private fun createSource(itemRepository: ItemRepository = repository) =
       ExpirationNotificationSource(
-          itemRepository = repository,
+          itemRepository = itemRepository,
           recipientProvider = { recipient },
           preferencesProvider = ExpirationPreferencesProvider(preferences),
+          notificationPreferences = notificationPreferences,
           formatter = { summary ->
             formattedSummaries += summary
             NotificationText("title", "${summary.expired.size}/${summary.expiringSoon.size}")
@@ -52,18 +61,51 @@ class ExpirationNotificationSourceTest {
           sharing = sharing)
 
   @Test
-  fun buildsOneNotificationOpeningTheFridge() = runTest {
-    repository.emitItems(listOf(sharedItem("old", -1), sharedItem("soon", 2), sharedItem("ok", 30)))
+  fun combinesExpiredAndSoonToExpireItemsAndOpensTheirFridge() = runTest {
+    repository.emitItems(
+        listOf(
+            sharedItem("old", -1),
+            sharedItem("soon", 2),
+            sharedItem("also-soon", 2),
+            sharedItem("ok", 30)))
 
-    val notifications = source.dueNotifications()
+    val notification = source.dueNotifications().single()
 
-    assertEquals(1, notifications.size)
-    val notification = notifications.single()
-    assertEquals(ExpirationNotificationSource.KEY, notification.key)
+    assertEquals("expiration", notification.key)
+    assertEquals(AppNotificationType.EXPIRATION, notification.type)
     assertEquals(AppNotificationChannel.EXPIRATION, notification.channel)
     assertEquals("title", notification.title)
-    assertEquals("1/1", notification.text)
-    assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE), notification.deepLink)
+    assertEquals("1/2", notification.text)
+    assertEquals(AppDeepLinks.uri(TopLevelDestination.FRIDGE, "home"), notification.deepLink)
+  }
+
+  @Test
+  fun aMutedExpiryTypeSkipsBothUpcomingAndExpiredReminders() = runTest {
+    repository.emitItems(listOf(sharedItem("old", -1), sharedItem("soon", 2)))
+    notificationPreferences.setEnabled("alice", setOf(AppNotificationType.EXPIRATION), false)
+
+    assertTrue(source.dueNotifications().isEmpty())
+    assertTrue(repository.requestedHouseholdIds.isEmpty())
+
+    notificationPreferences.setEnabled("alice", setOf(AppNotificationType.EXPIRATION), true)
+    assertEquals("1/1", source.dueNotifications().single().text)
+  }
+
+  @Test
+  fun mutingExpiryWhileTheFridgeLoadsSkipsTheReminder() = runTest {
+    repository.emitItems(listOf(sharedItem("old", -1)))
+    val loadingRepository =
+        object : ItemRepository by repository {
+          override fun getFridgeItems(householdId: String, userId: String) =
+              repository.getFridgeItems(householdId, userId).onStart {
+                notificationPreferences.setEnabled(
+                    userId, setOf(AppNotificationType.EXPIRATION), false)
+              }
+        }
+
+    assertTrue(createSource(loadingRepository).dueNotifications().isEmpty())
+    assertEquals(listOf("home"), repository.requestedHouseholdIds)
+    assertTrue(formattedSummaries.isEmpty())
   }
 
   @Test

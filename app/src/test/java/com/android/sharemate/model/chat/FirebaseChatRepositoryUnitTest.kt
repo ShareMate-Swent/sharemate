@@ -17,8 +17,10 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import java.io.File
 import java.util.Date
@@ -27,16 +29,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
@@ -92,7 +98,7 @@ class FirebaseChatRepositoryUnitTest {
         val captor =
             ArgumentCaptor.forClass(EventListener::class.java)
                 as ArgumentCaptor<EventListener<QuerySnapshot>>
-        `when`(query.addSnapshotListener(captor.capture()))
+        `when`(query.addSnapshotListener(eq(MetadataChanges.INCLUDE), captor.capture()))
             .thenReturn(mock(ListenerRegistration::class.java))
 
         val emitted = mutableListOf<List<Message>>()
@@ -102,14 +108,14 @@ class FirebaseChatRepositoryUnitTest {
             }
 
         val date = Date(1000)
-        val valid = mock(DocumentSnapshot::class.java)
+        val valid = messageDocument()
         `when`(valid.id).thenReturn("a")
         `when`(valid.getString("senderId")).thenReturn("u1")
         `when`(valid.getString("senderName")).thenReturn("Ann")
         `when`(valid.getString("text")).thenReturn("hi")
         `when`(valid.getTimestamp("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
             .thenReturn(Timestamp(date))
-        val invalid = mock(DocumentSnapshot::class.java)
+        val invalid = messageDocument()
         val snapshot = mock(QuerySnapshot::class.java)
         `when`(snapshot.documents).thenReturn(listOf(valid, invalid))
 
@@ -122,7 +128,10 @@ class FirebaseChatRepositoryUnitTest {
   @Test
   fun sendMessage_invalidInput_returnsNullWithoutWriting() =
       runBlocking<Unit> {
+        assertNull(repository.sendMessage("h1", "u1", "Ann", ""))
         assertNull(repository.sendMessage("h1", "u1", "Ann", "   "))
+        assertNull(
+            repository.sendMessage("h1", "u1", "Ann", "x".repeat(Message.MAX_TEXT_LENGTH + 1)))
         assertNull(repository.sendMessage("", "u1", "Ann", "hi"))
         assertNull(repository.sendMessage("h1", "", "Ann", "hi"))
         verify(document, never()).set(any())
@@ -132,7 +141,7 @@ class FirebaseChatRepositoryUnitTest {
   fun sendMessage_writesTrimmedMessageWithDocumentId() =
       runBlocking<Unit> {
         `when`(document.set(any())).thenReturn(Tasks.forResult(null))
-        assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "  hi  "))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "  hi  ")?.id)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals("m1", captor.value["id"])
@@ -150,17 +159,37 @@ class FirebaseChatRepositoryUnitTest {
         val captor = ArgumentCaptor.forClass(Map::class.java)
         for (name in listOf(null, "   ", "person@example.com")) {
           `when`(profile.getString("displayName")).thenReturn(name)
-          assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "hello"))
+          assertEquals("m1", repository.sendMessage("h1", "u1", "Impersonated", "hello")?.id)
         }
         verify(document, org.mockito.Mockito.times(3)).set(captor.capture())
         assertTrue(captor.allValues.all { it["senderName"] == DEFAULT_CHAT_SENDER_NAME })
       }
 
   @Test
-  fun sendMessage_returnsNullOnFailure() =
+  fun sendMessage_submissionFailureReturnsNull() =
       runBlocking<Unit> {
-        `when`(document.set(any())).thenReturn(Tasks.forException(RuntimeException("x")))
+        `when`(document.set(any())).thenThrow(IllegalStateException("terminated"))
         assertNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+      }
+
+  @Test
+  fun sendMessage_queuesMaximumLengthAndConfirmsLater() =
+      runBlocking<Unit> {
+        val write = TaskCompletionSource<Void>()
+        `when`(document.set(any())).thenReturn(write.task)
+        val text = "x".repeat(Message.MAX_TEXT_LENGTH)
+        val queued =
+            checkNotNull(withTimeout(1_000) { repository.sendMessage("h1", "u1", "Ann", text) })
+        assertEquals("m1", queued.id)
+        assertFalse(queued.confirmation.isCompleted)
+        val captor = ArgumentCaptor.forClass(Map::class.java)
+        verify(document).set(captor.capture())
+        assertEquals(text, captor.value["text"])
+
+        write.setResult(null)
+        queued.confirmation.await()
+        verify(document).set(any())
+        verify(profileReference, never()).get(Source.SERVER)
       }
 
   @Test
@@ -168,20 +197,21 @@ class FirebaseChatRepositoryUnitTest {
       runBlocking<Unit> {
         val refresh = TaskCompletionSource<DocumentSnapshot>()
         `when`(profileReference.get(Source.SERVER)).thenReturn(refresh.task)
-        `when`(document.set(any()))
-            .thenReturn(
-                Tasks.forException(
-                    FirebaseFirestoreException(
-                        "denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)),
-                Tasks.forResult(null))
-        assertNull(repository.sendMessage("h1", "u1", "New name", "hi"))
+        val firstWrite = TaskCompletionSource<Void>()
+        `when`(document.set(any())).thenReturn(firstWrite.task, Tasks.forResult(null))
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "New name", "hi"))
+        verify(profileReference, never()).get(Source.SERVER)
+        val denial =
+            FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        firstWrite.setException(denial)
+        assertSame(denial, runCatching { queued.confirmation.await() }.exceptionOrNull())
         verify(profileReference).get(Source.SERVER)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals("Ann", captor.value["senderName"])
         `when`(profile.getString("displayName")).thenReturn("New name")
         refresh.setResult(profile)
-        assertEquals("m1", repository.sendMessage("h1", "u1", "New name", "hi again"))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "New name", "hi again")?.id)
         verify(document, org.mockito.Mockito.times(2)).set(captor.capture())
         assertEquals("New name", captor.allValues.last()["senderName"])
       }
@@ -195,7 +225,11 @@ class FirebaseChatRepositoryUnitTest {
                 Tasks.forException(
                     FirebaseFirestoreException(
                         "denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)))
-        assertNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertEquals(
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            (failure as? FirebaseFirestoreException)?.code)
         verify(profileReference).get(Source.SERVER)
       }
 
@@ -208,31 +242,40 @@ class FirebaseChatRepositoryUnitTest {
                     FirebaseFirestoreException(
                         "cache unavailable", FirebaseFirestoreException.Code.UNAVAILABLE)))
         `when`(document.set(any())).thenReturn(Tasks.forResult(null))
-        assertEquals("m1", repository.sendMessage("h1", "u1", "person@example.com", "hi"))
+        assertEquals("m1", repository.sendMessage("h1", "u1", "person@example.com", "hi")?.id)
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals(DEFAULT_CHAT_SENDER_NAME, captor.value["senderName"])
       }
 
   @Test
-  fun sendMessage_knownAbsentProfileUsesMemberAndWaitsForWriteRejection() =
+  fun sendMessage_knownAbsentProfileUsesMemberAndReturnsBeforeWriteRejection() =
       runBlocking<Unit> {
         `when`(profile.exists()).thenReturn(false)
         val write = TaskCompletionSource<Void>()
         `when`(document.set(any())).thenReturn(write.task)
-        var result: String? = "pending"
-        val job =
-            launch(Dispatchers.Unconfined) {
-              result = repository.sendMessage("h1", "u1", "Ann", "hi")
-            }
+        val queued =
+            checkNotNull(withTimeout(1_000) { repository.sendMessage("h1", "u1", "Ann", "hi") })
         val captor = ArgumentCaptor.forClass(Map::class.java)
         verify(document).set(captor.capture())
         assertEquals(DEFAULT_CHAT_SENDER_NAME, captor.value["senderName"])
-        assertEquals("pending", result)
-        assertTrue(job.isActive)
-        write.setException(RuntimeException("permission denied"))
-        job.join()
-        assertNull(result)
+        assertFalse(queued.confirmation.isCompleted)
+        val rejection = IllegalStateException("refused")
+        write.setException(rejection)
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(rejection.message, failure?.message)
+        verify(document).set(any())
+      }
+
+  @Test
+  fun sendMessage_cancelledSdkWriteCompletesConfirmationWithFailure() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forCanceled())
+        val queued = checkNotNull(repository.sendMessage("h1", "u1", "Ann", "hi"))
+        val failure = runCatching { queued.confirmation.await() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        verify(profileReference, never()).get(Source.SERVER)
       }
 
   @Test
@@ -305,6 +348,35 @@ class FirebaseChatRepositoryUnitTest {
         val captor = ArgumentCaptor.forClass(String::class.java)
         verify(collection, times(2)).document(captor.capture())
         assertNotEquals(captor.allValues[0], captor.allValues[1])
+      }
+
+  @Test
+  fun sendActivity_givesTwoSendersOfTheSameActionTheSameMessageId() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forResult(null))
+        listOf("u1" to "Ann", "u2" to "Bob").forEach { (sender, name) ->
+          repository.sendActivity(
+              "h1", sender, name, MessageType.EATEN, "Milk", activityId = "item:EATEN")
+        }
+        val captor = ArgumentCaptor.forClass(String::class.java)
+        verify(collection, times(2)).document(captor.capture())
+        assertEquals(captor.allValues[0], captor.allValues[1])
+      }
+
+  @Test
+  fun sendActivity_keepsSeparateIdsForSeparateItemsAndActions() =
+      runBlocking<Unit> {
+        `when`(document.set(any())).thenReturn(Tasks.forResult(null))
+        listOf(
+                MessageType.EATEN to "i:EATEN",
+                MessageType.THROWN to "i:THROWN",
+                MessageType.EATEN to "j:EATEN")
+            .forEach { (type, activityId) ->
+              repository.sendActivity("h1", "u1", "Ann", type, "Milk", activityId = activityId)
+            }
+        val captor = ArgumentCaptor.forClass(String::class.java)
+        verify(collection, times(3)).document(captor.capture())
+        assertEquals(3, captor.allValues.toSet().size)
       }
 
   @Test
@@ -423,7 +495,7 @@ class FirebaseChatRepositoryUnitTest {
 
   @Test
   fun toMessageOrNull_parsesActivityAndDefaultsUnknownTypeToText() {
-    val activity = mock(DocumentSnapshot::class.java)
+    val activity = messageDocument()
     `when`(activity.id).thenReturn("a")
     `when`(activity.getString("senderId")).thenReturn("u1")
     `when`(activity.getString("type")).thenReturn("EATEN")
@@ -434,12 +506,12 @@ class FirebaseChatRepositoryUnitTest {
             "a", "u1", DEFAULT_CHAT_SENDER_NAME, "", null, MessageType.EATEN, "Milk", "http://i"),
         activity.toMessageOrNull())
 
-    val noItem = mock(DocumentSnapshot::class.java)
+    val noItem = messageDocument()
     `when`(noItem.getString("senderId")).thenReturn("u1")
     `when`(noItem.getString("type")).thenReturn("THROWN")
     assertNull(noItem.toMessageOrNull())
 
-    val unknown = mock(DocumentSnapshot::class.java)
+    val unknown = messageDocument()
     `when`(unknown.id).thenReturn("b")
     `when`(unknown.getString("senderId")).thenReturn("u1")
     `when`(unknown.getString("type")).thenReturn("???")
@@ -457,7 +529,8 @@ class FirebaseChatRepositoryUnitTest {
         ArgumentCaptor.forClass(EventListener::class.java)
             as ArgumentCaptor<EventListener<QuerySnapshot>>
     val registration = mock(ListenerRegistration::class.java)
-    `when`(query.addSnapshotListener(captor.capture())).thenReturn(registration)
+    `when`(query.addSnapshotListener(eq(MetadataChanges.INCLUDE), captor.capture()))
+        .thenReturn(registration)
     return captor to registration
   }
 
@@ -496,6 +569,47 @@ class FirebaseChatRepositoryUnitTest {
       }
 
   @Test
+  fun observeMessages_reportsPendingThenConfirmed_andDropsMetadataOnlySnapshots() =
+      runBlocking<Unit> {
+        val (captor, _) = captureListener()
+        val emitted = mutableListOf<List<Message>>()
+        val job =
+            launch(Dispatchers.Unconfined) {
+              repository.observeMessages("h1").collect { emitted.add(it) }
+            }
+        val date = Date(1000)
+        fun snapshotOf(pending: Boolean): QuerySnapshot {
+          val doc = messageDocument(pending)
+          `when`(doc.id).thenReturn("a")
+          `when`(doc.getString("senderId")).thenReturn("u1")
+          `when`(doc.getString("text")).thenReturn("hi")
+          `when`(doc.getTimestamp("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
+              .thenReturn(Timestamp(date))
+          val snapshot = mock(QuerySnapshot::class.java)
+          `when`(snapshot.documents).thenReturn(listOf(doc))
+          return snapshot
+        }
+
+        captor.value.onEvent(snapshotOf(pending = true), null)
+        // Same content, only other metadata changed (e.g. isFromCache): nothing is emitted.
+        captor.value.onEvent(snapshotOf(pending = true), null)
+        captor.value.onEvent(snapshotOf(pending = false), null)
+
+        val pending = Message("a", "u1", DEFAULT_CHAT_SENDER_NAME, "hi", date, isPending = true)
+        assertEquals(listOf(listOf(pending), listOf(pending.copy(isPending = false))), emitted)
+        job.cancel()
+      }
+
+  @Test
+  fun toMessageOrNull_readsPendingWrites() {
+    val doc = messageDocument(pending = true)
+    `when`(doc.id).thenReturn("p")
+    `when`(doc.getString("senderId")).thenReturn("u1")
+    `when`(doc.getString("text")).thenReturn("hi")
+    assertEquals(true, doc.toMessageOrNull()?.isPending)
+  }
+
+  @Test
   fun sendMessage_rethrowsCancellation() {
     `when`(document.set(any())).thenThrow(CancellationException("cancelled"))
     try {
@@ -506,11 +620,11 @@ class FirebaseChatRepositoryUnitTest {
 
   @Test
   fun toMessageOrNull_handlesMissingFields() {
-    assertNull(mock(DocumentSnapshot::class.java).toMessageOrNull())
-    val noText = mock(DocumentSnapshot::class.java)
+    assertNull(messageDocument().toMessageOrNull())
+    val noText = messageDocument()
     `when`(noText.getString("senderId")).thenReturn("u1")
     assertNull(noText.toMessageOrNull())
-    val minimal = mock(DocumentSnapshot::class.java)
+    val minimal = messageDocument()
     `when`(minimal.id).thenReturn("x")
     `when`(minimal.getString("senderId")).thenReturn("u1")
     `when`(minimal.getString("text")).thenReturn("hi")
@@ -522,13 +636,13 @@ class FirebaseChatRepositoryUnitTest {
 
   @Test
   fun toMessageOrNull_skipsWronglyTypedFields() {
-    val doc = mock(DocumentSnapshot::class.java)
+    val doc = messageDocument()
     `when`(doc.getString("senderId")).thenReturn("u1")
     `when`(doc.getString("text")).thenReturn("hi")
     `when`(doc.getString("senderName")).thenThrow(RuntimeException("not a string"))
     assertNull(doc.toMessageOrNull())
 
-    val badTimestamp = mock(DocumentSnapshot::class.java)
+    val badTimestamp = messageDocument()
     `when`(badTimestamp.getString("senderId")).thenReturn("u1")
     `when`(badTimestamp.getString("text")).thenReturn("hi")
     `when`(
@@ -645,7 +759,7 @@ class FirebaseChatRepositoryUnitTest {
   private val incidentPhoto = IncidentPhotoReference("incidentPhotos/h1/u1/$PHOTO_ID")
 
   private fun incidentDocument(text: String?, photoPath: String?): DocumentSnapshot {
-    val doc = mock(DocumentSnapshot::class.java)
+    val doc = messageDocument()
     `when`(doc.id).thenReturn("i1")
     `when`(doc.getString("senderId")).thenReturn("u1")
     `when`(doc.getString("senderName")).thenReturn("Ann")
@@ -677,5 +791,14 @@ class FirebaseChatRepositoryUnitTest {
 
   private companion object {
     const val PHOTO_ID = "123e4567-e89b-12d3-a456-426614174000"
+  }
+
+  /** A message document whose snapshot metadata reports [pending] local writes. */
+  private fun messageDocument(pending: Boolean = false): DocumentSnapshot {
+    val metadata = mock(SnapshotMetadata::class.java)
+    `when`(metadata.hasPendingWrites()).thenReturn(pending)
+    val doc = mock(DocumentSnapshot::class.java)
+    `when`(doc.metadata).thenReturn(metadata)
+    return doc
   }
 }

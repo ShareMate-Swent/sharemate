@@ -81,7 +81,8 @@ class InventorySubmissionEmulatorTest {
       val retained = marker.get(Fields.ROWS) as List<*>
       assertEquals(480L, (retained.first() as Map<*, *>)[Fields.PRICE])
       assertNull((retained.last() as Map<*, *>)[Fields.PRICE])
-      confirm(repository.updateItem(submission.itemId(0), ItemEdit("Edited later", 5, null, null)))
+      confirm(
+          repository.updateItem(submission.itemId(0), fullItemEdit("Edited later", 5, null, null)))
       confirm(repository.deleteItemQueued(submission.itemId(1)))
       denied(repository.addItems(submission))
       assertEquals(
@@ -242,7 +243,12 @@ class InventorySubmissionEmulatorTest {
     try {
       auth.signInWithEmailAndPassword("$OWNER_ALIAS@example.com", PASSWORD).await()
       val home = HouseholdRepositoryFirestore(db).createHousehold("Restart", owner)
-      val submitted = submission(home.id)
+      val submitted =
+          InventorySubmission(
+              UUID.randomUUID().toString(),
+              owner,
+              home.id,
+              listOf(rows.first(), rows.last().copy(includedInExpense = false)))
       db.disableNetwork().await()
       FirebaseItemRepository(db).addItems(submitted)
       awaitLocalItem(db.collection(FirestoreCollections.ITEMS).document(submitted.itemId(0)))
@@ -274,6 +280,8 @@ class InventorySubmissionEmulatorTest {
       assertEquals(
           submitted.items.indices.map(submitted::itemId).toSet(),
           saved.documents.map { it.id }.toSet())
+      val retained = marker(submitted).get(Source.SERVER).await().get(Fields.ROWS) as List<*>
+      assertEquals(false, (retained.last() as Map<*, *>)[Fields.INCLUDED_IN_EXPENSE])
     } finally {
       db.enableNetwork().await()
       withTimeout(TIMEOUT) { db.waitForPendingWrites().await() }

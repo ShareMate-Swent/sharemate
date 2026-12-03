@@ -1,7 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { recordExpense } = require("./expenses");
+const { recordExpense, recordManualDebt } = require("./expenses");
 
 // Deterministic transaction double; actual Firestore contention/auth are emulator tests.
 function fixture() {
@@ -53,6 +53,40 @@ test("a member can record another member as payer without transferring retry own
   assert.ok(records.has("users/author/expenseSubmissions/operation"));
   assert.equal(records.has("users/payer/expenseSubmissions/operation"), false);
   await assert.rejects(recordExpense(db, "payer", purchase), { code: "already-exists" });
+});
+
+test("receipt-backed expenses match the priced included rows", async () => {
+  const { db, records, payload } = fixture();
+  const receipt = {
+    ownerId: "author", householdId: "home",
+    rows: [{ priceCents: 1000n }, { priceCents: 500n, includedInExpense: false }],
+  };
+  records.set("users/author/inventorySubmissions/operation", receipt);
+  const fullPrice = { ...payload, totalAmountCents: "1500", shares: { author: "750", payer: "750" } };
+  await assert.rejects(recordExpense(db, "author", fullPrice), { code: "failed-precondition" });
+  receipt.rows[1].includedInExpense = "false";
+  await assert.rejects(recordExpense(db, "author", fullPrice), { code: "failed-precondition" });
+  receipt.rows[1].includedInExpense = false;
+  receipt.rows[0].priceCents = null;
+  await assert.rejects(recordExpense(db, "author", payload), { code: "failed-precondition" });
+  receipt.rows[0].priceCents = 1000n;
+  receipt.rows[0].includedInExpense = false;
+  await assert.rejects(recordExpense(db, "author", payload), { code: "failed-precondition" });
+  receipt.rows[0].includedInExpense = true;
+  receipt.rows[1].priceCents = null;
+  await recordExpense(db, "author", payload);
+  assert.equal(records.get("households/home/expenses/operation").totalAmountCents, 1000n);
+});
+
+test("checks the subtotal of legacy receipt rows without cost-sharing flags", async () => {
+  const { db, records, payload } = fixture();
+  records.set("users/author/inventorySubmissions/operation", {
+    ownerId: "author", householdId: "home", rows: [{ priceCents: 400n }, { priceCents: 600n }],
+  });
+  const wrongTotal = { ...payload, totalAmountCents: "1200", shares: { author: "600", payer: "600" } };
+  await assert.rejects(recordExpense(db, "author", wrongTotal), { code: "failed-precondition" });
+  assert.equal(records.has("households/home/expenses/operation"), false);
+  assert.equal(await recordExpense(db, "author", payload), payload);
 });
 
 test("rejects malformed payloads and does not write on validation failure", async () => {
@@ -130,4 +164,24 @@ test("propagates a transaction read failure before writing", async () => {
   db.runTransaction = async (run) => run({ get: async () => { throw error; } });
   await assert.rejects(recordExpense(db, "author", payload), (failure) => failure === error);
   assert.equal(records.size, 1);
+});
+
+test("manual debt uses the authenticated debtor and preserves the ledger on replay", async () => {
+  const { db, records, payload } = fixture();
+  const debt = { ...payload, id: "manual-debt-operation", paidBy: "payer", shares: { author: "1000" } };
+  await assert.rejects(recordManualDebt(db, "payer", debt), { code: "permission-denied" });
+  await assert.rejects(recordExpense(db, "author", debt), { code: "invalid-argument" });
+  assert.equal(records.size, 1);
+  assert.equal(await recordManualDebt(db, "author", debt), debt);
+  const size = records.size;
+  assert.equal(await recordManualDebt(db, "author", debt), debt);
+  assert.equal(records.size, size);
+  assert.deepEqual(records.get("households/home/expenses/manual-debt-operation"), {
+    ...debt, totalAmountCents: 1000n, shares: { author: 1000n },
+  });
+  assert.deepEqual(records.get("households/home/financeMetadata/settlementRevision"), {
+    lastExpenseId: debt.id,
+  });
+  await assert.rejects(recordManualDebt(db, "author", { ...debt, totalAmountCents: "1001",
+    shares: { author: "1001" } }), { code: "already-exists" });
 });

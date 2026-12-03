@@ -1,7 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 const { onCall } = require("firebase-functions/v2/https");
-const { onDocumentDeleted } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
 
 const SETTLEMENT_REGION = "europe-west6";
 /** Deleting a large household can take a while; the default 60 seconds is too short. */
@@ -38,6 +38,11 @@ exports.recordExpense = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return recordExpense(database(), request.auth?.uid, request.data);
 });
 
+exports.recordManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
+  const { recordManualDebt } = require("./expenses");
+  return recordManualDebt(database(), request.auth?.uid, request.data);
+});
+
 exports.correctReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return require("./receipt-corrections").correctReceipt(database(), request.auth?.uid, request.data);
 });
@@ -71,3 +76,49 @@ exports.suggestRecipes = onCall(
   { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: 15 },
   request => require("./recipes").suggestRecipes(
     database(), request.auth?.uid, request.data, () => recipeApiKey.value()));
+
+const { onTaskDispatched } = require("firebase-functions/v2/tasks");
+const EATEN_BATCH_FUNCTION = "deliverEatenNotificationBatch";
+
+function householdNotifications() {
+  const db = database();
+  const { getMessaging } = require("firebase-admin/messaging");
+  return { db, messaging: getMessaging(), notifications: require("./household-notifications") };
+}
+
+function onHouseholdNotification(document, handle) {
+  return onDocumentCreated({ document, region: SETTLEMENT_REGION, retry: true }, async event => {
+    const data = event.data?.data();
+    if (data) await handle(householdNotifications(), event.params, data);
+  });
+}
+
+exports.notifyHouseholdChat = onHouseholdNotification(
+  "households/{householdId}/messages/{messageId}",
+  async ({ db, messaging, notifications }, { householdId, messageId }, message) => {
+    if (message.type === "EATEN" && message.senderId) {
+      const { getFunctions } = require("firebase-admin/functions");
+      const queue = getFunctions().taskQueue(`locations/${SETTLEMENT_REGION}/functions/${EATEN_BATCH_FUNCTION}`);
+      await notifications.queueEaten(db, queue, householdId, messageId, message.senderId);
+      return;
+    }
+    const content = notifications.chatNotification(message);
+    if (content) await notifications.sendToHousehold(db, messaging, householdId, messageId,
+      uid => uid === message.senderId ? null : content);
+  });
+
+exports.notifyHouseholdItem = onHouseholdNotification("items/{itemId}",
+  ({ db, messaging, notifications }, { itemId }, item) =>
+    notifications.handleItemAdded(db, messaging, itemId, item));
+
+exports.notifyHouseholdReceipt = onHouseholdNotification(
+  "users/{ownerId}/inventorySubmissions/{submissionId}",
+  ({ db, messaging, notifications }, { ownerId, submissionId }, receipt) =>
+    notifications.handleReceiptAdded(db, messaging, ownerId, submissionId, receipt));
+
+exports[EATEN_BATCH_FUNCTION] = onTaskDispatched(
+  { region: SETTLEMENT_REGION, retryConfig: { maxAttempts: 5, minBackoffSeconds: 30 } },
+  ({ data: { householdId, batchId } }) => {
+    const { db, messaging, notifications } = householdNotifications();
+    return notifications.deliverEatenBatch(db, messaging, householdId, batchId);
+  });
