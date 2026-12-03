@@ -68,14 +68,17 @@ private fun List<Item>.asAvailableIngredients(
               it.quantity > 0
         }
         .mapNotNull { item ->
-          val name =
-              Normalizer.normalize(item.name, Normalizer.Form.NFKC)
-                  .replace(ingredientWhitespace, " ")
-                  .trim()
-                  .lowercase(Locale.ROOT)
+          val name = normalizeRecipeIngredientName(item.name)
           if (name.isEmpty()) null
           else AvailableIngredient(item.id, name, item.expirationDate?.let { Date(it.time) })
         }
         .toList()
+
+/** Exact shared request/matching normalization; no stemming, aliases or substring matching. */
+internal fun normalizeRecipeIngredientName(name: String): String =
+    Normalizer.normalize(name, Normalizer.Form.NFKC)
+        .replace(ingredientWhitespace, " ")
+        .trim()
+        .lowercase(Locale.ROOT)
 
 private val ingredientWhitespace = Regex("[\\p{Z}\\s]+")

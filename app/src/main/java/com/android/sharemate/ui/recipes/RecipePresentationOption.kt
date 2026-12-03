@@ -7,8 +7,8 @@ import java.text.Collator
 import java.util.Locale
 
 /**
- * Registry of local title-sort options only; this story does not ship filters or other transforms.
- * Null selection preserves the default response order. New title-sort entries need no screen edits.
+ * Registry of local title-sort and expiry-priority options. Null selection preserves the default
+ * response order. New options need no screen edits.
  */
 enum class RecipePresentationOption(
     /**
@@ -16,21 +16,32 @@ enum class RecipePresentationOption(
      */
     val id: String,
     @StringRes val label: Int,
-    private val descending: Boolean,
+    private val comparator: (Collator) -> Comparator<RecipeCardData>,
 ) {
-  TITLE_ASCENDING("title_ascending", R.string.recipes_sort_title_ascending, false),
-  TITLE_DESCENDING("title_descending", R.string.recipes_sort_title_descending, true);
+  TITLE_ASCENDING(
+      "title_ascending",
+      R.string.recipes_sort_title_ascending,
+      { collator -> compareBy(collator) { it.title } }),
+  TITLE_DESCENDING(
+      "title_descending",
+      R.string.recipes_sort_title_descending,
+      { collator -> compareByDescending(collator) { it.title } }),
+  // Provisional safety policy: expired-only and unknown usage never gain priority.
+  EXPIRING_FIRST(
+      "expiring_first",
+      R.string.recipes_sort_expiring_first,
+      { compareByDescending { it.usesExpiresSoonIngredients } });
 
   /**
-   * Locale-aware, case-insensitive title order; equal titles preserve input order. A fresh collator
-   * avoids shared mutable locale state. Tests may supply their own locale/strength explicitly.
+   * Title options use locale-aware, case-insensitive order. Expiry priority is a stable partition.
+   * Equal keys preserve input order. A fresh collator avoids shared mutable locale state. Tests may
+   * supply their own locale/strength explicitly.
    */
   fun apply(
       recipes: List<RecipeCardData>,
       collator: Collator =
           Collator.getInstance(Locale.getDefault()).apply { strength = Collator.SECONDARY },
   ): List<RecipeCardData> {
-    val byTitle = Comparator<RecipeCardData> { a, b -> collator.compare(a.title, b.title) }
-    return recipes.sortedWith(if (descending) byTitle.reversed() else byTitle)
+    return recipes.sortedWith(comparator(collator))
   }
 }
