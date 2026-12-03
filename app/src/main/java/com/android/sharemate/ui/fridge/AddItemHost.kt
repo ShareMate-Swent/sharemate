@@ -68,6 +68,7 @@ fun AddItemHost(
         onSharingChange = viewModel::updateSharing,
         onBarcodeImageConfirmed = viewModel::confirmBarcodeImage,
         personalPhotos = viewModel.personalPhotos,
-        onBarcodeScanOpened = viewModel::barcodeScanOpened)
+        onBarcodeScanOpened = viewModel::barcodeScanOpened,
+        isOnline = rememberIsOnline())
   }
 }

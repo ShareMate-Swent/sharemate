@@ -31,6 +31,7 @@ import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
@@ -316,12 +317,10 @@ class FridgeScreenTest {
 
     override fun deleteItemQueued(itemId: String): ItemWrite = error("Not used in this test")
 
-    override suspend fun addItem(item: Item): String {
+    override fun addItem(item: Item): ItemAdd {
       inventory.value = inventory.value + item.copy(id = "saved")
-      return "saved"
+      return ItemAdd.Queued("saved", CompletableDeferred(Result.success(Unit)))
     }
-
-    override suspend fun deleteItem(itemId: String): Boolean = error("Read-only test repository")
   }
 
   private val inventory =

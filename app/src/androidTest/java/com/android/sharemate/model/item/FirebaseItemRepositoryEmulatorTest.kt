@@ -68,9 +68,69 @@ class FirebaseItemRepositoryEmulatorTest {
   }
 
   @Test
+  fun anItemAddedOfflineAppearsAtOnceAndIsSentOnceOnReconnection() = runBlocking {
+    await(firestore.disableNetwork())
+    try {
+      val add =
+          repository.addItem(Item(name = "Bread", ownerId = owner, householdId = homeId))
+              as ItemAdd.Queued
+      assertFalse(add.confirmation.isCompleted)
+      val local =
+          withTimeout(10_000) {
+            repository.getFridgeItems(homeId, owner).first { items ->
+              items.any { it.id == add.itemId }
+            }
+          }
+      assertEquals("Bread", local.single { it.id == add.itemId }.name)
+
+      await(firestore.enableNetwork())
+      confirm(add.asWrite())
+
+      assertEquals(
+          listOf(add.itemId), repository.getFridgeItemsFromServer(homeId, owner).map { it.id })
+    } finally {
+      await(firestore.enableNetwork())
+    }
+  }
+
+  @Test
+  fun anItemRefusedByTheRulesAfterReconnectionDisappearsFromTheObservedList() =
+      runBlocking<Unit> {
+        val privateHome =
+            HouseholdRepositoryFirestore(firestore)
+                .createHousehold("Private", owner, FridgeType.PRIVATE)
+        await(firestore.disableNetwork())
+        try {
+          // Valid locally, but the server refuses a shared item in a private fridge.
+          val add =
+              repository.addItem(
+                  Item(
+                      name = "Cheese",
+                      ownerId = owner,
+                      householdId = privateHome.id,
+                      sharing = ItemSharing.SHARED)) as ItemAdd.Queued
+          withTimeout(10_000) {
+            repository.getFridgeItems(privateHome.id, owner).first { items ->
+              items.any { it.id == add.itemId }
+            }
+          }
+
+          await(firestore.enableNetwork())
+          assertWriteDenied(add.asWrite())
+
+          withTimeout(10_000) {
+            repository.getFridgeItems(privateHome.id, owner).first { items ->
+              items.none { it.id == add.itemId }
+            }
+          }
+        } finally {
+          await(firestore.enableNetwork())
+        }
+      }
+
+  @Test
   fun serverInventoryReadRequiresNetworkEvenWithWarmCache() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Rice", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Rice", ownerId = owner, householdId = homeId)))
     assertEquals(listOf(id), repository.getFridgeItemsFromServer(homeId, owner).map { it.id })
     await(firestore.disableNetwork())
     try {
@@ -101,7 +161,7 @@ class FirebaseItemRepositoryEmulatorTest {
             expirationDate = Date(1_800_000_000_000),
             quantity = 4,
             status = ItemStatus.EATEN)
-    val id = checkNotNull(repository.addItem(original))
+    val id = idOf(repository.addItem(original))
     val doc = document(id)
     await(doc.update("extraMetadata", mapOf("barcode" to "12345678")))
     val before = await(doc.get(Source.SERVER)).data!!
@@ -122,7 +182,7 @@ class FirebaseItemRepositoryEmulatorTest {
             Item(name = "Oat milk", ownerId = owner, householdId = homeId),
             Item(name = "Milk", ownerId = owner, image = personal, householdId = homeId),
             Item(name = "Milk", ownerId = owner, image = lookupImage, householdId = homeId))) {
-      val id = checkNotNull(repository.addItem(original))
+      val id = idOf(repository.addItem(original))
       val before = await(document(id).get(Source.SERVER)).data
       assertEquals(
           ItemImageUpdateResult.Ignored,
@@ -133,9 +193,8 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun imageAttachmentIgnoresDeletedItemWithoutRecreatingIt() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
-    assertTrue(repository.deleteItem(id))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    confirm(repository.deleteItemQueued(id))
     assertEquals(
         ItemImageUpdateResult.Ignored, repository.updateItemImageIfAbsent(id, "Milk", lookupImage))
     assertFalse(await(document(id).get(Source.SERVER)).exists())
@@ -143,8 +202,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun imageWriteDeniedByRulesReturnsErrorAndPreservesDocument() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     // Simulate invalid stored data: reading is allowed, but any update fails validation.
     val fields = JSONObject().put("quantity", field("integerValue", "0"))
     assertEquals(
@@ -165,8 +223,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun competingImageAttachmentsHaveExactlyOneWinner() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     val images = listOf(lookupImage, lookupImage.copy(reference = "https://example.org/other.jpg"))
     val results =
         images
@@ -202,7 +259,7 @@ class FirebaseItemRepositoryEmulatorTest {
             expirationDate = Date(1_800_000_000_000),
             quantity = 3,
             householdId = homeId)
-    val id = checkNotNull(repository.addItem(original))
+    val id = idOf(repository.addItem(original))
     val doc = document(id)
     assertEquals(original.copy(id = id), await(doc.get(Source.SERVER)).toItemOrNull())
     // Metadata belongs to other features and must survive ordinary item edits.
@@ -223,16 +280,21 @@ class FirebaseItemRepositoryEmulatorTest {
     val datedSnapshot = await(doc.get(Source.SERVER))
     assertEquals(dated, datedSnapshot.toItemOrNull())
     assertEquals("https://example.org/milk", datedSnapshot.getString("imageUrl"))
-    for (status in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED, ItemStatus.ACTIVE)) {
-      confirm(repository.setItemStatus(id, status))
-      assertEquals(dated.copy(status = status), await(doc.get(Source.SERVER)).toItemOrNull())
-      val read =
-          withTimeout(10_000) {
-            repository.getFridgeItems(homeId, owner).first { items ->
-              items.any { it.id == id && it.status == status }
-            }
+    confirm(repository.setItemStatus(id, ItemStatus.EATEN))
+    val eaten = await(doc.get(Source.SERVER)).toItemOrNull()
+    assertNotNull(eaten?.statusChangedAt)
+    assertEquals(dated.copy(status = ItemStatus.EATEN), eaten?.copy(statusChangedAt = null))
+    val read =
+        withTimeout(10_000) {
+          repository.getFridgeItems(homeId, owner).first { items ->
+            items.any { it.id == id && it.status == ItemStatus.EATEN }
           }
-      assertEquals(status, read.single { it.id == id }.status)
+        }
+    assertEquals(ItemStatus.EATEN, read.single { it.id == id }.status)
+    // The status is final: the rules refuse any later status write, and the item stays as it was.
+    for (status in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED, ItemStatus.ACTIVE)) {
+      assertWriteDenied(repository.setItemStatus(id, status))
+      assertEquals(eaten, await(doc.get(Source.SERVER)).toItemOrNull())
     }
     confirm(repository.deleteItemQueued(id))
     assertEquals(404, adminRequest(id).first)
@@ -242,7 +304,7 @@ class FirebaseItemRepositoryEmulatorTest {
   @Test
   fun anEditKeepsAnotherMembersChangeToAFieldItDidNotTouch() = runBlocking {
     val id =
-        checkNotNull(
+        idOf(
             repository.addItem(
                 Item(name = "Milk", ownerId = owner, householdId = homeId, quantity = 3)))
     val doc = document(id)
@@ -259,7 +321,7 @@ class FirebaseItemRepositoryEmulatorTest {
   @Test
   fun twoEditsOfTheSameFieldKeepTheLastArrival() = runBlocking {
     val id =
-        checkNotNull(
+        idOf(
             repository.addItem(
                 Item(name = "Milk", ownerId = owner, householdId = homeId, quantity = 3)))
     val doc = document(id)
@@ -272,9 +334,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun oldFreeTextCategoryIsReadAsItsCategoryAndKeptByEditsThatLeaveIt() = runBlocking {
-    val id =
-        checkNotNull(
-            repository.addItem(Item(name = "Apple", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Apple", ownerId = owner, householdId = homeId)))
     val doc = document(id)
     // Written as the app did before the fixed list, bypassing the rules.
     adminPatch(id, JSONObject().put("category", field("stringValue", "fruta")))
@@ -291,9 +351,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun invalidQuantitiesStatusesAndOwnershipTransfersAreDeniedByRules() = runBlocking {
-    val id =
-        checkNotNull(
-            repository.addItem(Item(name = "Apple", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Apple", ownerId = owner, householdId = homeId)))
     val doc = document(id)
     for (quantity in listOf(0, -1, 1.5, "2", 2_147_483_648L)) {
       assertDenied(doc.update("quantity", quantity))
@@ -306,9 +364,11 @@ class FirebaseItemRepositoryEmulatorTest {
     assertDenied(doc.update("name", ""))
     assertTrue(
         repository.updateItem(id, fullItemEdit("Apple", 0, null, null)) is ItemWrite.Rejected)
-    assertNull(
+    // Refused before submission, so the rules are never asked.
+    assertTrue(
         repository.addItem(
-            Item(name = "Apple", ownerId = owner, quantity = 0, householdId = homeId)))
+            Item(name = "Apple", ownerId = owner, quantity = 0, householdId = homeId))
+            is ItemAdd.Rejected)
     assertDenied(
         document("invalid")
             .set(Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId)))
@@ -322,11 +382,11 @@ class FirebaseItemRepositoryEmulatorTest {
         val householdRepository = HouseholdRepositoryFirestore(firestore)
         val household = householdRepository.createHousehold("Home", owner)
         val personalId =
-            checkNotNull(
+            idOf(
                 repository.addItem(
                     Item(name = "Personal", ownerId = owner, householdId = household.id)))
         val sharedId =
-            checkNotNull(
+            idOf(
                 repository.addItem(
                     Item(
                         name = "Shared",
@@ -369,8 +429,9 @@ class FirebaseItemRepositoryEmulatorTest {
         assertDenied(document(sharedId).get(Source.SERVER))
         assertWriteDenied(repository.setItemStatus(sharedId, ItemStatus.DISCARDED))
         assertWriteDenied(repository.deleteItemQueued(sharedId))
-        assertNull(repository.addItem(Item(name = "Forged", ownerId = owner, householdId = homeId)))
-        assertNull(
+        assertAddDenied(
+            repository.addItem(Item(name = "Forged", ownerId = owner, householdId = homeId)))
+        assertAddDenied(
             repository.addItem(
                 Item(
                     name = "Intrusion",
@@ -413,10 +474,9 @@ class FirebaseItemRepositoryEmulatorTest {
         HouseholdRepositoryFirestore(firestore)
             .createHousehold("Private", owner, FridgeType.PRIVATE)
     val personalId =
-        checkNotNull(
-            repository.addItem(Item(name = "Milk", ownerId = owner, householdId = privateHome.id)))
+        idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = privateHome.id)))
     // The server refuses a shared item in a private fridge, so nothing is stored.
-    assertNull(
+    assertAddDenied(
         repository.addItem(
             Item(
                 name = "Cheese",
@@ -445,8 +505,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun offlineEditsAndStatusUpdateCacheThenSynchronize() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     await(document(id).get(Source.SERVER))
     await(firestore.disableNetwork())
     try {
@@ -475,7 +534,12 @@ class FirebaseItemRepositoryEmulatorTest {
       confirm(edit)
       confirm(status)
       val synchronized = await(document(id).get(Source.SERVER))
-      assertEquals(local, synchronized.toItemOrNull())
+      // The local marker is an estimate; the server sets the real one.
+      assertNotNull(local.statusChangedAt)
+      assertNotNull(synchronized.toItemOrNull()?.statusChangedAt)
+      assertEquals(
+          local.copy(statusChangedAt = null),
+          synchronized.toItemOrNull()?.copy(statusChangedAt = null))
       assertFalse(synchronized.metadata.hasPendingWrites())
     } finally {
       await(firestore.enableNetwork())
@@ -484,8 +548,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun offlineDeletionRemovesCachedItemBeforeServerAcknowledgement() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     await(document(id).get(Source.SERVER))
     await(firestore.disableNetwork())
     try {
@@ -506,8 +569,7 @@ class FirebaseItemRepositoryEmulatorTest {
 
   @Test
   fun offlineUnauthorizedWriteReportsServerRejectionAndRollsBack() = runBlocking {
-    val id =
-        checkNotNull(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     await(document(id).get(Source.SERVER))
     FirebaseEmulator.signInAs("item-outsider")
     await(firestore.disableNetwork())
@@ -535,7 +597,7 @@ class FirebaseItemRepositoryEmulatorTest {
     for (sharing in ItemSharing.values()) {
       val original =
           Item(name = "Milk", ownerId = owner, householdId = household.id, sharing = sharing)
-      val id = checkNotNull(repository.addItem(original))
+      val id = idOf(repository.addItem(original))
       val doc = document(id)
       val created = await(doc.get(Source.SERVER))
       assertEquals(sharing.name, created.getString("sharing"))
@@ -563,7 +625,7 @@ class FirebaseItemRepositoryEmulatorTest {
     val households = HouseholdRepositoryFirestore(firestore)
     val home = households.createHousehold("Home", owner)
     val id =
-        checkNotNull(
+        idOf(
             repository.addItem(
                 Item(
                     name = "Milk",
@@ -706,7 +768,7 @@ class FirebaseItemRepositoryEmulatorTest {
               householdId = home.id,
               image = ItemImage(reference = "content://photos/milk"),
               sharing = sharing)
-      val id = checkNotNull(repository.addItem(original))
+      val id = idOf(repository.addItem(original))
       await(document(id).update("shared", sharing == ItemSharing.SHARED))
       val next = if (sharing == ItemSharing.SHARED) ItemSharing.PERSONAL else ItemSharing.SHARED
       confirm(
@@ -735,7 +797,7 @@ class FirebaseItemRepositoryEmulatorTest {
             householdId = home.id,
             sharing = ItemSharing.SHARED,
             image = ItemImage(reference = "content://photos/milk"))
-    val id = checkNotNull(repository.addItem(original))
+    val id = idOf(repository.addItem(original))
     await(document(id).update("shared", true))
     val member = FirebaseEmulator.signInAs("atomic-edit-member")
     households.joinHousehold(home.inviteCode, member)
@@ -760,7 +822,7 @@ class FirebaseItemRepositoryEmulatorTest {
             householdId = home.id,
             image = ItemImage(reference = "content://photos/milk"),
             sharing = ItemSharing.SHARED)
-    val id = checkNotNull(repository.addItem(original))
+    val id = idOf(repository.addItem(original))
     await(document(id).get(Source.SERVER))
     await(firestore.disableNetwork())
     try {
@@ -803,6 +865,20 @@ class FirebaseItemRepositoryEmulatorTest {
                   callSite)
     }
   }
+
+  /** The id of a new item once the server has confirmed its creation. */
+  private suspend fun idOf(add: ItemAdd): String {
+    confirm(add.asWrite())
+    return (add as ItemAdd.Queued).itemId
+  }
+
+  private fun ItemAdd.asWrite(): ItemWrite =
+      when (this) {
+        is ItemAdd.Queued -> ItemWrite.Queued(confirmation)
+        is ItemAdd.Rejected -> ItemWrite.Rejected(cause)
+      }
+
+  private suspend fun assertAddDenied(add: ItemAdd) = assertWriteDenied(add.asWrite())
 
   private suspend fun confirm(write: ItemWrite) {
     confirmation(write).getOrThrow()
