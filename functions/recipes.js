@@ -38,9 +38,19 @@ function decodeRecipes(rows, diagnostic) {
     if (imageUrl !== null && (typeof imageUrl !== "string" || imageUrl.length > 2048 ||
         new URL(imageUrl).protocol !== "https:")) throw new Error("Invalid image");
     const missing = missingNames(row, diagnostic);
+    // Missing usage is unknown (legacy/provider omission), never inferred from counts or title.
+    let used;
+    if (Object.hasOwn(row, "usedIngredients")) {
+      const entries = row.usedIngredients;
+      if (!Array.isArray(entries) || entries.length !== row.usedIngredientCount ||
+          !entries.every(item => item && typeof item.name === "string" &&
+            item.name.trim().length > 0 && item.name.length <= MAX_RECIPE_TEXT_LENGTH)) throw new Error("Invalid used ingredients");
+      used = entries.map(item => ({ name: item.name.trim() }));
+    }
     return { id: String(row.id), title: row.title, imageUrl,
       matchingIngredientCount: row.usedIngredientCount, missingIngredientCount: row.missedIngredientCount,
-      ...(missing === undefined ? {} : { missingIngredients: missing }) };
+      ...(missing === undefined ? {} : { missingIngredients: missing }),
+      ...(used === undefined ? {} : { usedIngredients: used }) };
   });
   if (new Set(recipes.map(row => row.id)).size !== recipes.length) throw new Error("Duplicate recipes");
   return { recipes };
