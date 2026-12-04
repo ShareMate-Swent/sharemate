@@ -123,7 +123,7 @@ Everything else works offline: adding, editing, eating, discarding, sharing and 
 ### 4.1 Where the state comes from
 
 - **Pending:** the `hasPendingWrites` metadata of each Firestore document or snapshot. The indicator appears after a short delay, so it does not flash on every write made while online.
-- **Offline banner:** Firestore gives no direct online flag, so the app combines the Android network state with the snapshot metadata (`isFromCache`). One class owns this decision and is injected where needed; no screen decides on its own.
+- **Offline banner:** Firestore gives no direct online flag, so the app combines the Android network state with the snapshot metadata (`isFromCache`). One class owns this decision and is injected where needed; no screen decides on its own. `SyncStatusMonitor` publishes `Online`, `Syncing` or `Offline`. Offline shows after 2 s of continuous network loss, so a brief drop never flickers; syncing shows after the same short delay as the pending indicator. If the network state cannot be read, the metadata alone decides. The pending writes come from the active listeners (the fridge first); a write that nobody observes is not seen, which is a known limit.
 - **Local cache:** the Firestore persistent cache is enabled explicitly, with a fixed size defined once as a named constant, so cached data and pending writes survive a restart. The configuration is applied in one place that runs before any Firestore use in every entry point, background workers included. Pending writes are never evicted; when the size limit is reached, only cached documents that are not pending are removed.
 - **Rejected:** a refusal is reported to the user only while the app process is alive. See section 6 for the limit.
 
@@ -246,8 +246,4 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 **Sync status and blocked actions**
 
 - The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in section 2.5 (deleted, no longer shared) do not exist in the string resources.
-- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the only network state the app reads is the one of the receipts screen (`receiptConnectivity`), so no action is disabled in advance.
-
-**Infrastructure**
-
-- There is no single class deciding the offline banner, and only the receipts screen reads the Android network state (`receiptConnectivity`), for its own badges.
+- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); no action is disabled in advance yet. The shared `SyncStatusMonitor` state is available for it.

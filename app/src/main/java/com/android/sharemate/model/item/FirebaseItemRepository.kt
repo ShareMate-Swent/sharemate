@@ -76,7 +76,8 @@ class FirebaseItemRepository(
                     trySend(
                         FridgeSyncSnapshot(
                             confirmedItems = confirmed.mapNotNull { it.toItemOrNull() },
-                            pendingWriteIds = pending.map { it.id }.toSet()))
+                            pendingWriteIds = pending.map { it.id }.toSet(),
+                            isFromCache = snapshot?.metadata?.isFromCache ?: false))
                   }
               awaitClose { registration.remove() }
             }

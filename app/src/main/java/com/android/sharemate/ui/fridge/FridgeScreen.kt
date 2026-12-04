@@ -43,6 +43,7 @@ import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppCard
@@ -51,6 +52,7 @@ import com.android.sharemate.ui.components.SingleLineText
 import com.android.sharemate.ui.startup.LaunchStage
 import com.android.sharemate.ui.startup.LaunchStatus
 import com.android.sharemate.ui.startup.ReportLaunch
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
 import kotlinx.coroutines.delay
@@ -481,7 +483,7 @@ fun FridgeScreen(
       onCancelRemoval = viewModel::cancelRemoval,
       onConfirmRemoval = viewModel::confirmRemoval,
       personalPhotos = viewModel.personalPhotos,
-      isOnline = rememberIsOnline(),
+      isOnline = LocalSyncStatus.current.isOnline,
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,

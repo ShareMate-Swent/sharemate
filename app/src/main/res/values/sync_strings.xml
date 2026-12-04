@@ -1,0 +1,5 @@
+<resources>
+    <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
+    <string name="sync_banner_offline">You are offline. Your changes are saved on this device and will sync later.</string>
+    <string name="sync_banner_syncing">Syncing your changes…</string>
+</resources>

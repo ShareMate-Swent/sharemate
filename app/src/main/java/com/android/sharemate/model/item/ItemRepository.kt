@@ -101,8 +101,11 @@ interface ItemRepository {
  * @property confirmedItems Items whose current state the server has acknowledged.
  * @property pendingWriteIds Ids of the items that still have a local write the server has not
  *   confirmed; their state may still be rejected.
+ * @property isFromCache Whether the snapshot was served from the local cache, which is what an
+ *   offline listener sees. Implementations without a cache report false.
  */
 data class FridgeSyncSnapshot(
     val confirmedItems: List<Item>,
     val pendingWriteIds: Set<String>,
+    val isFromCache: Boolean = false,
 )
