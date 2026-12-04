@@ -6,25 +6,14 @@ import org.junit.Test
 
 class ReceiptSaveExitTest {
   @Test
-  fun queuedSaveWhileOfflineLeavesAtOnce() {
+  fun queuedSaveLeavesAtOnce() {
+    assertEquals(ReceiptSaveExit.LEAVE_NOW, receiptSaveExit(true, InventorySavePhase.PENDING))
+  }
+
+  @Test
+  fun confirmedSaveShowsTheMessageBeforeLeaving() {
     assertEquals(
-        ReceiptSaveExit.LEAVE_NOW, receiptSaveExit(true, InventorySavePhase.PENDING, false))
-  }
-
-  @Test
-  fun confirmedSaveShowsMessageOnlineAndOffline() {
-    for (online in listOf(true, false, null)) {
-      assertEquals(
-          ReceiptSaveExit.LEAVE_AFTER_MESSAGE,
-          receiptSaveExit(true, InventorySavePhase.CONFIRMED, online))
-    }
-  }
-
-  @Test
-  fun pendingWhileOnlineOrUnknownKeepsWaitingForConfirmation() {
-    for (online in listOf(true, null)) {
-      assertEquals(ReceiptSaveExit.STAY, receiptSaveExit(true, InventorySavePhase.PENDING, online))
-    }
+        ReceiptSaveExit.LEAVE_AFTER_MESSAGE, receiptSaveExit(true, InventorySavePhase.CONFIRMED))
   }
 
   @Test
@@ -38,16 +27,14 @@ class ReceiptSaveExitTest {
             InventorySavePhase.RECOVERY_FAILED,
             null)
     for (phase in stay) {
-      assertEquals(ReceiptSaveExit.STAY, receiptSaveExit(true, phase, false))
+      assertEquals(ReceiptSaveExit.STAY, receiptSaveExit(true, phase))
     }
   }
 
   @Test
   fun neverLeavesWhenSaveWasNotPressedHere() {
     for (phase in InventorySavePhase.values()) {
-      for (online in listOf(true, false, null)) {
-        assertEquals(ReceiptSaveExit.STAY, receiptSaveExit(false, phase, online))
-      }
+      assertEquals(ReceiptSaveExit.STAY, receiptSaveExit(false, phase))
     }
   }
 }
