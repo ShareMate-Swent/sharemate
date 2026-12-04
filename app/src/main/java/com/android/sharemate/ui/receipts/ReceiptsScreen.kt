@@ -378,7 +378,7 @@ internal fun ReceiptHistoryFlow(
           if (purchaseState?.phase == InventorySavePhase.PENDING) history.refresh()
           if (purchaseState?.phase == InventorySavePhase.CONFIRMED) history.refresh()
         }
-        val saveExit = receiptSaveExit(submittedHere, purchaseState?.phase, online)
+        val saveExit = receiptSaveExit(submittedHere, purchaseState?.phase)
         LaunchedEffect(saveExit) {
           if (saveExit == ReceiptSaveExit.LEAVE_AFTER_MESSAGE) {
             kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)

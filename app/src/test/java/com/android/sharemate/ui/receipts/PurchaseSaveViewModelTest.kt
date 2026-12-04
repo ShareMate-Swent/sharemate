@@ -113,7 +113,7 @@ class PurchaseSaveViewModelTest {
     val pending = store.correction!!
     assertEquals(original, pending.original)
     assertNull(pending.replacement.expense)
-    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
     owners.last().clear()
     expenses.correctionFailure = null
     val restored = model(sharing = ItemSharing.PERSONAL)
@@ -289,7 +289,7 @@ class PurchaseSaveViewModelTest {
     val correction = store.correction
     assertEquals("Original title", correction?.originalTitle)
     assertEquals(4L, correction?.originalRevision)
-    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
     store.correctionReadFailure = IOException("Storage unavailable")
     vm.retry()
     runCurrent()
@@ -366,7 +366,7 @@ class PurchaseSaveViewModelTest {
             shares = mapOf("alice" to 600L, "bob" to 600L))
     assertTrue(vm.correctPurchase(edited, members, "Courses"))
     runCurrent()
-    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
     val retained = store.correction
     assertNotNull(retained)
     assertEquals(8L, retained?.originalRevision)
@@ -551,6 +551,37 @@ class PurchaseSaveViewModelTest {
     assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
     assertTrue(vm.state.value.canStartScan)
     assertEquals(1, inventory.calls.size)
+  }
+
+  @Test
+  fun queuedCorrectionIsPendingAndARefusalIsAFailure() = runTest {
+    val original = savedOriginal()
+    store.saved = original
+    val vm = model()
+    val excluded = rows.map { it.copy(priceCents = null, includedInExpense = false) }
+    expenses.correctionFailure = IOException("Offline")
+    assertTrue(vm.correctInventoryOnly(excluded, members, "Queued"))
+    runCurrent()
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
+    assertTrue(vm.state.value.correctionPending)
+    expenses.correctionFailure =
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException())
+    vm.retry()
+    runCurrent()
+    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+  }
+
+  @Test
+  fun correctionThatCannotBeJournaledIsAFailureNotAQueuedSave() = runTest {
+    store.saved = savedOriginal()
+    val vm = model()
+    val excluded = rows.map { it.copy(priceCents = null, includedInExpense = false) }
+    store.correctionSaveFailure = IOException("Disk full")
+    assertTrue(vm.correctInventoryOnly(excluded, members, "Lost"))
+    runCurrent()
+    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    assertTrue(vm.state.value.correctionPending)
+    assertTrue(expenses.corrections.isEmpty())
   }
 
   @Test
@@ -939,6 +970,7 @@ class PurchaseSaveViewModelTest {
   private class Store : InventorySubmissionStore {
     var correction: ReceiptCorrection? = null
     var correctionReadFailure: Exception? = null
+    var correctionSaveFailure: Exception? = null
     var metadata: com.android.sharemate.model.staging.ReceiptDetails? = null
 
     override suspend fun details(ownerId: String, householdId: String, id: String) = metadata
@@ -957,6 +989,7 @@ class PurchaseSaveViewModelTest {
     }
 
     override suspend fun saveCorrection(correction: ReceiptCorrection) {
+      correctionSaveFailure?.let { throw it }
       this.correction = correction
     }
 
