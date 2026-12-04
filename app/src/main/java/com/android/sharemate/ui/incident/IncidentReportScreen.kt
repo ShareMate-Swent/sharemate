@@ -111,8 +111,8 @@ fun IncidentReportRoute(
  * @param description The description as typed.
  * @param canSend Whether the send button is enabled; see [IncidentReportRules.canSend] and
  *   [IncidentSendAvailability.canSend].
- * @param isOffline Whether the device is known to be offline: shows the banner explaining why the
- *   report cannot be sent.
+ * @param isOffline Whether the device is known to be offline: shows, above the send button, the
+ *   banner explaining why the report cannot be sent, and hides the send failure message.
  * @param status Where the report is in its sending: locks the description while sending and shows
  *   an error with a retry after a failure.
  * @param onDescriptionChange Called when the description changes.
@@ -181,6 +181,12 @@ fun IncidentReportForm(
                 Text(stringResource(R.string.text_length_counter, length, max))
               }
             })
+        if (isOffline) {
+          AppBanner(
+              message = stringResource(R.string.incident_report_offline),
+              tone = AppBannerTone.WARNING,
+              testTag = IncidentReportTestTags.OFFLINE)
+        }
         Button(
             onClick = onSend,
             enabled = canSend,
@@ -196,13 +202,8 @@ fun IncidentReportForm(
                         else -> R.string.incident_report_send
                       }))
             }
-        if (isOffline) {
-          AppBanner(
-              message = stringResource(R.string.incident_report_offline),
-              tone = AppBannerTone.WARNING,
-              testTag = IncidentReportTestTags.OFFLINE)
-        }
-        if (status == IncidentSendStatus.FAILED) {
+        // Offline, the banner already explains why nothing can be sent: one message, not two.
+        if (status == IncidentSendStatus.FAILED && !isOffline) {
           Text(
               stringResource(R.string.incident_report_send_failed),
               color = colors.error,

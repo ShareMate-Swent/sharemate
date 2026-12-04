@@ -193,6 +193,28 @@ class IncidentReportScreenTest {
   }
 
   @Test
+  fun offlineBannerIsAboveTheSendButton() {
+    showForm(isOffline = true)
+    val banner = compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).fetchSemanticsNode()
+    val send = compose.onNodeWithTag(IncidentReportTestTags.SEND).fetchSemanticsNode()
+    assertTrue(banner.boundsInRoot.bottom <= send.boundsInRoot.top)
+  }
+
+  @Test
+  fun offlineAfterAFailedSendShowsOnlyTheBanner() {
+    showForm(initial = "Leak", isOffline = true, status = IncidentSendStatus.FAILED)
+    compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertExists()
+    compose.onAllNodesWithTag(IncidentReportTestTags.SEND_ERROR).assertCountEquals(0)
+  }
+
+  @Test
+  fun onlineAfterAFailedSendShowsTheFailureMessageAndNoBanner() {
+    showForm(initial = "Leak", isOffline = false, status = IncidentSendStatus.FAILED)
+    compose.onNodeWithTag(IncidentReportTestTags.SEND_ERROR).assertExists()
+    compose.onAllNodesWithTag(IncidentReportTestTags.OFFLINE).assertCountEquals(0)
+  }
+
+  @Test
   fun offlineFormKeepsTheDescriptionEditable() {
     showForm(isOffline = true)
     compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).assertIsEnabled()
@@ -216,6 +238,7 @@ class IncidentReportScreenTest {
     compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertExists()
     compose.onNodeWithTag(IncidentReportTestTags.DESCRIPTION).assertIsEnabled()
     compose.onNodeWithTag(IncidentPhotoTags.REMOVE).assertIsEnabled()
+    compose.onNodeWithTag(IncidentPhotoTags.SELECT).assertIsEnabled()
   }
 
   @Test
@@ -272,6 +295,7 @@ class IncidentReportScreenTest {
     compose.waitForIdle()
     compose.onNodeWithTag(IncidentReportTestTags.SEND).performScrollTo().assertIsNotEnabled()
     compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertExists()
+    compose.onAllNodesWithTag(IncidentReportTestTags.SEND_ERROR).assertCountEquals(0)
   }
 
   /** Registers the form's photo draft under its key with [photo] already confirmed. */
