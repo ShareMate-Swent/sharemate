@@ -4,8 +4,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, MANUAL_DEBT_PREFIX, isId } = require("./finance-common");
-const EXPENSES = "expenses";
+  EXPENSES, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, LAST_EXPENSE_ID,
+  MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
 
 function cents(value, positive = false) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) return null;
@@ -66,7 +66,7 @@ async function recordExpense(db, uid, request, manual = false) {
   const household = db.collection(HOUSEHOLDS).doc(expense.householdId);
   const document = household.collection(EXPENSES).doc(expense.id);
   // Bind one submitter's stable operation to one household, including across scope switches.
-  const user = db.collection("users").doc(uid);
+  const user = db.collection(USERS).doc(uid);
   const operation = user.collection(EXPENSE_SUBMISSIONS).doc(expense.id);
   const revision = household.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
   const rejection = await db.runTransaction(async (transaction) => {
@@ -77,7 +77,7 @@ async function recordExpense(db, uid, request, manual = false) {
         throw new HttpsError("permission-denied", "Shared household membership is required.");
       }
       const previous = (await transaction.get(operation)).data();
-      if (!manual && (await transaction.get(user.collection("receiptDeletions").doc(expense.id))).exists)
+      if (!manual && (await transaction.get(user.collection(RECEIPT_DELETIONS).doc(expense.id))).exists)
         throw new HttpsError("failed-precondition", "Receipt was deleted.");
       const existing = (await transaction.get(document)).data();
       if (previous || existing) {
@@ -106,7 +106,7 @@ async function recordExpense(db, uid, request, manual = false) {
       await transaction.get(revision);
       transaction.create(document, expense);
       transaction.create(operation, { householdId: expense.householdId });
-      transaction.set(revision, { lastExpenseId: expense.id });
+      transaction.set(revision, { [LAST_EXPENSE_ID]: expense.id });
     } catch (error) {
       // Finish expected no-write rejections before releasing transaction read locks.
       if (error instanceof HttpsError) return error;

@@ -1,6 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { HttpsError } = require('firebase-functions/v2/https');
-const { MANUAL_DEBT_PREFIX, isId } = require('./finance-common');
+const { EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, HOUSEHOLDS, INVENTORY_SUBMISSIONS, ITEMS,
+  LAST_RECEIPT_DELETION, MANUAL_DEBT_PREFIX, RECEIPT_BACKUPS, RECEIPT_DELETIONS, RECEIPT_ITEM_LINKS,
+  SETTLEMENT_REVISION, USERS, isId } = require('./finance-common');
 
 /** Delete only the authenticated owner's receipt and its explicitly linked records. */
 async function deleteReceipt(db, uid, request, deletePhoto = async () => {}) {
@@ -9,14 +11,14 @@ async function deleteReceipt(db, uid, request, deletePhoto = async () => {}) {
       !isId(request.id) || request.id.startsWith(MANUAL_DEBT_PREFIX) || !isId(request.householdId)) {
     throw new HttpsError('invalid-argument', 'Invalid receipt.');
   }
-  const user = db.collection('users').doc(uid);
-  const home = db.collection('households').doc(request.householdId);
-  const marker = user.collection('inventorySubmissions').doc(request.id);
-  const links = user.collection('receiptItemLinks').doc(request.id);
-  const expenseMarker = user.collection('expenseSubmissions').doc(request.id);
-  const expense = home.collection('expenses').doc(request.id);
-  const tombstone = user.collection('receiptDeletions').doc(request.id);
-  const backupRef = user.collection('receiptBackups').doc(request.id);
+  const user = db.collection(USERS).doc(uid);
+  const home = db.collection(HOUSEHOLDS).doc(request.householdId);
+  const marker = user.collection(INVENTORY_SUBMISSIONS).doc(request.id);
+  const links = user.collection(RECEIPT_ITEM_LINKS).doc(request.id);
+  const expenseMarker = user.collection(EXPENSE_SUBMISSIONS).doc(request.id);
+  const expense = home.collection(EXPENSES).doc(request.id);
+  const tombstone = user.collection(RECEIPT_DELETIONS).doc(request.id);
+  const backupRef = user.collection(RECEIPT_BACKUPS).doc(request.id);
   await db.runTransaction(async tx => {
     const prior = (await tx.get(tombstone)).data();
     if (prior) {
@@ -48,7 +50,7 @@ async function deleteReceipt(db, uid, request, deletePhoto = async () => {}) {
     for (const [index, row] of original.rows.entries()) {
       const itemId = mapping && Object.hasOwn(mapping, row.id) ? mapping[row.id] : `${request.id}_${index}`;
       if (!isId(itemId)) throw new HttpsError('failed-precondition', 'Invalid receipt link.');
-      const ref = db.collection('items').doc(itemId);
+      const ref = db.collection(ITEMS).doc(itemId);
       const item = (await tx.get(ref)).data();
       if (item && (item.ownerId !== uid || item.householdId !== request.householdId))
         throw new HttpsError('permission-denied', 'Item ownership changed.');
@@ -60,7 +62,7 @@ async function deleteReceipt(db, uid, request, deletePhoto = async () => {}) {
     tx.delete(links);
     tx.delete(marker);
     tx.delete(backupRef);
-    tx.set(home.collection('financeMetadata').doc('settlementRevision'), { lastReceiptDeletion: request.id });
+    tx.set(home.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION), { [LAST_RECEIPT_DELETION]: request.id });
     tx.create(tombstone, { householdId: request.householdId });
   });
   await deletePhoto(`receiptPhotos/${request.householdId}/${uid}/${request.id}.jpg`);
