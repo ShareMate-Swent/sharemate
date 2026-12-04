@@ -662,7 +662,7 @@ class ReceiptHistoryFlowTest {
   }
 
   @Test
-  fun deletionIsIgnoredWhileAReceiptCorrectionIsSubmitting() {
+  fun reviewClosesWhileAReceiptCorrectionIsStillSubmitting() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true)
     val finishCorrection = CompletableDeferred<Unit>()
     fixture.finishCorrection = finishCorrection
@@ -674,8 +674,7 @@ class ReceiptHistoryFlowTest {
     compose.waitUntil(10_000) { fixture.corrected == 1 }
 
     try {
-      confirmReceiptDeletion()
-      compose.onNodeWithText("Milk").assertIsDisplayed()
+      fixture.awaitHistory()
       assertEquals(0, fixture.deleted)
     } finally {
       finishCorrection.complete(Unit)
@@ -793,9 +792,12 @@ class ReceiptHistoryFlowTest {
     fixture.failFirstCorrection = true
     fixture.backAndKeep(waitForHistory = false)
     compose.waitUntil(10_000) { fixture.corrected == 1 }
-    compose.onNodeWithTag(InventorySaveTestTags.RETRY).assertIsDisplayed().performClick()
+    // The journaled correction no longer keeps the user on the review: back on the list, reopening
+    // the receipt resumes it with the same payload.
     fixture.awaitHistory()
-    assertEquals(2, fixture.corrected)
+    compose.onNodeWithTag("receipt_card_${fixture.id}").performClick()
+    compose.waitUntil(10_000) { fixture.corrected == 2 }
+    fixture.awaitHistory()
     assertEquals(250L, fixture.retained().expense?.totalAmountCents)
     assertEquals("Corrected groceries", fixture.details().title)
     assertTrue(!fixture.retained().draft)
