@@ -1,6 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+
 /**
  * Current finance-model assumption: one household uses CHF, represented as two-decimal integer
  * cents. This is not a currency-conversion policy and does not change existing receipt storage.
@@ -8,8 +11,32 @@ package com.android.sharemate.model.finance
 object FinanceAmounts {
   const val CURRENCY_CODE = "CHF"
   const val DECIMAL_SCALE = 2
+  internal const val MAX_EXPENSE_CENTS = 100_000_000L
   internal const val CENTS_PER_UNIT = 100L
   private val INPUT = Regex("[0-9]+(?:\\.[0-9]{1,$DECIMAL_SCALE})?")
+
+  /** Parses localized CHF input, including correctly grouped amounts and either decimal key. */
+  internal fun parseExpenseCents(input: String, locale: Locale): Long? {
+    val symbols = DecimalFormatSymbols.getInstance(locale)
+    val separator = symbols.groupingSeparator
+    val trimmed = input.trim()
+    val text =
+        when {
+          separator == '’' -> trimmed.replace('\'', separator)
+          Character.isSpaceChar(separator) -> trimmed.replace(' ', separator)
+          else -> trimmed
+        }
+    val group = Regex.escape(separator.toString())
+    val decimal = Regex.escape(symbols.decimalSeparator.toString())
+    val localized = Regex("(?:[0-9]+|[0-9]{1,3}(?:${group}[0-9]{3})+)(?:$decimal[0-9]{1,2})?")
+    val normalized =
+        if (localized.matches(text)) {
+          text.replace(separator.toString(), "").replace(symbols.decimalSeparator, '.')
+        } else {
+          text.replace(',', '.')
+        }
+    return parseCents(normalized)?.takeIf { it <= MAX_EXPENSE_CENTS }
+  }
 
   /**
    * Parses a positive payment amount exactly, returning null for invalid syntax or Long overflow.

@@ -28,10 +28,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -57,6 +59,7 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
@@ -85,6 +88,8 @@ import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
+import com.android.sharemate.model.sync.MonitoredItemRepository
+import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -138,6 +143,7 @@ import com.android.sharemate.ui.navigation.startAddItem
 import com.android.sharemate.ui.profile.ProfilePhotoPicker
 import com.android.sharemate.ui.profile.profilePhotoCamera
 import com.android.sharemate.ui.receipts.ReceiptsScreen
+import com.android.sharemate.ui.recipes.RecipePresentation
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
 import com.android.sharemate.ui.settings.EditProfileScreen
@@ -152,7 +158,9 @@ import com.android.sharemate.ui.startup.LaunchStage
 import com.android.sharemate.ui.startup.LaunchStatus
 import com.android.sharemate.ui.startup.LocalLaunchVisible
 import com.android.sharemate.ui.startup.ReportLaunch
-import com.android.sharemate.ui.startup.ShareMateLaunch
+import com.android.sharemate.ui.sync.LocalSyncStatus
+import com.android.sharemate.ui.sync.SyncAwareLaunch
+import com.android.sharemate.ui.sync.SyncStatusBanner
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -223,8 +231,13 @@ open class MainActivity : ComponentActivity() {
   private val pendingActivityStore by lazy { AndroidPendingFridgeActivityStore(applicationContext) }
 
   private val googleSignIn by lazy { CredentialManagerGoogleSignIn(applicationContext) }
+  /** The tracker and the monitor belong to the process, so a rotation keeps them (see the host). */
+  private val syncStatusHost: SyncStatusHost
+    get() = application as SyncStatusHost
+
   private val itemRepository: ItemRepository by lazy {
-    FirebaseItemRepository(FirebaseFirestore.getInstance())
+    MonitoredItemRepository(
+        FirebaseItemRepository(FirebaseFirestore.getInstance()), syncStatusHost.pendingWriteTracker)
   }
   private val memberNameRepository: MemberNameRepository by lazy {
     FirebaseMemberNameRepository(FirebaseFirestore.getInstance())
@@ -232,6 +245,7 @@ open class MainActivity : ComponentActivity() {
   private val pseudoRepository: PseudoRepository by lazy {
     FirebasePseudoRepository(FirebaseFirestore.getInstance())
   }
+  private val shareMateApp by lazy { application as ShareMateApplication }
   private val expirationPreferencesRepository: ExpirationPreferencesRepository by lazy {
     FirebaseExpirationPreferencesRepository(FirebaseFirestore.getInstance())
   }
@@ -267,7 +281,11 @@ open class MainActivity : ComponentActivity() {
         viewModelStoreOwner = owner,
         factory =
             viewModelFactory {
-              initializer { RecipesViewModel(createRecipeRepository(session.uid, household.id)) }
+              initializer {
+                RecipesViewModel(
+                    createRecipeRepository(session.uid, household.id),
+                    presentation = RecipePresentation())
+              }
             })
   }
 
@@ -379,7 +397,8 @@ open class MainActivity : ComponentActivity() {
     NotificationChannelRegistrar.from(applicationContext).registerAll()
     NotificationScheduler.schedule(applicationContext)
     setContent {
-      ShareMateLaunch {
+      val syncStatus by syncStatusHost.syncStatusMonitor.state.collectAsStateWithLifecycle()
+      SyncAwareLaunch(syncStatus) {
         AuthHouseholdGate(
             authViewModel,
             authRepository,
@@ -461,6 +480,7 @@ open class MainActivity : ComponentActivity() {
               Scaffold(
                   modifier =
                       Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },
+                  topBar = { SyncStatusBanner(LocalSyncStatus.current) },
                   bottomBar = {
                     if (TopLevelDestination.showsBottomBar(currentRoute)) {
                       AppBottomBar(
@@ -537,6 +557,8 @@ open class MainActivity : ComponentActivity() {
                         }
                       }
                   composable(BALANCES_ROUTE) {
+                    val context = LocalContext.current
+                    val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
                     BalancesRoute(
                         financeRepository,
                         householdRepository,
@@ -544,6 +566,7 @@ open class MainActivity : ComponentActivity() {
                         household,
                         session.uid,
                         profileRepository,
+                        manualDebts = manualDebts,
                         onBack = { navController.popBackStack() })
                   }
                   // A private fridge has no chat: no tab, no route, so a chat deep link opens the
@@ -552,6 +575,11 @@ open class MainActivity : ComponentActivity() {
                     composable(
                         TopLevelDestination.CHAT.route,
                         deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.CHAT)) {
+                          val foregroundChat = shareMateApp.foregroundChat
+                          LifecycleResumeEffect(session.uid, household.id) {
+                            val hideChat = foregroundChat.show(session.uid, household.id)
+                            onPauseOrDispose { hideChat() }
+                          }
                           val chatViewModel: ChatViewModel =
                               viewModel(
                                   key = "chat_${session.uid}_${household.id}",
@@ -644,14 +672,11 @@ open class MainActivity : ComponentActivity() {
                                             authRepository,
                                             householdRepository,
                                             pseudoRepository,
-                                            household,
-                                            profilePhotoRepository,
-                                            AndroidPersonalPhotoFiles(applicationContext))
+                                            household)
                                       }
                                     })
                         val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
                         val settingsScope = rememberCoroutineScope()
-                        val photoCamera = profilePhotoCamera()
                         SettingsScreen(
                             state = settingsState,
                             leaveState = if (deletesOnLeave) deleteState else leaveState,
@@ -682,9 +707,6 @@ open class MainActivity : ComponentActivity() {
                                 }
                               }
                             },
-                            onPseudoChanged = settingsViewModel::updatePseudo,
-                            onSavePseudo = settingsViewModel::savePseudo,
-                            onRetryLoadPseudo = settingsViewModel::retryLoadPseudo,
                             onSignOut = authViewModel::signOut,
                             onOpenNotificationSettings = {
                               navController.navigate(ChildRoutes.NOTIFICATION_SETTINGS)
@@ -694,13 +716,7 @@ open class MainActivity : ComponentActivity() {
                                 launchSingleTop = true
                               }
                             },
-                            onChangePhoto = photoCamera::open,
-                            onRetryPhotoUpload = settingsViewModel::retryPhotoUpload,
                             onBack = navController::leaveSettings)
-                        ProfilePhotoPicker(
-                            onPhotoConfirmed = settingsViewModel::changePhoto,
-                            camera = photoCamera,
-                            title = R.string.settings_change_photo)
                       }
                   composable(ChildRoutes.EDIT_PROFILE) {
                     val editProfileViewModel: EditProfileViewModel =
@@ -766,7 +782,9 @@ open class MainActivity : ComponentActivity() {
                                 viewModelFactory {
                                   initializer {
                                     NotificationSettingsViewModel(
-                                        expirationPreferencesRepository, session.uid)
+                                        expirationPreferencesRepository,
+                                        shareMateApp.notificationPreferences,
+                                        session.uid)
                                   }
                                 })
                     val notificationState by
@@ -778,6 +796,8 @@ open class MainActivity : ComponentActivity() {
                         onOpenSystemSettings = {
                           openSystemNotificationSettings(this@MainActivity)
                         },
+                        onNotificationTypesChange =
+                            notificationViewModel::setNotificationTypesEnabled,
                         onSoonDaysChange = notificationViewModel::setSoonDays,
                         onSoonRepeatChange = notificationViewModel::setSoonRepeatDays,
                         onExpiredRepeatChange = notificationViewModel::setExpiredRepeatDays,
