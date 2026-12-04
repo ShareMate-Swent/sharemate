@@ -54,6 +54,7 @@ import com.android.sharemate.model.receipt.ReceiptReader
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
 import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
@@ -73,6 +74,7 @@ import com.android.sharemate.ui.staging.SavedReceiptState
 import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -271,9 +273,7 @@ internal fun ReceiptHistoryFlow(
   val receipts by history.receipts.collectAsStateWithLifecycle()
   val editFailed by history.error.collectAsStateWithLifecycle()
   val syncFailed by history.syncError.collectAsStateWithLifecycle()
-  val online by
-      remember(context) { com.android.sharemate.model.receipt.receiptConnectivity(context) }
-          .collectAsStateWithLifecycle(initialValue = null)
+  val online = LocalSyncStatus.current.isOnline
   val scan: ReceiptScanViewModel =
       viewModel(
           factory =

@@ -6,7 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.navigation.AddItemMethod
+import com.android.sharemate.ui.sync.LocalSyncStatus
 
 /**
  * Runs the fridge's ways to add an item that the add button of the bottom bar offers, over the open
@@ -70,6 +72,6 @@ fun AddItemHost(
         onBarcodeImageConfirmed = viewModel::confirmBarcodeImage,
         personalPhotos = viewModel.personalPhotos,
         onBarcodeScanOpened = viewModel::barcodeScanOpened,
-        isOnline = rememberIsOnline())
+        isOnline = LocalSyncStatus.current.isOnline)
   }
 }

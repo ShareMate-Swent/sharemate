@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.user
 
 import com.android.sharemate.model.FirestoreCollections
@@ -8,10 +9,13 @@ import com.android.sharemate.model.UserExpirationFields.NEVER
 import com.android.sharemate.model.UserExpirationFields.PREFERENCES
 import com.android.sharemate.model.UserExpirationFields.SOON_DAYS
 import com.android.sharemate.model.UserExpirationFields.SOON_REPEAT_DAYS
+import com.android.sharemate.model.serverConfirmation
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -48,18 +52,15 @@ class FirebaseExpirationPreferencesRepository(private val firestore: FirebaseFir
   override suspend fun get(userId: String): ExpirationPreferences =
       document(userId).get().await().toPreferences()
 
-  override suspend fun save(userId: String, preferences: ExpirationPreferences) {
-    val data =
-        mapOf(
-            PREFERENCES to
-                mapOf(
-                    SOON_DAYS to preferences.soonDays,
-                    SOON_REPEAT_DAYS to (preferences.soonRepeatDays ?: NEVER),
-                    EXPIRED_REPEAT_DAYS to (preferences.expiredRepeatDays ?: NEVER)))
-    document(userId).set(data, SetOptions.merge()).await()
-  }
+  override fun save(userId: String, preferences: ExpirationPreferences): Deferred<Result<Unit>> =
+      write(
+          userId,
+          mapOf(
+              SOON_DAYS to preferences.soonDays,
+              SOON_REPEAT_DAYS to (preferences.soonRepeatDays ?: NEVER),
+              EXPIRED_REPEAT_DAYS to (preferences.expiredRepeatDays ?: NEVER)))
 
-  override suspend fun update(userId: String, change: ExpirationChange) {
+  override fun update(userId: String, change: ExpirationChange): Deferred<Result<Unit>> {
     val (field, value) =
         when (change) {
           is ExpirationChange.SoonDays ->
@@ -67,8 +68,19 @@ class FirebaseExpirationPreferencesRepository(private val firestore: FirebaseFir
           is ExpirationChange.SoonRepeatDays -> SOON_REPEAT_DAYS to storedRepeat(change.days)
           is ExpirationChange.ExpiredRepeatDays -> EXPIRED_REPEAT_DAYS to storedRepeat(change.days)
         }
-    document(userId).set(mapOf(PREFERENCES to mapOf(field to value)), SetOptions.merge()).await()
+    return write(userId, mapOf(field to value))
   }
+
+  /**
+   * Merges [values] into the preferences map without waiting for the server. A write the SDK
+   * refuses at once (for example an invalid user ID) is returned as an already failed confirmation.
+   */
+  private fun write(userId: String, values: Map<String, Int>): Deferred<Result<Unit>> =
+      try {
+        document(userId).set(mapOf(PREFERENCES to values), SetOptions.merge()).serverConfirmation()
+      } catch (error: IllegalArgumentException) {
+        CompletableDeferred(Result.failure(error))
+      }
 
   private fun storedRepeat(days: Int?) =
       days?.coerceIn(ExpirationPreferences.REPEAT_DAYS_RANGE) ?: NEVER
