@@ -236,7 +236,10 @@ open class MainActivity : ComponentActivity() {
 
   private val itemRepository: ItemRepository by lazy {
     MonitoredItemRepository(
-        FirebaseItemRepository(FirebaseFirestore.getInstance()), syncStatusHost.pendingWriteTracker)
+        FirebaseItemRepository(
+            FirebaseFirestore.getInstance(),
+            FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance())),
+        syncStatusHost.pendingWriteTracker)
   }
   private val memberNameRepository: MemberNameRepository by lazy {
     FirebaseMemberNameRepository(FirebaseFirestore.getInstance())
