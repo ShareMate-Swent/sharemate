@@ -120,6 +120,44 @@ class ReceiptConnectivityTest {
     assertEquals(listOf<Boolean?>(null), states)
   }
 
+  @Test
+  fun oldNetworkCallbacksCannotOverrideTheReplacementOrResurrectALostNetwork() = runTest {
+    val fixture = ConnectivityFixture()
+    val states = mutableListOf<Boolean?>()
+    backgroundScope.launch { receiptConnectivity(fixture.context).collect { states += it } }
+    runCurrent()
+    fixture.callback.onAvailable(fixture.network)
+    fixture.callback.onCapabilitiesChanged(fixture.network, fixture.validatedCapabilities)
+    runCurrent()
+    val replacement = mock(Network::class.java)
+    fixture.callback.onAvailable(replacement)
+    fixture.callback.onCapabilitiesChanged(replacement, fixture.validatedCapabilities)
+    runCurrent()
+    fixture.callback.onLost(fixture.network)
+    fixture.callback.onCapabilitiesChanged(fixture.network, mock(NetworkCapabilities::class.java))
+    runCurrent()
+    assertEquals(true, states.last())
+    fixture.callback.onLost(replacement)
+    fixture.callback.onCapabilitiesChanged(replacement, fixture.validatedCapabilities)
+    runCurrent()
+    assertEquals(false, states.last())
+  }
+
+  @Test
+  fun lossDuringInitialQueryIsNotReplacedByTheStaleValidatedSnapshot() = runTest {
+    val fixture = ConnectivityFixture()
+    val states = mutableListOf<Boolean?>()
+    `when`(fixture.manager.activeNetwork).thenAnswer {
+      fixture.callback.onLost(fixture.network)
+      fixture.network
+    }
+    `when`(fixture.manager.getNetworkCapabilities(fixture.network))
+        .thenReturn(fixture.validatedCapabilities)
+    backgroundScope.launch { receiptConnectivity(fixture.context).collect { states += it } }
+    runCurrent()
+    assertEquals(listOf(false), states)
+  }
+
   private class ConnectivityFixture {
     val context = mock(Context::class.java)
     val manager = mock(ConnectivityManager::class.java)
