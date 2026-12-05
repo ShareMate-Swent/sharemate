@@ -3,6 +3,7 @@ package com.android.sharemate.model.recipes
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -250,5 +251,63 @@ class RecipePreviewStoreTest {
         SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
             .bind("alice", "home")
             .read())
+  }
+
+  @Test
+  fun disabledStoreNeverPublishesOrPersistsPreview() = runTest {
+    val store: RecipePreviewStore = NoRecipePreviewStore
+    store.write(saved)
+    assertNull(store.read())
+    store.clear()
+    assertEquals(emptyList<Unit>(), store.invalidations.toList())
+    val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+    assertFalse(prefs.contains("snapshot"))
+  }
+
+  @Test
+  fun malformedDiskPayloadsAreEvictedAndNullImagesRoundTrip() = runTest {
+    val store = SharedPreferencesRecipePreviews(context).bind("alice", "home")
+    val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+    val withoutImage = saved.copy(recipes = listOf(RecipePreview("12", "Rice", null)))
+    store.write(withoutImage)
+    assertEquals(withoutImage, store.read())
+    val valid = prefs.getString("snapshot", null)!!
+    fun replaceField(key: String, value: Any): String {
+      val json = JSONObject(valid)
+      json.getJSONArray("recipes").getJSONObject(0).put(key, value)
+      return json.toString()
+    }
+    val invalid =
+        listOf(
+            " ".repeat(140_000) + valid,
+            JSONObject(valid).put("version", "1").toString(),
+            valid.replace("123456", "1e309"),
+            valid.replace("123456", "8640000000000001"),
+            valid.replace("123456", "123456.5"),
+            valid.replace("[{", "[" + List(10) { "{}" }.joinToString(",") + ",{"),
+            replaceField("id", 12),
+            replaceField("title", 12),
+            replaceField("title", ""),
+            replaceField("title", "x".repeat(201)),
+            replaceField("imageUrl", 12),
+            replaceField("instructions", "private"),
+        )
+    for ((index, raw) in invalid.withIndex()) {
+      check(prefs.edit().putString("snapshot", raw).commit())
+      assertNull("Malformed payload $index", store.read())
+      assertFalse(prefs.contains("snapshot"))
+    }
+  }
+
+  @Test
+  fun corruptStoredScopesAreClearedBeforeAnAuthenticatedSessionCanReuseThem() = runTest {
+    val cache = SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+    val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
+    for (scope in listOf("broken", "[]", "[1,2]", "[\"alice\",2]", "x".repeat(4097))) {
+      cache.bind("alice", "home").write(saved)
+      check(prefs.edit().putString("scope", scope).commit())
+      cache.sessionChanged("alice").join()
+      assertFalse(prefs.contains("snapshot"))
+    }
   }
 }
