@@ -50,7 +50,11 @@ test("simultaneous reservations for one UID accept only one request", async () =
   const id = uid();
   const results = await Promise.allSettled(Array.from({ length: 6 }, () => reserveRecipeRequest(db, id, () => start)));
   assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
-  assert.ok(results.filter(r => r.status === "rejected").every(r => r.reason.code === "resource-exhausted"));
+  assert.ok(results.filter(r => r.status === "rejected").every(r => {
+    assert.equal(r.reason.details.version, 1);
+    assert.doesNotThrow(() => JSON.stringify(r.reason.details));
+    return r.reason.code === "resource-exhausted" && r.reason.details.reason === "cooldown";
+  }));
   assert.equal((await budget(id).get()).data().count, 1n);
 });
 
@@ -65,7 +69,13 @@ test("concurrent requests at the daily boundary never exceed ten committed reser
   assert.equal(admitted, 1);
   assert.ok(results.filter(r => r.status === "rejected").every(r => r.reason.code === "resource-exhausted"));
   assert.equal((await budget(id).get()).data().count, 10n);
-  await assert.rejects(reserveRecipeRequest(db, id, () => start + 30000), { code: "resource-exhausted" });
+  await assert.rejects(reserveRecipeRequest(db, id, () => start + 30000), error => {
+    assert.equal(error.details.reason, "user_daily");
+    assert.equal(error.details.resetAtEpochMillis, Date.parse("2026-11-27T00:00:00Z"));
+    assert.equal(typeof error.details.retryAfterMillis, "number");
+    assert.doesNotThrow(() => JSON.stringify(error.details));
+    return error.code === "resource-exhausted";
+  });
 });
 
 test("UTC rollover keeps the cooldown and starts a new daily allowance", async () => {

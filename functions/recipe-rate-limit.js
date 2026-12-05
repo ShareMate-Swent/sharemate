@@ -3,6 +3,7 @@ const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const { storedInteger } = require("./stored-integer");
+const { recipeError, nextUtcDay } = require("./recipe-errors");
 const DAILY_LIMIT = 10;
 const MIN_INTERVAL_MILLIS = 30000;
 
@@ -28,7 +29,7 @@ function parseStoredBudget(stored) {
 async function reserveRecipeRequest(db, uid, now = Date.now) {
   try {
     const ref = recipeBudgetDocument(db, uid);
-    await db.runTransaction(async tx => {
+    return await db.runTransaction(async tx => {
       const snapshot = await tx.get(ref);
       const previous = parseStoredBudget(snapshot.exists ? snapshot.data() : null);
       const current = now();
@@ -36,15 +37,17 @@ async function reserveRecipeRequest(db, uid, now = Date.now) {
       const day = new Date(current).toISOString().slice(0, 10);
       const count = previous?.day === day ? previous.count : 0;
       // Also applies across midnight; clock rollback cannot reopen an earlier day's allowance.
-      if (count >= DAILY_LIMIT || (previous && current - previous.lastAcceptedAt < MIN_INTERVAL_MILLIS)) {
-        throw new HttpsError("resource-exhausted", "Recipe request limit reached. Please try again later.");
-      }
+      const remaining = previous ? Math.max(0, previous.lastAcceptedAt + MIN_INTERVAL_MILLIS - current) : 0;
+      if (count >= DAILY_LIMIT) throw recipeError("user_daily", {
+        resetAtEpochMillis: nextUtcDay(current), retryAfterMillis: Math.max(nextUtcDay(current) - current, remaining) });
+      if (remaining > 0) throw recipeError("cooldown", { retryAfterMillis: remaining });
       tx.set(ref, { day, count: count + 1, lastAcceptedAt: current });
+      return current + MIN_INTERVAL_MILLIS;
     });
   } catch (error) {
     if (error instanceof HttpsError && error.code === "resource-exhausted") throw error;
     logger.warn("Recipe quota reservation failed.");
-    throw new HttpsError("internal", "Unable to reserve a recipe request.");
+    throw recipeError("service", {}, "internal");
   }
 }
 module.exports = { reserveRecipeRequest, recipeBudgetDocument };

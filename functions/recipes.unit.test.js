@@ -75,11 +75,11 @@ test("provider errors, quota and invalid payloads expose only safe errors", asyn
   }
   const invalid = [{}, [null], [{ ...row, id: 1.5 }], [{ ...row, title: "" }],
     [{ ...row, missedIngredientCount: -1 }], [{ ...row, image: "file:///secret" }], [row, row], Array(11).fill(row)];
-  for (const rows of invalid) await assert.rejects(call(async () => response(rows)), { code: "internal" });
-  for (const transport of [async () => { throw Error(secret); },
-    async () => ({ ok: true, text: async () => secret }),
-    async () => ({ ok: true, text: async () => "x".repeat(1000001) })])
-    await assert.rejects(call(transport), error => error.code === "internal" && !JSON.stringify(error).includes(secret));
+  for (const rows of invalid) await assert.rejects(call(async () => response(rows)), { code: "data-loss" });
+  for (const [transport, code] of [[async () => { throw Error(secret); }, "internal"],
+    [async () => ({ ok: true, text: async () => secret }), "data-loss"],
+    [async () => ({ ok: true, text: async () => "x".repeat(1000001) }), "data-loss"]])
+    await assert.rejects(call(transport), error => error.code === code && !JSON.stringify(error).includes(secret));
   await assert.rejects(suggestRecipes(db(), "alice", data, () => "", () => assert.fail()), { code: "failed-precondition" });
   await assert.rejects(suggestRecipes({ collection: () => { throw Error(secret); } }, "alice", data, () => secret),
     error => error.code === "internal" && !JSON.stringify(error).includes(secret));
@@ -185,7 +185,9 @@ test("ingredient name boundary accepts 200 characters and trims padding", async 
 
 test("invalid count still rejects a batch even with malformed cosmetic names", async () => {
   await assert.rejects(call(async () => response([row,
-    { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), { code: "internal" });
+    { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), error => {
+    assert.equal(error.code, "data-loss"); assert.equal(error.details.reason, "malformed"); return true;
+  });
 });
 
 test("used ingredient contract forwards only names and preserves optional legacy usage", async () => {
@@ -202,6 +204,9 @@ test("used ingredient contract forwards only names and preserves optional legacy
 test("malformed present used ingredients fail safely without leaking provider data", async () => {
   for (const used of [null, "milk", [], [{ name: "milk" }], [{ name: "milk" }, {}],
       [{ name: "" }, { name: "apple" }], [{ name: "x".repeat(201) }, { name: "apple" }]]) {
-    await assert.rejects(call(async () => response([{ ...row, usedIngredients: used }])), { code: "internal" });
+    await assert.rejects(call(async () => response([{ ...row, usedIngredients: used }])), error => {
+      assert.equal(error.code, "data-loss"); assert.equal(error.details.reason, "malformed");
+      assert.equal(JSON.stringify(error).includes(secret), false); return true;
+    });
   }
 });
