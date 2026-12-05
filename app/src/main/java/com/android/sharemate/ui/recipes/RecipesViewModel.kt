@@ -42,7 +42,7 @@ class RecipesViewModel(
                       it.matchingIngredientCount,
                       it.missingIngredientCount,
                       it.missingIngredients,
-                      it.usesExpiresSoonIngredients,
+                      it.usesExpiringIngredients,
                   )
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)

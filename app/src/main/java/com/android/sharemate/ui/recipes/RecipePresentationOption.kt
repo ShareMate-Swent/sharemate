@@ -26,11 +26,11 @@ enum class RecipePresentationOption(
       "title_descending",
       R.string.recipes_sort_title_descending,
       { collator -> compareByDescending(collator) { it.title } }),
-  // Provisional safety policy: expired-only and unknown usage never gain priority.
+  // Prioritize matched expired or expires-soon stock within the available inventory.
   EXPIRING_FIRST(
       "expiring_first",
       R.string.recipes_sort_expiring_first,
-      { compareByDescending { it.usesExpiresSoonIngredients } });
+      { compareByDescending { it.usesExpiringIngredients } });
 
   /**
    * Title options use locale-aware, case-insensitive order. Expiry priority is a stable partition.

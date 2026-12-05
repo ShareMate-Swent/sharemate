@@ -151,7 +151,7 @@ class RecipeRequestNavigationTest {
   fun expiringOptionSurvivesRotationAndClearDoesNotRequestAgain() {
     resolve()
     request()
-    complete(RecipeRequestResult.Success(listOf(soup.copy(usesExpiresSoonIngredients = true))))
+    complete(RecipeRequestResult.Success(listOf(soup.copy(usesExpiringIngredients = true))))
     val selected = RecipeOptionsTestTags.option(RecipePresentationOption.EXPIRING_FIRST)
     compose.onNodeWithTag(selected).performScrollTo().performClick().assertIsSelected()
     compose.activityRule.scenario.recreate()

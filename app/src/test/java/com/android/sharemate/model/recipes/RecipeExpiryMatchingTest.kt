@@ -53,7 +53,7 @@ class RecipeExpiryMatchingTest {
             diagnostic = { id, reason -> diagnostics += id to reason },
         )
     val recipe = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes.single()
-    assertTrue(recipe.usesExpiresSoonIngredients)
+    assertTrue(recipe.usesExpiringIngredients)
     assertEquals(listOf(UsedRecipeIngredient("milk")), recipe.usedIngredients)
     assertEquals(1, recipe.missingIngredientCount)
     assertTrue(recipe.missingIngredients.isEmpty())
@@ -68,7 +68,7 @@ class RecipeExpiryMatchingTest {
             stock("b", "green onion", IngredientExpiryStatus.EXPIRES_SOON),
         )
     for (names in listOf(listOf("milk"), listOf(" ＭＩＬＫ "), listOf(" GREEN\u00a0  ONION "))) {
-      assertTrue(recipe(names, fresh).usesExpiresSoonIngredients)
+      assertTrue(recipe(names, fresh).usesExpiringIngredients)
     }
     for (names in
         listOf(
@@ -78,12 +78,12 @@ class RecipeExpiryMatchingTest {
             listOf("milks"),
             listOf("rice"),
         )) {
-      assertFalse(recipe(names, fresh).usesExpiresSoonIngredients)
+      assertFalse(recipe(names, fresh).usesExpiringIngredients)
     }
   }
 
   @Test
-  fun noSomeAndOnlySoonUsageAndDuplicateStocksAreConservative() = runTest {
+  fun noSomeAndOnlyExpiringUsageIncludesExpiredOnlyMatches() = runTest {
     val fresh =
         listOf(
             stock("a", "milk", IngredientExpiryStatus.EXPIRED),
@@ -92,36 +92,34 @@ class RecipeExpiryMatchingTest {
             stock("d", "onion", IngredientExpiryStatus.EXPIRES_SOON),
             stock("e", "egg", IngredientExpiryStatus.EXPIRED),
         )
-    assertFalse(recipe(listOf("rice"), fresh).usesExpiresSoonIngredients)
-    assertTrue(recipe(listOf("rice", "milk"), fresh).usesExpiresSoonIngredients)
-    assertTrue(recipe(listOf("onion", "milk"), fresh).usesExpiresSoonIngredients)
-    assertFalse(recipe(listOf("egg"), fresh).usesExpiresSoonIngredients)
-    assertFalse(
+    assertFalse(recipe(listOf("rice"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("rice", "milk"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("onion", "milk"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("egg"), fresh).usesExpiringIngredients)
+    assertTrue(
         recipe(listOf("milk"), fresh.filter { it.status != IngredientExpiryStatus.EXPIRES_SOON })
-            .usesExpiresSoonIngredients)
+            .usesExpiringIngredients)
   }
 
   @Test
-  fun realExpiryProviderSuppliesOneDatedSnapshotAndPreservesDuplicateNames() = runTest {
+  fun singleSnapshotPrioritizesExpiryDayAndDayBeforeButExcludesDiscardedStock() = runTest {
     val items = mock(ItemRepository::class.java)
+    fun item(id: String, name: String, days: Long) =
+        Item(
+            id,
+            name,
+            ownerId = "alice",
+            householdId = "home",
+            expirationDate = ExpirationDates.toDate(today.plusDays(days)))
     `when`(items.getFridgeItemsFromServer("home", "alice"))
         .thenReturn(
             listOf(
-                Item(
-                    "old",
-                    "Milk",
-                    ownerId = "alice",
-                    householdId = "home",
-                    expirationDate = ExpirationDates.toDate(today),
-                ),
-                Item(
-                    "soon",
-                    " Milk ",
-                    ownerId = "alice",
-                    householdId = "home",
-                    expirationDate = ExpirationDates.toDate(today.plusDays(1)),
-                ),
+                item("today", "Milk", 0),
+                item("duplicate", " Milk ", 20),
+                item("tomorrow", "Egg", 1),
+                item("beyond", "Onion", ExpirationPreferences.DEFAULT_SOON_DAYS.toLong() + 1),
                 Item("unknown", "Rice", ownerId = "alice", householdId = "home"),
+                item("discarded", "Pear", -1).copy(status = ItemStatus.DISCARDED),
             ))
     val provider =
         RecipeIngredientExpiryProvider(
@@ -132,26 +130,19 @@ class RecipeExpiryMatchingTest {
         FirebaseRecipeRepository(
             { provider.ingredients("home", "alice", today) },
             { names ->
-              assertEquals(listOf("milk", "rice"), names)
-              mapOf("recipes" to listOf(row(listOf("milk")), row(listOf("rice")) + ("id" to "2")))
+              assertEquals(listOf("egg", "milk", "onion", "rice"), names)
+              val rows =
+                  (names + listOf("pear", "eggs")).mapIndexed { index, name ->
+                    row(listOf(name)) + ("id" to index.toString())
+                  }
+              mapOf("recipes" to rows)
             },
             diagnostic = { _, _ -> },
         )
     val recipes = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
-    assertTrue(recipes[0].usesExpiresSoonIngredients)
-    assertFalse(recipes[1].usesExpiresSoonIngredients)
+    assertEquals(
+        listOf(true, true, false, false, false, false), recipes.map { it.usesExpiringIngredients })
     verify(items, times(1)).getFridgeItemsFromServer("home", "alice")
-  }
-
-  @Test
-  fun commonWholeNamePluralsMatchInBothDirections() = runTest {
-    for ((singular, plural) in listOf("apple" to "apples", "egg" to "eggs", "onion" to "onions")) {
-      for ((stockName, usedName) in listOf(singular to plural, plural to singular)) {
-        val fresh = listOf(stock("a", stockName, IngredientExpiryStatus.EXPIRES_SOON))
-        assertTrue(recipe(listOf(usedName), fresh).usesExpiresSoonIngredients)
-        assertFalse(recipe(listOf("green $usedName"), fresh).usesExpiresSoonIngredients)
-      }
-    }
   }
 
   @Test
@@ -180,7 +171,7 @@ class RecipeExpiryMatchingTest {
           )
       val cards = (repository.suggestRecipes() as RecipeRequestResult.Success).recipes
       assertEquals(listOf("good", "1", "legacy"), cards.map { it.id })
-      assertEquals(listOf(true, false, false), cards.map { it.usesExpiresSoonIngredients })
+      assertEquals(listOf(true, false, false), cards.map { it.usesExpiringIngredients })
       assertEquals(listOf(UsedRecipeIngredient("milk")), cards.first().usedIngredients)
       assertEquals(1, cards[1].matchingIngredientCount)
       assertEquals(listOf("1" to reason), diagnostic)
@@ -225,9 +216,9 @@ class RecipeExpiryMatchingTest {
   }
 
   @Test
-  fun noSoonOrEmptyInventoryNeverInventsPriorityOrRequests() = runTest {
-    val fresh = listOf(stock("a", "milk", IngredientExpiryStatus.EXPIRED))
-    assertFalse(recipe(listOf("milk"), fresh).usesExpiresSoonIngredients)
+  fun ordinaryOrEmptyInventoryNeverInventsPriorityOrRequests() = runTest {
+    val fresh = listOf(stock("a", "milk", IngredientExpiryStatus.NOT_EXPIRED_YET))
+    assertFalse(recipe(listOf("milk"), fresh).usesExpiringIngredients)
     val empty =
         FirebaseRecipeRepository(
             { emptyList() },

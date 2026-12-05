@@ -184,24 +184,19 @@ private fun withExpiryPriority(
     recipes: List<RecipeSuggestion>,
     snapshot: List<IngredientWithExpiry>,
 ): List<RecipeSuggestion> {
-  val soonNames =
+  val expiringNames =
       snapshot
           .asSequence()
-          .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
-          .map { expiryMatchName(it.ingredient.name) }
+          .filter {
+            it.status == IngredientExpiryStatus.EXPIRED ||
+                it.status == IngredientExpiryStatus.EXPIRES_SOON
+          }
+          .map { normalizeRecipeIngredientName(it.ingredient.name) }
           .filter { it.isNotEmpty() }
           .toSet()
   return recipes.map { recipe ->
     recipe.copy(
-        usesExpiresSoonIngredients =
-            recipe.usedIngredients.any { expiryMatchName(it.name) in soonNames })
+        usesExpiringIngredients =
+            recipe.usedIngredients.any { normalizeRecipeIngredientName(it.name) in expiringNames })
   }
-}
-
-// Whole-name equivalences only. Keep request names and qualified ingredient names intact.
-private val expiryPluralNames = mapOf("apples" to "apple", "onions" to "onion", "eggs" to "egg")
-
-private fun expiryMatchName(name: String): String {
-  val normalized = normalizeRecipeIngredientName(name)
-  return expiryPluralNames[normalized] ?: normalized
 }

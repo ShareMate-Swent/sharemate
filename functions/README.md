@@ -206,7 +206,7 @@ per-recipe missing-name maximum in this endpoint. The existing one-million-chara
 ten-recipe limit and per-name length validation remain; very large cards can require scrolling.
 The separator is localized, and a Compose regression covers a long list with double font size.
 
-### Expiring food priority (#345, provisional safety policy)
+### Expiring food priority (#345)
 
 Spoonacular findByIngredients documents `usedIngredients[].name`:
 https://spoonacular.com/food-api/docs#search-recipes-by-ingredients
@@ -218,18 +218,18 @@ Android handles malformed usage on the same per-card basis.
 
 Android obtains names and expiry from one request-time RecipeIngredientExpiryProvider
 snapshot, reusing preferences/defaults and ExpirationDates.status(). It compares structured
-used names with EXPIRES_SOON stocks using NFKC, whitespace, trim and Locale.ROOT
-normalization plus explicit whole-name pairs: apple/apples, onion/onions and egg/eggs.
-Qualified names remain distinct. A duplicate stock name qualifies if at least one
-available stock is EXPIRES_SOON. The callable request names remain unchanged.
-Broader normalization is tracked in [#598](https://github.com/ShareMate-Swent/sharemate/issues/598).
+used names with available EXPIRED or EXPIRES_SOON stocks using exact normalized names
+(NFKC, whitespace, trim and Locale.ROOT). Distinct plurals and qualified names remain
+unmatched unless they are equal after this normalization. Broader normalization is tracked
+in [#598](https://github.com/ShareMate-Swent/sharemate/issues/598). A duplicate stock name
+qualifies if any of its available stocks is expired or expires soon.
 
-The option stably puts qualifying recipes first and preserves #343's default ordering within
-both groups. EXPIRED-only, unknown-date and unknown-usage recipes get no extra priority.
-This is not a food-safety determination: existing availability still includes active expired
-stocks, and no statement that expired food is safe is added. Product policy for using expired
-food remains open. No new provider request occurs on selection/clear; freshness is the
-snapshot from the last explicit recipe request, not a live inventory subscription.
+Enabling the option stably puts qualifying recipes first and preserves #343's default
+ordering within both groups. The expiry day counts as expired. Unknown dates and missing
+or invalid usage do not confer priority. Active expired food remains eligible for the same
+suggestion request with or without the option; discarding an item removes it from both the
+request and priority. Stock status is not a food-safety assessment. No new provider request
+occurs on selection or clear. Freshness comes from the last explicit request.
 
 Deploy the extended callable to obtain real usage data. Old responses remain readable and
 cannot receive expiry priority. No real key or deployment is needed by deterministic tests.

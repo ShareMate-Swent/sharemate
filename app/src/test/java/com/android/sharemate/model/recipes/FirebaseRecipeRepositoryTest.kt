@@ -301,7 +301,7 @@ class FirebaseRecipeRepositoryTest {
       val actual =
           FirebaseRecipeRepository({ functions }, provider, home, user).suggestRecipes()
               as RecipeRequestResult.Success
-      assertTrue(actual.recipes.single().usesExpiresSoonIngredients)
+      assertTrue(actual.recipes.single().usesExpiringIngredients)
       verify(items).getFridgeItemsFromServer(home, user)
     }
     verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
