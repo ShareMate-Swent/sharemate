@@ -2,15 +2,19 @@
 package com.android.sharemate.ui.incident
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -37,6 +42,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+/** Height of a screen short enough that the form must scroll, as with the keyboard open. */
+private val ShortScreenHeight = 220.dp
 
 /** UI tests of the incident report form, alone and with its real photo attachment. */
 @RunWith(RobolectricTestRunner::class)
@@ -198,6 +206,27 @@ class IncidentReportScreenTest {
     val banner = compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).fetchSemanticsNode()
     val send = compose.onNodeWithTag(IncidentReportTestTags.SEND).fetchSemanticsNode()
     assertTrue(banner.boundsInRoot.bottom <= send.boundsInRoot.top)
+  }
+
+  @Test
+  fun offlineBannerStaysVisibleOnAShortScreenWithoutScrolling() {
+    compose.setContent {
+      // A short container stands for the screen with the keyboard open.
+      Box(Modifier.height(ShortScreenHeight)) {
+        IncidentReportForm(
+            description = "",
+            canSend = false,
+            isOffline = true,
+            status = IncidentSendStatus.IDLE,
+            onDescriptionChange = {},
+            onSend = {},
+            onBack = {}) {
+              Text("photo slot")
+            }
+      }
+    }
+    compose.onNodeWithTag(IncidentReportTestTags.OFFLINE).assertIsDisplayed()
+    compose.onNodeWithTag(IncidentReportTestTags.SEND).assertIsNotDisplayed()
   }
 
   @Test
