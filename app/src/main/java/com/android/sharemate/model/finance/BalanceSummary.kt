@@ -14,20 +14,25 @@ internal constructor(
     val householdId: String,
     netBalancesCents: Map<String, Long>,
     debts: List<Debt>,
+    invalidRecordPaths: List<String> = emptyList(),
 ) {
   val netBalancesCents: Map<String, Long> =
       Collections.unmodifiableMap(LinkedHashMap(netBalancesCents))
   val debts: List<Debt> = Collections.unmodifiableList(ArrayList(debts))
+  /** Excluded malformed `expenses/id` or `settlements/id` entries. */
+  val invalidRecordPaths: List<String> = Collections.unmodifiableList(ArrayList(invalidRecordPaths))
 
   override fun equals(other: Any?): Boolean =
       other is BalanceSummary &&
           householdId == other.householdId &&
           netBalancesCents == other.netBalancesCents &&
-          debts == other.debts
+          debts == other.debts &&
+          invalidRecordPaths == other.invalidRecordPaths
 
   override fun hashCode(): Int =
-      31 * (31 * householdId.hashCode() + netBalancesCents.hashCode()) + debts.hashCode()
+      31 * (31 * (31 * householdId.hashCode() + netBalancesCents.hashCode()) + debts.hashCode()) +
+          invalidRecordPaths.hashCode()
 
   override fun toString(): String =
-      "BalanceSummary(householdId=$householdId, netBalancesCents=$netBalancesCents, debts=$debts)"
+      "BalanceSummary(householdId=$householdId, netBalancesCents=$netBalancesCents, debts=$debts, invalidRecordPaths=$invalidRecordPaths)"
 }
