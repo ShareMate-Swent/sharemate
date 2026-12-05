@@ -134,14 +134,11 @@ fun IncidentReportForm(
     photo: @Composable () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
-  val tooLong = IncidentReportRules.isTooLong(description)
-  val locked = status.locksDraft
   Column(
       modifier
           .fillMaxSize()
           .background(colors.background)
           .imePadding()
-          .verticalScroll(rememberScrollState())
           .padding(Dimens.spacingM)
           .testTag(IncidentReportTestTags.SCREEN),
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
@@ -157,6 +154,47 @@ fun IncidentReportForm(
                   color = colors.onBackground,
                   style = MaterialTheme.typography.headlineMedium)
             }
+        // Pinned outside the scrolling body, so it stays visible with the keyboard open.
+        if (isOffline) {
+          AppBanner(
+              message = stringResource(R.string.incident_report_offline),
+              tone = AppBannerTone.WARNING,
+              testTag = IncidentReportTestTags.OFFLINE)
+        }
+        IncidentReportBody(
+            description = description,
+            canSend = canSend,
+            isOffline = isOffline,
+            status = status,
+            onDescriptionChange = onDescriptionChange,
+            onSend = onSend,
+            modifier = Modifier.weight(1f),
+            photo = photo)
+      }
+}
+
+/**
+ * The scrolling part of the incident report form: hint, photo, description, send button and send
+ * failure. The title and the offline banner stay pinned above it. Parameters are those of
+ * [IncidentReportForm].
+ */
+@Composable
+private fun IncidentReportBody(
+    description: String,
+    canSend: Boolean,
+    isOffline: Boolean,
+    status: IncidentSendStatus,
+    onDescriptionChange: (String) -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier,
+    photo: @Composable () -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  val tooLong = IncidentReportRules.isTooLong(description)
+  val locked = status.locksDraft
+  Column(
+      modifier.verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
         Text(
             stringResource(R.string.incident_report_hint),
             color = colors.onSurfaceVariant,
@@ -181,12 +219,6 @@ fun IncidentReportForm(
                 Text(stringResource(R.string.text_length_counter, length, max))
               }
             })
-        if (isOffline) {
-          AppBanner(
-              message = stringResource(R.string.incident_report_offline),
-              tone = AppBannerTone.WARNING,
-              testTag = IncidentReportTestTags.OFFLINE)
-        }
         Button(
             onClick = onSend,
             enabled = canSend,
