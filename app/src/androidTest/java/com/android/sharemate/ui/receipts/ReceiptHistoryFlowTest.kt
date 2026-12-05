@@ -676,12 +676,11 @@ class ReceiptHistoryFlowTest {
     try {
       fixture.awaitHistory()
       assertEquals(0, fixture.deleted)
+      // Leaving cancels the in-process call; the journal keeps the correction for the worker.
+      assertEquals("Corrected groceries", fixture.pendingCorrection().title)
     } finally {
       finishCorrection.complete(Unit)
     }
-
-    fixture.awaitHistory()
-    assertEquals("Corrected groceries", fixture.details().title)
   }
 
   @Test
@@ -792,14 +791,12 @@ class ReceiptHistoryFlowTest {
     fixture.failFirstCorrection = true
     fixture.backAndKeep(waitForHistory = false)
     compose.waitUntil(10_000) { fixture.corrected == 1 }
-    // The journaled correction no longer keeps the user on the review: back on the list, reopening
-    // the receipt resumes it with the same payload.
+    // The journaled correction no longer keeps the user on the review: back on the list, the
+    // correction stays journaled for the worker, with the same payload and no draft.
     fixture.awaitHistory()
-    compose.onNodeWithTag("receipt_card_${fixture.id}").performClick()
-    compose.waitUntil(10_000) { fixture.corrected == 2 }
-    fixture.awaitHistory()
-    assertEquals(250L, fixture.retained().expense?.totalAmountCents)
-    assertEquals("Corrected groceries", fixture.details().title)
+    assertEquals(1, fixture.corrected)
+    assertEquals("Corrected groceries", fixture.pendingCorrection().title)
+    assertEquals(250L, fixture.pendingCorrection().replacement.expense?.totalAmountCents)
     assertTrue(!fixture.retained().draft)
   }
 
@@ -1118,6 +1115,8 @@ class ReceiptHistoryFlowTest {
     }
 
     fun retained() = runBlocking { checkNotNull(store.loadById(owner, home, id)) }
+
+    fun pendingCorrection() = runBlocking { checkNotNull(store.pendingCorrection(owner, home, id)) }
 
     fun details() = runBlocking { checkNotNull(store.details(owner, home, id)) }
   }
