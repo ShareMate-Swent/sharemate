@@ -11,9 +11,9 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.tasks.await
 
 /** Records reimbursements through the authenticated callable, using the caller's stable ID. */
-class FirebaseSettlementRepository(private val functions: FirebaseFunctions) :
-    SettlementRepository {
-  override suspend fun recordSettlement(settlement: Settlement): Settlement {
+class FirebaseSettlementRepository(private val functions: FirebaseFunctions) {
+  /** Records a payment through the legacy callable. */
+  suspend fun recordSettlement(settlement: Settlement): Settlement {
     val payload =
         mapOf(
             ID to settlement.id,

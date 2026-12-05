@@ -24,4 +24,5 @@ interface HouseholdFinanceRepository : SettlementRepository {
  * not translate timeouts, cancellation or ambiguous transport failures into this exception: those
  * require retrying the original operation identity.
  */
-class SettlementRejectedException : Exception("Settlement rejected")
+class SettlementRejectedException(cause: Throwable? = null) :
+    Exception("Settlement rejected", cause)
