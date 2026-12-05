@@ -90,6 +90,7 @@ import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.sync.MonitoredItemRepository
 import com.android.sharemate.model.sync.SyncStatusHost
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -610,6 +611,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     composable(ChildRoutes.INCIDENT_REPORT) {
                       IncidentReportRoute(
+                          isOnline = LocalSyncStatus.current.isOnline,
                           // One sender per form, so a retry can reuse the uploaded photo.
                           sender =
                               remember(household.id, session.uid) {
