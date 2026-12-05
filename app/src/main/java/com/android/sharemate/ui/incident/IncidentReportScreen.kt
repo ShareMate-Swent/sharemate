@@ -111,7 +111,7 @@ fun IncidentReportRoute(
  * @param description The description as typed.
  * @param canSend Whether the send button is enabled; see [IncidentReportRules.canSend] and
  *   [IncidentSendAvailability.canSend].
- * @param isOffline Whether the device is known to be offline: shows, above the send button, the
+ * @param isOffline Whether the device is known to be offline: shows, pinned under the title, the
  *   banner explaining why the report cannot be sent, and hides the send failure message.
  * @param status Where the report is in its sending: locks the description while sending and shows
  *   an error with a retry after a failure.
