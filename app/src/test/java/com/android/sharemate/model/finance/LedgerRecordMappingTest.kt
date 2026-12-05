@@ -110,6 +110,42 @@ class LedgerRecordMappingTest {
   }
 
   @Test
+  fun legacyExpenseRejectsUnexpectedFieldsAndMalformedExplicitShares() {
+    for (fields in
+        listOf(
+            legacyExpense() + ("createdAt" to serverTime),
+            legacyExpense() + ("participants" to listOf("bob")),
+            legacyExpense() + ("shares" to null),
+            legacyExpense() + ("shares" to mapOf(1L to 1L)),
+            legacyExpense() + ("shares" to mapOf("bob" to 1)),
+            legacyExpense() + ("shares" to mapOf("bob" to 0L)))) {
+      assertThrows(IllegalArgumentException::class.java) {
+        expenseDocument(fields).toLedgerExpense("home")
+      }
+    }
+  }
+
+  @Test
+  fun confirmedNullVoidTimestampsRestoreExpensesAndSettlements() {
+    val expense = expenseDocument(newExpense() + ("voidedAt" to null)).toLedgerExpense("home")
+    val settlement =
+        settlementDocument(newSettlement() + ("voidedAt" to null)).toLedgerSettlement("home")
+    assertNull(expense.voidedAt)
+    assertNull(settlement.voidedAt)
+    val balances =
+        BalanceCalculator.calculate(
+            HouseholdFinanceSnapshot("home", listOf(expense), listOf(settlement)), emptyList())
+    assertEquals(mapOf("bob" to 0L, "former" to 0L), balances.netBalancesCents)
+  }
+
+  @Test
+  fun missingFirestoreDataIsRejectedForBothRecordTypes() {
+    val missing = mock(DocumentSnapshot::class.java)
+    assertThrows(IllegalArgumentException::class.java) { missing.toLedgerExpense("home") }
+    assertThrows(IllegalArgumentException::class.java) { missing.toLedgerSettlement("home") }
+  }
+
+  @Test
   fun pendingServerTimestampsKeepNewRecordsAndVoidsVisible() {
     val pendingExpense =
         expenseDocument(

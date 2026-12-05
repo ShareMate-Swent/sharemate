@@ -2,7 +2,6 @@
 package com.android.sharemate.model.finance
 
 import java.math.BigInteger
-import java.util.logging.Logger
 
 /** Calculates ledger balances from legacy shares or the shared participant split. */
 object BalanceCalculator {
@@ -26,20 +25,12 @@ object BalanceCalculator {
   ): BalanceSummary {
     require(currentMemberIds.all { it.isNotBlank() }) { "Current member IDs must not be blank" }
     val nets = sortedMapOf<String, BigInteger>()
-    val invalid = LinkedHashSet(snapshot.invalidRecordPaths)
     currentMemberIds.forEach { nets[it] = BigInteger.ZERO }
     snapshot.expenses.forEach { expense ->
       if (expense.voidedAt != null) return@forEach
       val shares =
-          try {
-            expense.participants?.let { EqualSplit.allocate(expense.totalAmountCents, it) }
-                ?: expense.shares
-          } catch (error: IllegalArgumentException) {
-            val path = "expenses/${expense.id}"
-            invalid += path
-            logger.warning("Skipping invalid ledger record at $path: ${error.message}")
-            return@forEach
-          }
+          expense.participants?.let { EqualSplit.allocate(expense.totalAmountCents, it) }
+              ?: expense.shares
       nets[expense.paidBy] =
           (nets[expense.paidBy] ?: BigInteger.ZERO) + BigInteger.valueOf(expense.totalAmountCents)
       shares.forEach { (userId, share) ->
@@ -74,10 +65,8 @@ object BalanceCalculator {
         credit = creditors.getOrNull(creditorIndex)?.second ?: BigInteger.ZERO
       }
     }
-    return BalanceSummary(snapshot.householdId, netCents, debts, invalid.sorted())
+    return BalanceSummary(snapshot.householdId, netCents, debts, snapshot.invalidRecordPaths)
   }
-
-  private val logger = Logger.getLogger(BalanceCalculator::class.java.name)
 
   private fun exactCents(amount: BigInteger): Long {
     if (amount < BigInteger.valueOf(Long.MIN_VALUE) ||
