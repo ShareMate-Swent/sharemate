@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
 
+import com.android.sharemate.model.finance.EqualSplit
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.staging.StagedItem
 
@@ -81,16 +82,7 @@ data class PurchaseReview(
           else -> null
         }
     if (error != null) return PurchasePreview(total, error = error)
-    // Stable UID order gives the first remainder members one extra cent.
-    val ordered = participants.sorted()
-    val base = total / ordered.size
-    val remainder = total % ordered.size
-    return PurchasePreview(
-        total,
-        ordered
-            .mapIndexed { index, uid -> uid to base + if (index.toLong() < remainder) 1L else 0L }
-            .toMap(),
-    )
+    return PurchasePreview(total, EqualSplit.allocate(total, participants))
   }
 
   companion object {
