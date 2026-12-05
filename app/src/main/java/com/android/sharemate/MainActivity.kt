@@ -265,10 +265,9 @@ open class MainActivity : ComponentActivity() {
     val ingredients = RecipeIngredientProvider(itemRepository)
     return FirebaseRecipeRepository(
         { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
-        ingredients,
+        RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider),
         householdId,
-        userId,
-        RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider))
+        userId)
   }
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */

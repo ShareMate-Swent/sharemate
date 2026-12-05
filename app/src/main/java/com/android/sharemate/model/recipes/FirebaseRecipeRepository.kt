@@ -15,10 +15,12 @@ import kotlinx.coroutines.tasks.await
 
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
 private const val MAX_RECIPE_TEXT_LENGTH = 200
+private const val USED_INGREDIENTS = "usedIngredients"
+private const val INGREDIENT_NAME = "name"
 
 /**
- * Fixed diagnostic reasons matching backend MISSING_NAME_REASONS in functions/recipes.js. Reasons
- * must never contain provider text.
+ * Fixed diagnostic reasons matching backend metadata reasons in functions/recipes.js. Reasons must
+ * never contain provider text.
  */
 internal enum class RecipeDiagnosticReason(
     /** Fixed wire value shared with the backend diagnostic contract. */
@@ -26,7 +28,10 @@ internal enum class RecipeDiagnosticReason(
 ) {
   NOT_LIST("not-list"),
   COUNT_MISMATCH("count-mismatch"),
-  INVALID_NAME("invalid-name")
+  INVALID_NAME("invalid-name"),
+  USED_NOT_LIST("used-not-list"),
+  USED_COUNT_MISMATCH("used-count-mismatch"),
+  USED_INVALID_NAME("used-invalid-name")
 }
 
 /** Log tag for recipe metadata diagnostics, also read by tests. */
@@ -41,17 +46,15 @@ private fun logRecipeMetadata(id: String, reason: RecipeDiagnosticReason) {
 /** One immutable user/household context; provider credentials never enter the Android client. */
 class FirebaseRecipeRepository
 internal constructor(
-    private val ingredients: suspend () -> List<String>,
+    private val snapshot: suspend () -> List<IngredientWithExpiry>,
     private val request: suspend (List<String>) -> Any?,
     private val diagnostic: (String, RecipeDiagnosticReason) -> Unit,
-    private val ingredientExpiry: (suspend () -> List<IngredientWithExpiry>)? = null,
 ) : RecipeRepository {
   constructor(
       functions: () -> FirebaseFunctions,
-      provider: RecipeIngredientProvider,
+      provider: RecipeIngredientExpiryProvider,
       householdId: String,
       userId: String,
-      expiryProvider: RecipeIngredientExpiryProvider? = null,
   ) : this(
       { provider.ingredients(householdId, userId) },
       { names ->
@@ -62,34 +65,19 @@ internal constructor(
             .data
       },
       ::logRecipeMetadata,
-      expiryProvider?.let { expiry -> suspend { expiry.ingredients(householdId, userId) } },
   )
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
         // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
-        val fresh = ingredientExpiry?.invoke()
-        val names = fresh?.map { it.ingredient.name }?.distinct()?.sorted() ?: ingredients()
+        val fresh = snapshot()
+        val names = fresh.map { it.ingredient.name }.recipeRequestNames()
         coroutineContext.ensureActive()
         if (names.isEmpty()) RecipeRequestResult.Success(emptyList())
         else {
           val response = request(names)
           coroutineContext.ensureActive()
-          val soonNames =
-              fresh
-                  .orEmpty()
-                  .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
-                  .map { normalizeRecipeIngredientName(it.ingredient.name) }
-                  .filter { it.isNotEmpty() }
-                  .toSet()
-          RecipeRequestResult.Success(
-              decode(response).map { recipe ->
-                recipe.copy(
-                    usesExpiresSoonIngredients =
-                        recipe.usedIngredients.any {
-                          normalizeRecipeIngredientName(it.name) in soonNames
-                        })
-              })
+          RecipeRequestResult.Success(withExpiryPriority(decode(response), fresh))
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -131,23 +119,31 @@ internal constructor(
           val missingCount = count(row["missingIngredientCount"])
           val missingNames = decodeMissingNames(row, missingCount)
           val matchingCount = count(row["matchingIngredientCount"])
-          val used =
-              if (!row.containsKey("usedIngredients")) emptyList()
-              else {
-                val entries =
-                    row["usedIngredients"] as? List<*> ?: error("Invalid used ingredients")
-                require(entries.size == matchingCount)
-                entries.map {
-                  val name = (it as? Map<*, *>)?.get("name")
-                  require(
-                      name is String && name.isNotBlank() && name.length <= MAX_RECIPE_TEXT_LENGTH)
-                  UsedRecipeIngredient(name)
-                }
-              }
+          val used = decodeUsedIngredients(row, id, matchingCount)
           RecipeSuggestion(id, title, image, matchingCount, missingCount, missingNames, used)
         }
     require(recipes.map { it.id }.distinct().size == recipes.size)
     return recipes
+  }
+
+  private fun decodeUsedIngredients(
+      row: Map<*, *>,
+      id: String,
+      matchingCount: Int,
+  ): List<UsedRecipeIngredient> {
+    if (!row.containsKey(USED_INGREDIENTS)) return emptyList()
+    val entries = row[USED_INGREDIENTS] as? List<*>
+    val names = entries?.map { ((it as? Map<*, *>)?.get(INGREDIENT_NAME) as? String)?.trim() }
+    val reason =
+        when {
+          names == null -> RecipeDiagnosticReason.USED_NOT_LIST
+          names.size != matchingCount -> RecipeDiagnosticReason.USED_COUNT_MISMATCH
+          names.any { it.isNullOrEmpty() || it.length > MAX_RECIPE_TEXT_LENGTH } ->
+              RecipeDiagnosticReason.USED_INVALID_NAME
+          else -> return names.filterNotNull().map(::UsedRecipeIngredient)
+        }
+    diagnostic(id, reason)
+    return emptyList()
   }
 
   /** Legacy absence is quiet; malformed cosmetic metadata degrades only this card. */
@@ -182,4 +178,30 @@ internal constructor(
   companion object {
     const val REGION = "europe-west6"
   }
+}
+
+private fun withExpiryPriority(
+    recipes: List<RecipeSuggestion>,
+    snapshot: List<IngredientWithExpiry>,
+): List<RecipeSuggestion> {
+  val soonNames =
+      snapshot
+          .asSequence()
+          .filter { it.status == IngredientExpiryStatus.EXPIRES_SOON }
+          .map { expiryMatchName(it.ingredient.name) }
+          .filter { it.isNotEmpty() }
+          .toSet()
+  return recipes.map { recipe ->
+    recipe.copy(
+        usesExpiresSoonIngredients =
+            recipe.usedIngredients.any { expiryMatchName(it.name) in soonNames })
+  }
+}
+
+// Whole-name equivalences only. Keep request names and qualified ingredient names intact.
+private val expiryPluralNames = mapOf("apples" to "apple", "onions" to "onion", "eggs" to "egg")
+
+private fun expiryMatchName(name: String): String {
+  val normalized = normalizeRecipeIngredientName(name)
+  return expiryPluralNames[normalized] ?: normalized
 }

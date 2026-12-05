@@ -213,14 +213,16 @@ https://spoonacular.com/food-api/docs#search-recipes-by-ingredients
 The callable optionally returns `usedIngredients: [{ name }]`, validating names and their
 count against `matchingIngredientCount`. No IDs, quantities, originalName aliases or raw
 provider fields are forwarded. Missing usage remains unknown for legacy compatibility;
-malformed present usage produces the existing safe service error.
+malformed present usage is omitted for that recipe, with a fixed diagnostic reason.
+Android handles malformed usage on the same per-card basis.
 
 Android obtains names and expiry from one request-time RecipeIngredientExpiryProvider
 snapshot, reusing preferences/defaults and ExpirationDates.status(). It compares structured
-used names with EXPIRES_SOON stocks using exactly the existing NFKC, whitespace, trim and
-Locale.ROOT normalization. No titles, substrings, plural stemming, translations or synonyms
-are used. A duplicate stock name qualifies if at least one available stock is EXPIRES_SOON.
-Provider names that differ remain unmatched; this intentionally permits false negatives.
+used names with EXPIRES_SOON stocks using NFKC, whitespace, trim and Locale.ROOT
+normalization plus explicit whole-name pairs: apple/apples, onion/onions and egg/eggs.
+Qualified names remain distinct. A duplicate stock name qualifies if at least one
+available stock is EXPIRES_SOON. The callable request names remain unchanged.
+Broader normalization is tracked in [#598](https://github.com/ShareMate-Swent/sharemate/issues/598).
 
 The option stably puts qualifying recipes first and preserves #343's default ordering within
 both groups. EXPIRED-only, unknown-date and unknown-usage recipes get no extra priority.
