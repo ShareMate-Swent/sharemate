@@ -12,9 +12,8 @@ import kotlinx.coroutines.flow.*
 
 /**
  * Publishes ledger snapshots after all affected Firestore listeners have fired. Cached or pending
- * data is provisional ([HouseholdFinanceSnapshot.isSynced] is false). Expenses and settlements must
- * remain read-only through this Firestore instance, including deletions; callable writes cannot
- * introduce optimistic local query changes.
+ * data is provisional ([HouseholdFinanceSnapshot.isSynced] is false). Direct expense creates are
+ * visible while the SDK queues them, with a provisional balance until the server acknowledges them.
  */
 class FirestoreHouseholdFinanceRepository(
     private val firestore: FirebaseFirestore,
