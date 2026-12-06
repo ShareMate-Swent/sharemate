@@ -72,7 +72,7 @@ object FirebaseEmulator {
    * listener it has open. A second client lets another user act while such a listener stays open.
    * Close it when done.
    */
-  class SecondClient internal constructor(private val app: FirebaseApp) : AutoCloseable {
+  class SecondClient internal constructor(internal val app: FirebaseApp) : AutoCloseable {
     val firestore: FirebaseFirestore =
         FirebaseFirestore.getInstance(app).apply { useEmulator(HOST, FIRESTORE_PORT) }
 
