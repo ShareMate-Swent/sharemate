@@ -55,6 +55,7 @@ class RecipeOptionsBarTest {
           .onNodeWithTag(RecipeOptionsTestTags.option(option))
           .assertTextEquals(RuntimeEnvironment.getApplication().getString(option.label))
           .assertIsNotSelected()
+          .performScrollTo()
           .performClick()
           .assertIsSelected()
       compose.runOnIdle { assertEquals(option, vm.selectedOption.value) }

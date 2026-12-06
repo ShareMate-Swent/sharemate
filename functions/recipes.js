@@ -4,6 +4,13 @@ const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const RESULT_LIMIT = 10;
 const MISSING_NAME_REASONS = Object.freeze({ NOT_LIST: "not-list", COUNT_MISMATCH: "count-mismatch", INVALID_NAME: "invalid-name" });
+const USED_INGREDIENT_REASONS = Object.freeze({
+  NOT_LIST: "used-not-list",
+  COUNT_MISMATCH: "used-count-mismatch",
+  INVALID_NAME: "used-invalid-name",
+});
+const USED_INGREDIENTS = "usedIngredients";
+const INGREDIENT_NAME = "name";
 const PARAM_NUMBER = "number";
 const PARAM_RANKING = "ranking";
 const RANKING_MINIMIZE_MISSING = "2";
@@ -14,17 +21,35 @@ const TIMEOUT_MILLIS = 8000;
 
 /** Cosmetic metadata degrades one card only; diagnostics contain no provider text. */
 function missingNames(row, diagnostic) {
-  const names = row.missedIngredients;
+  const names = Array.isArray(row.missedIngredients) ? row.missedIngredients.map(trimmedIngredientName) : undefined;
   let reason;
-  if (!Array.isArray(names)) reason = MISSING_NAME_REASONS.NOT_LIST;
+  if (!names) reason = MISSING_NAME_REASONS.NOT_LIST;
   else if (names.length !== row.missedIngredientCount) reason = MISSING_NAME_REASONS.COUNT_MISMATCH;
-  else if (names.some(item => !item || typeof item.name !== "string" ||
-      !item.name.trim() || item.name.trim().length > MAX_RECIPE_TEXT_LENGTH)) reason = MISSING_NAME_REASONS.INVALID_NAME;
+  else if (names.some(name => !name || name.length > MAX_RECIPE_TEXT_LENGTH)) reason = MISSING_NAME_REASONS.INVALID_NAME;
   if (reason) {
     diagnostic(String(row.id), reason);
     return undefined;
   }
-  return names.map(item => item.name.trim());
+  return names;
+}
+
+/** Missing usage is unknown; malformed usage only disables priority for this recipe. */
+function usedIngredients(row, diagnostic) {
+  if (!Object.hasOwn(row, USED_INGREDIENTS)) return undefined;
+  const entries = row[USED_INGREDIENTS];
+  const names = Array.isArray(entries) ? entries.map(trimmedIngredientName) : undefined;
+  let reason;
+  if (!names) reason = USED_INGREDIENT_REASONS.NOT_LIST;
+  else if (names.length !== row.usedIngredientCount) reason = USED_INGREDIENT_REASONS.COUNT_MISMATCH;
+  else if (names.some(name => !name || name.length > MAX_RECIPE_TEXT_LENGTH)) reason = USED_INGREDIENT_REASONS.INVALID_NAME;
+  else return names.map(name => ({ [INGREDIENT_NAME]: name }));
+  diagnostic(String(row.id), reason);
+  return undefined;
+}
+
+function trimmedIngredientName(item) {
+  const name = item?.[INGREDIENT_NAME];
+  return typeof name === "string" ? name.trim() : undefined;
 }
 
 function decodeRecipes(rows, diagnostic) {
@@ -38,9 +63,11 @@ function decodeRecipes(rows, diagnostic) {
     if (imageUrl !== null && (typeof imageUrl !== "string" || imageUrl.length > 2048 ||
         new URL(imageUrl).protocol !== "https:")) throw new Error("Invalid image");
     const missing = missingNames(row, diagnostic);
+    const used = usedIngredients(row, diagnostic);
     return { id: String(row.id), title: row.title, imageUrl,
       matchingIngredientCount: row.usedIngredientCount, missingIngredientCount: row.missedIngredientCount,
-      ...(missing === undefined ? {} : { missingIngredients: missing }) };
+      ...(missing === undefined ? {} : { missingIngredients: missing }),
+      ...(used === undefined ? {} : { [USED_INGREDIENTS]: used }) };
   });
   if (new Set(recipes.map(row => row.id)).size !== recipes.length) throw new Error("Duplicate recipes");
   return { recipes };

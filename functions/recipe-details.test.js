@@ -1,0 +1,46 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
+const { test, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getFirestore } = require("firebase-admin/firestore");
+const { getAuth } = require("firebase-admin/auth");
+const { getRecipeDetails } = require("./recipe-details");
+const { reserveRecipeDetail, detailBudgetRefs } = require("./recipe-detail-budget");
+const projectId = process.env.GCLOUD_PROJECT;
+assert.ok(projectId?.startsWith("demo-") && process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
+const app = initializeApp({ projectId }, "details-" + randomUUID());
+const db = getFirestore(app); db.settings({ useBigInt: true }); const users = []; const refs = [];
+after(async () => { await Promise.all(refs.map(ref => ref.delete())); await Promise.all(users.map(uid => getAuth(app).deleteUser(uid))); await deleteApp(app); });
+test("real membership, reservation concurrency and client denial use emulator-only data", async () => {
+  const auth = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ returnSecureToken: true }) });
+  const token = await auth.json();
+  const account = { uid: (await getAuth(app).verifyIdToken(token.idToken)).uid }; users.push(account.uid);
+  const home = db.collection("households").doc("detail-" + randomUUID()); refs.push(home);
+  await home.set({ memberIds: [account.uid] });
+  const budgets = detailBudgetRefs(db, account.uid); refs.push(...budgets);
+  // New demo project for this test run; ensure the project counter starts empty.
+  await budgets[1].delete();
+  let calls = 0;
+  const http = async () => { calls++; return { ok: true, text: async () => JSON.stringify({ id: 12, title: "Soup" }) }; };
+  const data = { householdId: home.id, recipeId: "12" };
+  await assert.rejects(getRecipeDetails(db, null, data, () => "test", http), { code: "unauthenticated" });
+  await assert.rejects(getRecipeDetails(db, "outsider", data, () => "test", http), { code: "permission-denied" });
+  const result = await getRecipeDetails(db, account.uid, data, () => "test", http);
+  assert.equal(result.id, "12"); assert.equal(calls, 1);
+  await home.update({ memberIds: [] });
+  await assert.rejects(getRecipeDetails(db, account.uid, data, () => "test", http), { code: "permission-denied" });
+  assert.equal(calls, 1);
+  const first = (await budgets[0].get()).data();
+  const now = () => Number(first.lastAcceptedAt) + 2000;
+  const concurrent = await Promise.allSettled(Array.from({ length: 6 }, () => reserveRecipeDetail(db, account.uid, now)));
+  assert.equal(concurrent.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(Number((await budgets[0].get()).data().count), new Date(now()).toISOString().slice(0,10) === first.day ? 2 : 1);
+  // The REST client cannot read or write the Admin-only budget collection under existing rules.
+  const path = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${budgets[0].path}`;
+  for (const method of ["GET", "PATCH"]) {
+    const response = await fetch(path, { method, headers: { authorization: `Bearer ${token.idToken}`, "content-type": "application/json" }, ...(method === "PATCH" ? { body: JSON.stringify({ fields: {} }) } : {}) });
+    assert.equal(response.status, 403);
+  }
+});
