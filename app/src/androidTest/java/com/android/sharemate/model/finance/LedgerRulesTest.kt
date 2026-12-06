@@ -27,9 +27,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val WAIT_MS = 20_000L
-private const val PARTICIPANTS = "participants"
-private const val CREATED_AT = "createdAt"
-private const val VOIDED_AT = "voidedAt"
 private const val EXPENSE_ID = "expense"
 private const val SETTLEMENT_ID = "settlement"
 private val OLD_TIME = Timestamp(1_000L, 0)
@@ -74,14 +71,19 @@ class LedgerRulesTest {
     for (amount in listOf(0L, -1L, FinanceAmounts.MAX_EXPENSE_CENTS + 1)) {
       assertDenied(expense("bad-$amount").set(expenseData("bad-$amount", amount = amount)))
     }
-    assertDenied(expense("client-time").set(expenseData("client-time") + (CREATED_AT to OLD_TIME)))
-    assertDenied(expense("missing-time").set(expenseData("missing-time") - CREATED_AT))
+    assertDenied(
+        expense("client-time")
+            .set(expenseData("client-time") + (FinanceFields.CREATED_AT to OLD_TIME)))
+    assertDenied(
+        expense("missing-time").set(expenseData("missing-time") - FinanceFields.CREATED_AT))
     assertDenied(expense("wrong-id").set(expenseData("other-id")))
     assertDenied(
         expense("wrong-home")
             .set(expenseData("wrong-home") + (FinanceFields.HOUSEHOLD_ID to "other")))
     assertDenied(expense("extra").set(expenseData("extra") + ("unexpected" to true)))
-    assertDenied(expense("pre-voided").set(expenseData("pre-voided") + (VOIDED_AT to OLD_TIME)))
+    assertDenied(
+        expense("pre-voided")
+            .set(expenseData("pre-voided") + (FinanceFields.VOIDED_AT to OLD_TIME)))
   }
 
   @Test
@@ -138,7 +140,7 @@ class LedgerRulesTest {
     val initial = requireNotNull(await(expense().get(Source.SERVER)).data)
     assertDenied(expense().set(initial))
     await(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
-    await(expense().update(PARTICIPANTS, listOf(memberId)))
+    await(expense().update(FinanceFields.PARTICIPANTS, listOf(memberId)))
     assertEquals(
         200L, await(expense().get(Source.SERVER)).getLong(FinanceFields.TOTAL_AMOUNT_CENTS))
     assertDenied(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 0L))
@@ -146,17 +148,17 @@ class LedgerRulesTest {
         expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, FinanceAmounts.MAX_EXPENSE_CENTS + 1))
     await(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 1L))
     await(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, FinanceAmounts.MAX_EXPENSE_CENTS))
-    assertDenied(expense().update(PARTICIPANTS, emptyList<String>()))
-    assertDenied(expense().update(PARTICIPANTS, listOf(ownerId, ownerId)))
-    assertDenied(expense().update(PARTICIPANTS, listOf(outsiderId)))
+    assertDenied(expense().update(FinanceFields.PARTICIPANTS, emptyList<String>()))
+    assertDenied(expense().update(FinanceFields.PARTICIPANTS, listOf(ownerId, ownerId)))
+    assertDenied(expense().update(FinanceFields.PARTICIPANTS, listOf(outsiderId)))
     assertDenied(
         expense()
             .update(
                 mapOf(
                     FinanceFields.TOTAL_AMOUNT_CENTS to 2L,
-                    VOIDED_AT to FieldValue.serverTimestamp())))
+                    FinanceFields.VOIDED_AT to FieldValue.serverTimestamp())))
     assertDenied(expense().update(FinanceFields.PAID_BY, memberId))
-    assertDenied(expense().update(CREATED_AT, FieldValue.serverTimestamp()))
+    assertDenied(expense().update(FinanceFields.CREATED_AT, FieldValue.serverTimestamp()))
     assertDenied(expense().update("unapproved", true))
     FirebaseEmulator.signInAs("ledger-member")
     assertDenied(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 300L))
@@ -170,21 +172,21 @@ class LedgerRulesTest {
     runBlocking { HouseholdRepositoryFirestore(firestore).leaveHousehold(memberId) }
     FirebaseEmulator.signInAs("ledger-owner")
     await(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
-    assertDenied(expense().update(PARTICIPANTS, listOf(ownerId, memberId)))
+    assertDenied(expense().update(FinanceFields.PARTICIPANTS, listOf(ownerId, memberId)))
   }
 
   @Test
   fun expenseAuthorCanVoidAndRestoreButAnotherMemberCannot() {
     await(expense().set(expenseData()))
-    assertDenied(expense().update(VOIDED_AT, OLD_TIME))
-    await(expense().update(VOIDED_AT, FieldValue.serverTimestamp()))
-    assertNotNull(await(expense().get(Source.SERVER)).getTimestamp(VOIDED_AT))
+    assertDenied(expense().update(FinanceFields.VOIDED_AT, OLD_TIME))
+    await(expense().update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    assertNotNull(await(expense().get(Source.SERVER)).getTimestamp(FinanceFields.VOIDED_AT))
     assertDenied(expense().update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
     FirebaseEmulator.signInAs("ledger-member")
-    assertDenied(expense().update(VOIDED_AT, null))
+    assertDenied(expense().update(FinanceFields.VOIDED_AT, null))
     FirebaseEmulator.signInAs("ledger-owner")
-    await(expense().update(VOIDED_AT, null))
-    assertNull(await(expense().get(Source.SERVER)).get(VOIDED_AT))
+    await(expense().update(FinanceFields.VOIDED_AT, null))
+    assertNull(await(expense().get(Source.SERVER)).get(FinanceFields.VOIDED_AT))
     assertDenied(expense().delete())
   }
 
@@ -202,7 +204,10 @@ class LedgerRulesTest {
             .set(settlementData("outsider-recipient", recipient = outsiderId)))
     assertDenied(settlement("same-party").set(settlementData("same-party", recipient = ownerId)))
     assertDenied(
-        settlement("client-time").set(settlementData("client-time") + (CREATED_AT to OLD_TIME)))
+        settlement("client-time")
+            .set(settlementData("client-time") + (FinanceFields.CREATED_AT to OLD_TIME)))
+    assertDenied(
+        settlement("missing-time").set(settlementData("missing-time") - FinanceFields.CREATED_AT))
     FirebaseEmulator.signInAs("ledger-outsider")
     assertDenied(
         settlement("outsider-write").set(settlementData("outsider-write", payer = outsiderId)))
@@ -215,15 +220,15 @@ class LedgerRulesTest {
     assertDenied(settlement().set(initial))
     assertDenied(settlement().update(FinanceFields.AMOUNT_CENTS, 200L))
     assertDenied(settlement().update(FinanceFields.RECIPIENT_ID, outsiderId))
-    assertDenied(settlement().update(VOIDED_AT, OLD_TIME))
-    await(settlement().update(VOIDED_AT, FieldValue.serverTimestamp()))
-    assertNotNull(await(settlement().get(Source.SERVER)).getTimestamp(VOIDED_AT))
+    assertDenied(settlement().update(FinanceFields.VOIDED_AT, OLD_TIME))
+    await(settlement().update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    assertNotNull(await(settlement().get(Source.SERVER)).getTimestamp(FinanceFields.VOIDED_AT))
     FirebaseEmulator.signInAs("ledger-member")
-    assertDenied(settlement().update(VOIDED_AT, null))
+    assertDenied(settlement().update(FinanceFields.VOIDED_AT, null))
     assertDenied(settlement().delete())
     FirebaseEmulator.signInAs("ledger-owner")
-    await(settlement().update(VOIDED_AT, null))
-    assertNull(await(settlement().get(Source.SERVER)).get(VOIDED_AT))
+    await(settlement().update(FinanceFields.VOIDED_AT, null))
+    assertNull(await(settlement().get(Source.SERVER)).get(FinanceFields.VOIDED_AT))
   }
 
   @Test
@@ -238,11 +243,11 @@ class LedgerRulesTest {
             FinanceFields.RECIPIENT_ID to memberId,
             FinanceFields.AMOUNT_CENTS to 100L))
     FirebaseEmulator.signInAs("ledger-member")
-    assertDenied(settlement("legacy").update(VOIDED_AT, FieldValue.serverTimestamp()))
+    assertDenied(settlement("legacy").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
     FirebaseEmulator.signInAs("ledger-owner")
     assertDenied(settlement("legacy").update(FinanceFields.AMOUNT_CENTS, 200L))
-    await(settlement("legacy").update(VOIDED_AT, FieldValue.serverTimestamp()))
-    await(settlement("legacy").update(VOIDED_AT, null))
+    await(settlement("legacy").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    await(settlement("legacy").update(FinanceFields.VOIDED_AT, null))
   }
 
   @Test
@@ -250,10 +255,10 @@ class LedgerRulesTest {
     // A manual debt could be submitted by ownerId while paidBy names memberId.
     seedLegacyExpense("legacy", memberId)
     FirebaseEmulator.signInAs("ledger-member")
-    assertDenied(expense("legacy").update(VOIDED_AT, FieldValue.serverTimestamp()))
+    assertDenied(expense("legacy").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
     FirebaseEmulator.signInAs("ledger-owner")
     assertDenied(expense("legacy").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
-    assertDenied(expense("legacy").update(VOIDED_AT, FieldValue.serverTimestamp()))
+    assertDenied(expense("legacy").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
   }
 
   private fun seedLegacyExpense(id: String, paidBy: String = ownerId) {
@@ -293,8 +298,8 @@ class LedgerRulesTest {
           FinanceFields.HOUSEHOLD_ID to householdId,
           FinanceFields.PAID_BY to author,
           FinanceFields.TOTAL_AMOUNT_CENTS to amount,
-          PARTICIPANTS to participants,
-          CREATED_AT to FieldValue.serverTimestamp())
+          FinanceFields.PARTICIPANTS to participants,
+          FinanceFields.CREATED_AT to FieldValue.serverTimestamp())
 
   private fun settlementData(
       id: String = SETTLEMENT_ID,
@@ -308,7 +313,7 @@ class LedgerRulesTest {
           FinanceFields.PAYER_ID to payer,
           FinanceFields.RECIPIENT_ID to recipient,
           FinanceFields.AMOUNT_CENTS to amount,
-          CREATED_AT to FieldValue.serverTimestamp())
+          FinanceFields.CREATED_AT to FieldValue.serverTimestamp())
 
   private fun <T> await(task: Task<T>): T = Tasks.await(task, WAIT_MS, TimeUnit.MILLISECONDS)
 
