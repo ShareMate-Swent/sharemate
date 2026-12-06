@@ -76,11 +76,14 @@
     <string name="fridge_expiry_candidates">Choose the expiry date</string>
     <string name="fridge_expiry_no_date">No date found. You can still enter it manually.</string>
     <string name="fridge_expiry_enter_manually">Enter manually</string>
-    <string name="fridge_date_format">YYYY-MM-DD</string>
+    <string name="fridge_expiration_not_set">Not set</string>
+    <string name="fridge_expiration_choose">choose a date</string>
+    <string name="fridge_expiration_confirm">OK</string>
+    <string name="fridge_expiration_remove">Remove date</string>
     <string name="fridge_name_required">Enter an item name.</string>
     <string name="fridge_name_too_long">An item name can have at most %1$d characters.</string>
     <string name="text_length_counter">%1$d/%2$d</string>
-    <string name="fridge_date_invalid">Enter a valid date in YYYY-MM-DD format.</string>
+    <string name="fridge_date_invalid">Choose a valid expiration date.</string>
     <string name="fridge_save_failed">Could not save the item. Please try again.</string>
     <string name="fridge_load_failed">Could not load fridge items.</string>
     <string name="fridge_loading">Loading fridge items…</string>
