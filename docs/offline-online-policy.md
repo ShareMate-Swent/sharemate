@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Offline and online policy
 
 This document is the single source of truth for how ShareMate behaves with and without a connection. It describes the **target** policy. Every rule below must be backed by a unit test or a Firestore rules test (see section 7). What the code does not do yet is listed in section 9, "Known gaps".
