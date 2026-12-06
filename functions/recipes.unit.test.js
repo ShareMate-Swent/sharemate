@@ -187,3 +187,38 @@ test("invalid count still rejects a batch even with malformed cosmetic names", a
   await assert.rejects(call(async () => response([row,
     { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), { code: "internal" });
 });
+
+test("used ingredient contract forwards only names and preserves optional legacy usage", async () => {
+  for (const names of [[], ["milk"], ["milk", "apple"]]) {
+    const result = await call(async () => response([{ ...row, usedIngredientCount: names.length,
+      usedIngredients: names.map(name => ({ name, id: 12, originalName: "not a query mapping", secret })) }]));
+    assert.deepEqual(result.recipes[0].usedIngredients, names.map(name => ({ name })));
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+  const legacy = await call(async () => response([row]));
+  assert.equal(Object.hasOwn(legacy.recipes[0], "usedIngredients"), false);
+});
+
+test("malformed used ingredients degrade only their card and report a fixed reason", async () => {
+  const good = { ...row, id: 13, usedIngredients: [{ name: " milk " }, { name: " " + "x".repeat(200) + " " }] };
+  const legacy = { ...row, id: 14 };
+  for (const [used, reason] of [
+    [null, "used-not-list"], ["milk", "used-not-list"], [[], "used-count-mismatch"],
+    [[{ name: "milk" }], "used-count-mismatch"],
+    [[{ name: "milk" }, {}], "used-invalid-name"],
+    [[{ name: "" }, { name: "apple" }], "used-invalid-name"],
+    [[{ name: "x".repeat(201) }, { name: "apple" }], "used-invalid-name"],
+  ]) {
+    const diagnostics = [];
+    const { recipes } = await suggestRecipes(db(), "alice", data, () => secret,
+      async () => response([good, { ...row, usedIngredients: used }, legacy]), 100,
+      (...args) => diagnostics.push(args));
+    assert.deepEqual(recipes.map(recipe => recipe.id), ["13", "12", "14"]);
+    assert.deepEqual(recipes[0].usedIngredients, [{ name: "milk" }, { name: "x".repeat(200) }]);
+    assert.equal(recipes[1].matchingIngredientCount, 2);
+    assert.deepEqual(recipes[1].missingIngredients, ["salt"]);
+    assert.equal(Object.hasOwn(recipes[1], "usedIngredients"), false);
+    assert.equal(Object.hasOwn(recipes[2], "usedIngredients"), false);
+    assert.deepEqual(diagnostics, [["12", reason]]);
+  }
+});

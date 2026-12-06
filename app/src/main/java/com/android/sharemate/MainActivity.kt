@@ -86,6 +86,7 @@ import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.sync.MonitoredItemRepository
@@ -260,12 +261,14 @@ open class MainActivity : ComponentActivity() {
   }
 
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
-  protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository =
-      FirebaseRecipeRepository(
-          { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
-          RecipeIngredientProvider(itemRepository),
-          householdId,
-          userId)
+  protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
+    val ingredients = RecipeIngredientProvider(itemRepository)
+    return FirebaseRecipeRepository(
+        { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
+        RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider),
+        householdId,
+        userId)
+  }
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */
   @Composable
