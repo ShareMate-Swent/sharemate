@@ -98,6 +98,12 @@ internal constructor(
     private val feedback: ManualDebtFeedback? = null,
     private val record: suspend (SharedExpense) -> Unit,
 ) : CoroutineWorker(context, params) {
+  private enum class SyncResult {
+    CONFIRMED,
+    FAILED,
+    RETRY,
+  }
+
   /** WorkManager entry point wired to the authenticated financial callable. */
   constructor(
       context: Context,
@@ -130,22 +136,26 @@ internal constructor(
           if (operationId == null) record(expense)
           else change(ManualDebtChange(operationId, expense, replacement))
         }
-    if (result is Result.Success || result is Result.Failure) {
+    if (result != SyncResult.RETRY) {
       feedback?.publish(
           this.id,
           debtor,
           inputData.getString(CREDITOR_NAME) ?: creditor,
           replacement?.totalAmountCents ?: amount,
-          result is Result.Success)
+          result == SyncResult.CONFIRMED)
     }
-    return result
+    return when (result) {
+      SyncResult.CONFIRMED -> Result.success()
+      SyncResult.FAILED -> Result.failure()
+      SyncResult.RETRY -> Result.retry()
+    }
   }
 
-  private suspend fun sync(debtor: String, upload: suspend () -> Unit): Result {
+  private suspend fun sync(debtor: String, upload: suspend () -> Unit): SyncResult {
     if (currentUserId() != debtor) return retryOrFail()
     return try {
       withTimeout(UPLOAD_TIMEOUT_MS) { upload() }
-      Result.success()
+      SyncResult.CONFIRMED
     } catch (_: TimeoutCancellationException) {
       retryOrFail()
     } catch (cancelled: CancellationException) {
@@ -153,17 +163,17 @@ internal constructor(
     } catch (rejected: ExpenseRejectedException) {
       if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
           retryOrFail()
-      else Result.failure()
+      else SyncResult.FAILED
     } catch (unavailable: FirebaseFunctionsException) {
-      if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) Result.failure()
+      if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) SyncResult.FAILED
       else retryOrFail()
     } catch (_: Exception) {
       retryOrFail()
     }
   }
 
-  private fun retryOrFail(): Result =
-      if (runAttemptCount < MAX_UPLOAD_ATTEMPTS - 1) Result.retry() else Result.failure()
+  private fun retryOrFail(): SyncResult =
+      if (runAttemptCount < MAX_UPLOAD_ATTEMPTS - 1) SyncResult.RETRY else SyncResult.FAILED
 }
 
 private fun expenseSubmitter() =
