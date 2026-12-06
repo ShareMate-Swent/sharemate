@@ -17,6 +17,7 @@ object FirestoreCollections {
   const val INVITE_CODES = "inviteCodes"
   /** Read-only shared expenses beneath a household document. */
   const val EXPENSES = "expenses"
+  const val EXPENSE_SUBMISSIONS = "expenseSubmissions"
   const val SETTLEMENTS = "settlements"
   /** Sub-collection of a household document. */
   const val MESSAGES = "messages"

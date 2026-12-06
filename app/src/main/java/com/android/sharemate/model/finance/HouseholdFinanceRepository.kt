@@ -2,6 +2,7 @@
 package com.android.sharemate.model.finance
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** Storage boundary for the financial ledger shared by balance and settlement features. */
 interface HouseholdFinanceRepository : SettlementRepository {
@@ -17,6 +18,10 @@ interface HouseholdFinanceRepository : SettlementRepository {
    * identity and trusted household membership, not this caller ID.
    */
   fun observeHouseholdFinances(householdId: String): Flow<HouseholdFinanceSnapshot>
+
+  /** Observes server-owned submission IDs for one account and household, including cached IDs. */
+  fun observeExpenseSubmissions(householdId: String, userId: String): Flow<Set<String>> =
+      flowOf(emptySet())
 }
 
 /**

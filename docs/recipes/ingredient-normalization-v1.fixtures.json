@@ -1,0 +1,70 @@
+{
+  "_credit": "Co-authored-by: OpenAI Codex <noreply@openai.com>",
+  "batches": [
+    {
+      "case": "multilingual, plural, deterministic typos and duplicate submitted names",
+      "proposer": null,
+      "items": [
+        {"index": 0, "name": "pomes"},
+        {"index": 1, "name": "aples"},
+        {"index": 2, "name": "manzanas"},
+        {"index": 3, "name": "pome de terre"},
+        {"index": 4, "name": "pomes"},
+        {"index": 5, "name": "lait entir"},
+        {"index": 6, "name": "Äpfel"},
+        {"index": 7, "name": "mele"}
+      ],
+      "decisions": [
+        {"index": 0, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"},
+        {"index": 1, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"},
+        {"index": 2, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"},
+        {"index": 3, "status": "resolved", "ingredientKey": "potato", "searchName": "potato"},
+        {"index": 4, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"},
+        {"index": 5, "status": "resolved", "ingredientKey": "whole-milk", "searchName": "whole milk"},
+        {"index": 6, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"},
+        {"index": 7, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"}
+      ],
+      "searchNames": ["apple", "potato", "whole milk"]
+    },
+    {
+      "case": "no unsafe substitutions",
+      "proposer": null,
+      "items": [{"index": 0, "name": "cream"}, {"index": 1, "name": "zqxvf"}, {"index": 2, "name": "green onion"}, {"index": 3, "name": "whole milk"}, {"index": 4, "name": "apple"}],
+      "decisions": [
+        {"index": 0, "status": "ambiguous"},
+        {"index": 1, "status": "unknown"},
+        {"index": 2, "status": "resolved", "ingredientKey": "green-onion", "searchName": "green onion"},
+        {"index": 3, "status": "resolved", "ingredientKey": "whole-milk", "searchName": "whole milk"},
+        {"index": 4, "status": "resolved", "ingredientKey": "apple", "searchName": "apple"}
+      ],
+      "ambiguousKeys": {"0": ["heavy-cream", "light-cream"]},
+      "forbiddenKeys": {"0": ["whole-milk"], "2": ["onion"], "3": ["skim-milk"], "4": ["applesauce"]}
+    }
+  ],
+  "groqCases": [
+    {"case": "valid sparse batch", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "potato"}, {"index": 5, "ingredientKey": null}]}, "valid": true},
+    {"case": "duplicate index", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "potato"}, {"index": 5, "ingredientKey": null}, {"index": 3, "ingredientKey": "potato"}]}, "valid": false},
+    {"case": "missing index", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "potato"}]}, "valid": false},
+    {"case": "out-of-candidate key", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "apple"}, {"index": 5, "ingredientKey": null}]}, "valid": false},
+    {"case": "unknown index", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "potato"}, {"index": 5, "ingredientKey": null}, {"index": 7, "ingredientKey": null}]}, "valid": false}
+  ],
+  "invalidInputCases": [
+    {"case": "control character remains invalid", "items": [{"index": 0, "name": "salt\tpepper"}], "expectedError": "invalid-argument"}
+  ],
+  "queryCases": [
+    {"case": "one comma name among valid names", "items": [{"index": 0, "name": "apple"}, {"index": 1, "name": "salt, pepper"}, {"index": 2, "name": "rice"}], "normalizerItems": [{"index": 0, "name": "apple"}, {"index": 2, "name": "rice"}], "fallbackSearchNames": ["apple", "rice"], "eligibleIndexes": [0, 2], "spoonacularReservations": 1, "spoonacularCalls": 1},
+    {"case": "all names contain commas", "items": [{"index": 0, "name": "salt, pepper"}], "normalizerItems": [], "fallbackSearchNames": [], "eligibleIndexes": [], "spoonacularReservations": 0, "spoonacularCalls": 0, "groqReservations": 0, "groqCalls": 0, "response": {"recipes": []}}
+  ],
+  "recipeSnapshot": {"submittedNames": ["pomes", "aples", "manzanas", "pome de terre", "pomes", "lait entir", "Äpfel", "mele"], "stocks": [{"stockId": "0", "submittedIndex": 0, "status": "NOT_EXPIRED_YET"}, {"stockId": "1", "submittedIndex": 0, "status": "EXPIRED"}, {"stockId": "2", "submittedIndex": 4, "status": "EXPIRES_SOON"}, {"stockId": "3", "submittedIndex": 1, "status": "NOT_EXPIRED_YET"}, {"stockId": "4", "submittedIndex": 2, "status": "NOT_EXPIRED_YET"}, {"stockId": "5", "submittedIndex": 3, "status": "NOT_EXPIRED_YET"}, {"stockId": "6", "submittedIndex": 5, "status": "NOT_EXPIRED_YET"}, {"stockId": "7", "submittedIndex": 6, "status": "NOT_EXPIRED_YET"}, {"stockId": "8", "submittedIndex": 7, "status": "NOT_EXPIRED_YET"}]},
+  "recipeCases": [
+    {"case": "same canonical ingredient across stock names", "submittedCount": 8, "usedIngredients": [{"name": "apples"}], "matchedIngredientIndexesV1": [0, 1, 2, 4, 6, 7], "handling": "use-indexes", "matchingIngredientCount": 1, "prioritizedIndexes": [0, 4]},
+    {"case": "malformed provider usage", "submittedCount": 8, "usedIngredients": [{"name": 12}], "matchedIngredientIndexesV1": [], "handling": "use-indexes", "matchingIngredientCount": 1, "prioritizedIndexes": []},
+    {"case": "provider usage count mismatch", "submittedCount": 8, "matchingIngredientCount": 2, "usedIngredients": [{"name": "apples"}], "matchedIngredientIndexesV1": [], "handling": "use-indexes", "prioritizedIndexes": []},
+    {"case": "legacy response", "submittedCount": 8, "usedIngredients": [{"name": "pomes"}], "handling": "legacy", "matchingIngredientCount": 1, "prioritizedIndexes": [0, 4]},
+    {"case": "invalid index type", "submittedCount": 8, "matchedIngredientIndexesV1": ["0"], "handling": "legacy", "matchingIngredientCount": 1, "prioritizedIndexes": []},
+    {"case": "out of range", "submittedCount": 8, "matchedIngredientIndexesV1": [8], "handling": "legacy", "matchingIngredientCount": 1, "prioritizedIndexes": [0, 4], "usedIngredients": [{"name": "pomes"}]},
+    {"case": "duplicate index", "submittedCount": 8, "matchedIngredientIndexesV1": [0, 0], "handling": "legacy", "matchingIngredientCount": 1, "prioritizedIndexes": []},
+    {"case": "unsorted indexes", "submittedCount": 8, "matchedIngredientIndexesV1": [2, 0], "handling": "legacy", "matchingIngredientCount": 1, "prioritizedIndexes": [0, 4], "usedIngredients": [{"name": "pomes"}]},
+    {"case": "authoritative empty indexes override valid legacy usage", "submittedCount": 8, "matchingIngredientCount": 1, "usedIngredients": [{"name": "pomes"}], "matchedIngredientIndexesV1": [], "handling": "use-indexes", "prioritizedIndexes": []}
+  ]
+}
