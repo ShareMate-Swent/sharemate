@@ -148,6 +148,23 @@ class RecipeRequestNavigationTest {
   }
 
   @Test
+  fun expiringOptionSurvivesRotationAndClearDoesNotRequestAgain() {
+    resolve()
+    request()
+    complete(RecipeRequestResult.Success(listOf(soup.copy(usesExpiringIngredients = true))))
+    val selected = RecipeOptionsTestTags.option(RecipePresentationOption.EXPIRING_FIRST)
+    compose.onNodeWithTag(selected).performScrollTo().performClick().assertIsSelected()
+    compose.activityRule.scenario.recreate()
+    compose.onNodeWithTag(selected).performScrollTo().assertIsSelected()
+    tab(NavigationTestTags.FRIDGE_TAB)
+    tab(NavigationTestTags.RECIPES_TAB)
+    compose.onNodeWithTag(selected).performScrollTo().assertIsSelected()
+    compose.onNodeWithTag(RecipeOptionsTestTags.CLEAR).performClick()
+    compose.onNodeWithTag(selected).assertIsNotSelected()
+    assertCalls(1)
+  }
+
+  @Test
   fun anotherButtonPressMakesOneNewRequestAndCancelsPreviousOne() {
     resolve()
     request()

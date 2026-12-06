@@ -42,6 +42,10 @@ exports.recordManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const { recordManualDebt } = require("./expenses");
   return recordManualDebt(database(), request.auth?.uid, request.data);
 });
+exports.changeManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
+  const { changeManualDebt } = require("./manual-debt-corrections");
+  return changeManualDebt(database(), request.auth?.uid, request.data);
+});
 
 exports.correctReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return require("./receipt-corrections").correctReceipt(database(), request.auth?.uid, request.data);
@@ -69,7 +73,7 @@ exports.deletePrivateHousehold = onCall(
     return deletePrivateHousehold(database(), bucket(), request.auth?.uid, request.data);
   });
 
-// The key is bound only to this callable and never shipped with the Android application.
+// Recipe callables bind the same server-only key; it is never shipped with Android.
 const { defineSecret } = require("firebase-functions/params");
 const recipeApiKey = defineSecret("SPOONACULAR_API_KEY");
 exports.suggestRecipes = onCall(
@@ -122,3 +126,9 @@ exports[EATEN_BATCH_FUNCTION] = onTaskDispatched(
     const { db, messaging, notifications } = householdNotifications();
     return notifications.deliverEatenBatch(db, messaging, householdId, batchId);
   });
+
+// Details use the same server-only secret, but a separately approved atomic quota.
+exports.getRecipeDetails = onCall(
+  { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: 15 },
+  request => require("./recipe-details").getRecipeDetails(
+    database(), request.auth?.uid, request.data, () => recipeApiKey.value()));
