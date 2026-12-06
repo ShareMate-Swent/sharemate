@@ -49,7 +49,11 @@
     {"case": "unknown index", "items": [{"index": 3, "name": "pome de terre", "candidateKeys": ["potato"]}, {"index": 5, "name": "lait entir", "candidateKeys": ["whole-milk"]}], "response": {"proposals": [{"index": 3, "ingredientKey": "potato"}, {"index": 5, "ingredientKey": null}, {"index": 7, "ingredientKey": null}]}, "valid": false}
   ],
   "invalidInputCases": [
-    {"case": "unresolved comma splits query", "items": [{"index": 0, "name": "salt, pepper"}], "expectedError": "invalid-argument"}
+    {"case": "control character remains invalid", "items": [{"index": 0, "name": "salt\tpepper"}], "expectedError": "invalid-argument"}
+  ],
+  "queryCases": [
+    {"case": "one comma name among valid names", "items": [{"index": 0, "name": "apple"}, {"index": 1, "name": "salt, pepper"}, {"index": 2, "name": "rice"}], "normalizerItems": [{"index": 0, "name": "apple"}, {"index": 2, "name": "rice"}], "fallbackSearchNames": ["apple", "rice"], "eligibleIndexes": [0, 2], "spoonacularReservations": 1, "spoonacularCalls": 1},
+    {"case": "all names contain commas", "items": [{"index": 0, "name": "salt, pepper"}], "normalizerItems": [], "fallbackSearchNames": [], "eligibleIndexes": [], "spoonacularReservations": 0, "spoonacularCalls": 0, "groqReservations": 0, "groqCalls": 0, "response": {"recipes": []}}
   ],
   "recipeSnapshot": {"submittedNames": ["pomes", "aples", "manzanas", "pome de terre", "pomes", "lait entir", "Äpfel", "mele"], "stocks": [{"stockId": "0", "submittedIndex": 0, "status": "NOT_EXPIRED_YET"}, {"stockId": "1", "submittedIndex": 0, "status": "EXPIRED"}, {"stockId": "2", "submittedIndex": 4, "status": "EXPIRES_SOON"}, {"stockId": "3", "submittedIndex": 1, "status": "NOT_EXPIRED_YET"}, {"stockId": "4", "submittedIndex": 2, "status": "NOT_EXPIRED_YET"}, {"stockId": "5", "submittedIndex": 3, "status": "NOT_EXPIRED_YET"}, {"stockId": "6", "submittedIndex": 5, "status": "NOT_EXPIRED_YET"}, {"stockId": "7", "submittedIndex": 6, "status": "NOT_EXPIRED_YET"}, {"stockId": "8", "submittedIndex": 7, "status": "NOT_EXPIRED_YET"}]},
   "recipeCases": [
