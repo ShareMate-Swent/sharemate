@@ -3,12 +3,17 @@ package com.android.sharemate.ui.finance
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.ManualDebtDirection
@@ -26,7 +31,7 @@ import org.robolectric.annotation.Config
 class ManualDebtDialogTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private val recipients = mapOf("ben" to "Ben", "ana" to "Ana")
+  private var recipients by mutableStateOf(mapOf("ben" to "Ben", "ana" to "Ana"))
   private var confirmed: Triple<Set<String>, Long, ManualDebtDirection>? = null
   private var dismissed = 0
 
@@ -125,5 +130,44 @@ class ManualDebtDialogTest {
 
     assertEquals(1, dismissed)
     assertNull(confirmed)
+  }
+
+  @Test
+  fun memberLeavingDuringReviewReopensTheFormInsteadOfSavingADifferentSplit() {
+    show()
+    owedToMe("ana", "ben")
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertExists()
+
+    compose.runOnIdle { recipients = mapOf("ana" to "Ana") }
+
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertDoesNotExist()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertExists()
+    assertNull(confirmed)
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNodeWithText(string(R.string.manual_debt_owes_you, "Ana", amount(1000)))
+        .assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    assertEquals(Triple(setOf("ana"), 1000L, ManualDebtDirection.OWED_TO_ME), confirmed)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h400dp")
+  fun largeHouseholdKeepsTheLastMemberAndTheAmountReachableOnAShortScreen() {
+    recipients = (1..30).associate { "m%02d".format(it) to "Member %02d".format(it) }
+    show()
+    compose
+        .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+        .performClick()
+
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("m30")).performScrollTo().performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("3")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+
+    assertEquals(Triple(setOf("m30"), 300L, ManualDebtDirection.OWED_TO_ME), confirmed)
   }
 }
