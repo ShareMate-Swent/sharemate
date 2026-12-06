@@ -24,7 +24,7 @@ object AppDeepLinks {
 
   /** URI opening the given top-level destination. */
   fun uri(destination: TopLevelDestination, householdId: String? = null): String {
-    val base = "$BASE/${destination.route}"
+    val base = "$BASE/${destination.path}"
     return householdId?.let { "$base?$HOUSEHOLD_PARAMETER=${Uri.encode(it)}" } ?: base
   }
 

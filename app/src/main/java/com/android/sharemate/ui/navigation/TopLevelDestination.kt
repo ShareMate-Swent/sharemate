@@ -4,25 +4,56 @@
 package com.android.sharemate.ui.navigation
 
 import androidx.annotation.StringRes
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
 
+/**
+ * A tab of the app: its nested [graph], its own screen [start], and [path], the name used in its
+ * deep link URIs ([AppDeepLinks]).
+ */
 enum class TopLevelDestination(
-    val route: String,
+    val path: String,
+    val graph: Any,
+    val start: Any,
     @StringRes val labelRes: Int,
     val testTag: String,
 ) {
-  FRIDGE("fridge", R.string.fridge_title, NavigationTestTags.FRIDGE_TAB),
-  RECIPES("recipes", R.string.recipes_title, NavigationTestTags.RECIPES_TAB),
-  RECEIPTS("receipts", R.string.receipts_title, NavigationTestTags.RECEIPTS_TAB),
-  CHAT("chat", R.string.chat_title, NavigationTestTags.CHAT_TAB),
-  SETTINGS("settings", R.string.settings_title, NavigationTestTags.PROFILE_ENTRY);
+  FRIDGE(
+      "fridge",
+      AppRoutes.FridgeTab,
+      AppRoutes.Fridge,
+      R.string.fridge_title,
+      NavigationTestTags.FRIDGE_TAB),
+  RECIPES(
+      "recipes",
+      AppRoutes.RecipesTab,
+      AppRoutes.Recipes,
+      R.string.recipes_title,
+      NavigationTestTags.RECIPES_TAB),
+  RECEIPTS(
+      "receipts",
+      AppRoutes.ReceiptsTab,
+      AppRoutes.Receipts,
+      R.string.receipts_title,
+      NavigationTestTags.RECEIPTS_TAB),
+  CHAT("chat", AppRoutes.ChatTab, AppRoutes.Chat, R.string.chat_title, NavigationTestTags.CHAT_TAB),
+  SETTINGS(
+      "settings",
+      AppRoutes.SettingsTab,
+      AppRoutes.Settings,
+      R.string.settings_title,
+      NavigationTestTags.PROFILE_ENTRY);
 
-  /** Whether this tab should show as selected while [route] is the current screen. */
-  fun isSelected(route: String?): Boolean = route == this.route || isParentOf(route)
+  /** Whether this tab should show as selected while [destination] is the open screen. */
+  fun isSelected(destination: NavDestination?): Boolean =
+      destination?.hierarchy?.any { it.hasRoute(graph::class) } == true
 
-  /** Whether [route] is a screen opened from this tab, named `<tab route>/<screen>`. */
-  fun isParentOf(route: String?): Boolean = route?.startsWith("${this.route}/") == true
+  /** Whether [destination] is a screen opened from this tab: in its graph, but not [start]. */
+  fun isParentOf(destination: NavDestination?): Boolean =
+      isSelected(destination) && destination?.hasRoute(start::class) != true
 
   /** Whether this tab is offered in a fridge of [type]. A private fridge has no chat. */
   fun isAvailableIn(type: FridgeType): Boolean = this != CHAT || type == FridgeType.SHARED
@@ -35,30 +66,15 @@ enum class TopLevelDestination(
     fun bottomBarFor(type: FridgeType): List<TopLevelDestination> =
         bottomBar.filter { it.isAvailableIn(type) }
 
+    /** The tab whose graph holds [destination], or null for a screen outside every tab. */
+    fun owning(destination: NavDestination?): TopLevelDestination? =
+        entries.firstOrNull { it.isSelected(destination) }
+
     /**
-     * Whether the bottom bar shows on [route]: only on its tabs and the screens opened from them,
-     * so a new screen has no bar unless it belongs to one of them.
+     * Whether the bottom bar shows on [destination]: only on its tabs and the screens opened from
+     * them, so a new screen has no bar unless it belongs to one of them.
      */
-    fun showsBottomBar(route: String?): Boolean = bottomBar.any { it.isSelected(route) }
+    fun showsBottomBar(destination: NavDestination?): Boolean =
+        bottomBar.any { it.isSelected(destination) }
   }
-}
-
-/** Screens opened from a tab. Each route starts with its tab's route, so the tab stays selected. */
-object ChildRoutes {
-  const val HOUSEHOLD_MEMBERS = "settings/members"
-
-  /** The notification settings sub-page of Settings. */
-  const val NOTIFICATION_SETTINGS = "settings/notifications"
-
-  /** The sub-page of Settings where the pseudo and the profile photo are changed. */
-  const val EDIT_PROFILE = "settings/profile"
-
-  /** The "Report an incident" form opened from the chat. */
-  const val INCIDENT_REPORT = "chat/incident"
-
-  /** Key scoping the Edit profile ViewModel to one user. */
-  fun editProfileViewModelKey(userId: String) = "edit_profile_$userId"
-
-  /** Key scoping the notification settings ViewModel to one user. */
-  fun notificationSettingsViewModelKey(userId: String) = "notification_settings_$userId"
 }

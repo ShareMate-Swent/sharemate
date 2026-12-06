@@ -2,25 +2,57 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
 
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.createGraph
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
-import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class TopLevelDestinationTest {
+  @get:Rule val compose = createComposeRule()
+
+  private lateinit var nav: NavHostController
+
+  @Before
+  fun setNavHost() {
+    compose.setContent {
+      nav = rememberNavController()
+      NavHost(nav, startDestination = AppRoutes.FridgeTab) { testAppGraph() }
+    }
+  }
+
+  /** The screen of [route] in the app's graph, inside its tab's nested graph. */
+  private fun screen(route: Any): NavDestination =
+      compose.runOnIdle { checkNotNull(nav.graph.find(route)) { "No screen for $route" } }
+
+  private fun NavDestination.find(route: Any): NavDestination? =
+      when {
+        hasRoute(route::class) -> this
+        this is NavGraph -> firstNotNullOfOrNull { it.find(route) }
+        else -> null
+      }
+
   @Test
   fun definesAllBottomNavigationDestinations() {
     assertEquals(
-        listOf(
-            TopLevelDestination.FRIDGE.route,
-            TopLevelDestination.RECIPES.route,
-            TopLevelDestination.RECEIPTS.route,
-            TopLevelDestination.CHAT.route,
-            TopLevelDestination.SETTINGS.route),
-        TopLevelDestination.entries.map { it.route },
+        listOf("fridge", "recipes", "receipts", "chat", "settings"),
+        TopLevelDestination.entries.map { it.path },
     )
     assertEquals(
         listOf(
@@ -46,45 +78,73 @@ class TopLevelDestinationTest {
   @Test
   fun aTabStaysSelectedOnTheScreensOpenedFromIt() {
     val settings = TopLevelDestination.SETTINGS
+    val members = screen(AppRoutes.HouseholdMembers)
 
-    assertTrue(settings.isSelected("settings"))
-    assertTrue(settings.isSelected(ChildRoutes.HOUSEHOLD_MEMBERS))
-    assertTrue(settings.isParentOf(ChildRoutes.HOUSEHOLD_MEMBERS))
-    // The tab itself is not its own child, and a route that only shares the prefix is another tab.
-    assertFalse(settings.isParentOf("settings"))
-    assertFalse(settings.isSelected("settingsextra"))
+    assertTrue(settings.isSelected(screen(AppRoutes.Settings)))
+    assertTrue(settings.isSelected(members))
+    assertTrue(settings.isParentOf(members))
+    // The tab's own screen is not its own child.
+    assertFalse(settings.isParentOf(screen(AppRoutes.Settings)))
     assertFalse(settings.isSelected(null))
     assertEquals(
         listOf(TopLevelDestination.SETTINGS),
-        TopLevelDestination.entries.filter { it.isSelected(ChildRoutes.HOUSEHOLD_MEMBERS) })
-    assertTrue(settings.isSelected(ChildRoutes.NOTIFICATION_SETTINGS))
-    assertTrue(settings.isParentOf(ChildRoutes.NOTIFICATION_SETTINGS))
-    assertFalse(TopLevelDestination.FRIDGE.isSelected(ChildRoutes.NOTIFICATION_SETTINGS))
-    assertTrue(settings.isSelected(ChildRoutes.EDIT_PROFILE))
-    assertTrue(settings.isParentOf(ChildRoutes.EDIT_PROFILE))
-    assertFalse(TopLevelDestination.FRIDGE.isSelected(ChildRoutes.EDIT_PROFILE))
+        TopLevelDestination.entries.filter { it.isSelected(members) })
+    for (page in listOf(AppRoutes.NotificationSettings, AppRoutes.EditProfile)) {
+      assertTrue(settings.isParentOf(screen(page)))
+      assertFalse(TopLevelDestination.FRIDGE.isSelected(screen(page)))
+    }
+    assertTrue(TopLevelDestination.RECEIPTS.isParentOf(screen(AppRoutes.Balances)))
+    assertTrue(TopLevelDestination.CHAT.isParentOf(screen(AppRoutes.IncidentReport)))
+  }
+
+  @Test
+  fun aTabGraphMustUseItsTabsGraphRoute() {
+    compose.runOnIdle {
+      assertThrows(IllegalArgumentException::class.java) {
+        nav.createGraph(startDestination = AppRoutes.FridgeTab) {
+          tabGraph<AppRoutes.ChatTab>(TopLevelDestination.FRIDGE) {}
+        }
+      }
+    }
+  }
+
+  @Test
+  fun eachScreenBelongsToTheTabOfItsGraph() {
+    assertEquals(TopLevelDestination.FRIDGE, TopLevelDestination.owning(screen(AppRoutes.Fridge)))
+    assertEquals(
+        TopLevelDestination.RECEIPTS, TopLevelDestination.owning(screen(AppRoutes.Balances)))
+    assertEquals(
+        TopLevelDestination.SETTINGS, TopLevelDestination.owning(screen(AppRoutes.EditProfile)))
+    assertNull(TopLevelDestination.owning(null))
   }
 
   @Test
   fun theEditProfileViewModelIsScopedToOneUser() {
-    assertEquals("edit_profile_user-1", ChildRoutes.editProfileViewModelKey("user-1"))
+    assertEquals("edit_profile_user-1", ScreenViewModelKeys.editProfile("user-1"))
     assertFalse(
-        ChildRoutes.editProfileViewModelKey("user-1") ==
-            ChildRoutes.editProfileViewModelKey("user-2"))
+        ScreenViewModelKeys.editProfile("user-1") == ScreenViewModelKeys.editProfile("user-2"))
+    assertFalse(
+        ScreenViewModelKeys.notificationSettings("user-1") ==
+            ScreenViewModelKeys.notificationSettings("user-2"))
   }
 
   @Test
   fun theBottomBarShowsOnlyOnItsTabsAndTheirScreens() {
     TopLevelDestination.bottomBar.forEach {
-      assertTrue(TopLevelDestination.showsBottomBar(it.route))
+      assertTrue(TopLevelDestination.showsBottomBar(screen(it.start)))
     }
-    assertTrue(TopLevelDestination.showsBottomBar(BALANCES_ROUTE))
-    assertFalse(TopLevelDestination.showsBottomBar(TopLevelDestination.SETTINGS.route))
-    assertFalse(TopLevelDestination.showsBottomBar(ChildRoutes.HOUSEHOLD_MEMBERS))
-    assertFalse(TopLevelDestination.showsBottomBar(ChildRoutes.NOTIFICATION_SETTINGS))
-    assertFalse(TopLevelDestination.showsBottomBar(ChildRoutes.EDIT_PROFILE))
-    // A screen that belongs to no tab has no bar until it is added to one.
-    assertFalse(TopLevelDestination.showsBottomBar("new-screen"))
+    assertTrue(TopLevelDestination.showsBottomBar(screen(AppRoutes.Balances)))
+    assertTrue(TopLevelDestination.showsBottomBar(screen(AppRoutes.IncidentReport)))
+    for (page in
+        listOf(
+            AppRoutes.Settings,
+            AppRoutes.HouseholdMembers,
+            AppRoutes.NotificationSettings,
+            AppRoutes.EditProfile)) {
+      assertFalse(TopLevelDestination.showsBottomBar(screen(page)))
+    }
+    // A screen that belongs to no tab, such as the graph itself, has no bar.
+    assertFalse(TopLevelDestination.showsBottomBar(compose.runOnIdle { nav.graph }))
     assertFalse(TopLevelDestination.showsBottomBar(null))
   }
 

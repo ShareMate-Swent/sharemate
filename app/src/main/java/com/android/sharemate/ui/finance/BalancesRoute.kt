@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.runtime.*
@@ -12,9 +13,6 @@ import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.profile.UserProfileRepository
-
-/** Navigation path owned by the Receipts tab. */
-internal const val BALANCES_ROUTE = "receipts/balances"
 
 /**
  * Receipts subpage for shared-household balances. The entry is hidden for private fridges. Personal
