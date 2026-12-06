@@ -8,6 +8,7 @@ import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.item.*
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -37,7 +38,7 @@ class ReceiptRecoveryEmulatorTest {
       AndroidInventorySubmissionStore(context).save(receipt)
       // No addItems call: simulate the process stopping before the SDK accepted a batch.
       val restarted = AndroidInventorySubmissionStore(context)
-      val items = FirebaseItemRepository(db)
+      val items = emulatorItemRepository(db)
       val expenses =
           FirebaseExpenseSubmissionRepository(
               FirebaseFunctions.getInstance("europe-west6").apply {

@@ -35,7 +35,8 @@ The four questions of the course are answered here: who wins on the same field (
 - Two members editing different fields offline: both changes are kept. Two members editing the same field offline: the last arrival wins.
 - The edit is **atomic**. If the server refuses it (item deleted, access lost, value out of range), nothing of it is applied, the author is told, and the local values revert to what the server holds.
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
-- `lastEditedBy` and `lastEditedAt` are set by every change a user makes (form, status, sharing). The automatic image lookup is not an edit and does not set them. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
+- `lastEditedBy` and `lastEditedAt` are set by every change a user makes: creating an item (manually or from a receipt), the form, the status and the sharing. They are written in the same `create` or `update()` as the change, with the caller's uid and `serverTimestamp()`. The image-only update (the automatic lookup and the personal photo) is not an edit and does not set them, and neither does a deletion. With nobody signed in, the app sends nothing and reports the write as rejected. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
+- `lastEditedAt` and `statusChangedAt` are two fields with two purposes. `statusChangedAt` is written only by a status change, to refuse a repeated status; `lastEditedAt` is written by every user change, to say who touched the item last. A status change writes both, each checked against `request.time`.
 - After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
 - The app does not detect or announce overwrites beyond this.
 
@@ -230,7 +231,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Items**
 
-- Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
+- The app writes `lastEditedBy` and `lastEditedAt` on every user write of an item, but the rules do not check them yet (the second pull request of OP-04, #536) and the screens do not show "Edited by <member>" (#537).
 - A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
 
 **Finances (phase 2)**
