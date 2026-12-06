@@ -20,6 +20,39 @@ import org.mockito.Mockito.*
 
 class FirebaseExpenseSubmissionRepositoryTest {
   @Test
+  fun manualDebtDeletionRequiresAnAcknowledgementForTheSameOperation() = runTest {
+    val debt =
+        SharedExpense("manual-debt-entry", "home", "creditor", 1250, mapOf("debtor" to 1250L))
+    val deletion = ManualDebtChange("delete-debt", debt, null)
+    val payload =
+        mapOf(
+            "operationId" to deletion.operationId,
+            "original" to
+                mapOf(
+                    "id" to debt.id,
+                    "householdId" to debt.householdId,
+                    "paidBy" to debt.paidBy,
+                    "totalAmountCents" to "1250",
+                    "shares" to mapOf("debtor" to "1250")),
+            "replacement" to null)
+    `when`(functions.getHttpsCallable("changeManualDebt")).thenReturn(callable)
+    val stale =
+        HttpsCallableResult::class
+            .java
+            .getConstructor(Any::class.java)
+            .newInstance(mapOf("operationId" to "other-debt"))
+    `when`(callable.call(payload)).thenReturn(Tasks.forResult(stale))
+    assertEquals(
+        IllegalStateException::class.java,
+        runCatching { repository.changeManualDebt(deletion) }.exceptionOrNull()?.javaClass)
+    val transportFailure = IOException("Lost debt deletion response")
+    `when`(callable.call(payload)).thenReturn(Tasks.forException(transportFailure))
+    assertSame(
+        transportFailure, runCatching { repository.changeManualDebt(deletion) }.exceptionOrNull())
+    verify(callable, times(2)).call(payload)
+  }
+
+  @Test
   fun privateCorrectionSendsReceiptIdentityWithoutInventingAnExpense() = runTest {
     val receipt =
         InventorySubmission(

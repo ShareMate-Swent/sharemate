@@ -3,15 +3,23 @@ package com.android.sharemate
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
+import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AuthTestTags
+import com.android.sharemate.ui.finance.formatFinanceAmount
 import com.android.sharemate.ui.navigation.NavigationTestTags
+import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.*
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowToast
 
 /** Exercises the real activity, repository, ViewModel and gate without contacting Firebase. */
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +67,39 @@ class MainActivityAuthTest {
     awaitDisplayed(C.Tag.fridge_empty)
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsDisplayed()
     compose.onNodeWithTag(C.Tag.fridge_title).assertIsDisplayed()
+  }
+
+  @Test
+  fun debtSyncOutcomesReachTheSignedInMemberOnceOutsideBalances() = runTest {
+    val debtor = "trusted-student-id"
+    val scenario = compose.activityRule.scenario
+    scenario.moveToState(Lifecycle.State.STARTED)
+    firebase.setSession(debtor)
+    val activity = compose.activity
+    val feedback = ManualDebtFeedback(activity)
+    val initialToasts = ShadowToast.shownToastCount()
+    val amount = 1250L
+    val creditor = "Inge"
+    feedback.publish(UUID.randomUUID(), debtor, creditor, amount, succeeded = false)
+    feedback.publish(UUID.randomUUID(), "other-account", creditor, amount, succeeded = true)
+    assertEquals(initialToasts, ShadowToast.shownToastCount())
+
+    scenario.moveToState(Lifecycle.State.RESUMED)
+    val failure =
+        activity.getString(
+            R.string.manual_debt_failed,
+            creditor,
+            formatFinanceAmount(amount, activity.resources.configuration.locales[0]))
+    compose.waitUntil(5_000) { ShadowToast.getTextOfLatestToast() == failure }
+    feedback.publish(UUID.randomUUID(), debtor, creditor, amount, succeeded = true)
+    compose.waitUntil(5_000) {
+      ShadowToast.getTextOfLatestToast() == activity.getString(R.string.manual_debt_recorded)
+    }
+    scenario.recreate()
+    awaitDisplayed(NavigationTestTags.FRIDGE_TAB)
+    assertEquals(initialToasts + 2, ShadowToast.shownToastCount())
+    assertTrue(feedback.observe(debtor).first().isEmpty())
+    assertEquals(1, feedback.observe("other-account").first().size)
   }
 
   private fun awaitDisplayed(tag: String) {
