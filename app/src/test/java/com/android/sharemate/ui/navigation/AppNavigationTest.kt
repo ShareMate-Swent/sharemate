@@ -48,7 +48,7 @@ class AppNavigationTest {
         val detach = transitions.attach(nav)
         onDispose { detach() }
       }
-      NavHost(nav, startDestination = AppRoutes.FridgeTab) { testAppGraph(withChat = false) }
+      NavHost(nav, startDestination = AppRoutes.FridgeTab) { testAppGraph(FridgeType.PRIVATE) }
     }
   }
 

@@ -45,7 +45,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.android.sharemate.model.auth.AuthSession
@@ -501,71 +500,64 @@ open class MainActivity : ComponentActivity() {
                     enterTransition = transitions.enter,
                     exitTransition = transitions.exit,
                 ) {
-                  tabGraph<AppRoutes.FridgeTab>(TopLevelDestination.FRIDGE) {
-                    composable<AppRoutes.Fridge>(
-                        deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.FRIDGE)) { entry
-                          ->
-                          val fridgeViewModel = fridgeViewModel(entry, session, household)
-                          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val recipes = recipesViewModel(navController, entry, session, household)
-                            FridgeScreen(
-                                viewModel = fridgeViewModel,
-                                onSuggestRecipes = {
-                                  recipes.requestRecipes()
-                                  navController.selectTab(TopLevelDestination.RECIPES)
-                                },
-                                householdName = household.name,
-                                headerTrailing = {
-                                  ProfileEntry(
-                                      photoUrl = session.photoUrl,
-                                      onClick = {
-                                        navController.navigate(AppRoutes.Settings) {
-                                          launchSingleTop = true
-                                        }
-                                      })
-                                })
-                          }
-                        }
+                  tabGraph(TopLevelDestination.FRIDGE) {
+                    screen<AppRoutes.Fridge> { entry ->
+                      val fridgeViewModel = fridgeViewModel(entry, session, household)
+                      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val recipes = recipesViewModel(navController, entry, session, household)
+                        FridgeScreen(
+                            viewModel = fridgeViewModel,
+                            onSuggestRecipes = {
+                              recipes.requestRecipes()
+                              navController.selectTab(TopLevelDestination.RECIPES)
+                            },
+                            householdName = household.name,
+                            headerTrailing = {
+                              ProfileEntry(
+                                  photoUrl = session.photoUrl,
+                                  onClick = {
+                                    navController.navigate(AppRoutes.Settings) {
+                                      launchSingleTop = true
+                                    }
+                                  })
+                            })
+                      }
+                    }
                   }
-                  tabGraph<AppRoutes.RecipesTab>(TopLevelDestination.RECIPES) {
-                    composable<AppRoutes.Recipes>(
-                        deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.RECIPES)) { entry
-                          ->
-                          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            RecipesScreen(
-                                recipesViewModel(navController, entry, session, household))
-                          }
-                        }
+                  tabGraph(TopLevelDestination.RECIPES) {
+                    screen<AppRoutes.Recipes> { entry ->
+                      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        RecipesScreen(recipesViewModel(navController, entry, session, household))
+                      }
+                    }
                   }
-                  tabGraph<AppRoutes.ReceiptsTab>(TopLevelDestination.RECEIPTS) {
-                    composable<AppRoutes.Receipts>(
-                        deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.RECEIPTS)) {
-                          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            ReceiptsScreen(
-                                itemRepository,
-                                session.uid,
-                                household.id,
-                                household.type == FridgeType.SHARED,
-                                showBalances = household.canViewBalances(session.uid),
-                                onOpenBalances = { navController.navigate(AppRoutes.Balances) },
-                                expenseRepository = expenseRepository,
-                                financeRepository = financeRepository,
-                                receiptCloudRepository =
-                                    remember { createReceiptCloudRepository() },
-                                profileRepository = profileRepository,
-                                barcodeScanner = remember { createBarcodeScanner() },
-                                productCatalogRepository =
-                                    remember { createProductCatalogRepository() },
-                                scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
-                                onScanReceiptRequestHandled = {
-                                  addItemMenu.requestHandled(AddItemMethod.RECEIPT)
-                                },
-                                onScanReceiptCancelled = {
-                                  navController.cancelAddItem(addItemMenu, transitions)
-                                })
-                          }
-                        }
-                    composable<AppRoutes.Balances> {
+                  tabGraph(TopLevelDestination.RECEIPTS) {
+                    screen<AppRoutes.Receipts> {
+                      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ReceiptsScreen(
+                            itemRepository,
+                            session.uid,
+                            household.id,
+                            household.type == FridgeType.SHARED,
+                            showBalances = household.canViewBalances(session.uid),
+                            onOpenBalances = { navController.navigate(AppRoutes.Balances) },
+                            expenseRepository = expenseRepository,
+                            financeRepository = financeRepository,
+                            receiptCloudRepository = remember { createReceiptCloudRepository() },
+                            profileRepository = profileRepository,
+                            barcodeScanner = remember { createBarcodeScanner() },
+                            productCatalogRepository =
+                                remember { createProductCatalogRepository() },
+                            scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
+                            onScanReceiptRequestHandled = {
+                              addItemMenu.requestHandled(AddItemMethod.RECEIPT)
+                            },
+                            onScanReceiptCancelled = {
+                              navController.cancelAddItem(addItemMenu, transitions)
+                            })
+                      }
+                    }
+                    screen<AppRoutes.Balances> {
                       val context = LocalContext.current
                       val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
                       BalancesRoute(
@@ -582,44 +574,43 @@ open class MainActivity : ComponentActivity() {
                   // A private fridge has no chat: no tab, no route, so a chat deep link opens the
                   // fridge instead of a screen whose reads and writes the rules refuse.
                   if (TopLevelDestination.CHAT.isAvailableIn(household.type)) {
-                    tabGraph<AppRoutes.ChatTab>(TopLevelDestination.CHAT) {
-                      composable<AppRoutes.Chat>(
-                          deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.CHAT)) {
-                            val foregroundChat = shareMateApp.foregroundChat
-                            LifecycleResumeEffect(session.uid, household.id) {
-                              val hideChat = foregroundChat.show(session.uid, household.id)
-                              onPauseOrDispose { hideChat() }
-                            }
-                            val chatViewModel: ChatViewModel =
-                                viewModel(
-                                    key = "chat_${session.uid}_${household.id}",
-                                    factory =
-                                        viewModelFactory {
-                                          initializer {
-                                            ChatViewModel(
-                                                chatRepository,
-                                                household.id,
-                                                session.uid,
-                                                session.displayName
-                                                    ?: getString(R.string.chat_default_sender_name),
-                                                chatSendFailures,
-                                                profileRepository,
-                                                profilePhotoBucket,
-                                                incidentPhotoRepository,
-                                                nowMillis = SystemClock::elapsedRealtime)
-                                          }
-                                        })
-                            ChatScreen(
-                                chatViewModel,
-                                householdName = household.name,
-                                memberCount = household.memberIds.size,
-                                onReportIncident = {
-                                  navController.navigate(AppRoutes.IncidentReport) {
-                                    launchSingleTop = true
-                                  }
-                                })
-                          }
-                      composable<AppRoutes.IncidentReport> {
+                    tabGraph(TopLevelDestination.CHAT) {
+                      screen<AppRoutes.Chat> {
+                        val foregroundChat = shareMateApp.foregroundChat
+                        LifecycleResumeEffect(session.uid, household.id) {
+                          val hideChat = foregroundChat.show(session.uid, household.id)
+                          onPauseOrDispose { hideChat() }
+                        }
+                        val chatViewModel: ChatViewModel =
+                            viewModel(
+                                key = "chat_${session.uid}_${household.id}",
+                                factory =
+                                    viewModelFactory {
+                                      initializer {
+                                        ChatViewModel(
+                                            chatRepository,
+                                            household.id,
+                                            session.uid,
+                                            session.displayName
+                                                ?: getString(R.string.chat_default_sender_name),
+                                            chatSendFailures,
+                                            profileRepository,
+                                            profilePhotoBucket,
+                                            incidentPhotoRepository,
+                                            nowMillis = SystemClock::elapsedRealtime)
+                                      }
+                                    })
+                        ChatScreen(
+                            chatViewModel,
+                            householdName = household.name,
+                            memberCount = household.memberIds.size,
+                            onReportIncident = {
+                              navController.navigate(AppRoutes.IncidentReport) {
+                                launchSingleTop = true
+                              }
+                            })
+                      }
+                      screen<AppRoutes.IncidentReport> {
                         IncidentReportRoute(
                             // One sender per form, so a retry can reuse the uploaded photo.
                             sender =
@@ -638,94 +629,90 @@ open class MainActivity : ComponentActivity() {
                       }
                     }
                   }
-                  tabGraph<AppRoutes.SettingsTab>(TopLevelDestination.SETTINGS) {
-                    composable<AppRoutes.Settings>(
-                        deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.SETTINGS)) {
-                          val leaveViewModel: LeaveHouseholdViewModel =
-                              viewModel(
-                                  key = "leave_household_${household.id}",
-                                  factory =
-                                      viewModelFactory {
-                                        initializer {
-                                          LeaveHouseholdViewModel(
-                                              householdRepository, authRepository) {
-                                                fridgeImageCache.purgeHousehold(it, household.id)
-                                              }
-                                        }
-                                      })
-                          val deleteViewModel: DeletePrivateHouseholdViewModel =
-                              viewModel(
-                                  key = "delete_private_household_${household.id}",
-                                  factory =
-                                      viewModelFactory {
-                                        initializer {
-                                          DeletePrivateHouseholdViewModel(
-                                              household.id,
-                                              privateHouseholdDeletionRepository,
-                                              authRepository)
-                                        }
-                                      })
-                          val leaveState by leaveViewModel.state.collectAsStateWithLifecycle()
-                          val deleteState by deleteViewModel.state.collectAsStateWithLifecycle()
-                          // Leaving a private household deletes it; a shared one is only left.
-                          val deletesOnLeave = household.type == FridgeType.PRIVATE
-                          val settingsViewModel: SettingsViewModel =
-                              viewModel(
-                                  key = "settings_${session.uid}_${household.id}",
-                                  factory =
-                                      viewModelFactory {
-                                        initializer {
-                                          SettingsViewModel(
-                                              authRepository,
-                                              householdRepository,
-                                              pseudoRepository,
-                                              household)
-                                        }
-                                      })
-                          val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
-                          val settingsScope = rememberCoroutineScope()
-                          SettingsScreen(
-                              state = settingsState,
-                              leaveState = if (deletesOnLeave) deleteState else leaveState,
-                              onLeaveHousehold =
-                                  if (deletesOnLeave) deleteViewModel::requestDelete
-                                  else leaveViewModel::requestLeave,
-                              onCancelLeave =
-                                  if (deletesOnLeave) deleteViewModel::cancel
-                                  else leaveViewModel::cancel,
-                              onConfirmLeave =
-                                  if (deletesOnLeave) deleteViewModel::confirmDelete
-                                  else leaveViewModel::confirmLeave,
-                              onLeft =
-                                  if (deletesOnLeave) {
-                                    { onHouseholdDeleted(household.id) }
-                                  } else {
-                                    onMembershipChanged
-                                  },
-                              onShowMembers = {
-                                navController.navigate(AppRoutes.HouseholdMembers) {
-                                  launchSingleTop = true
-                                }
+                  tabGraph(TopLevelDestination.SETTINGS) {
+                    screen<AppRoutes.Settings> {
+                      val leaveViewModel: LeaveHouseholdViewModel =
+                          viewModel(
+                              key = "leave_household_${household.id}",
+                              factory =
+                                  viewModelFactory {
+                                    initializer {
+                                      LeaveHouseholdViewModel(householdRepository, authRepository) {
+                                        fridgeImageCache.purgeHousehold(it, household.id)
+                                      }
+                                    }
+                                  })
+                      val deleteViewModel: DeletePrivateHouseholdViewModel =
+                          viewModel(
+                              key = "delete_private_household_${household.id}",
+                              factory =
+                                  viewModelFactory {
+                                    initializer {
+                                      DeletePrivateHouseholdViewModel(
+                                          household.id,
+                                          privateHouseholdDeletionRepository,
+                                          authRepository)
+                                    }
+                                  })
+                      val leaveState by leaveViewModel.state.collectAsStateWithLifecycle()
+                      val deleteState by deleteViewModel.state.collectAsStateWithLifecycle()
+                      // Leaving a private household deletes it; a shared one is only left.
+                      val deletesOnLeave = household.type == FridgeType.PRIVATE
+                      val settingsViewModel: SettingsViewModel =
+                          viewModel(
+                              key = "settings_${session.uid}_${household.id}",
+                              factory =
+                                  viewModelFactory {
+                                    initializer {
+                                      SettingsViewModel(
+                                          authRepository,
+                                          householdRepository,
+                                          pseudoRepository,
+                                          household)
+                                    }
+                                  })
+                      val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
+                      val settingsScope = rememberCoroutineScope()
+                      SettingsScreen(
+                          state = settingsState,
+                          leaveState = if (deletesOnLeave) deleteState else leaveState,
+                          onLeaveHousehold =
+                              if (deletesOnLeave) deleteViewModel::requestDelete
+                              else leaveViewModel::requestLeave,
+                          onCancelLeave =
+                              if (deletesOnLeave) deleteViewModel::cancel
+                              else leaveViewModel::cancel,
+                          onConfirmLeave =
+                              if (deletesOnLeave) deleteViewModel::confirmDelete
+                              else leaveViewModel::confirmLeave,
+                          onLeft =
+                              if (deletesOnLeave) {
+                                { onHouseholdDeleted(household.id) }
+                              } else {
+                                onMembershipChanged
                               },
-                              onSwitchGoogleAccount = {
-                                settingsScope.launch {
-                                  settingsViewModel.switchGoogleAccount {
-                                    googleSignIn.getIdToken(this@MainActivity)
-                                  }
-                                }
-                              },
-                              onSignOut = authViewModel::signOut,
-                              onOpenNotificationSettings = {
-                                navController.navigate(AppRoutes.NotificationSettings)
-                              },
-                              onEditProfile = {
-                                navController.navigate(AppRoutes.EditProfile) {
-                                  launchSingleTop = true
-                                }
-                              },
-                              onBack = { navController.leave(AppRoutes.Settings) })
-                        }
-                    composable<AppRoutes.EditProfile> {
+                          onShowMembers = {
+                            navController.navigate(AppRoutes.HouseholdMembers) {
+                              launchSingleTop = true
+                            }
+                          },
+                          onSwitchGoogleAccount = {
+                            settingsScope.launch {
+                              settingsViewModel.switchGoogleAccount {
+                                googleSignIn.getIdToken(this@MainActivity)
+                              }
+                            }
+                          },
+                          onSignOut = authViewModel::signOut,
+                          onOpenNotificationSettings = {
+                            navController.navigate(AppRoutes.NotificationSettings)
+                          },
+                          onEditProfile = {
+                            navController.navigate(AppRoutes.EditProfile) { launchSingleTop = true }
+                          },
+                          onBack = { navController.leave(AppRoutes.Settings) })
+                    }
+                    screen<AppRoutes.EditProfile> {
                       val editProfileViewModel: EditProfileViewModel =
                           viewModel(
                               key = ScreenViewModelKeys.editProfile(session.uid),
@@ -756,7 +743,7 @@ open class MainActivity : ComponentActivity() {
                           camera = photoCamera,
                           title = R.string.settings_change_photo)
                     }
-                    composable<AppRoutes.HouseholdMembers> {
+                    screen<AppRoutes.HouseholdMembers> {
                       // Scoped to this screen, so the members listener stops when it is closed.
                       val membersViewModel: HouseholdMembersViewModel =
                           viewModel(
@@ -777,7 +764,7 @@ open class MainActivity : ComponentActivity() {
                           // Leaves only this screen, even if Back is tapped twice.
                           onBack = { navController.leave(AppRoutes.HouseholdMembers) })
                     }
-                    composable<AppRoutes.NotificationSettings> {
+                    screen<AppRoutes.NotificationSettings> {
                       val notificationViewModel: NotificationSettingsViewModel =
                           viewModel(
                               key = ScreenViewModelKeys.notificationSettings(session.uid),

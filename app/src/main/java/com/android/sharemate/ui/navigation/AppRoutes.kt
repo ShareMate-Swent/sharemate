@@ -1,16 +1,14 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.navigation
 
-import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.navigation
 import kotlinx.serialization.Serializable
 
 /**
  * The typed routes of the app's main navigation graph.
  *
  * Each tab is a nested graph (`...Tab`) whose start is the tab's own screen; the screens opened
- * from a tab are declared inside its graph, which is how they belong to it. A route is a class, so
- * a typo does not compile.
+ * from a tab are in its graph, as [TopLevelDestination.opens] declares. A route is a class, so a
+ * typo does not compile.
  */
 object AppRoutes {
   /** The Fridge tab's graph. */
@@ -57,19 +55,6 @@ object AppRoutes {
 
   /** The page where the pseudo and the profile photo are changed, opened from Settings. */
   @Serializable object EditProfile
-}
-
-/**
- * Adds the nested graph of [tab], whose route class is [Graph] ([TopLevelDestination.graph]).
- * [builder] must declare the tab's own screen ([TopLevelDestination.start]), with
- * [AppDeepLinks.navDeepLinks], and the screens opened from it.
- */
-internal inline fun <reified Graph : Any> NavGraphBuilder.tabGraph(
-    tab: TopLevelDestination,
-    noinline builder: NavGraphBuilder.() -> Unit
-) {
-  require(tab.graph is Graph) { "$tab is not the graph ${Graph::class.simpleName}" }
-  navigation<Graph>(startDestination = tab.start, builder = builder)
 }
 
 /** Keys scoping a screen's ViewModel to one user. */

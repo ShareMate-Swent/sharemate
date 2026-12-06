@@ -11,8 +11,11 @@ import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
 
 /**
- * A tab of the app: its nested [graph], its own screen [start], and [path], the name used in its
- * deep link URIs ([AppDeepLinks]).
+ * A tab of the app: its nested [graph], its own screen [start], the screens it [opens], and [path],
+ * the name used in its deep link URIs ([AppDeepLinks]).
+ *
+ * This is the only place that says which screen belongs to which tab: [tabGraph] refuses a graph
+ * whose screens differ from [screens], so the app and its tests cannot disagree.
  */
 enum class TopLevelDestination(
     val path: String,
@@ -20,6 +23,7 @@ enum class TopLevelDestination(
     val start: Any,
     @StringRes val labelRes: Int,
     val testTag: String,
+    val opens: List<Any> = emptyList(),
 ) {
   FRIDGE(
       "fridge",
@@ -38,14 +42,28 @@ enum class TopLevelDestination(
       AppRoutes.ReceiptsTab,
       AppRoutes.Receipts,
       R.string.receipts_title,
-      NavigationTestTags.RECEIPTS_TAB),
-  CHAT("chat", AppRoutes.ChatTab, AppRoutes.Chat, R.string.chat_title, NavigationTestTags.CHAT_TAB),
+      NavigationTestTags.RECEIPTS_TAB,
+      opens = listOf(AppRoutes.Balances)),
+  CHAT(
+      "chat",
+      AppRoutes.ChatTab,
+      AppRoutes.Chat,
+      R.string.chat_title,
+      NavigationTestTags.CHAT_TAB,
+      opens = listOf(AppRoutes.IncidentReport)),
   SETTINGS(
       "settings",
       AppRoutes.SettingsTab,
       AppRoutes.Settings,
       R.string.settings_title,
-      NavigationTestTags.PROFILE_ENTRY);
+      NavigationTestTags.PROFILE_ENTRY,
+      opens =
+          listOf(
+              AppRoutes.EditProfile, AppRoutes.HouseholdMembers, AppRoutes.NotificationSettings));
+
+  /** Every screen of this tab's graph: its own screen [start], then the screens it [opens]. */
+  val screens: List<Any>
+    get() = listOf(start) + opens
 
   /** Whether this tab should show as selected while [destination] is the open screen. */
   fun isSelected(destination: NavDestination?): Boolean =

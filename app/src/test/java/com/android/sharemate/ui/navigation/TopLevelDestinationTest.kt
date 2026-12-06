@@ -97,15 +97,60 @@ class TopLevelDestinationTest {
     assertTrue(TopLevelDestination.CHAT.isParentOf(screen(AppRoutes.IncidentReport)))
   }
 
+  /** Builds a graph holding only [tab]'s graph, declared by [build]. */
+  private fun buildTabGraph(tab: TopLevelDestination, build: TabGraphBuilder.() -> Unit) {
+    compose.runOnIdle { nav.createGraph(startDestination = tab.graph) { tabGraph(tab, build) } }
+  }
+
   @Test
-  fun aTabGraphMustUseItsTabsGraphRoute() {
-    compose.runOnIdle {
-      assertThrows(IllegalArgumentException::class.java) {
-        nav.createGraph(startDestination = AppRoutes.FridgeTab) {
-          tabGraph<AppRoutes.ChatTab>(TopLevelDestination.FRIDGE) {}
+  fun aTabGraphRefusesAScreenOfAnotherTab() {
+    val error =
+        assertThrows(IllegalArgumentException::class.java) {
+          buildTabGraph(TopLevelDestination.SETTINGS) {
+            screen<AppRoutes.Settings> {}
+            screen<AppRoutes.Balances> {}
+          }
         }
+    assertTrue(error.message!!.contains("Balances is not a screen of SETTINGS"))
+  }
+
+  @Test
+  fun aTabGraphRefusesToMissAScreenOfItsTab() {
+    val error =
+        assertThrows(IllegalArgumentException::class.java) {
+          buildTabGraph(TopLevelDestination.RECEIPTS) { screen<AppRoutes.Receipts> {} }
+        }
+    assertTrue(error.message!!.contains("RECEIPTS does not declare its screens"))
+  }
+
+  @Test
+  fun aTabGraphRefusesAScreenDeclaredTwice() {
+    assertThrows(IllegalArgumentException::class.java) {
+      buildTabGraph(TopLevelDestination.RECIPES) {
+        screen<AppRoutes.Recipes> {}
+        screen<AppRoutes.Recipes> {}
       }
     }
+  }
+
+  @Test
+  fun aTabGraphWithExactlyItsScreensIsAccepted() {
+    buildTabGraph(TopLevelDestination.CHAT) {
+      screen<AppRoutes.Chat> {}
+      screen<AppRoutes.IncidentReport> {}
+    }
+  }
+
+  @Test
+  fun eachScreenIsDeclaredInExactlyOneTab() {
+    val screens = TopLevelDestination.entries.flatMap { it.screens }
+    assertEquals(screens.distinct(), screens)
+    TopLevelDestination.entries.forEach {
+      assertEquals(it.start, it.screens.first())
+      assertFalse(it.start in it.opens)
+    }
+    assertEquals(listOf(AppRoutes.Balances), TopLevelDestination.RECEIPTS.opens)
+    assertEquals(emptyList<Any>(), TopLevelDestination.FRIDGE.opens)
   }
 
   @Test
