@@ -528,8 +528,12 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.LIST)
+        .performScrollTo()
+        .performScrollToNode(hasText("Bread"))
     compose.onNodeWithText("Bread").assertIsDisplayed()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
 
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
