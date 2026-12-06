@@ -3,6 +3,7 @@ package com.android.sharemate.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -18,8 +19,10 @@ import com.android.sharemate.R
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import com.android.sharemate.model.finance.ManualDebtStatus
+import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
+import java.math.BigDecimal
 
 /** Semantics tags for entering and confirming a manual debt. */
 internal object ManualDebtTestTags {
@@ -28,18 +31,24 @@ internal object ManualDebtTestTags {
   const val AMOUNT = "manual_debt_amount"
   const val REVIEW = "manual_debt_review"
   const val CONFIRM = "manual_debt_confirm"
+  const val EDIT = "manual_debt_edit"
+  const val DELETE = "manual_debt_delete"
 }
 
-/** Shows the debt action and queue status for [model], using [recipients] as ID-to-name options. */
+/** Shows manual-debt actions and local queue status for this household. */
 @Composable
-internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<String, String>) {
+internal fun ManualDebtControl(
+    model: ManualDebtViewModel,
+    recipients: Map<String, String>,
+    ownDebts: List<SharedExpense>,
+) {
   val status by model.state.collectAsStateWithLifecycle()
   var opened by rememberSaveable { mutableStateOf(false) }
+  var editing by remember { mutableStateOf<SharedExpense?>(null) }
+  var deleting by remember { mutableStateOf<SharedExpense?>(null) }
+  val locale = LocalConfiguration.current.locales[0]
   val enabled =
-      recipients.isNotEmpty() &&
-          status != null &&
-          status != ManualDebtStatus.PENDING &&
-          status != ManualDebtStatus.SAVING
+      status != null && status != ManualDebtStatus.PENDING && status != ManualDebtStatus.SAVING
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     if (recipients.isNotEmpty()) {
       AppPrimaryButton(
@@ -52,8 +61,7 @@ internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<Strin
         when (status) {
           ManualDebtStatus.SAVING -> R.string.manual_debt_saving
           ManualDebtStatus.PENDING -> R.string.manual_debt_pending
-          ManualDebtStatus.RECORDED -> R.string.manual_debt_recorded
-          ManualDebtStatus.FAILED -> R.string.manual_debt_failed
+          ManualDebtStatus.FAILED -> R.string.manual_debt_queue_failed
           else -> null
         }
     if (feedback != null) {
@@ -64,13 +72,72 @@ internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<Strin
               else MaterialTheme.colorScheme.onSurfaceVariant,
           style = MaterialTheme.typography.bodyMedium)
     }
+    if (ownDebts.isNotEmpty()) {
+      Text(stringResource(R.string.manual_debt_own), style = MaterialTheme.typography.titleMedium)
+      Text(stringResource(R.string.manual_debt_correction_policy))
+      ownDebts.forEach { debt ->
+        Text(debtDescription(debt, recipients, locale))
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+          TextButton(
+              enabled = enabled && recipients.isNotEmpty(),
+              onClick = { editing = debt },
+              modifier = Modifier.testTag(ManualDebtTestTags.EDIT)) {
+                Text(stringResource(R.string.manual_debt_edit))
+              }
+          TextButton(
+              enabled = enabled,
+              onClick = { deleting = debt },
+              modifier = Modifier.testTag(ManualDebtTestTags.DELETE)) {
+                Text(stringResource(R.string.manual_debt_delete))
+              }
+        }
+      }
+    }
   }
   if (opened && recipients.isNotEmpty()) {
     ManualDebtDialog(recipients, enabled, { opened = false }) { recipient, amount ->
-      if (model.submit(recipient, amount)) opened = false
+      if (model.submit(recipient, amount, recipients.getValue(recipient))) opened = false
     }
   }
+  editing
+      ?.takeIf { it in ownDebts }
+      ?.let { debt ->
+        ManualDebtDialog(recipients, enabled, { editing = null }, debt) { recipient, amount ->
+          if (model.correct(debt, recipient, amount, recipients.getValue(recipient))) editing = null
+        }
+      }
+  deleting
+      ?.takeIf { it in ownDebts }
+      ?.let { debt ->
+        val name = recipients[debt.paidBy] ?: debt.paidBy
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.manual_debt_delete_title)) },
+            text = { Text(debtDescription(debt, recipients, locale)) },
+            confirmButton = {
+              TextButton(
+                  enabled = enabled,
+                  onClick = { if (model.delete(debt, name)) deleting = null },
+                  modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
+                    Text(stringResource(R.string.manual_debt_delete))
+                  }
+            },
+            dismissButton = {
+              TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) }
+            })
+      }
 }
+
+@Composable
+private fun debtDescription(
+    debt: SharedExpense,
+    recipients: Map<String, String>,
+    locale: java.util.Locale
+) =
+    stringResource(
+        R.string.balances_you_owe,
+        recipients[debt.paidBy] ?: debt.paidBy,
+        formatFinanceAmount(debt.totalAmountCents, locale))
 
 /**
  * Lets the user choose from [recipients] and review the amount before calling [onConfirm] with the
@@ -82,25 +149,42 @@ internal fun ManualDebtDialog(
     recipients: Map<String, String>,
     enabled: Boolean,
     onDismiss: () -> Unit,
+    original: SharedExpense? = null,
     onConfirm: (String, Long) -> Unit,
 ) {
-  var recipientId by rememberSaveable { mutableStateOf<String?>(null) }
-  var amount by rememberSaveable { mutableStateOf("") }
+  var recipientId by rememberSaveable { mutableStateOf(original?.paidBy) }
+  var amount by rememberSaveable {
+    mutableStateOf(
+        original
+            ?.let {
+              BigDecimal.valueOf(it.totalAmountCents, FinanceAmounts.DECIMAL_SCALE).toPlainString()
+            }
+            .orEmpty())
+  }
   var expanded by remember { mutableStateOf(false) }
   val recipient = recipientId?.takeIf(recipients::containsKey)
   val locale = LocalConfiguration.current.locales[0]
   val cents = FinanceAmounts.parseExpenseCents(amount, locale)
+  val changed =
+      original == null || original.paidBy != recipient || original.totalAmountCents != cents
   var reviewing by rememberSaveable { mutableStateOf(false) }
   if (reviewing && recipient != null && cents != null) {
     AlertDialog(
         onDismissRequest = { reviewing = false },
         title = { Text(stringResource(R.string.manual_debt_review)) },
         text = {
-          Text(
+          val updated =
               stringResource(
                   R.string.balances_you_owe,
                   recipients.getValue(recipient),
-                  formatFinanceAmount(cents, locale)))
+                  formatFinanceAmount(cents, locale))
+          Text(
+              if (original == null) updated
+              else
+                  stringResource(
+                      R.string.manual_debt_change_summary,
+                      debtDescription(original, recipients, locale),
+                      updated))
         },
         confirmButton = {
           TextButton(
@@ -117,7 +201,12 @@ internal fun ManualDebtDialog(
   }
   AlertDialog(
       onDismissRequest = onDismiss,
-      title = { Text(stringResource(R.string.manual_debt_add)) },
+      title = {
+        Text(
+            stringResource(
+                if (original == null) R.string.manual_debt_add
+                else R.string.manual_debt_edit_title))
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
           ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
@@ -165,7 +254,7 @@ internal fun ManualDebtDialog(
       },
       confirmButton = {
         TextButton(
-            enabled = enabled && recipient != null && cents != null,
+            enabled = enabled && recipient != null && cents != null && changed,
             onClick = { reviewing = true },
             modifier = Modifier.testTag(ManualDebtTestTags.REVIEW)) {
               Text(stringResource(R.string.manual_debt_review))

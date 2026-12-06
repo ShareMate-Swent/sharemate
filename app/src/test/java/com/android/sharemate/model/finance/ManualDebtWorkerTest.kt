@@ -26,20 +26,45 @@ import org.robolectric.RobolectricTestRunner
 class ManualDebtWorkerTest {
   private val debtor = "alice"
   private val received = mutableListOf<SharedExpense>()
+  private val changes = mutableListOf<ManualDebtChange>()
   private var signedIn: String? = debtor
   private var failure: Exception? = null
   private var upload: suspend () -> Unit = {}
+  private var feedback: ManualDebtFeedback? = null
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val factory =
       object : WorkerFactory() {
         override fun createWorker(context: Context, name: String, params: WorkerParameters) =
-            ManualDebtWorker(context, params, { signedIn }) {
+            ManualDebtWorker(context, params, { signedIn }, { changes.add(it) }, feedback) {
               received += it
               upload()
               failure?.let { throw it }
             }
       }
+
+  @Test
+  fun routesStoredCorrectionAndDeletionWithTheirOriginalOperationIds() = runTest {
+    val original = SharedExpense("manual-debt-123", "home", "inge", 5000, mapOf(debtor to 5000L))
+    val replacement = SharedExpense(original.id, "home", "sara", 6000, mapOf(debtor to 6000L))
+    val edit =
+        Data.Builder()
+            .putAll(debtInput())
+            .putString(FinanceFields.OPERATION_ID, "edit")
+            .putString(FinanceFields.RECIPIENT_ID, replacement.paidBy)
+            .putLong(FinanceFields.AMOUNT_CENTS, replacement.totalAmountCents)
+            .build()
+    val deletion =
+        Data.Builder().putAll(debtInput()).putString(FinanceFields.OPERATION_ID, "delete").build()
+    assertTrue(worker(edit).doWork() is Result.Success)
+    assertTrue(worker(deletion).doWork() is Result.Success)
+    assertEquals(
+        listOf(
+            ManualDebtChange("edit", original, replacement),
+            ManualDebtChange("delete", original, null)),
+        changes)
+    assertTrue(received.isEmpty())
+  }
 
   private fun debtInput(amount: Long = 5000, creditor: String = "inge") =
       workDataOf(
@@ -58,6 +83,7 @@ class ManualDebtWorkerTest {
 
   @Test
   fun persistsWhileOfflineAndUploadsWhenTheNetworkConstraintIsMet() = runTest {
+    val inbox = ManualDebtFeedback(context).also { feedback = it }
     val configuration = Configuration.Builder().setWorkerFactory(factory).build()
     WorkManagerTestInitHelper.initializeTestWorkManager(context, configuration)
     val queue = WorkManagerManualDebtQueue(context)
@@ -87,8 +113,26 @@ class ManualDebtWorkerTest {
         checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
         queue.observe("home", debtor).first { it == ManualDebtStatus.RECORDED }
         assertEquals(listOf(expense), received)
-        queue.enqueue(secondDebt)
+        queue.enqueue(secondDebt, "Inge")
         assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
+        failure = ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, Exception())
+        val current =
+            WorkManager.getInstance(context).getWorkInfosByTagFlow(workerTag).first().single {
+              !it.state.isFinished
+            }
+        checkNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+            .setAllConstraintsMet(current.id)
+        queue.observe("home", debtor).first { it == ManualDebtStatus.FAILED }
+        assertTrue(inbox.observe("other-account").first().isEmpty())
+        val recreated = ManualDebtFeedback(context)
+        val outcomes = recreated.observe(debtor).first { it.size == 2 }
+        assertEquals(1, outcomes.count { it.succeeded })
+        val rejected = outcomes.single { !it.succeeded }
+        assertEquals("Inge", rejected.creditorName)
+        assertEquals(5000L, rejected.amountCents)
+        assertTrue(recreated.claim(rejected))
+        assertFalse(inbox.claim(rejected))
+        assertEquals(outcomes.single { it.succeeded }, inbox.observe(debtor).first().single())
       }
     }
   }

@@ -90,6 +90,14 @@ class SettlementViewModel(
           }
           .distinctUntilChanged()
 
+  /** Raw entries owned by this debtor, including entries hidden by netting. */
+  internal val ownManualDebts =
+      ledger
+          .map { records ->
+            records?.snapshot?.expenses.orEmpty().filter { it.isManualDebtOf(userId) }
+          }
+          .distinctUntilChanged()
+
   private val availability = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   private val mutableState = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   val state = mutableState.asStateFlow()

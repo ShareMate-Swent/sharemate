@@ -18,6 +18,7 @@ class ManualDebtViewModelTest {
   private val store = ViewModelStore()
   private val stored = MutableStateFlow(ManualDebtStatus.IDLE)
   private val queued = mutableListOf<SharedExpense>()
+  private val changes = mutableListOf<ManualDebtChange>()
   private var failSave = false
   private lateinit var model: ManualDebtViewModel
 
@@ -32,9 +33,14 @@ class ManualDebtViewModelTest {
                 assertEquals("alice", debtorId)
               }
 
-          override suspend fun enqueue(expense: SharedExpense) {
+          override suspend fun enqueue(expense: SharedExpense, creditorName: String) {
             if (failSave) error("Local storage unavailable")
             queued += expense
+            stored.value = ManualDebtStatus.PENDING
+          }
+
+          override suspend fun enqueueChange(change: ManualDebtChange, creditorName: String) {
+            changes += change
             stored.value = ManualDebtStatus.PENDING
           }
         }
@@ -47,6 +53,32 @@ class ManualDebtViewModelTest {
     store.clear()
     Dispatchers.resetMain()
   }
+
+  @Test
+  fun queuesCorrectionsAndDeletionOnlyForAnOwnedDebtInThisHousehold() =
+      runTest(dispatcher) {
+        runCurrent()
+        val debt = SharedExpense("manual-debt-entry", "home", "inge", 5000, mapOf("alice" to 5000L))
+        val other = SharedExpense(debt.id, "other", "inge", 5000, debt.shares)
+        val receipt = SharedExpense("receipt", "home", "inge", 5000, debt.shares)
+        assertFalse(model.delete(other, "Inge"))
+        assertFalse(model.delete(receipt, "Inge"))
+        assertFalse(model.correct(debt, "inge", 5000, "Inge"))
+        assertTrue(model.correct(debt, "sara", 1250, "Sara"))
+        assertFalse(model.delete(debt, "Inge"))
+        runCurrent()
+        assertEquals(
+            ManualDebtChange(
+                "stable",
+                debt,
+                SharedExpense(debt.id, "home", "sara", 1250, mapOf("alice" to 1250L))),
+            changes.single())
+        stored.value = ManualDebtStatus.RECORDED
+        runCurrent()
+        assertTrue(model.delete(debt, "Inge"))
+        runCurrent()
+        assertEquals(ManualDebtChange("stable", debt, null), changes.last())
+      }
 
   @Test
   fun queuesOnlyTheDebtorsShareAndRejectsDuplicateTapsUntilSynced() =

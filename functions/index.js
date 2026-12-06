@@ -42,6 +42,10 @@ exports.recordManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const { recordManualDebt } = require("./expenses");
   return recordManualDebt(database(), request.auth?.uid, request.data);
 });
+exports.changeManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
+  const { changeManualDebt } = require("./manual-debt-corrections");
+  return changeManualDebt(database(), request.auth?.uid, request.data);
+});
 
 exports.correctReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return require("./receipt-corrections").correctReceipt(database(), request.auth?.uid, request.data);

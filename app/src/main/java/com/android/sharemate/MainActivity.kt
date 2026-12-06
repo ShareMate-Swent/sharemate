@@ -59,6 +59,7 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
@@ -115,6 +116,7 @@ import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.canViewBalances
+import com.android.sharemate.ui.finance.formatFinanceAmount
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -353,8 +355,35 @@ open class MainActivity : ComponentActivity() {
   private val notificationPermissionLauncher =
       registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+  private fun observeManualDebtFeedback() {
+    val feedback = ManualDebtFeedback(applicationContext)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        authRepository.session.collectLatest { session ->
+          val userId = session?.uid ?: return@collectLatest
+          feedback.observe(userId).collect { outcomes ->
+            for (outcome in outcomes) {
+              if (FirebaseAuth.getInstance().currentUser?.uid != userId || !feedback.claim(outcome))
+                  continue
+              val message =
+                  if (outcome.succeeded) getString(R.string.manual_debt_recorded)
+                  else
+                      getString(
+                          R.string.manual_debt_failed,
+                          outcome.creditorName,
+                          formatFinanceAmount(
+                              outcome.amountCents, resources.configuration.locales[0]))
+              Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+            }
+          }
+        }
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    observeManualDebtFeedback()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         chatSendFailures.hasRefusals.collect { pending ->

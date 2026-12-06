@@ -375,8 +375,16 @@
     <string name="manual_debt_invalid">Enter a positive amount up to %1$s with at most two decimal places.</string>
     <string name="manual_debt_review">Review debt</string>
     <string name="manual_debt_save">Save debt</string>
-    <string name="manual_debt_saving">Saving debt on this device…</string>
-    <string name="manual_debt_pending">Debt queued. It will appear in your balance after syncing.</string>
-    <string name="manual_debt_recorded">Debt saved.</string>
-    <string name="manual_debt_failed">Could not confirm the debt. Check your balance before trying again.</string>
+    <string name="manual_debt_saving">Saving the debt request on this device…</string>
+    <string name="manual_debt_pending">Debt request queued. Balances update after it syncs.</string>
+    <string name="manual_debt_recorded">Debt request synced.</string>
+    <string name="manual_debt_failed">Debt for %1$s (%2$s) could not sync. Check Balances before retrying.</string>
+    <string name="manual_debt_queue_failed">Could not save the debt request on this device.</string>
+    <string name="manual_debt_own">Manual debts you entered</string>
+    <string name="manual_debt_correction_policy">You can change a debt until a later household payment is recorded.</string>
+    <string name="manual_debt_edit">Edit</string>
+    <string name="manual_debt_delete">Delete</string>
+    <string name="manual_debt_edit_title">Edit debt</string>
+    <string name="manual_debt_delete_title">Delete this debt?</string>
+    <string name="manual_debt_change_summary">Original: %1$s\nUpdated: %2$s</string>
 </resources>

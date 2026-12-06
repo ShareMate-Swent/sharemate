@@ -21,5 +21,22 @@ interface ManualDebtQueue {
    * Persists a single pending operation. Returning means WorkManager accepted the operation
    * locally. The expense must have a distinct creditor and one share for the debtor.
    */
-  suspend fun enqueue(expense: SharedExpense)
+  suspend fun enqueue(expense: SharedExpense, creditorName: String = expense.paidBy)
+
+  /** Queues an edit or deletion for synchronization with the authoritative ledger. */
+  suspend fun enqueueChange(change: ManualDebtChange, creditorName: String)
 }
+
+/** A null replacement deletes the original debt. The operation ID stays stable across retries. */
+data class ManualDebtChange(
+    val operationId: String,
+    val original: SharedExpense,
+    val replacement: SharedExpense?,
+)
+
+/** Checks the manual debt schema used by both the ledger list and the queue. */
+internal fun SharedExpense.isManualDebtOf(debtor: String): Boolean =
+    id.startsWith(FinanceFields.MANUAL_DEBT_ID_PREFIX) &&
+        paidBy != debtor &&
+        shares.size == 1 &&
+        shares[debtor] == totalAmountCents
