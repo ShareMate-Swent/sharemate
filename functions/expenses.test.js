@@ -169,19 +169,23 @@ test("retains historical shares but revokes caller access before checking replay
 
 test("records a manual debt owed to the authenticated creditor", async () => {
   await household.update({ memberIds: [author.localId, payer.localId] });
-  const debt = purchase("manual-debt-owed", {
+  const stored = purchase("manual-debt-owed", {
     paidBy: payer.localId, shares: { [author.localId]: "1000" },
   });
+  const debt = { ...stored, submitterId: payer.localId };
   const record = (data, user) => call(data, user, "recordManualDebt");
   assert.equal((await record(debt, outsider)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record(debt, author)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record(stored, payer)).error?.status, "PERMISSION_DENIED");
   assert.equal((await record({ ...debt, shares: { [payer.localId]: "1000" } }, payer)).error?.status,
     "PERMISSION_DENIED");
   assert.deepEqual((await record(debt, payer)).result, debt);
   assert.deepEqual((await expenses.doc(debt.id).get()).data(), {
-    ...debt, totalAmountCents: 1000n, shares: { [author.localId]: 1000n },
+    ...stored, totalAmountCents: 1000n, shares: { [author.localId]: 1000n },
   });
   const group = purchase("manual-debt-owed-group", {
     paidBy: payer.localId, shares: { [author.localId]: "500", [outsider.localId]: "500" },
+    submitterId: payer.localId,
   });
   assert.equal((await record(group, payer)).error?.status, "PERMISSION_DENIED");
   await household.update({ memberIds: [author.localId, payer.localId, outsider.localId] });

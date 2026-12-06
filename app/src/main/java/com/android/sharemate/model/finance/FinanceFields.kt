@@ -13,6 +13,8 @@ internal object FinanceFields {
   const val PAYER_ID = "payerId"
   const val RECIPIENT_ID = "recipientId"
   const val AMOUNT_CENTS = "amountCents"
+  /** Account that queued a manual debt; the callable requires it to be the caller. */
+  const val SUBMITTER_ID = "submitterId"
 }
 
 internal object FinanceFunctions {

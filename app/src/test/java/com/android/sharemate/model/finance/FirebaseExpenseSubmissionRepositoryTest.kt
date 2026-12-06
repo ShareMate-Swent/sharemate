@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.item.InventorySubmission
@@ -322,6 +323,24 @@ class FirebaseExpenseSubmissionRepositoryTest {
             }
         assertEquals(expected, (failure as ExpenseRejectedException).reason)
       } else assertSame(error, failure)
+    }
+  }
+
+  @Test
+  fun manualDebtSendsTheQueuingAccountAndRequiresItBackInTheAcknowledgement() = runTest {
+    `when`(functions.getHttpsCallable("recordManualDebt")).thenReturn(callable)
+    val wire = payload + ("submitterId" to "member")
+    fun answer(data: Any?) {
+      val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
+      `when`(callable.call(wire)).thenReturn(Tasks.forResult(result))
+    }
+    answer(wire)
+    assertSame(
+        expense, FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member"))
+    verify(callable).call(wire)
+    answer(payload)
+    assertThrows(IllegalStateException::class.java) {
+      runTest { FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member") }
     }
   }
 }

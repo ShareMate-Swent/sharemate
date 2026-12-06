@@ -187,21 +187,41 @@ test("creditor records one debt owed by several members", async () => {
   const { db, records, payload } = fixture();
   records.get("households/home").memberIds.push("third");
   const debt = { ...payload, id: "manual-debt-group", paidBy: "payer",
-    shares: { author: "501", third: "500" }, totalAmountCents: "1001" };
+    shares: { author: "501", third: "500" }, totalAmountCents: "1001", submitterId: "payer" };
   assert.equal(await recordManualDebt(db, "payer", debt), debt);
   assert.deepEqual(records.get("households/home/expenses/manual-debt-group").shares,
     { author: 501n, third: 500n });
 });
 
+test("manual debt is refused when the caller is not the account that queued it", async () => {
+  const { db, records, payload } = fixture();
+  const debt = { ...payload, id: "manual-debt-switch", paidBy: "payer", shares: { author: "1000" } };
+  // Queued by the creditor, sent with the debtor's token after an account switch, and vice versa.
+  for (const [uid, submitterId] of [["author", "payer"], ["payer", "author"], ["author", 7]]) {
+    await assert.rejects(recordManualDebt(db, uid, { ...debt, submitterId }),
+      { code: "permission-denied" });
+  }
+  // Older apps send no submitter and only ever queued the debtor's own debt.
+  await assert.rejects(recordManualDebt(db, "payer", debt), { code: "permission-denied" });
+  await assert.rejects(recordManualDebt(db, null, { ...debt, submitterId: "author" }),
+    { code: "unauthenticated" });
+  assert.equal(records.size, 1);
+  const own = { ...debt, submitterId: "author" };
+  assert.equal(await recordManualDebt(db, "author", own), own);
+  assert.equal(Object.hasOwn(records.get("households/home/expenses/manual-debt-switch"), "submitterId"),
+    false);
+});
+
 test("manual debt owed to the authenticated creditor is recorded once", async () => {
   const { db, records, payload } = fixture();
-  const debt = { ...payload, id: "manual-debt-owed", paidBy: "payer", shares: { author: "1000" } };
+  const stored = { ...payload, id: "manual-debt-owed", paidBy: "payer", shares: { author: "1000" } };
+  const debt = { ...stored, submitterId: "payer" };
   assert.equal(await recordManualDebt(db, "payer", debt), debt);
   const size = records.size;
   assert.equal(await recordManualDebt(db, "payer", debt), debt);
   assert.equal(records.size, size);
   assert.deepEqual(records.get("households/home/expenses/manual-debt-owed"), {
-    ...debt, totalAmountCents: 1000n, shares: { author: 1000n },
+    ...stored, totalAmountCents: 1000n, shares: { author: 1000n },
   });
   assert.deepEqual(records.get("users/payer/expenseSubmissions/manual-debt-owed"), { householdId: "home" });
 });

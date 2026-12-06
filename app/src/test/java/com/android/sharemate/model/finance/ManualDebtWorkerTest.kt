@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 class ManualDebtWorkerTest {
   private val debtor = "alice"
   private val received = mutableListOf<SharedExpense>()
+  private val submitters = mutableListOf<String>()
   private var signedIn: String? = debtor
   private var failure: Exception? = null
   private var upload: suspend () -> Unit = {}
@@ -35,8 +36,9 @@ class ManualDebtWorkerTest {
   private val factory =
       object : WorkerFactory() {
         override fun createWorker(context: Context, name: String, params: WorkerParameters) =
-            ManualDebtWorker(context, params, { signedIn }) {
-              received += it
+            ManualDebtWorker(context, params, { signedIn }) { expense, submitter ->
+              received += expense
+              submitters += submitter
               upload()
               failure?.let { throw it }
             }
@@ -226,6 +228,8 @@ class ManualDebtWorkerTest {
     assertTrue(worker(debtInput(submitter = null)).doWork() is Result.Success)
     assertEquals(Result.failure(), worker(debtInput(submitter = "outsider")).doWork())
     assertEquals(2, received.size)
+    // The callable gets the queuing account so it can refuse a token from a switched account.
+    assertEquals(listOf("inge", debtor), submitters)
   }
 
   @Test

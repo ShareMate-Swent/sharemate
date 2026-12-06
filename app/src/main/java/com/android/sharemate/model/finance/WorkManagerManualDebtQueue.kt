@@ -100,7 +100,7 @@ internal constructor(
     context: Context,
     params: WorkerParameters,
     private val currentUserId: () -> String?,
-    private val record: suspend (SharedExpense) -> Unit,
+    private val record: suspend (SharedExpense, String) -> Unit,
 ) : CoroutineWorker(context, params) {
   /** WorkManager entry point wired to the authenticated financial callable. */
   constructor(
@@ -110,10 +110,10 @@ internal constructor(
       context,
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
-      { expense ->
+      { expense, submitter ->
         FirebaseExpenseSubmissionRepository(
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
-            .recordManualDebt(expense)
+            .recordManualDebt(expense, submitter)
       })
 
   override suspend fun doWork(): Result {
@@ -130,9 +130,10 @@ internal constructor(
     // SharedExpense rejects a corrupt payload (such as a non-positive total) by throwing.
     val expense = runCatching { SharedExpense(id, household, creditor, amount, shares) }.getOrNull()
     if (expense == null || !isValidManualDebt(expense, submitter)) return Result.failure()
+    // The token is fetched after this check, so the callable also requires the caller to match.
     if (currentUserId() != submitter) return retryOrFail()
     return try {
-      withTimeout(UPLOAD_TIMEOUT_MS) { record(expense) }
+      withTimeout(UPLOAD_TIMEOUT_MS) { record(expense, submitter) }
       Result.success()
     } catch (_: TimeoutCancellationException) {
       retryOrFail()
