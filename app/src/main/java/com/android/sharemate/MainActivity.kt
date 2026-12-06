@@ -59,6 +59,7 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
@@ -86,6 +87,7 @@ import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.sync.MonitoredItemRepository
@@ -115,6 +117,7 @@ import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.canViewBalances
+import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -189,13 +192,14 @@ open class MainActivity : ComponentActivity() {
             .also { processImageCache = it }
   }
 
+  private val currentUser by lazy { FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()) }
   private val authRepository: PushTokenCleaningAuthRepository by lazy {
     PushTokenCleaningAuthRepository(
         delegate =
             FirebaseAuthRepository(
                 FirebaseAuth.getInstance(),
                 FirestorePseudoRepository(FirebaseFirestore.getInstance())),
-        currentUser = FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()),
+        currentUser = currentUser,
         registrar = pushTokenRegistrar,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         cleanupTimeoutMillis = PUSH_TOKEN_CLEANUP_TIMEOUT_MILLIS,
@@ -260,12 +264,14 @@ open class MainActivity : ComponentActivity() {
   }
 
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
-  protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository =
-      FirebaseRecipeRepository(
-          { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
-          RecipeIngredientProvider(itemRepository),
-          householdId,
-          userId)
+  protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
+    val ingredients = RecipeIngredientProvider(itemRepository)
+    return FirebaseRecipeRepository(
+        { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
+        RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider),
+        householdId,
+        userId)
+  }
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */
   @Composable
@@ -353,8 +359,27 @@ open class MainActivity : ComponentActivity() {
   private val notificationPermissionLauncher =
       registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+  private fun observeManualDebtFeedback() {
+    val feedback = ManualDebtFeedback(applicationContext)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        authRepository.session.collectLatest { session ->
+          feedback.observe(session?.uid).collect { outcomes ->
+            for (outcome in outcomes) {
+              if (session?.uid == currentUser.currentUserId() && feedback.claim(outcome)) {
+                val message = outcome.message(applicationContext)
+                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    observeManualDebtFeedback()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         chatSendFailures.hasRefusals.collect { pending ->

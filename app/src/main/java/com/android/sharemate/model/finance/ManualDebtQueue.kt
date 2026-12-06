@@ -29,7 +29,28 @@ interface ManualDebtQueue {
   /**
    * Persists a single pending operation for [submitterId]. Returning means WorkManager accepted the
    * operation locally. The expense's shares are its debtors, never the creditor (`paidBy`); the
-   * creditor may queue several debtors, a debtor only their own debt.
+   * creditor may queue several debtors, a debtor only their own debt. [counterpartyName] names the
+   * other members in the sync result shown to the submitter.
    */
-  suspend fun enqueue(expense: SharedExpense, submitterId: String)
+  suspend fun enqueue(expense: SharedExpense, submitterId: String, counterpartyName: String)
+
+  /**
+   * Queues an edit or deletion by the debt's only debtor. [creditorName] names the creditor of the
+   * replacement, or of the original when deleting, in the sync result.
+   */
+  suspend fun enqueueChange(change: ManualDebtChange, creditorName: String)
 }
+
+/** A null replacement deletes the original debt. The operation ID stays stable across retries. */
+data class ManualDebtChange(
+    val operationId: String,
+    val original: SharedExpense,
+    val replacement: SharedExpense?,
+)
+
+/** Checks the single-debtor manual debt schema that the debtor may still edit or delete. */
+internal fun SharedExpense.isManualDebtOf(debtor: String): Boolean =
+    id.startsWith(FinanceFields.MANUAL_DEBT_ID_PREFIX) &&
+        paidBy != debtor &&
+        shares.size == 1 &&
+        shares[debtor] == totalAmountCents

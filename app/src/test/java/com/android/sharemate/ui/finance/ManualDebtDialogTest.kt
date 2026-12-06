@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.ManualDebtDirection
+import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -35,10 +36,11 @@ class ManualDebtDialogTest {
   private var confirmed: Triple<Set<String>, Long, ManualDebtDirection>? = null
   private var dismissed = 0
 
-  private fun show(enabled: Boolean = true) {
+  private fun show(enabled: Boolean = true, original: SharedExpense? = null) {
     compose.setContent {
       MaterialTheme {
-        ManualDebtDialog(recipients, enabled, { dismissed++ }) { members, cents, direction ->
+        ManualDebtDialog(recipients, enabled, { dismissed++ }, original) { members, cents, direction
+          ->
           confirmed = Triple(members, cents, direction)
         }
       }
@@ -169,5 +171,21 @@ class ManualDebtDialogTest {
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
 
     assertEquals(Triple(setOf("m30"), 300L, ManualDebtDirection.OWED_TO_ME), confirmed)
+  }
+
+  @Test
+  fun editingAnIOweDebtHidesTheDirectionAndNeedsAChangeBeforeReview() {
+    val debt = SharedExpense("manual-debt-1", "home", "ben", 1000, mapOf("me" to 1000L))
+    show(original = debt)
+
+    compose
+        .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+        .assertDoesNotExist()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("12.50")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+
+    assertEquals(Triple(setOf("ben"), 1250L, ManualDebtDirection.I_OWE), confirmed)
   }
 }
