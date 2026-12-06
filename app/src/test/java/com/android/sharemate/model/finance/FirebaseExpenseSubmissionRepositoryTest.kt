@@ -21,6 +21,7 @@ import org.mockito.Mockito.*
 class FirebaseExpenseSubmissionRepositoryTest {
   @Test
   fun manualDebtDeletionRequiresAnAcknowledgementForTheSameOperation() = runTest {
+    val debts = FirebaseExpenseSubmissionRepository(functions)
     val debt =
         SharedExpense("manual-debt-entry", "home", "creditor", 1250, mapOf("debtor" to 1250L))
     val deletion = ManualDebtChange("delete-debt", debt, null)
@@ -44,11 +45,10 @@ class FirebaseExpenseSubmissionRepositoryTest {
     `when`(callable.call(payload)).thenReturn(Tasks.forResult(stale))
     assertEquals(
         IllegalStateException::class.java,
-        runCatching { repository.changeManualDebt(deletion) }.exceptionOrNull()?.javaClass)
+        runCatching { debts.changeManualDebt(deletion) }.exceptionOrNull()?.javaClass)
     val transportFailure = IOException("Lost debt deletion response")
     `when`(callable.call(payload)).thenReturn(Tasks.forException(transportFailure))
-    assertSame(
-        transportFailure, runCatching { repository.changeManualDebt(deletion) }.exceptionOrNull())
+    assertSame(transportFailure, runCatching { debts.changeManualDebt(deletion) }.exceptionOrNull())
     verify(callable, times(2)).call(payload)
   }
 
