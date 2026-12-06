@@ -572,6 +572,31 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
+  fun refusedCorrectionIsRetainedNotReplayedOnRestartAndRetriedOnlyOnRequest() = runTest {
+    store.saved = savedOriginal()
+    val vm = model()
+    val excluded = rows.map { it.copy(priceCents = null, includedInExpense = false) }
+    expenses.correctionFailure =
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException())
+    assertTrue(vm.correctInventoryOnly(excluded, members, "Refused"))
+    runCurrent()
+    assertEquals(InventorySavePhase.FAILED, vm.state.value.phase)
+    assertTrue(store.correction!!.rejected)
+    val calls = expenses.corrections.size
+    val restored = restart()
+    runCurrent()
+    assertEquals(calls, expenses.corrections.size)
+    assertEquals(InventorySavePhase.FAILED, restored.state.value.phase)
+    assertTrue(restored.state.value.correctionPending)
+    expenses.correctionFailure = null
+    restored.retry()
+    runCurrent()
+    assertEquals(calls + 1, expenses.corrections.size)
+    assertFalse(expenses.corrections.last().rejected)
+    assertNull(store.correction)
+  }
+
+  @Test
   fun correctionThatCannotBeJournaledIsAFailureNotAQueuedSave() = runTest {
     store.saved = savedOriginal()
     val vm = model()
@@ -991,6 +1016,11 @@ class PurchaseSaveViewModelTest {
     override suspend fun saveCorrection(correction: ReceiptCorrection) {
       correctionSaveFailure?.let { throw it }
       this.correction = correction
+    }
+
+    override suspend fun rejectCorrection(correction: ReceiptCorrection) {
+      if (this.correction?.operationId == correction.operationId)
+          this.correction = correction.copy(rejected = true)
     }
 
     override suspend fun acknowledgeCorrection(correction: ReceiptCorrection) {

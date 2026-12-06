@@ -115,7 +115,11 @@ class InventorySaveViewModel(
             originalRevision = restoredDetails?.revision ?: 0
             val correction = restored?.let { store.pendingCorrection(userId, householdId, it.id) }
             if (correction != null) {
-              launchCorrection(correction)
+              if (correction.rejected) {
+                mutableState.value =
+                    InventorySaveState(
+                        InventorySavePhase.FAILED, correction.original, correctionPending = true)
+              } else launchCorrection(correction)
               return@launch
             }
             mutableState.value =
@@ -304,6 +308,7 @@ class InventorySaveViewModel(
             throw cancelled
           } catch (failure: Exception) {
             logCorrectionFailure("Receipt correction failed", failure)
+            if (journaled && failure is ExpenseRejectedException) retainRejection(correction)
             if (token == generation)
                 mutableState.value =
                     if (journaled && failure !is ExpenseRejectedException)
@@ -315,6 +320,17 @@ class InventorySaveViewModel(
                             correctionPending = true)
           }
         }
+  }
+
+  /** Keeps a refusal in the journal, so the list and the background job both see it. */
+  private suspend fun retainRejection(correction: ReceiptCorrection) {
+    try {
+      store.rejectCorrection(correction)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      logCorrectionFailure("Unable to retain the refused correction", failure)
+    }
   }
 
   /** A journaled correction waits for the background job; only a refusal is a failure. */
@@ -453,7 +469,7 @@ class InventorySaveViewModel(
             try {
               val pending =
                   current.submission?.let { store.pendingCorrection(userId, householdId, it.id) }
-              (pending ?: activeCorrection)?.let(::launchCorrection)
+              (pending ?: activeCorrection)?.let { launchCorrection(it.copy(rejected = false)) }
             } catch (cancelled: CancellationException) {
               throw cancelled
             } catch (failure: Exception) {
