@@ -81,6 +81,7 @@ object StagingTestTags {
   const val PERSONAL_SUBTOTAL = "staging_personal_subtotal"
   /** Confirms the reviewed payer and participant allocation. */
   const val CONFIRM_PURCHASE = "staging_confirm_purchase"
+  const val PURCHASE_ERROR = "staging_purchase_error"
   /** Opens the receipt actions menu. */
   const val RECEIPT_MORE = "receipt_more"
   /** Requests receipt deletion, before confirmation. */
@@ -97,6 +98,8 @@ object StagingTestTags {
   fun delete(id: String) = "staging_delete_$id"
 
   fun costSharing(id: String) = "staging_share_cost_$id"
+
+  fun payer(id: String) = "staging_payer_$id"
 
   fun participant(id: String) = "staging_participant_$id"
 

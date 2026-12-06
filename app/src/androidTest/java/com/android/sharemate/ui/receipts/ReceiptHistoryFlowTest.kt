@@ -511,13 +511,31 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag("staging_payer_${fixture.viewer}").assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
-    compose.onNodeWithTag("staging_purchase_error").assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
     saveScreenshot("receipt-restore-peer.png")
+  }
+
+  @Test
+  fun peerCannotRestoreTheSharedChargeByAddingASharedItem() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.ADD).performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
+    compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
+    compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
+    compose.onNodeWithText("Bread").assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
   }
 
   @Test
@@ -527,7 +545,7 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
-    compose.onNodeWithTag("staging_payer_${fixture.owner}").assertIsEnabled()
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
     val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
     participant.assertIsOff()
     val validation = compose.activity.getString(R.string.purchase_no_participants)

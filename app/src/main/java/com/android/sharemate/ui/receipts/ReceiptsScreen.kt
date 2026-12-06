@@ -432,14 +432,17 @@ internal fun ReceiptHistoryFlow(
                     initialTitle != receipt.details?.title.orEmpty())
         fun correctionTarget() = purchaseSave?.takeIf { it.matchesReceiptBase(receipt) }
 
+        val requiresChargeOwner =
+            purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
+                true
+        val sharingBlocked = requiresChargeOwner && stagingState.hasSharedCost
         val chargeOwnerError =
-            if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
-                true)
-                if (stagingState.hasSharedCost) R.string.receipt_only_owner_restore_charge
-                else R.string.receipt_only_owner_remove_charge
-            else null
-        val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
-        val sharingBlocked = chargeOwnerError == R.string.receipt_only_owner_restore_charge
+            when {
+              sharingBlocked -> R.string.receipt_only_owner_restore_charge
+              requiresChargeOwner -> R.string.receipt_only_owner_remove_charge
+              else -> null
+            }
+        val sharingReview = purchaseReview?.takeUnless { requiresChargeOwner }
         val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
           val accepted =
               purchaseReview
