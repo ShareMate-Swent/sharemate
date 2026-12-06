@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -204,7 +205,8 @@ internal fun ManualDebtDialog(
           original.paidBy != members.singleOrNull() ||
           original.totalAmountCents != cents
   // Members shown in the review, fixed when it opens; null while the form is shown.
-  var reviewed by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+  var reviewed by
+      rememberSaveable(stateSaver = ReviewedMembersSaver) { mutableStateOf<List<String>?>(null) }
   val reviewedMembers = reviewed?.takeIf { recipients.keys.containsAll(it) }?.toSet()
   LaunchedEffect(reviewed, recipients) {
     if (reviewed != null && reviewedMembers == null) reviewed = null
@@ -297,7 +299,7 @@ internal fun ManualDebtDialog(
       confirmButton = {
         TextButton(
             enabled = enabled && members.isNotEmpty() && cents != null && !tooSmall && changed,
-            onClick = { reviewed = members.toCollection(ArrayList()) },
+            onClick = { reviewed = members.toList() },
             modifier = Modifier.testTag(ManualDebtTestTags.REVIEW)) {
               Text(stringResource(R.string.manual_debt_review))
             }
@@ -362,6 +364,7 @@ private fun DebtorChecklist(
                           value = checked,
                           role = Role.Checkbox,
                           onValueChange = { onToggle(id, it) })
+                      .minimumInteractiveComponentSize()
                       .testTag(ManualDebtTestTags.debtor(id))) {
                 Checkbox(checked = checked, onCheckedChange = null)
                 Text(name)
@@ -369,6 +372,10 @@ private fun DebtorChecklist(
         }
   }
 }
+
+/** Saves the reviewed members, kept read-only in state, as a bundle-friendly list. */
+private val ReviewedMembersSaver =
+    Saver<List<String>?, ArrayList<String>>(save = { it?.let(::ArrayList) }, restore = { it })
 
 /** Label of the member field: who the user owes, or who owes the user. */
 private val ManualDebtDirection.memberLabel: Int

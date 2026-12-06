@@ -6,15 +6,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.SharedExpense
@@ -187,5 +190,35 @@ class ManualDebtDialogTest {
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
 
     assertEquals(Triple(setOf("ben"), 1250L, ManualDebtDirection.I_OWE), confirmed)
+  }
+
+  @Test
+  fun everyDebtorRowHasTheMinimumTouchTargetHeight() {
+    show()
+    owedToMe()
+
+    listOf("ana", "ben").forEach {
+      compose.onNodeWithTag(ManualDebtTestTags.debtor(it)).assertHeightIsAtLeast(48.dp)
+    }
+  }
+
+  @Test
+  fun theReviewedMembersSurviveRecreation() {
+    val restoration = StateRestorationTester(compose)
+    restoration.setContent {
+      MaterialTheme {
+        ManualDebtDialog(recipients, true, { dismissed++ }) { members, cents, direction ->
+          confirmed = Triple(members, cents, direction)
+        }
+      }
+    }
+    owedToMe("ana", "ben")
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+
+    restoration.emulateSavedInstanceStateRestore()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+
+    assertEquals(Triple(setOf("ana", "ben"), 1000L, ManualDebtDirection.OWED_TO_ME), confirmed)
   }
 }
