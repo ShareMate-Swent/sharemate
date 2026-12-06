@@ -110,11 +110,13 @@ object StagingTestTags {
  * @property confirmationError the message shown when a correction could not start, if any.
  * @property onDeleteReceipt opens deletion for the receipt owner. Null when deletion is
  *   unavailable.
+ * @property sharingBlocked whether receipt ownership prevents restoring the shared charge.
  */
 data class SavedReceiptState(
     val savedPurchase: Boolean = false,
     val confirmationError: String? = null,
     val onDeleteReceipt: (() -> Unit)? = null,
+    val sharingBlocked: Boolean = false,
 )
 
 /**
@@ -141,6 +143,7 @@ fun StagingScreen(
   val stagedPurchase = separateSharingStep && showSharing
   val canConfirmPurchase =
       actionsEnabled &&
+          !savedReceipt.sharingBlocked &&
           state.canConfirm &&
           state.purchasePreview?.error == null &&
           onConfirmPurchase != null
@@ -161,12 +164,14 @@ fun StagingScreen(
               backTag = StagingTestTags.BACK,
               actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) })
           ReceiptProgress(if (savedPurchase) 3 else 2)
-          PurchaseReviewContent(
-              state.purchasePreview,
-              checkNotNull(state.purchase),
-              viewModel::selectPayer,
-              viewModel::toggleParticipant,
-              actionsEnabled)
+          if (!savedReceipt.sharingBlocked) {
+            PurchaseReviewContent(
+                state.purchasePreview,
+                checkNotNull(state.purchase),
+                viewModel::selectPayer,
+                viewModel::toggleParticipant,
+                actionsEnabled)
+          }
           if (!savedPurchase)
               ConfirmPurchaseButton(
                   canConfirmPurchase,

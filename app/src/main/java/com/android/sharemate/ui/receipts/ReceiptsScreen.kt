@@ -439,6 +439,7 @@ internal fun ReceiptHistoryFlow(
                 else R.string.receipt_only_owner_remove_charge
             else null
         val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
+        val sharingBlocked = chargeOwnerError == R.string.receipt_only_owner_restore_charge
         val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
           val accepted =
               purchaseReview
@@ -527,6 +528,7 @@ internal fun ReceiptHistoryFlow(
             separateSharingStep = true,
             savedReceipt =
                 SavedReceiptState(
+                    sharingBlocked = sharingBlocked,
                     savedPurchase =
                         submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
                     confirmationError =
@@ -641,8 +643,10 @@ internal fun ReceiptHistoryFlow(
                     stringResource(R.string.receipt_restored_edits_discarded),
                     color = MaterialTheme.colorScheme.error)
               }
-              if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
-                Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
+              if (sharingBlocked) {
+                Text(
+                    stringResource(R.string.receipt_only_owner_restore_charge),
+                    color = MaterialTheme.colorScheme.error)
               }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
