@@ -746,6 +746,12 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
+    compose.waitUntil(10_000) {
+      val receipt = fixture.retained()
+      !receipt.draft &&
+          receipt.expenseProgress == ExpenseProgress.CONFIRMED &&
+          fixture.recorded == 1
+    }
     assertTrue(!fixture.retained().draft)
     assertEquals(ExpenseProgress.CONFIRMED, fixture.retained().expenseProgress)
     assertEquals(1, fixture.recorded)
