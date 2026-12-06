@@ -280,6 +280,66 @@ class CommonComponentsTest {
   }
 
   @Test
+  fun loadingSecondaryButtonShowsProgressAndCannotBeTapped() {
+    show {
+      AppSecondaryButton(
+          "Switch",
+          { calls += "switch" },
+          modifier = Modifier.testTag("switch"),
+          loading = true,
+          loadingTestTag = "spinner")
+    }
+    compose.onNodeWithTag("spinner").assertIsDisplayed()
+    compose.onNodeWithText("Switch").assertDoesNotExist()
+    compose.onNodeWithTag("switch").assertIsNotEnabled()
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun loadingSecondaryButtonWorksWithoutAProgressTag() {
+    show { AppSecondaryButton("Switch", {}, modifier = Modifier.testTag("switch"), loading = true) }
+    compose.onNodeWithTag("switch").assertIsNotEnabled()
+    compose.onNodeWithText("Switch").assertDoesNotExist()
+  }
+
+  @Test
+  fun listRowSubtitleCanBeTagged() {
+    show {
+      AppListRow(
+          title = "Flat", subtitle = "3 members", subtitleModifier = Modifier.testTag("subtitle"))
+    }
+    compose.onNodeWithTag("subtitle").assertTextEquals("3 members")
+  }
+
+  @Test
+  fun aClickableListRowIsAButtonAndNamesWhatATapDoes() {
+    show {
+      AppListRow(
+          title = "Members",
+          onClick = {},
+          onClickLabel = "See members",
+          modifier = Modifier.testTag("row"))
+    }
+
+    val node = compose.onNodeWithTag("row").fetchSemanticsNode()
+
+    assertEquals("See members", node.config[SemanticsActions.OnClick].label)
+    assertEquals(Role.Button, node.config[SemanticsProperties.Role])
+  }
+
+  @Test
+  fun backHeaderTitleCanBeTagged() {
+    show {
+      AppBackHeader(
+          title = "Settings",
+          onBack = {},
+          backTestTag = "back",
+          titleModifier = Modifier.testTag("title"))
+    }
+    compose.onNodeWithTag("title").assertTextEquals("Settings")
+  }
+
+  @Test
   fun backHeaderNamesWhereItsBackButtonLeads() {
     show {
       AppBackHeader(
