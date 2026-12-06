@@ -2,7 +2,9 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { createHash } = require("node:crypto");
 const { parseExpense, sameExpense, sharedSubtotal } = require("./expenses");
-const { HOUSEHOLDS, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
+const { EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, HOUSEHOLDS, INCLUDED_IN_EXPENSE,
+  INVENTORY_SUBMISSIONS, ITEMS, LAST_RECEIPT_CORRECTION, MANUAL_DEBT_PREFIX, RECEIPT_BACKUPS,
+  RECEIPT_CORRECTIONS, RECEIPT_ITEM_LINKS, SETTLEMENT_REVISION, USERS, isId } = require("./finance-common");
 
 const LEGACY_ROW_KEYS = "id,name,priceCents,quantity";
 const EXPENSE_ROW_KEYS = `id,${INCLUDED_IN_EXPENSE},name,priceCents,quantity`;
@@ -58,7 +60,7 @@ async function correctReceipt(db, uid, request) {
   const { id, householdId } = identity ?? {};
   const originalExpense = request.originalExpense === null ? null : parseExpense(request.originalExpense);
   const original = rows(request.originalRows), revised = rows(request.rows);
-  if (!isId(id) || id.length > 128 || !isId(householdId) || !original || !revised ||
+  if (!isId(id) || id.startsWith(MANUAL_DEBT_PREFIX) || id.length > 128 || !isId(householdId) || !original || !revised ||
       (inventoryOnly && Object.keys(identity).sort().join() !== "householdId,id") ||
       (request.originalExpense !== null && !originalExpense) ||
       (originalExpense && (originalExpense.id !== id || originalExpense.householdId !== householdId)) ||
@@ -66,14 +68,14 @@ async function correctReceipt(db, uid, request) {
     throw new HttpsError("invalid-argument", "Invalid correction.");
   const hash = createHash("sha256").update(JSON.stringify(stable(request))).digest("hex");
   const home = db.collection(HOUSEHOLDS).doc(householdId);
-  const user = db.collection("users").doc(ownerId);
-  const operation = db.collection("users").doc(uid).collection("receiptCorrections").doc(request.operationId);
+  const user = db.collection(USERS).doc(ownerId);
+  const operation = db.collection(USERS).doc(uid).collection(RECEIPT_CORRECTIONS).doc(request.operationId);
   const marker = user.collection(INVENTORY_SUBMISSIONS).doc(id);
-  const linksRef = user.collection("receiptItemLinks").doc(id);
-  const expenseRef = home.collection("expenses").doc(id);
+  const linksRef = user.collection(RECEIPT_ITEM_LINKS).doc(id);
+  const expenseRef = home.collection(EXPENSES).doc(id);
   const expenseMarker = user.collection(EXPENSE_SUBMISSIONS).doc(id);
-  const revision = home.collection("financeMetadata").doc("settlementRevision");
-  const backupRef = user.collection('receiptBackups').doc(id);
+  const revision = home.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
+  const backupRef = user.collection(RECEIPT_BACKUPS).doc(id);
   const rejection = await db.runTransaction(async tx => {
     try {
       const household = (await tx.get(home)).data();
@@ -118,7 +120,7 @@ async function correctReceipt(db, uid, request) {
       const oldLinks = new Map(original.map((row, i) => [row.id, storedLinks && Object.hasOwn(storedLinks, row.id) ? storedLinks[row.id] : `${id}_${i}`]));
       const existingItems = new Map();
       for (const [rowId, itemId] of oldLinks) {
-        const ref = db.collection("items").doc(itemId);
+        const ref = db.collection(ITEMS).doc(itemId);
         existingItems.set(rowId, { ref, data: (await tx.get(ref)).data() });
       }
       if (!privateReceipt) await tx.get(revision);
@@ -137,7 +139,7 @@ async function correctReceipt(db, uid, request) {
         const itemId = oldLinks.get(row.id) ?? `${id}_edit_${request.operationId}_${i}`;
         Object.defineProperty(nextLinks, row.id, { value: itemId, enumerable: true });
         if (!before) {
-          writes.push(() => tx.create(db.collection("items").doc(itemId), { id: itemId, name: row.name, quantity: row.quantity,
+          writes.push(() => tx.create(db.collection(ITEMS).doc(itemId), { id: itemId, name: row.name, quantity: row.quantity,
             ownerId, householdId, sharing: privateReceipt ? "PERSONAL" : "SHARED", status: "ACTIVE", expirationDate: null, category: null, image: null }));
         } else if (row.name !== before.name || row.quantity !== before.quantity) {
           authorizeItem(stored.data);
@@ -178,7 +180,7 @@ async function correctReceipt(db, uid, request) {
         tx.set(backupRef, { ...backup, title: request.title, revision: nextRevision,
           submission: JSON.stringify(submission, (_, value) => typeof value === 'bigint' ? Number(value) : value) });
       }
-      if (!privateReceipt) tx.set(revision, { lastReceiptCorrection: request.operationId });
+      if (!privateReceipt) tx.set(revision, { [LAST_RECEIPT_CORRECTION]: request.operationId });
       tx.create(operation, { hash });
     } catch (error) { if (error instanceof HttpsError) return error; throw error; }
   });

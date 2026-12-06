@@ -19,6 +19,8 @@ import java.util.Date
  * @property itemImageUrl Optional image of the concerned item, for activity messages.
  * @property incidentPhoto Storage reference of the incident photo, for incident messages; load it
  *   through `IncidentPhotoRepository.load`.
+ * @property isPending Whether the message is still only local (not yet confirmed by the server);
+ *   its [timestamp] is then an estimate.
  */
 data class Message(
     val id: String = "",
@@ -29,7 +31,8 @@ data class Message(
     val type: MessageType = MessageType.TEXT,
     val itemName: String = "",
     val itemImageUrl: String? = null,
-    val incidentPhoto: IncidentPhotoReference? = null
+    val incidentPhoto: IncidentPhotoReference? = null,
+    val isPending: Boolean = false,
 ) {
   /** Whether this message was sent by [userId]. */
   fun isSentBy(userId: String): Boolean = senderId.isNotEmpty() && senderId == userId

@@ -42,7 +42,8 @@ class RecipesViewModel(
                       it.matchingIngredientCount,
                       it.missingIngredientCount,
                       it.missingIngredients,
-                      it.usesExpiresSoonIngredients)
+                      it.usesExpiringIngredients,
+                  )
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)
         RecipeRequestResult.ServiceError -> RecipesUiState.Error(RecipesErrorReason.SERVICE)
@@ -61,7 +62,8 @@ class RecipesViewModel(
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
-            // Defensive boundary for a faulty repository; cancellation still takes precedence.
+            // Defensive boundary for a faulty repository; cancellation still takes
+            // precedence.
             ensureActive()
             mutableState.value = RecipesUiState.Error(RecipesErrorReason.SERVICE)
           }

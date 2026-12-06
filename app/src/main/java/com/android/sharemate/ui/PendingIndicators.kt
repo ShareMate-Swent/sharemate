@@ -1,8 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
-package com.android.sharemate.ui.fridge
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.android.sharemate.ui
 
-import android.os.SystemClock
-import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,11 +11,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Tracks pending item writes and delays each card independently. Must be used from the main thread.
+ * Tracks pending writes (fridge items, chat messages) and shows the indicator of each one
+ * independently, only after [SYNC_INDICATOR_DELAY_MS], so a write confirmed quickly while online
+ * never flashes it. A timer runs only while its row is on screen. Must be used from the main
+ * thread.
+ *
+ * @param scope Scope of the delay timers, usually the ViewModel's.
+ * @param nowMillis Monotonic clock in milliseconds, for example `SystemClock::elapsedRealtime`.
  */
-class PendingItemIndicators(
+class PendingIndicators(
     private val scope: CoroutineScope,
-    private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val nowMillis: () -> Long,
 ) {
   private var pendingIds = emptySet<String>()
   private val pendingSince = mutableMapOf<String, Long>()
