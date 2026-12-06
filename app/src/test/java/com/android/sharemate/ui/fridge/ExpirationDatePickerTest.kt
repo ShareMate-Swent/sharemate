@@ -18,10 +18,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.resources.C
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +64,18 @@ class ExpirationDatePickerTest {
     assertEquals("Dec 31, 2026", expirationFieldText(" 2026-12-31 ", Locale.US))
     assertEquals("", expirationFieldText("  ", Locale.US))
     assertEquals("2026-02-30", expirationFieldText(" 2026-02-30 ", Locale.US))
+  }
+
+  @Test
+  fun calendarSelectionIsTheSavedDayOnlyWithinTheCalendarYears() {
+    val years = 1900..2100
+    assertEquals(
+        ExpirationDates.toPickerMillis("1900-01-01"), calendarSelection("1900-01-01", years))
+    assertEquals(
+        ExpirationDates.toPickerMillis("2100-12-31"), calendarSelection("2100-12-31", years))
+    listOf("1899-12-31", "2101-01-01", "", "2026-02-30").forEach {
+      assertNull(it, calendarSelection(it, years))
+    }
   }
 
   @Test
@@ -106,6 +120,29 @@ class ExpirationDatePickerTest {
     field().performClick()
     compose.onNodeWithTag(C.Tag.fridge_expiration_confirm).assertIsEnabled().performClick()
     assertEquals(listOf("2026-12-31"), reported)
+  }
+
+  /** Non-regression: the text field accepted any year, but the calendar only shows 1900-2100. */
+  @Test
+  fun savedDateOutsideTheCalendarYearsOpensItWithoutSelection() {
+    show("")
+    listOf("2101-01-01", "1899-12-31").forEach { saved ->
+      reported.clear()
+      input.value = saved
+      field().performClick()
+      compose.onNodeWithTag(C.Tag.fridge_expiration_calendar).assertExists()
+      compose.onNodeWithTag(C.Tag.fridge_expiration_confirm).assertIsNotEnabled()
+      compose.onNodeWithTag(C.Tag.fridge_expiration_remove).performClick()
+      assertEquals(saved, listOf(""), reported)
+    }
+  }
+
+  @Test
+  fun savedDateOnTheLastCalendarDayIsSelected() {
+    show("2100-12-31")
+    field().performClick()
+    compose.onNodeWithTag(C.Tag.fridge_expiration_confirm).assertIsEnabled().performClick()
+    assertEquals(listOf("2100-12-31"), reported)
   }
 
   @Test

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +45,16 @@ internal fun expirationFieldText(input: String, locale: Locale = Locale.getDefau
       is ExpirationInput.Valid -> ExpirationDates.formatDisplay(parsed.date, locale)
       ExpirationInput.Invalid -> input.trim()
     }
+
+/**
+ * The day the calendar opens on for the form value [input], as [ExpirationDates.toPickerMillis]
+ * gives it, or null when there is none or its year is outside [years]: the calendar cannot show
+ * such a day and throws if asked to. The old text field accepted any four-digit year.
+ */
+internal fun calendarSelection(input: String, years: IntRange): Long? {
+  val parsed = ExpirationDates.parse(input) as? ExpirationInput.Valid ?: return null
+  return parsed.date.time.takeIf { ExpirationDates.toLocalDate(parsed.date).year in years }
+}
 
 /**
  * The optional expiration date field of the item form. It cannot be typed into: tapping it opens a
@@ -96,7 +107,8 @@ internal fun ExpirationDatePicker(
   }
   if (open && enabled) {
     val state =
-        rememberDatePickerState(initialSelectedDateMillis = ExpirationDates.toPickerMillis(input))
+        rememberDatePickerState(
+            initialSelectedDateMillis = calendarSelection(input, DatePickerDefaults.YearRange))
     val close = { open = false }
     DatePickerDialog(
         onDismissRequest = close,
