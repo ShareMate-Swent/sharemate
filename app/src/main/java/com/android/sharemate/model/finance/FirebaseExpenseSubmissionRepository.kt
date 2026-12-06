@@ -6,6 +6,7 @@ import com.android.sharemate.model.finance.FinanceFields.ID
 import com.android.sharemate.model.finance.FinanceFields.PAID_BY
 import com.android.sharemate.model.finance.FinanceFields.RECEIPT
 import com.android.sharemate.model.finance.FinanceFields.SHARES
+import com.android.sharemate.model.finance.FinanceFields.SUBMITTER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as RowFields
@@ -78,11 +79,22 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
   override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
       submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
 
-  /** Sends a queued manual debt using the server's authenticated-debtor checks. */
-  internal suspend fun recordManualDebt(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_MANUAL_DEBT)
+  /**
+   * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
+   * caller is still [submitterId], since the auth token is read after the worker's account check.
+   */
+  internal suspend fun recordManualDebt(
+      expense: SharedExpense,
+      submitterId: String
+  ): SharedExpense =
+      submitExpense(
+          expense, FinanceFunctions.RECORD_MANUAL_DEBT, mapOf(SUBMITTER_ID to submitterId))
 
-  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
+  private suspend fun submitExpense(
+      expense: SharedExpense,
+      function: String,
+      extra: Map<String, Any> = emptyMap(),
+  ): SharedExpense {
     val payload =
         mapOf(
             ID to expense.id,
@@ -90,7 +102,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
             PAID_BY to expense.paidBy,
             TOTAL_AMOUNT_CENTS to expense.totalAmountCents.toString(),
             SHARES to expense.shares.mapValues { it.value.toString() },
-        )
+        ) + extra
     val response =
         try {
           functions.getHttpsCallable(function).call(payload).await().data

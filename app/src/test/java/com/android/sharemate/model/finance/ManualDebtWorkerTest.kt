@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import android.content.Context
@@ -26,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 class ManualDebtWorkerTest {
   private val debtor = "alice"
   private val received = mutableListOf<SharedExpense>()
+  private val submitters = mutableListOf<String>()
   private var signedIn: String? = debtor
   private var failure: Exception? = null
   private var upload: suspend () -> Unit = {}
@@ -34,20 +36,26 @@ class ManualDebtWorkerTest {
   private val factory =
       object : WorkerFactory() {
         override fun createWorker(context: Context, name: String, params: WorkerParameters) =
-            ManualDebtWorker(context, params, { signedIn }) {
-              received += it
+            ManualDebtWorker(context, params, { signedIn }) { expense, submitter ->
+              received += expense
+              submitters += submitter
               upload()
               failure?.let { throw it }
             }
       }
 
-  private fun debtInput(amount: Long = 5000, creditor: String = "inge") =
+  private fun debtInput(
+      amount: Long = 5000,
+      creditor: String = "inge",
+      submitter: String? = debtor
+  ) =
       workDataOf(
           FinanceFields.ID to "manual-debt-123",
           FinanceFields.HOUSEHOLD_ID to "home",
           FinanceFields.PAID_BY to creditor,
           FinanceFields.PAYER_ID to debtor,
-          FinanceFields.TOTAL_AMOUNT_CENTS to amount)
+          FinanceFields.TOTAL_AMOUNT_CENTS to amount,
+          MANUAL_DEBT_SUBMITTER_KEY to submitter)
 
   private fun worker(input: Data = debtInput(), attempt: Int = 0): ManualDebtWorker =
       TestListenableWorkerBuilder<ManualDebtWorker>(context)
@@ -68,16 +76,18 @@ class ManualDebtWorkerTest {
         val selfDebt = SharedExpense(expense.id, "home", debtor, 5000, expense.shares)
         val splitDebt =
             SharedExpense(expense.id, "home", "inge", 5000, mapOf(debtor to 2500L, "inge" to 2500L))
-        for (invalid in listOf(selfDebt, splitDebt)) {
+        for ((invalid, submitter) in
+            listOf(selfDebt to debtor, splitDebt to debtor, expense to "outsider")) {
           assertTrue(
-              runCatching { queue.enqueue(invalid) }.exceptionOrNull() is IllegalArgumentException)
+              runCatching { queue.enqueue(invalid, submitter) }.exceptionOrNull()
+                  is IllegalArgumentException)
         }
         assertEquals(ManualDebtStatus.IDLE, queue.observe("home", debtor).first())
 
-        queue.enqueue(expense)
+        queue.enqueue(expense, debtor)
         assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
         val secondDebt = SharedExpense("second-debt", "home", "inge", 5000, expense.shares)
-        val duplicate = runCatching { queue.enqueue(secondDebt) }
+        val duplicate = runCatching { queue.enqueue(secondDebt, debtor) }
         assertTrue(duplicate.exceptionOrNull() is IllegalStateException)
         assertTrue(received.isEmpty())
         val workerTag = ManualDebtWorker::class.java.name
@@ -87,7 +97,7 @@ class ManualDebtWorkerTest {
         checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
         queue.observe("home", debtor).first { it == ManualDebtStatus.RECORDED }
         assertEquals(listOf(expense), received)
-        queue.enqueue(secondDebt)
+        queue.enqueue(secondDebt, debtor)
         assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
       }
     }
@@ -170,5 +180,76 @@ class ManualDebtWorkerTest {
     failure = ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, Exception())
     assertEquals(Result.retry(), worker().doWork())
     assertEquals(mapOf(debtor to 5000L), received.single().shares)
+  }
+
+  @Test
+  fun creditorQueueUploadsTheDebtOwedToThem() = runTest {
+    val configuration = Configuration.Builder().setWorkerFactory(factory).build()
+    WorkManagerTestInitHelper.initializeTestWorkManager(context, configuration)
+    val queue = WorkManagerManualDebtQueue(context)
+    val creditor = "inge"
+    signedIn = creditor
+    val expense =
+        SharedExpense(
+            "manual-debt-owed", "home", creditor, 5000, mapOf(debtor to 2500L, "bob" to 2500L))
+
+    withContext(Dispatchers.Default) {
+      withTimeout(10_000) {
+        val zeroShare =
+            SharedExpense(expense.id, "home", creditor, 1, mapOf(debtor to 1L, "bob" to 0L))
+        for ((invalid, submitter) in listOf(expense to debtor, zeroShare to creditor)) {
+          assertTrue(
+              runCatching { queue.enqueue(invalid, submitter) }.exceptionOrNull()
+                  is IllegalArgumentException)
+        }
+        queue.enqueue(expense, creditor)
+        assertEquals(ManualDebtStatus.PENDING, queue.observe("home", creditor).first())
+        assertEquals(ManualDebtStatus.IDLE, queue.observe("home", debtor).first())
+        val work =
+            WorkManager.getInstance(context)
+                .getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)
+                .first()
+                .single()
+        checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
+        queue.observe("home", creditor).first { it == ManualDebtStatus.RECORDED }
+        assertEquals(listOf(expense), received)
+      }
+    }
+  }
+
+  @Test
+  fun waitsForTheSubmittingAccountAndTreatsOlderWorkAsQueuedByTheDebtor() = runTest {
+    signedIn = debtor
+    assertEquals(Result.retry(), worker(debtInput(submitter = "inge")).doWork())
+    signedIn = "inge"
+    assertTrue(worker(debtInput(submitter = "inge")).doWork() is Result.Success)
+    assertEquals(Result.retry(), worker(debtInput(submitter = null)).doWork())
+    signedIn = debtor
+    assertTrue(worker(debtInput(submitter = null)).doWork() is Result.Success)
+    assertEquals(Result.failure(), worker(debtInput(submitter = "outsider")).doWork())
+    assertEquals(2, received.size)
+    // The callable gets the queuing account so it can refuse a token from a switched account.
+    assertEquals(listOf("inge", debtor), submitters)
+  }
+
+  @Test
+  fun rejectsMismatchedOrDuplicateStoredDebtors() = runTest {
+    signedIn = "inge"
+    fun groupInput(debtors: Array<String>, cents: LongArray) =
+        Data.Builder()
+            .putAll(debtInput(submitter = "inge").keyValueMap - FinanceFields.PAYER_ID)
+            .putStringArray(MANUAL_DEBT_DEBTORS_KEY, debtors)
+            .putLongArray(MANUAL_DEBT_DEBTOR_CENTS_KEY, cents)
+            .build()
+    assertEquals(
+        Result.failure(), worker(groupInput(arrayOf(debtor, "bob"), longArrayOf(5000))).doWork())
+    assertEquals(
+        Result.failure(),
+        worker(groupInput(arrayOf(debtor, debtor), longArrayOf(2500, 2500))).doWork())
+    assertTrue(received.isEmpty())
+    assertTrue(
+        worker(groupInput(arrayOf(debtor, "bob"), longArrayOf(2500, 2500))).doWork()
+            is Result.Success)
+    assertEquals(mapOf(debtor to 2500L, "bob" to 2500L), received.single().shares)
   }
 }

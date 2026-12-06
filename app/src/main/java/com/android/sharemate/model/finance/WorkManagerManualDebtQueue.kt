@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import android.content.Context
@@ -22,16 +23,36 @@ import kotlinx.coroutines.withTimeout
 private const val MAX_UPLOAD_ATTEMPTS = 5
 private const val UPLOAD_TIMEOUT_MS = 60_000L
 
-private fun queueName(householdId: String, debtorId: String) =
-    "manual-debt:${householdId.length}:$householdId:$debtorId"
+/** Work input key naming the account that queued the debt; absent in work queued by older apps. */
+internal const val MANUAL_DEBT_SUBMITTER_KEY = "submittedBy"
+
+/** Work input keys of the debtors' ids and their cents, in the same order. */
+internal const val MANUAL_DEBT_DEBTORS_KEY = "debtorIds"
+internal const val MANUAL_DEBT_DEBTOR_CENTS_KEY = "debtorCents"
+
+/**
+ * True when [expense] is a manual debt that [submitterId] may record: positive shares that add up
+ * to the total, no share for the creditor, and either the creditor submits it or its only debtor.
+ */
+internal fun isValidManualDebt(expense: SharedExpense, submitterId: String): Boolean {
+  val shares = expense.shares
+  return shares.isNotEmpty() &&
+      expense.paidBy !in shares &&
+      shares.values.all { it > 0 } &&
+      shares.values.sum() == expense.totalAmountCents &&
+      (submitterId == expense.paidBy || shares.keys == setOf(submitterId))
+}
+
+private fun queueName(householdId: String, submitterId: String) =
+    "manual-debt:${householdId.length}:$householdId:$submitterId"
 
 /** Stores the immutable payload in WorkManager before attempting the authenticated upload. */
 class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
   private val workManager = WorkManager.getInstance(context.applicationContext)
 
-  override fun observe(householdId: String, debtorId: String): Flow<ManualDebtStatus> =
+  override fun observe(householdId: String, submitterId: String): Flow<ManualDebtStatus> =
       workManager
-          .getWorkInfosForUniqueWorkFlow(queueName(householdId, debtorId))
+          .getWorkInfosForUniqueWorkFlow(queueName(householdId, submitterId))
           .map { work ->
             // KEEP retains unfinished work and replaces it only after that work finishes.
             when (work.singleOrNull()?.state) {
@@ -45,9 +66,9 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
           }
           .distinctUntilChanged()
 
-  override suspend fun enqueue(expense: SharedExpense) {
-    val (debtor, amount) = expense.shares.entries.single()
-    require(debtor != expense.paidBy && amount == expense.totalAmountCents)
+  override suspend fun enqueue(expense: SharedExpense, submitterId: String) {
+    require(isValidManualDebt(expense, submitterId))
+    val debtors = expense.shares.keys.toList()
     val work =
         OneTimeWorkRequestBuilder<ManualDebtWorker>()
             .setConstraints(
@@ -57,11 +78,15 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
                     ID to expense.id,
                     HOUSEHOLD_ID to expense.householdId,
                     PAID_BY to expense.paidBy,
-                    PAYER_ID to debtor,
-                    TOTAL_AMOUNT_CENTS to amount))
+                    TOTAL_AMOUNT_CENTS to expense.totalAmountCents,
+                    MANUAL_DEBT_DEBTORS_KEY to debtors.toTypedArray(),
+                    MANUAL_DEBT_DEBTOR_CENTS_KEY to
+                        debtors.map(expense.shares::getValue).toLongArray(),
+                    MANUAL_DEBT_SUBMITTER_KEY to submitterId))
             .build()
     workManager
-        .enqueueUniqueWork(queueName(expense.householdId, debtor), ExistingWorkPolicy.KEEP, work)
+        .enqueueUniqueWork(
+            queueName(expense.householdId, submitterId), ExistingWorkPolicy.KEEP, work)
         .await()
     check(workManager.getWorkInfoByIdFlow(work.id).first() != null) {
       "Another manual debt is already pending"
@@ -75,7 +100,7 @@ internal constructor(
     context: Context,
     params: WorkerParameters,
     private val currentUserId: () -> String?,
-    private val record: suspend (SharedExpense) -> Unit,
+    private val record: suspend (SharedExpense, String) -> Unit,
 ) : CoroutineWorker(context, params) {
   /** WorkManager entry point wired to the authenticated financial callable. */
   constructor(
@@ -85,30 +110,37 @@ internal constructor(
       context,
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
-      { expense ->
+      { expense, submitter ->
         FirebaseExpenseSubmissionRepository(
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
-            .recordManualDebt(expense)
+            .recordManualDebt(expense, submitter)
       })
 
   override suspend fun doWork(): Result {
     val id = inputData.getString(ID) ?: return Result.failure()
     val household = inputData.getString(HOUSEHOLD_ID) ?: return Result.failure()
     val creditor = inputData.getString(PAID_BY) ?: return Result.failure()
-    val debtor = inputData.getString(PAYER_ID) ?: return Result.failure()
     val amount = inputData.getLong(TOTAL_AMOUNT_CENTS, 0)
-    if (amount <= 0 || debtor == creditor) return Result.failure()
-    if (currentUserId() != debtor) return retryOrFail()
-    val expense = SharedExpense(id, household, creditor, amount, mapOf(debtor to amount))
+    val shares = storedShares(amount) ?: return Result.failure()
+    // Work queued before either side could record a debt was always queued by its only debtor.
+    val submitter =
+        inputData.getString(MANUAL_DEBT_SUBMITTER_KEY)
+            ?: shares.keys.singleOrNull()
+            ?: return Result.failure()
+    // SharedExpense rejects a corrupt payload (such as a non-positive total) by throwing.
+    val expense = runCatching { SharedExpense(id, household, creditor, amount, shares) }.getOrNull()
+    if (expense == null || !isValidManualDebt(expense, submitter)) return Result.failure()
+    // The token is fetched after this check, so the callable also requires the caller to match.
+    if (currentUserId() != submitter) return retryOrFail()
     return try {
-      withTimeout(UPLOAD_TIMEOUT_MS) { record(expense) }
+      withTimeout(UPLOAD_TIMEOUT_MS) { record(expense, submitter) }
       Result.success()
     } catch (_: TimeoutCancellationException) {
       retryOrFail()
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (rejected: ExpenseRejectedException) {
-      if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
+      if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != submitter)
           retryOrFail()
       else Result.failure()
     } catch (unavailable: FirebaseFunctionsException) {
@@ -117,6 +149,18 @@ internal constructor(
     } catch (_: Exception) {
       retryOrFail()
     }
+  }
+
+  /** Debtor shares from the stored arrays, or the single debtor of work queued by older apps. */
+  private fun storedShares(amount: Long): Map<String, Long>? {
+    val debtors = inputData.getStringArray(MANUAL_DEBT_DEBTORS_KEY)
+    val cents = inputData.getLongArray(MANUAL_DEBT_DEBTOR_CENTS_KEY)
+    if (debtors == null && cents == null) {
+      return inputData.getString(PAYER_ID)?.let { mapOf(it to amount) }
+    }
+    if (debtors == null || cents == null || debtors.size != cents.size) return null
+    if (debtors.toSet().size != debtors.size) return null
+    return debtors.zip(cents.toList()).toMap()
   }
 
   private fun retryOrFail(): Result =

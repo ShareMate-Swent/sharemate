@@ -1,22 +1,30 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
+import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
@@ -28,6 +36,14 @@ internal object ManualDebtTestTags {
   const val AMOUNT = "manual_debt_amount"
   const val REVIEW = "manual_debt_review"
   const val CONFIRM = "manual_debt_confirm"
+
+  const val SPLIT_HINT = "manual_debt_split_hint"
+
+  /** Tag of the checkbox row of the member [memberId] in the "owes me" list. */
+  fun debtor(memberId: String) = "manual_debt_debtor_$memberId"
+
+  /** Tag of the option that selects [direction]. */
+  fun direction(direction: ManualDebtDirection) = "manual_debt_direction_${direction.name}"
 }
 
 /** Shows the debt action and queue status for [model], using [recipients] as ID-to-name options. */
@@ -66,52 +82,66 @@ internal fun ManualDebtControl(model: ManualDebtViewModel, recipients: Map<Strin
     }
   }
   if (opened && recipients.isNotEmpty()) {
-    ManualDebtDialog(recipients, enabled, { opened = false }) { recipient, amount ->
-      if (model.submit(recipient, amount)) opened = false
+    ManualDebtDialog(recipients, enabled, { opened = false }) { members, amount, direction ->
+      if (model.submit(members, amount, direction)) opened = false
     }
   }
 }
 
 /**
- * Lets the user choose from [recipients] and review the amount before calling [onConfirm] with the
- * recipient ID and cents. [enabled] gates saving and [onDismiss] closes the form without saving.
+ * Lets the user choose a direction and members from [recipients], then review the amount before
+ * calling [onConfirm] with the member IDs, cents and direction. "I owe" takes one member; "Owes me"
+ * takes several, and the amount is the total split equally between them. The review keeps the
+ * members it showed; if one of them leaves [recipients], the form reopens instead of saving a
+ * different split. [enabled] gates saving and [onDismiss] closes the form without saving.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ManualDebtDialog(
     recipients: Map<String, String>,
     enabled: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (String, Long) -> Unit,
+    onConfirm: (Set<String>, Long, ManualDebtDirection) -> Unit,
 ) {
+  var direction by rememberSaveable { mutableStateOf(ManualDebtDirection.I_OWE) }
   var recipientId by rememberSaveable { mutableStateOf<String?>(null) }
+  var debtorIds by rememberSaveable { mutableStateOf(listOf<String>()) }
   var amount by rememberSaveable { mutableStateOf("") }
-  var expanded by remember { mutableStateOf(false) }
-  val recipient = recipientId?.takeIf(recipients::containsKey)
+  val members =
+      when (direction) {
+        ManualDebtDirection.I_OWE -> listOfNotNull(recipientId)
+        ManualDebtDirection.OWED_TO_ME -> debtorIds
+      }.filterTo(linkedSetOf(), recipients::containsKey)
   val locale = LocalConfiguration.current.locales[0]
   val cents = FinanceAmounts.parseExpenseCents(amount, locale)
-  var reviewing by rememberSaveable { mutableStateOf(false) }
-  if (reviewing && recipient != null && cents != null) {
+  val tooSmall = cents != null && cents < members.size
+  // Members shown in the review, fixed when it opens; null while the form is shown.
+  var reviewed by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+  val reviewedMembers = reviewed?.takeIf { recipients.keys.containsAll(it) }?.toSet()
+  LaunchedEffect(reviewed, recipients) {
+    if (reviewed != null && reviewedMembers == null) reviewed = null
+  }
+  if (!reviewedMembers.isNullOrEmpty() && cents != null && cents >= reviewedMembers.size) {
+    val names = reviewedMembers.map(recipients::getValue).sorted().joinToString()
     AlertDialog(
-        onDismissRequest = { reviewing = false },
+        onDismissRequest = { reviewed = null },
         title = { Text(stringResource(R.string.manual_debt_review)) },
         text = {
           Text(
               stringResource(
-                  R.string.balances_you_owe,
-                  recipients.getValue(recipient),
+                  direction.reviewText(reviewedMembers.size),
+                  names,
                   formatFinanceAmount(cents, locale)))
         },
         confirmButton = {
           TextButton(
               enabled = enabled,
-              onClick = { onConfirm(recipient, cents) },
+              onClick = { onConfirm(reviewedMembers, cents, direction) },
               modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
                 Text(stringResource(R.string.manual_debt_save))
               }
         },
         dismissButton = {
-          TextButton(onClick = { reviewing = false }) { Text(stringResource(R.string.cancel)) }
+          TextButton(onClick = { reviewed = null }) { Text(stringResource(R.string.cancel)) }
         })
     return
   }
@@ -119,57 +149,166 @@ internal fun ManualDebtDialog(
       onDismissRequest = onDismiss,
       title = { Text(stringResource(R.string.manual_debt_add)) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-          ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-            OutlinedTextField(
-                value = recipients[recipient].orEmpty(),
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                label = { Text(stringResource(R.string.manual_debt_recipient)) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                modifier =
-                    Modifier.fillMaxWidth().menuAnchor().testTag(ManualDebtTestTags.RECIPIENT))
-            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-              recipients.entries
-                  .sortedBy { it.value }
-                  .forEach { (id, name) ->
-                    DropdownMenuItem(
-                        text = { Text(name) },
-                        onClick = {
-                          recipientId = id
-                          expanded = false
-                        })
-                  }
+        // Scrolls so the amount stays reachable with many members or the keyboard open.
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+              ManualDebtDirectionPicker(direction) { direction = it }
+              when (direction) {
+                ManualDebtDirection.I_OWE ->
+                    CreditorDropdown(recipients, recipientId) { recipientId = it }
+                ManualDebtDirection.OWED_TO_ME ->
+                    DebtorChecklist(recipients, debtorIds.toSet()) { id, checked ->
+                      debtorIds = if (checked) debtorIds + id else debtorIds - id
+                    }
+              }
+              OutlinedTextField(
+                  value = amount,
+                  onValueChange = { amount = it },
+                  modifier = Modifier.fillMaxWidth().testTag(ManualDebtTestTags.AMOUNT),
+                  singleLine = true,
+                  label = {
+                    Text(stringResource(R.string.manual_debt_amount, FinanceAmounts.CURRENCY_CODE))
+                  },
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                  isError = (amount.isNotBlank() && cents == null) || tooSmall,
+                  supportingText = {
+                    when {
+                      amount.isNotBlank() && cents == null ->
+                          Text(
+                              stringResource(
+                                  R.string.manual_debt_invalid,
+                                  formatFinanceAmount(MAX_EXPENSE_CENTS, locale)))
+                      tooSmall ->
+                          Text(
+                              stringResource(
+                                  R.string.manual_debt_too_small,
+                                  formatFinanceAmount(members.size.toLong(), locale)))
+                      direction == ManualDebtDirection.OWED_TO_ME ->
+                          Text(
+                              stringResource(R.string.manual_debt_split_hint),
+                              modifier = Modifier.testTag(ManualDebtTestTags.SPLIT_HINT))
+                    }
+                  })
             }
-          }
-          OutlinedTextField(
-              value = amount,
-              onValueChange = { amount = it },
-              modifier = Modifier.fillMaxWidth().testTag(ManualDebtTestTags.AMOUNT),
-              singleLine = true,
-              label = {
-                Text(stringResource(R.string.manual_debt_amount, FinanceAmounts.CURRENCY_CODE))
-              },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              isError = amount.isNotBlank() && cents == null,
-              supportingText = {
-                if (amount.isNotBlank() && cents == null) {
-                  Text(
-                      stringResource(
-                          R.string.manual_debt_invalid,
-                          formatFinanceAmount(MAX_EXPENSE_CENTS, locale)))
-                }
-              })
-        }
       },
       confirmButton = {
         TextButton(
-            enabled = enabled && recipient != null && cents != null,
-            onClick = { reviewing = true },
+            enabled = enabled && members.isNotEmpty() && cents != null && !tooSmall,
+            onClick = { reviewed = members.toCollection(ArrayList()) },
             modifier = Modifier.testTag(ManualDebtTestTags.REVIEW)) {
               Text(stringResource(R.string.manual_debt_review))
             }
       },
       dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** Single choice of the member the user owes, from [recipients]; [onSelect] gets the chosen ID. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreditorDropdown(
+    recipients: Map<String, String>,
+    selectedId: String?,
+    onSelect: (String) -> Unit
+) {
+  var expanded by remember { mutableStateOf(false) }
+  ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    OutlinedTextField(
+        value = recipients[selectedId].orEmpty(),
+        onValueChange = {},
+        readOnly = true,
+        singleLine = true,
+        label = { Text(stringResource(ManualDebtDirection.I_OWE.memberLabel)) },
+        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+        modifier = Modifier.fillMaxWidth().menuAnchor().testTag(ManualDebtTestTags.RECIPIENT))
+    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      recipients.entries
+          .sortedBy { it.value }
+          .forEach { (id, name) ->
+            DropdownMenuItem(
+                text = { Text(name) },
+                onClick = {
+                  onSelect(id)
+                  expanded = false
+                })
+          }
+    }
+  }
+}
+
+/** Checkboxes for every member of [recipients]; [onToggle] gets the member ID and its new state. */
+@Composable
+private fun DebtorChecklist(
+    recipients: Map<String, String>,
+    selectedIds: Set<String>,
+    onToggle: (String, Boolean) -> Unit
+) {
+  Column {
+    Text(
+        stringResource(ManualDebtDirection.OWED_TO_ME.memberLabel),
+        style = MaterialTheme.typography.labelLarge)
+    recipients.entries
+        .sortedBy { it.value }
+        .forEach { (id, name) ->
+          val checked = id in selectedIds
+          Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
+              modifier =
+                  Modifier.fillMaxWidth()
+                      .toggleable(
+                          value = checked,
+                          role = Role.Checkbox,
+                          onValueChange = { onToggle(id, it) })
+                      .testTag(ManualDebtTestTags.debtor(id))) {
+                Checkbox(checked = checked, onCheckedChange = null)
+                Text(name)
+              }
+        }
+  }
+}
+
+/** Label of the member field: who the user owes, or who owes the user. */
+private val ManualDebtDirection.memberLabel: Int
+  get() =
+      when (this) {
+        ManualDebtDirection.I_OWE -> R.string.manual_debt_recipient
+        ManualDebtDirection.OWED_TO_ME -> R.string.manual_debt_debtor
+      }
+
+/** Review sentence for [memberCount] members, formatted with their names and the amount. */
+private fun ManualDebtDirection.reviewText(memberCount: Int): Int =
+    when {
+      this == ManualDebtDirection.I_OWE -> R.string.balances_you_owe
+      memberCount == 1 -> R.string.manual_debt_owes_you
+      else -> R.string.manual_debt_owe_you_split
+    }
+
+/** Short option label for the direction picker. */
+private val ManualDebtDirection.optionLabel: Int
+  get() =
+      when (this) {
+        ManualDebtDirection.I_OWE -> R.string.manual_debt_direction_i_owe
+        ManualDebtDirection.OWED_TO_ME -> R.string.manual_debt_direction_owed_to_me
+      }
+
+/** Two exclusive options showing [selected]; [onSelect] receives the chosen direction. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ManualDebtDirectionPicker(
+    selected: ManualDebtDirection,
+    onSelect: (ManualDebtDirection) -> Unit
+) {
+  val options = ManualDebtDirection.entries
+  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    options.forEachIndexed { index, option ->
+      SegmentedButton(
+          selected = option == selected,
+          onClick = { onSelect(option) },
+          shape = SegmentedButtonDefaults.itemShape(index, options.size),
+          modifier = Modifier.testTag(ManualDebtTestTags.direction(option))) {
+            Text(stringResource(option.optionLabel))
+          }
+    }
+  }
 }
