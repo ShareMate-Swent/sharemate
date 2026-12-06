@@ -194,6 +194,12 @@ class ReceiptHistoryFlowTest {
 
           override suspend fun recordSettlement(settlement: Settlement): Settlement =
               error("No settlement expected")
+
+          override suspend fun retrySettlement(settlement: Settlement) =
+              error("No settlement expected")
+
+          override suspend fun setSettlementVoided(settlement: Settlement, voided: Boolean) =
+              error("No settlement expected")
         }
     compose.setContent {
       MaterialTheme {
@@ -577,7 +583,8 @@ class ReceiptHistoryFlowTest {
                       com.android.sharemate.model.product.ProductLookupResult.Found(
                           com.android.sharemate.model.product.ProductDetails(
                               barcode, "Barcode oats", null))
-                })
+                },
+        )
     fixture.open()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).assertDoesNotExist()
     compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()

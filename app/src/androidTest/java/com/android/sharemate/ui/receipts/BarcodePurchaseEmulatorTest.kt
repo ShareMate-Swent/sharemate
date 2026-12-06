@@ -125,8 +125,7 @@ class BarcodePurchaseEmulatorTest {
             setOf(confirmed.itemId(0), confirmed.itemId(1)), inventory.map { it.id }.toSet())
         assertEquals(setOf("Edited milk", "Catalog milk"), inventory.map { it.name }.toSet())
         assertEquals(2, inventory.single { it.name == "Edited milk" }.quantity)
-        val ledger =
-            FirestoreHouseholdFinanceRepository(db, FirebaseSettlementRepository(functions))
+        val ledger = FirestoreHouseholdFinanceRepository(db, FirestoreSettlementRepository(db))
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
