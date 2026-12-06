@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.finance
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
+import com.android.sharemate.model.finance.ManualDebtOutcome
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.ui.components.AppPrimaryButton
@@ -44,8 +46,8 @@ internal fun ManualDebtControl(
 ) {
   val status by model.state.collectAsStateWithLifecycle()
   var opened by rememberSaveable { mutableStateOf(false) }
-  var editing by remember { mutableStateOf<SharedExpense?>(null) }
-  var deleting by remember { mutableStateOf<SharedExpense?>(null) }
+  var editing by rememberSaveable { mutableStateOf<String?>(null) }
+  var deleting by rememberSaveable { mutableStateOf<String?>(null) }
   val locale = LocalConfiguration.current.locales[0]
   val enabled =
       status != null && status != ManualDebtStatus.PENDING && status != ManualDebtStatus.SAVING
@@ -80,13 +82,13 @@ internal fun ManualDebtControl(
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
           TextButton(
               enabled = enabled && recipients.isNotEmpty(),
-              onClick = { editing = debt },
+              onClick = { editing = debt.id },
               modifier = Modifier.testTag(ManualDebtTestTags.EDIT)) {
                 Text(stringResource(R.string.manual_debt_edit))
               }
           TextButton(
               enabled = enabled,
-              onClick = { deleting = debt },
+              onClick = { deleting = debt.id },
               modifier = Modifier.testTag(ManualDebtTestTags.DELETE)) {
                 Text(stringResource(R.string.manual_debt_delete))
               }
@@ -99,17 +101,20 @@ internal fun ManualDebtControl(
       if (model.submit(recipient, amount, recipients.getValue(recipient))) opened = false
     }
   }
-  editing
-      ?.takeIf { it in ownDebts }
+  ownDebts
+      .firstOrNull { it.id == editing }
       ?.let { debt ->
-        ManualDebtDialog(recipients, enabled, { editing = null }, debt) { recipient, amount ->
-          if (model.correct(debt, recipient, amount, recipients.getValue(recipient))) editing = null
+        key(debt) {
+          ManualDebtDialog(recipients, enabled, { editing = null }, debt) { recipient, amount ->
+            if (model.correct(debt, recipient, amount, recipients.getValue(recipient)))
+                editing = null
+          }
         }
       }
-  deleting
-      ?.takeIf { it in ownDebts }
+  ownDebts
+      .firstOrNull { it.id == deleting }
       ?.let { debt ->
-        val name = recipients[debt.paidBy] ?: debt.paidBy
+        val name = recipients[debt.paidBy] ?: stringResource(R.string.manual_debt_former_member)
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.manual_debt_delete_title)) },
@@ -136,12 +141,13 @@ private fun debtDescription(
 ) =
     stringResource(
         R.string.balances_you_owe,
-        recipients[debt.paidBy] ?: debt.paidBy,
+        recipients[debt.paidBy] ?: stringResource(R.string.manual_debt_former_member),
         formatFinanceAmount(debt.totalAmountCents, locale))
 
 /**
  * Lets the user choose from [recipients] and review the amount before calling [onConfirm] with the
- * recipient ID and cents. [enabled] gates saving and [onDismiss] closes the form without saving.
+ * recipient ID and cents. [original] seeds the form and is shown beside the proposed correction.
+ * [enabled] gates saving and [onDismiss] closes the form without saving.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -261,4 +267,13 @@ internal fun ManualDebtDialog(
             }
       },
       dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** Formats the foreground sync message for a terminal debt outcome. */
+internal fun ManualDebtOutcome.message(context: Context): String {
+  if (succeeded) return context.getString(R.string.manual_debt_recorded)
+  return context.getString(
+      if (conflict) R.string.manual_debt_conflict else R.string.manual_debt_failed,
+      creditorName ?: context.getString(R.string.manual_debt_former_member),
+      formatFinanceAmount(amountCents, context.resources.configuration.locales[0]))
 }

@@ -10,7 +10,6 @@ import com.android.sharemate.model.finance.FinanceFields.ID
 import com.android.sharemate.model.finance.FinanceFields.OPERATION_ID
 import com.android.sharemate.model.finance.FinanceFields.PAID_BY
 import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
-import com.android.sharemate.model.finance.FinanceFields.RECIPIENT_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
@@ -26,6 +25,8 @@ import kotlinx.coroutines.withTimeout
 private const val MAX_UPLOAD_ATTEMPTS = 5
 private const val UPLOAD_TIMEOUT_MS = 60_000L
 private const val MAX_CREDITOR_LABEL_LENGTH = 200
+internal const val REPLACEMENT_CREDITOR_ID = "replacementCreditorId"
+internal const val REPLACEMENT_AMOUNT_CENTS = "replacementAmountCents"
 
 private fun queueName(householdId: String, debtorId: String) =
     "manual-debt:${householdId.length}:$householdId:$debtorId"
@@ -76,8 +77,8 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
                     TOTAL_AMOUNT_CENTS to amount,
                     CREDITOR_NAME to creditorName.take(MAX_CREDITOR_LABEL_LENGTH),
                     OPERATION_ID to change?.operationId,
-                    RECIPIENT_ID to change?.replacement?.paidBy,
-                    AMOUNT_CENTS to change?.replacement?.totalAmountCents))
+                    REPLACEMENT_CREDITOR_ID to change?.replacement?.paidBy,
+                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents))
             .build()
     workManager
         .enqueueUniqueWork(queueName(expense.householdId, debtor), ExistingWorkPolicy.KEEP, work)
@@ -101,6 +102,7 @@ internal constructor(
   private enum class SyncResult {
     CONFIRMED,
     FAILED,
+    CONFLICT,
     RETRY,
   }
 
@@ -126,11 +128,14 @@ internal constructor(
     val expense = SharedExpense(id, household, creditor, amount, mapOf(debtor to amount))
     val operationId = inputData.getString(OPERATION_ID)
     val replacement =
-        inputData.getString(RECIPIENT_ID)?.let {
-          val cents = inputData.getLong(AMOUNT_CENTS, 0)
-          if (cents <= 0 || it.isBlank() || it == debtor) return Result.failure()
-          SharedExpense(id, household, it, cents, mapOf(debtor to cents))
-        }
+        (inputData.getString(REPLACEMENT_CREDITOR_ID)
+                ?: inputData.getString(FinanceFields.RECIPIENT_ID))
+            ?.let {
+              val cents =
+                  inputData.getLong(REPLACEMENT_AMOUNT_CENTS, inputData.getLong(AMOUNT_CENTS, 0))
+              if (cents <= 0 || it.isBlank() || it == debtor) return Result.failure()
+              SharedExpense(id, household, it, cents, mapOf(debtor to cents))
+            }
     val result =
         sync(debtor) {
           if (operationId == null) record(expense)
@@ -140,13 +145,15 @@ internal constructor(
       feedback?.publish(
           this.id,
           debtor,
-          inputData.getString(CREDITOR_NAME) ?: creditor,
+          inputData.getString(CREDITOR_NAME)?.takeUnless { it == (replacement ?: expense).paidBy },
           replacement?.totalAmountCents ?: amount,
-          result == SyncResult.CONFIRMED)
+          succeeded = result == SyncResult.CONFIRMED,
+          conflict = operationId != null && result == SyncResult.CONFLICT)
     }
     return when (result) {
       SyncResult.CONFIRMED -> Result.success()
-      SyncResult.FAILED -> Result.failure()
+      SyncResult.FAILED,
+      SyncResult.CONFLICT -> Result.failure()
       SyncResult.RETRY -> Result.retry()
     }
   }
@@ -163,6 +170,7 @@ internal constructor(
     } catch (rejected: ExpenseRejectedException) {
       if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
           retryOrFail()
+      else if (rejected.reason == ExpenseRejectionReason.FailedPrecondition) SyncResult.CONFLICT
       else SyncResult.FAILED
     } catch (unavailable: FirebaseFunctionsException) {
       if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) SyncResult.FAILED

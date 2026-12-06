@@ -210,6 +210,19 @@ test("only the original current debtor can change a manual debt and retries neve
   const change = (data, user = author) => call(data, user, "changeManualDebt");
   const document = home.collection("expenses").doc(original.id);
   assert.deepEqual((await call(original, author, "recordManualDebt")).result, original);
+  const querySubmissions = (user, owner = author) => fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/users/${owner.localId}:runQuery`, {
+      method: "POST",
+      headers: { ...(user && { authorization: `Bearer ${user.idToken}` }), "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "expenseSubmissions" }],
+        where: { fieldFilter: { field: { fieldPath: "householdId" }, op: "EQUAL",
+          value: { stringValue: home.id } } } } }),
+    });
+  const own = await querySubmissions(author);
+  assert.equal(own.status, 200);
+  assert.ok((await own.json())[0].document.name.endsWith(original.id));
+  assert.equal((await querySubmissions(payer)).status, 403);
+  assert.equal((await querySubmissions(null)).status, 403);
   assert.equal((await change(request, null)).error?.status, "UNAUTHENTICATED");
   assert.equal((await change(request, payer)).error?.status, "INVALID_ARGUMENT");
   const forged = { ...original, paidBy: author.localId, shares: { [payer.localId]: "1000" } };
@@ -235,7 +248,10 @@ test("only the original current debtor can change a manual debt and retries neve
   assert.equal((await document.get()).exists, false);
   assert.equal((await call(original, author, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
   await home.update({ memberIds: [payer.localId, outsider.localId] });
-  assert.equal((await change(deletion)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await querySubmissions(author)).status, 403);
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.equal((await change({ ...deletion, operationId: "new-after-leaving" })).error?.status,
+    "PERMISSION_DENIED");
 });
 
 test("manual debts can change after older payments and freeze after later payments", async () => {
@@ -254,6 +270,11 @@ test("manual debts can change after older payments and freeze after later paymen
   const remove = (original) => call({ operationId: original.id, original, replacement: null },
     author, "changeManualDebt");
   assert.equal((await remove(first)).error?.status, "FAILED_PRECONDITION");
+  const latest = home.collection("financeMetadata").doc("latestSettlement");
+  assert.ok((await latest.get()).get("recordedAt"));
+  await latest.delete(); // Simulate a payment from before the timestamp was tracked.
+  assert.equal((await remove(first)).error?.status, "FAILED_PRECONDITION");
+  assert.ok((await latest.get()).get("recordedAt"));
   assert.deepEqual((await remove(later)).result, { operationId: later.id });
   assert.equal((await home.collection("expenses").get()).size, 1);
   assert.equal((await home.collection("settlements").get()).size, 1);

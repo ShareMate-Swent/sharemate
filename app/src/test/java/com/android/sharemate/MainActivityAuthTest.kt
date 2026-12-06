@@ -76,7 +76,8 @@ class MainActivityAuthTest {
     scenario.moveToState(Lifecycle.State.STARTED)
     firebase.setSession(debtor)
     val activity = compose.activity
-    val feedback = ManualDebtFeedback(activity)
+    var now = System.currentTimeMillis()
+    val feedback = ManualDebtFeedback(activity) { now }
     val initialToasts = ShadowToast.shownToastCount()
     val amount = 1250L
     val creditor = "Inge"
@@ -98,6 +99,8 @@ class MainActivityAuthTest {
     assertEquals(initialToasts + 2, ShadowToast.shownToastCount())
     assertTrue(feedback.observe(debtor).first().isEmpty())
     assertEquals(1, feedback.observe("other-account").first().size)
+    now += java.util.concurrent.TimeUnit.HOURS.toMillis(25)
+    assertTrue(feedback.observe("other-account").first().isEmpty())
   }
 
   private fun awaitToast(message: String) {

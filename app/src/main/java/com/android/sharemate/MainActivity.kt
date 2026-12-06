@@ -117,7 +117,7 @@ import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.canViewBalances
-import com.android.sharemate.ui.finance.formatFinanceAmount
+import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -192,13 +192,14 @@ open class MainActivity : ComponentActivity() {
             .also { processImageCache = it }
   }
 
+  private val currentUser by lazy { FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()) }
   private val authRepository: PushTokenCleaningAuthRepository by lazy {
     PushTokenCleaningAuthRepository(
         delegate =
             FirebaseAuthRepository(
                 FirebaseAuth.getInstance(),
                 FirestorePseudoRepository(FirebaseFirestore.getInstance())),
-        currentUser = FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()),
+        currentUser = currentUser,
         registrar = pushTokenRegistrar,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         cleanupTimeoutMillis = PUSH_TOKEN_CLEANUP_TIMEOUT_MILLIS,
@@ -363,20 +364,12 @@ open class MainActivity : ComponentActivity() {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         authRepository.session.collectLatest { session ->
-          val userId = session?.uid ?: return@collectLatest
-          feedback.observe(userId).collect { outcomes ->
+          feedback.observe(session?.uid).collect { outcomes ->
             for (outcome in outcomes) {
-              if (FirebaseAuth.getInstance().currentUser?.uid != userId || !feedback.claim(outcome))
-                  continue
-              val message =
-                  if (outcome.succeeded) getString(R.string.manual_debt_recorded)
-                  else
-                      getString(
-                          R.string.manual_debt_failed,
-                          outcome.creditorName,
-                          formatFinanceAmount(
-                              outcome.amountCents, resources.configuration.locales[0]))
-              Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+              if (session?.uid == currentUser.currentUserId() && feedback.claim(outcome)) {
+                val message = outcome.message(applicationContext)
+                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+              }
             }
           }
         }

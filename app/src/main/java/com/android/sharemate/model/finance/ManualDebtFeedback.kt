@@ -16,40 +16,57 @@ import org.json.JSONObject
 
 private const val DEBT_FEEDBACK_STORE = "manual_debt_feedback"
 private const val SUCCEEDED = "succeeded"
+private const val CONFLICT = "conflict"
+private const val CREATED_AT = "createdAt"
 
+/** A terminal sync result awaiting delivery to the account that queued the write. */
 internal data class ManualDebtOutcome(
     val id: String,
-    val creditorName: String,
+    val creditorName: String?,
     val amountCents: Long,
     val succeeded: Boolean,
+    val conflict: Boolean,
 )
 
 /** Keeps undelivered, account-scoped outcomes independently of the per-household work slot. */
-internal class ManualDebtFeedback(context: Context) {
+internal class ManualDebtFeedback(
+    context: Context,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
   private val app = context.applicationContext
-  private val workManager by lazy { WorkManager.getInstance(app) }
+  private val workUpdates by lazy {
+    WorkManager.getInstance(app).getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)
+  }
   private val preferences by lazy {
     app.getSharedPreferences(DEBT_FEEDBACK_STORE, Context.MODE_PRIVATE)
   }
 
+  /** Stores the terminal result until delivery or expiry. */
   suspend fun publish(
       id: UUID,
       debtor: String,
-      creditor: String,
+      creditor: String?,
       amount: Long,
-      succeeded: Boolean
+      succeeded: Boolean,
+      conflict: Boolean = false,
   ) =
       withContext(Dispatchers.IO) {
         val payload =
             JSONObject()
                 .put(FinanceFields.PAYER_ID, debtor)
-                .put(FinanceFields.CREDITOR_NAME, creditor)
-                .put(FinanceFields.AMOUNT_CENTS, amount)
                 .put(SUCCEEDED, succeeded)
+                .put(CONFLICT, conflict)
+                .put(CREATED_AT, now())
+        if (!succeeded) {
+          payload.put(FinanceFields.CREDITOR_NAME, creditor)
+          payload.put(FinanceFields.AMOUNT_CENTS, amount)
+        }
+        activeEntries()
         check(preferences.edit().putString(id.toString(), payload.toString()).commit())
       }
 
-  fun observe(debtor: String) =
+  /** Observes unclaimed, recent results for the authenticated account only. */
+  fun observe(debtor: String?) =
       callbackFlow {
             val listener =
                 SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
@@ -57,25 +74,39 @@ internal class ManualDebtFeedback(context: Context) {
             trySend(Unit)
             awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
           }
-          .combine(workManager.getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)) { _, work
-            ->
+          .combine(workUpdates) { _, _ ->
+            val entries = activeEntries()
+            if (entries.isEmpty()) return@combine emptyList()
+            val work = workUpdates.first()
             val running = work.filterNot { it.state.isFinished }.map { it.id.toString() }.toSet()
-            preferences.all.mapNotNull { (id, stored) ->
-              if (id in running || stored !is String) return@mapNotNull null
-              val value = JSONObject(stored)
-              if (value.getString(FinanceFields.PAYER_ID) != debtor) return@mapNotNull null
-              // The tag flow can briefly lag behind an inbox write from a fast worker.
-              if (workManager.getWorkInfoByIdFlow(UUID.fromString(id)).first()?.state?.isFinished ==
-                  false)
+            entries.mapNotNull { (id, value) ->
+              if (id in running || value.optString(FinanceFields.PAYER_ID) != debtor)
                   return@mapNotNull null
               ManualDebtOutcome(
                   id,
-                  value.getString(FinanceFields.CREDITOR_NAME),
-                  value.getLong(FinanceFields.AMOUNT_CENTS),
-                  value.getBoolean(SUCCEEDED))
+                  value.optString(FinanceFields.CREDITOR_NAME).takeIf(String::isNotBlank),
+                  value.optLong(FinanceFields.AMOUNT_CENTS),
+                  value.optBoolean(SUCCEEDED),
+                  value.optBoolean(CONFLICT))
             }
           }
           .flowOn(Dispatchers.IO)
+
+  private fun activeEntries(): List<Pair<String, JSONObject>> =
+      synchronized(preferences) {
+        val cutoff = now() - java.util.concurrent.TimeUnit.HOURS.toMillis(24)
+        val editor = preferences.edit()
+        preferences.all
+            .mapNotNull { (id, stored) ->
+              val value = (stored as? String)?.let { runCatching { JSONObject(it) }.getOrNull() }
+              if (value != null && value.optLong(CREATED_AT, Long.MIN_VALUE) >= cutoff) id to value
+              else {
+                editor.remove(id)
+                null
+              }
+            }
+            .also { editor.apply() }
+      }
 
   /** Claims the result once before the foreground activity displays it. */
   fun claim(outcome: ManualDebtOutcome): Boolean =

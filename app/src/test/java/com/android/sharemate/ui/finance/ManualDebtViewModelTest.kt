@@ -92,36 +92,36 @@ class ManualDebtViewModelTest {
   fun queuesOnlyTheDebtorsShareAndRejectsDuplicateTapsUntilSynced() =
       runTest(dispatcher) {
         runCurrent()
-        assertTrue(model.submit("inge", 5000))
-        assertFalse(model.submit("inge", 5000))
+        assertTrue(model.submit("inge", 5000, "Inge"))
+        assertFalse(model.submit("inge", 5000, "Inge"))
         runCurrent()
         assertEquals(
             listOf(
                 SharedExpense("manual-debt-stable", "home", "inge", 5000, mapOf("alice" to 5000L))),
             queued)
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
-        assertFalse(model.submit("inge", 5000))
+        assertFalse(model.submit("inge", 5000, "Inge"))
         stored.value = ManualDebtStatus.RECORDED
         runCurrent()
         assertEquals(ManualDebtStatus.RECORDED, model.state.value)
-        assertTrue(model.submit("inge", MAX_EXPENSE_CENTS))
+        assertTrue(model.submit("inge", MAX_EXPENSE_CENTS, "Inge"))
       }
 
   @Test
   fun rejectsInvalidAmountsAndAllowsRetryWhenLocalQueueFails() =
       runTest(dispatcher) {
         runCurrent()
-        assertFalse(model.submit("alice", 1))
-        assertFalse(model.submit("", 1))
-        assertFalse(model.submit("inge", 0))
-        assertFalse(model.submit("inge", MAX_EXPENSE_CENTS + 1))
+        assertFalse(model.submit("alice", 1, "Inge"))
+        assertFalse(model.submit("", 1, "Inge"))
+        assertFalse(model.submit("inge", 0, "Inge"))
+        assertFalse(model.submit("inge", MAX_EXPENSE_CENTS + 1, "Inge"))
         assertTrue(queued.isEmpty())
         failSave = true
-        assertTrue(model.submit("inge", 1))
+        assertTrue(model.submit("inge", 1, "Inge"))
         runCurrent()
         assertEquals(ManualDebtStatus.FAILED, model.state.value)
         failSave = false
-        assertTrue(model.submit("inge", 1))
+        assertTrue(model.submit("inge", 1, "Inge"))
         runCurrent()
         assertEquals(1L, queued.single().totalAmountCents)
         assertEquals(ManualDebtStatus.PENDING, model.state.value)

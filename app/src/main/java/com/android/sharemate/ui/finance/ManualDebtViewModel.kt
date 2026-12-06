@@ -39,7 +39,7 @@ internal class ManualDebtViewModel(
           .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
   /** Accepts valid input for local queueing and ignores repeats while a write is pending. */
-  fun submit(recipient: String, amountCents: Long, creditorName: String = recipient): Boolean {
+  fun submit(recipient: String, amountCents: Long, creditorName: String): Boolean {
     if (!validDebt(recipient, amountCents)) return false
     val expense =
         SharedExpense(

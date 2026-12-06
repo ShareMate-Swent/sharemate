@@ -21,7 +21,7 @@ interface ManualDebtQueue {
    * Persists a single pending operation. Returning means WorkManager accepted the operation
    * locally. The expense must have a distinct creditor and one share for the debtor.
    */
-  suspend fun enqueue(expense: SharedExpense, creditorName: String = expense.paidBy)
+  suspend fun enqueue(expense: SharedExpense, creditorName: String)
 
   /** Queues an edit or deletion for synchronization with the authoritative ledger. */
   suspend fun enqueueChange(change: ManualDebtChange, creditorName: String)

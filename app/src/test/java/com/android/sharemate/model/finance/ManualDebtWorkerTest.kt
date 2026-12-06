@@ -96,14 +96,15 @@ class ManualDebtWorkerTest {
             SharedExpense(expense.id, "home", "inge", 5000, mapOf(debtor to 2500L, "inge" to 2500L))
         for (invalid in listOf(selfDebt, splitDebt)) {
           assertTrue(
-              runCatching { queue.enqueue(invalid) }.exceptionOrNull() is IllegalArgumentException)
+              runCatching { queue.enqueue(invalid, "Inge") }.exceptionOrNull()
+                  is IllegalArgumentException)
         }
         assertEquals(ManualDebtStatus.IDLE, queue.observe("home", debtor).first())
 
-        queue.enqueue(expense)
+        queue.enqueue(expense, "Inge")
         assertEquals(ManualDebtStatus.PENDING, queue.observe("home", debtor).first())
         val secondDebt = SharedExpense("second-debt", "home", "inge", 5000, expense.shares)
-        val duplicate = runCatching { queue.enqueue(secondDebt) }
+        val duplicate = runCatching { queue.enqueue(secondDebt, "Inge") }
         assertTrue(duplicate.exceptionOrNull() is IllegalStateException)
         assertTrue(received.isEmpty())
         val workerTag = ManualDebtWorker::class.java.name

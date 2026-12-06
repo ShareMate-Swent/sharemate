@@ -4,7 +4,7 @@ const { parseExpense, sameExpense } = require("./expenses");
 const {
   USERS, HOUSEHOLDS, EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, SETTLEMENT_REVISION,
   SETTLEMENTS, SHARED_FRIDGE_TYPE, MANUAL_DEBT_PREFIX, MANUAL_DEBT_CORRECTIONS,
-  LAST_MANUAL_DEBT_CORRECTION, isId,
+  LAST_MANUAL_DEBT_CORRECTION, LATEST_SETTLEMENT, RECORDED_AT, isId,
 } = require("./finance-common");
 
 const REQUEST_FIELDS = ["operationId", "original", "replacement"];
@@ -31,23 +31,21 @@ async function changeManualDebt(db, uid, request) {
   const submission = user.collection(EXPENSE_SUBMISSIONS).doc(original.id);
   const operation = user.collection(MANUAL_DEBT_CORRECTIONS).doc(operationId);
   const revision = home.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
+  const latestSettlement = home.collection(FINANCE_METADATA).doc(LATEST_SETTLEMENT);
   const rejection = await db.runTransaction(async (tx) => {
     try {
+      // An exact replay only acknowledges this same account's completed operation.
+      const previous = (await tx.get(operation)).data();
+      if (previous && sameExpense(previous.original, original) &&
+          (replacement ? previous.replacement && sameExpense(previous.replacement, replacement)
+            : previous.replacement === null)) return;
       const parent = (await tx.get(home)).data();
       if (parent?.type !== SHARED_FRIDGE_TYPE || !Array.isArray(parent.memberIds) ||
           !parent.memberIds.includes(uid) ||
           (await tx.get(submission)).get("householdId") !== home.id) {
         throw new HttpsError("permission-denied", "Only the original debtor can change this debt.");
       }
-      const previous = (await tx.get(operation)).data();
-      if (previous) {
-        if (!sameExpense(previous.original, original) ||
-            (replacement ? !previous.replacement || !sameExpense(previous.replacement, replacement)
-              : previous.replacement !== null)) {
-          throw new HttpsError("already-exists", "Change ID is already in use.");
-        }
-        return;
-      }
+      if (previous) throw new HttpsError("already-exists", "Change ID is already in use.");
       if (replacement && !parent.memberIds.includes(replacement.paidBy)) {
         throw new HttpsError("permission-denied", "The new creditor must be a current member.");
       }
@@ -57,10 +55,17 @@ async function changeManualDebt(db, uid, request) {
       if (!current.exists || !sameExpense(current.data(), original)) {
         throw new HttpsError("failed-precondition", "The debt has changed.");
       }
-      // Legacy debts have no timestamp field. Firestore creation time survives in-place edits.
-      // Settlements apply to net balances, so a later payment can depend on any earlier expense.
-      const settlements = await tx.get(home.collection(SETTLEMENTS));
-      if (settlements.docs.some((payment) => payment.createTime.valueOf() >= current.createTime.valueOf())) {
+      // A later payment can depend on any earlier expense. Creation time survives in-place edits.
+      const latest = await tx.get(latestSettlement);
+      let recordedAt = latest.get(RECORDED_AT);
+      if (!latest.exists) {
+        // Backfill once for households with payments made before tracking the latest timestamp.
+        const history = await tx.get(home.collection(SETTLEMENTS));
+        recordedAt = history.docs.reduce((last, payment) =>
+          !last || payment.createTime.valueOf() > last.valueOf() ? payment.createTime : last, null);
+        tx.set(latestSettlement, { [RECORDED_AT]: recordedAt });
+      }
+      if (recordedAt && recordedAt.valueOf() >= current.createTime.valueOf()) {
         throw new HttpsError("failed-precondition", "A payment was recorded after this debt.");
       }
 

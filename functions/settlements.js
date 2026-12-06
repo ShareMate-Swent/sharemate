@@ -1,8 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { HttpsError } = require("firebase-functions/v2/https");
+const { FieldValue } = require("firebase-admin/firestore");
 
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  EXPENSES, SETTLEMENTS, LAST_SETTLEMENT_ID, MAX_CENTS, isId } = require("./finance-common");
+  EXPENSES, SETTLEMENTS, LAST_SETTLEMENT_ID, LATEST_SETTLEMENT, RECORDED_AT, MAX_CENTS, isId } = require("./finance-common");
 const INVALID_SETTLEMENT_CODE = "invalid-argument";
 const INVALID_SETTLEMENT_MESSAGE = "Invalid settlement.";
 const settlementFields = ["id", "householdId", "payerId", "recipientId", "amountCents"];
@@ -123,6 +124,9 @@ async function recordSettlement(db, uid, request) {
       }
 
       transaction.create(operation, payment);
+      transaction.set(household.collection(FINANCE_METADATA).doc(LATEST_SETTLEMENT), {
+        [RECORDED_AT]: FieldValue.serverTimestamp(),
+      });
       transaction.set(revision, { [LAST_SETTLEMENT_ID]: payment.id });
     } catch (error) {
       // Complete an attempt with no writes before reporting an expected validation rejection.
