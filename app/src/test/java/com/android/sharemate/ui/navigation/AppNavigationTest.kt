@@ -6,15 +6,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.android.sharemate.MainActivity
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.notifications.notificationTapIntent
-import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -39,7 +38,7 @@ class AppNavigationTest {
   private var fridgeEntry: NavBackStackEntry? = null
   private val transitions = ScreenTransitions()
 
-  /** The app's routes that these tests visit, with the Settings deep link of a notification. */
+  /** The app's graph without chat, like that of a private fridge. */
   @Before
   fun setNavHost() {
     compose.setContent {
@@ -49,20 +48,9 @@ class AppNavigationTest {
         val detach = transitions.attach(nav)
         onDispose { detach() }
       }
-      NavHost(nav, startDestination = TopLevelDestination.FRIDGE.route) {
-        composable(
-            TopLevelDestination.FRIDGE.route,
-            deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.FRIDGE)) {}
-        composable(TopLevelDestination.RECEIPTS.route) {}
-        composable(BALANCES_ROUTE) {}
-        composable(
-            TopLevelDestination.SETTINGS.route,
-            deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.SETTINGS)) {}
-      }
+      NavHost(nav, startDestination = AppRoutes.FridgeTab) { testAppGraph(withChat = false) }
     }
   }
-
-  private fun route() = nav.currentDestination?.route
 
   private fun linkTo(destination: TopLevelDestination) =
       notificationTapIntent(
@@ -75,40 +63,40 @@ class AppNavigationTest {
   fun chatLinkInAPrivateFridgeOpensTheFridgeFromAnotherTab() {
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
     compose.runOnIdle { nav.openDeepLink(linkTo(TopLevelDestination.CHAT), FridgeType.PRIVATE) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.FRIDGE.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Fridge)) }
   }
 
   @Test
   fun otherLinksInAPrivateFridgeStillOpenTheirScreen() {
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
     compose.runOnIdle { nav.openDeepLink(linkTo(TopLevelDestination.SETTINGS), FridgeType.PRIVATE) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.SETTINGS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Settings)) }
   }
 
   @Test
   fun tappingReceiptsFromBalancesShowsReceipts() {
     compose.runOnIdle {
       nav.selectTab(TopLevelDestination.RECEIPTS)
-      nav.navigate(BALANCES_ROUTE)
+      nav.navigate(AppRoutes.Balances)
     }
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.RECEIPTS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Receipts)) }
 
     // Balances is gone, so leaving the tab and coming back does not restore it either.
     compose.runOnIdle { nav.selectTab(TopLevelDestination.FRIDGE) }
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.RECEIPTS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Receipts)) }
   }
 
   @Test
   fun backArrowOfSettingsReturnsToTheFridgeOnceEvenIfTappedTwice() {
-    compose.runOnIdle { nav.navigate(TopLevelDestination.SETTINGS.route) }
+    compose.runOnIdle { nav.navigate(AppRoutes.Settings) }
     compose.runOnIdle {
-      nav.leaveSettings()
-      nav.leaveSettings()
+      nav.leave(AppRoutes.Settings)
+      nav.leave(AppRoutes.Settings)
     }
     compose.runOnIdle {
-      assertEquals(TopLevelDestination.FRIDGE.route, route())
+      assertTrue(nav.isOn(AppRoutes.Fridge))
       assertNull(nav.previousBackStackEntry)
     }
   }
@@ -117,14 +105,14 @@ class AppNavigationTest {
   fun backArrowOfSettingsOpenedByANotificationShowsTheFridge() {
     compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(TopLevelDestination.SETTINGS))) }
     compose.runOnIdle {
-      assertEquals(TopLevelDestination.SETTINGS.route, route())
+      assertTrue(nav.isOn(AppRoutes.Settings))
       // Settings is alone: popping it would leave an empty screen.
       assertNull(nav.previousBackStackEntry)
-      nav.leaveSettings()
-      nav.leaveSettings()
+      nav.leave(AppRoutes.Settings)
+      nav.leave(AppRoutes.Settings)
     }
     compose.runOnIdle {
-      assertEquals(TopLevelDestination.FRIDGE.route, route())
+      assertTrue(nav.isOn(AppRoutes.Fridge))
       assertNull(nav.previousBackStackEntry)
     }
   }
@@ -134,7 +122,7 @@ class AppNavigationTest {
     val before = compose.runOnIdle { checkNotNull(fridgeEntry) }
     compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(TopLevelDestination.FRIDGE))) }
     compose.runOnIdle {
-      val live = nav.getBackStackEntry(TopLevelDestination.FRIDGE.route)
+      val live = nav.getBackStackEntry(AppRoutes.Fridge)
       // The notification replaced the entry under the same route: the old one is gone.
       assertNotSame(before, live)
       assertSame(live, fridgeEntry)
@@ -147,7 +135,7 @@ class AppNavigationTest {
     val fridge = compose.runOnIdle { checkNotNull(fridgeEntry) }
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
     compose.runOnIdle {
-      assertEquals(TopLevelDestination.RECEIPTS.route, route())
+      assertTrue(nav.isOn(AppRoutes.Receipts))
       assertSame(fridge, fridgeEntry)
     }
   }
@@ -157,11 +145,11 @@ class AppNavigationTest {
     val menu = AddItemMenuViewModel().apply { openSheet() }
     compose.runOnIdle {
       nav.selectTab(TopLevelDestination.RECEIPTS)
-      nav.navigate(BALANCES_ROUTE)
+      nav.navigate(AppRoutes.Balances)
     }
     compose.runOnIdle { nav.startAddItem(AddItemMethod.RECEIPT, menu, transitions) }
     compose.runOnIdle {
-      assertEquals(TopLevelDestination.RECEIPTS.route, route())
+      assertTrue(nav.isOn(AppRoutes.Receipts))
       assertEquals(AddItemMethod.RECEIPT, menu.request.value)
       assertFalse(menu.isSheetOpen.value)
     }
@@ -171,14 +159,14 @@ class AppNavigationTest {
   fun cancellingAReceiptScanStartedOnTheFridgeGoesBackToTheFridgeOnce() {
     val menu = AddItemMenuViewModel()
     compose.runOnIdle { nav.startAddItem(AddItemMethod.RECEIPT, menu, transitions) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.RECEIPTS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Receipts)) }
     compose.runOnIdle { nav.cancelAddItem(menu, transitions) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.FRIDGE.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Fridge)) }
 
     // The way back is used: a later cancel on Receipts stays there.
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
     compose.runOnIdle { nav.cancelAddItem(menu, transitions) }
-    compose.runOnIdle { assertEquals(TopLevelDestination.RECEIPTS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Receipts)) }
   }
 
   @Test
@@ -189,7 +177,7 @@ class AppNavigationTest {
       nav.startAddItem(AddItemMethod.RECEIPT, menu, transitions)
       nav.cancelAddItem(menu, transitions)
     }
-    compose.runOnIdle { assertEquals(TopLevelDestination.RECEIPTS.route, route()) }
+    compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Receipts)) }
   }
 
   @Test
@@ -200,7 +188,7 @@ class AppNavigationTest {
       compose.runOnIdle { nav.startAddItem(method, menu, transitions) }
       compose.runOnIdle {
         // The form opens over Receipts; only a saved item opens the fridge.
-        assertEquals(TopLevelDestination.RECEIPTS.route, route())
+        assertTrue(nav.isOn(AppRoutes.Receipts))
         assertEquals(method, menu.request.value)
       }
     }
@@ -221,7 +209,7 @@ class AppNavigationTest {
     compose.runOnIdle { nav.cancelAddItem(menu, transitions) }
     compose.runOnIdle {
       val back = checkNotNull(nav.currentBackStackEntry)
-      assertEquals(TopLevelDestination.FRIDGE.route, back.destination.route)
+      assertTrue(back.destination.hasRoute(AppRoutes.Fridge::class))
       assertTrue(transitions.isInstant(back))
       // No dialog covers the way back: the tab shows at once.
       assertFalse(transitions.opensUnderFlow(back))
@@ -243,15 +231,15 @@ class AppNavigationTest {
   @Test
   fun bottomBarKeepsThePreviousTabUntilTheFlowCoversTheSwitch() = runTest {
     val held = ScreenTransitions()
-    held.openUnderFlow(entry = null, previousRoute = TopLevelDestination.CHAT.route)
-    assertEquals(TopLevelDestination.CHAT.route, held.heldRoute)
-    launch { held.releaseHeldRoute() }
+    held.openUnderFlow(entry = null, previousTab = TopLevelDestination.CHAT)
+    assertEquals(TopLevelDestination.CHAT, held.heldTab)
+    launch { held.releaseHeldTab() }
     advanceTimeBy(399)
-    assertEquals(TopLevelDestination.CHAT.route, held.heldRoute)
+    assertEquals(TopLevelDestination.CHAT, held.heldTab)
     advanceTimeBy(2)
-    assertNull(held.heldRoute)
+    assertNull(held.heldTab)
     // Nothing held: returns at once.
-    held.releaseHeldRoute()
-    assertNull(held.heldRoute)
+    held.releaseHeldTab()
+    assertNull(held.heldTab)
   }
 }
