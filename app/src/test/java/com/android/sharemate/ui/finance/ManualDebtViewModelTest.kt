@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.ViewModelStore
@@ -18,6 +19,7 @@ class ManualDebtViewModelTest {
   private val store = ViewModelStore()
   private val stored = MutableStateFlow(ManualDebtStatus.IDLE)
   private val queued = mutableListOf<SharedExpense>()
+  private val submitters = mutableListOf<String>()
   private var failSave = false
   private lateinit var model: ManualDebtViewModel
 
@@ -26,15 +28,16 @@ class ManualDebtViewModelTest {
     Dispatchers.setMain(dispatcher)
     val queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, debtorId: String) =
+          override fun observe(householdId: String, submitterId: String) =
               stored.also {
                 assertEquals("home", householdId)
-                assertEquals("alice", debtorId)
+                assertEquals("alice", submitterId)
               }
 
-          override suspend fun enqueue(expense: SharedExpense) {
+          override suspend fun enqueue(expense: SharedExpense, submitterId: String) {
             if (failSave) error("Local storage unavailable")
             queued += expense
+            submitters += submitterId
             stored.value = ManualDebtStatus.PENDING
           }
         }
@@ -85,5 +88,44 @@ class ManualDebtViewModelTest {
         runCurrent()
         assertEquals(1L, queued.single().totalAmountCents)
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
+      }
+
+  @Test
+  fun owedToMeMakesTheUserTheCreditorAndTheMemberTheOnlyDebtor() =
+      runTest(dispatcher) {
+        runCurrent()
+        assertFalse(model.submit("alice", 5000, ManualDebtDirection.OWED_TO_ME))
+        assertFalse(model.submit("inge", 0, ManualDebtDirection.OWED_TO_ME))
+        assertTrue(model.submit("inge", 5000, ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        assertEquals(
+            listOf(
+                SharedExpense("manual-debt-stable", "home", "alice", 5000, mapOf("inge" to 5000L))),
+            queued)
+        assertEquals(listOf("alice"), submitters)
+        assertFalse(model.submit("inge", 5000, ManualDebtDirection.I_OWE))
+      }
+
+  @Test
+  fun owedToMeSplitsTheTotalBetweenSeveralMembers() =
+      runTest(dispatcher) {
+        runCurrent()
+        val group = setOf("inge", "bob")
+        assertFalse(model.submit(group, 1001, ManualDebtDirection.I_OWE))
+        assertFalse(model.submit(group + "alice", 1001, ManualDebtDirection.OWED_TO_ME))
+        assertFalse(model.submit(emptySet(), 1001, ManualDebtDirection.OWED_TO_ME))
+        assertFalse(model.submit(group, 1, ManualDebtDirection.OWED_TO_ME))
+        assertTrue(model.submit(group, 2, ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        stored.value = ManualDebtStatus.RECORDED
+        runCurrent()
+        assertTrue(model.submit(group, 1001, ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        assertEquals(mapOf("bob" to 1L, "inge" to 1L), queued.first().shares)
+        assertEquals(
+            SharedExpense(
+                "manual-debt-stable", "home", "alice", 1001, mapOf("bob" to 501L, "inge" to 500L)),
+            queued.last())
+        assertEquals(listOf("alice", "alice"), submitters)
       }
 }

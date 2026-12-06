@@ -371,6 +371,13 @@
     <string name="purchase_recover_deferred">Recover saved expense: %1$s</string>
     <string name="manual_debt_add">Add a debt</string>
     <string name="manual_debt_recipient">I owe</string>
+    <string name="manual_debt_debtor">Who owes me</string>
+    <string name="manual_debt_direction_i_owe">I owe</string>
+    <string name="manual_debt_direction_owed_to_me">Owes me</string>
+    <string name="manual_debt_owes_you">%1$s owes you %2$s</string>
+    <string name="manual_debt_owe_you_split">%1$s owe you %2$s in total, split equally</string>
+    <string name="manual_debt_split_hint">This is the total. It is split equally between the selected members.</string>
+    <string name="manual_debt_too_small">Enter at least %1$s so each selected member owes something.</string>
     <string name="manual_debt_amount">Amount (%1$s)</string>
     <string name="manual_debt_invalid">Enter a positive amount up to %1$s with at most two decimal places.</string>
     <string name="manual_debt_review">Review debt</string>

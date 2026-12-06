@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
@@ -54,14 +55,25 @@ function sharedSubtotal(rows) {
   return total;
 }
 
+/**
+ * A manual debt's debtors are its shares, each positive, and never the creditor (`paidBy`). The
+ * creditor may record what one or more members owe them; a debtor records only their own debt to
+ * one creditor. parseExpense already checks that the shares add up to the total.
+ */
+function isOwnManualDebt(expense, uid) {
+  const debtors = Object.keys(expense.shares);
+  if (debtors.length === 0 || debtors.includes(expense.paidBy) ||
+      !debtors.every((debtor) => expense.shares[debtor] > 0n)) return false;
+  return expense.paidBy === uid || (debtors.length === 1 && debtors[0] === uid);
+}
+
 async function recordExpense(db, uid, request, manual = false) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to record an expense.");
   const expense = parseExpense(request);
   if (!expense || expense.id.startsWith(MANUAL_DEBT_PREFIX) !== manual)
     throw new HttpsError("invalid-argument", "Invalid expense.");
-  if (manual && (expense.paidBy === uid || Object.keys(expense.shares).length !== 1 ||
-      expense.shares[uid] !== expense.totalAmountCents)) {
-    throw new HttpsError("permission-denied", "Record only your own debt to another member.");
+  if (manual && !isOwnManualDebt(expense, uid)) {
+    throw new HttpsError("permission-denied", "Record only a debt between you and another member.");
   }
   const household = db.collection(HOUSEHOLDS).doc(expense.householdId);
   const document = household.collection(EXPENSES).doc(expense.id);
