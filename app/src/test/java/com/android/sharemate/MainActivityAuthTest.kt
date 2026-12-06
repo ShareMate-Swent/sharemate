@@ -90,16 +90,19 @@ class MainActivityAuthTest {
             R.string.manual_debt_failed,
             creditor,
             formatFinanceAmount(amount, activity.resources.configuration.locales[0]))
-    compose.waitUntil(5_000) { ShadowToast.getTextOfLatestToast() == failure }
+    awaitToast(failure)
     feedback.publish(UUID.randomUUID(), debtor, creditor, amount, succeeded = true)
-    compose.waitUntil(5_000) {
-      ShadowToast.getTextOfLatestToast() == activity.getString(R.string.manual_debt_recorded)
-    }
+    awaitToast(activity.getString(R.string.manual_debt_recorded))
     scenario.recreate()
     awaitDisplayed(NavigationTestTags.FRIDGE_TAB)
     assertEquals(initialToasts + 2, ShadowToast.shownToastCount())
     assertTrue(feedback.observe(debtor).first().isEmpty())
     assertEquals(1, feedback.observe("other-account").first().size)
+  }
+
+  private fun awaitToast(message: String) {
+    // Toast delivery resumes on the Android main looper after reading the inbox on IO.
+    compose.waitUntil(5_000) { compose.runOnIdle { ShadowToast.getTextOfLatestToast() == message } }
   }
 
   private fun awaitDisplayed(tag: String) {
