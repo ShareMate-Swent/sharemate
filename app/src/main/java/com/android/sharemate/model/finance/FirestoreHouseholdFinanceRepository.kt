@@ -2,12 +2,9 @@
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.FirestoreCollections
-import com.android.sharemate.model.finance.FinanceFields.AMOUNT_CENTS
-import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
-import com.android.sharemate.model.finance.FinanceFields.ID
-import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
-import com.android.sharemate.model.finance.FinanceFields.RECIPIENT_ID
 import com.google.firebase.firestore.*
+import java.util.logging.Level
+import java.util.logging.Logger
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
@@ -82,16 +79,39 @@ private class FinanceSnapshotCollector(
     val currentParent = parent ?: return@receive
     val currentExpenses = expenses ?: return@receive
     val currentPayments = payments ?: return@receive
+    val invalid = mutableListOf<String>()
     publish(
         HouseholdFinanceSnapshot(
             householdId,
-            currentExpenses.documents.map { it.toSharedExpense(householdId) },
-            currentPayments.documents.map { it.toSettlement(householdId) },
+            parseRecords(currentExpenses.documents, FirestoreCollections.EXPENSES, invalid) {
+              it.toLedgerExpense(householdId)
+            },
+            parseRecords(currentPayments.documents, FirestoreCollections.SETTLEMENTS, invalid) {
+              it.toLedgerSettlement(householdId)
+            },
             isSynced =
                 currentParent.metadata.isServerConfirmed() &&
                     currentExpenses.metadata.isServerConfirmed() &&
-                    currentPayments.metadata.isServerConfirmed()))
+                    currentPayments.metadata.isServerConfirmed(),
+            invalidRecordPaths = invalid))
   }
+
+  private fun <T> parseRecords(
+      documents: List<DocumentSnapshot>,
+      collection: String,
+      invalid: MutableList<String>,
+      parse: (DocumentSnapshot) -> T,
+  ): List<T> =
+      documents.mapNotNull { document ->
+        try {
+          parse(document)
+        } catch (error: Exception) {
+          val path = "$collection/${document.id}"
+          invalid += path
+          logger.log(Level.WARNING, "Skipping invalid ledger record at $path", error)
+          null
+        }
+      }
 
   private inline fun receive(action: () -> Unit) {
     if (failed) return
@@ -102,17 +122,8 @@ private class FinanceSnapshotCollector(
       fail(error)
     }
   }
-}
 
-/** Rejects malformed, extra-field and path-mismatched records instead of understating debt. */
-internal fun DocumentSnapshot.toSettlement(householdId: String): Settlement {
-  val fields = requireNotNull(data)
-  require(fields.keys == setOf(ID, HOUSEHOLD_ID, PAYER_ID, RECIPIENT_ID, AMOUNT_CENTS))
-  require(fields[ID] == id && fields[HOUSEHOLD_ID] == householdId)
-  return Settlement(
-      id,
-      householdId,
-      requireNotNull(fields[PAYER_ID] as? String),
-      requireNotNull(fields[RECIPIENT_ID] as? String),
-      requireNotNull(fields[AMOUNT_CENTS] as? Long))
+  private companion object {
+    val logger = Logger.getLogger(FinanceSnapshotCollector::class.java.name)
+  }
 }
