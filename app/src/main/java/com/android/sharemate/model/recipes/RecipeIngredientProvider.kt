@@ -27,7 +27,7 @@ class RecipeIngredientProvider(private val items: ItemRepository) {
    * cancellation propagate so they cannot be mistaken for an empty fridge.
    */
   suspend fun ingredients(householdId: String, userId: String): List<String> {
-    return availableIngredients(householdId, userId).map { it.name }.distinct().sorted()
+    return availableIngredients(householdId, userId).map { it.name }.recipeRequestNames()
   }
 
   /**
@@ -68,14 +68,19 @@ private fun List<Item>.asAvailableIngredients(
               it.quantity > 0
         }
         .mapNotNull { item ->
-          val name =
-              Normalizer.normalize(item.name, Normalizer.Form.NFKC)
-                  .replace(ingredientWhitespace, " ")
-                  .trim()
-                  .lowercase(Locale.ROOT)
+          val name = normalizeRecipeIngredientName(item.name)
           if (name.isEmpty()) null
           else AvailableIngredient(item.id, name, item.expirationDate?.let { Date(it.time) })
         }
         .toList()
 
+/** Exact shared request/matching normalization; no stemming, aliases or substring matching. */
+internal fun normalizeRecipeIngredientName(name: String): String =
+    Normalizer.normalize(name, Normalizer.Form.NFKC)
+        .replace(ingredientWhitespace, " ")
+        .trim()
+        .lowercase(Locale.ROOT)
+
 private val ingredientWhitespace = Regex("[\\p{Z}\\s]+")
+
+internal fun List<String>.recipeRequestNames(): List<String> = distinct().sorted()

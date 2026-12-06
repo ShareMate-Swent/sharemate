@@ -1,6 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.recipes
 
+/** Only the provider's structured used-ingredient name; provider IDs are not fridge stock IDs. */
+data class UsedRecipeIngredient(val name: String)
+
 /** Minimal suggestion data; ingredient counts are supplied by the repository, not the UI. */
 data class RecipeSuggestion(
     val id: String,
@@ -10,6 +13,13 @@ data class RecipeSuggestion(
     val missingIngredientCount: Int,
     /** Provider names in their original order; empty for legacy or degraded metadata. */
     val missingIngredients: List<String> = emptyList(),
+    /** Empty means no reliable usage information in a legacy response. */
+    val usedIngredients: List<UsedRecipeIngredient> = emptyList(),
+    /**
+     * Exact usage match to at least one expired or expires-soon available stock; never inferred
+     * from the title.
+     */
+    val usesExpiringIngredients: Boolean = false,
 )
 
 /** Service failures are values; cancellation must propagate rather than become an error. */
