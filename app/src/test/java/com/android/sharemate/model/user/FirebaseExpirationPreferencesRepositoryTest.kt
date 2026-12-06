@@ -1,8 +1,11 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.user
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.UserExpirationFields
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -18,7 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 
@@ -32,6 +37,9 @@ class FirebaseExpirationPreferencesRepositoryTest {
   private var listener: EventListener<DocumentSnapshot>? = null
   private var removedListeners = 0
   private val writes = mutableListOf<Pair<Any?, Any?>>()
+
+  /** What the SDK returns for the next write: accepted by default. */
+  private var writeTask: Task<Void> = Tasks.forResult(null)
 
   private val registration =
       mock(ListenerRegistration::class.java) {
@@ -54,7 +62,7 @@ class FirebaseExpirationPreferencesRepositoryTest {
               Tasks.forResult(snapshot(storedPreferences))
           it.method.name == "set" -> {
             writes += it.arguments[0] to it.arguments[1]
-            Tasks.forResult<Void>(null)
+            writeTask
           }
           it.method.name == "addSnapshotListener" && it.arguments.size == 1 -> {
             @Suppress("UNCHECKED_CAST")
@@ -67,7 +75,11 @@ class FirebaseExpirationPreferencesRepositoryTest {
 
   private val users =
       mock(CollectionReference::class.java) {
-        if (it.method.name == "document" && it.arguments.single() == USER) document else null
+        when {
+          it.method.name != "document" -> null
+          it.arguments.single() == USER -> document
+          else -> throw IllegalArgumentException("Invalid document reference")
+        }
       }
 
   private val firestore =
@@ -154,6 +166,85 @@ class FirebaseExpirationPreferencesRepositoryTest {
                     UserExpirationFields.EXPIRED_REPEAT_DAYS to
                         ExpirationPreferences.REPEAT_DAYS_RANGE.last)),
         data)
+  }
+
+  @Test
+  fun storedSoonWindowIsBroughtIntoRangeOnItsBoundaries() = runTest {
+    val read =
+        listOf(0, 1, 60, 61).map {
+          storedPreferences = map(soon = it)
+          repository.get(USER).soonDays
+        }
+
+    assertEquals(listOf(1, 1, 60, 60), read)
+  }
+
+  @Test
+  fun storedRepeatIntervalIsBroughtIntoRangeOnItsBoundaries() = runTest {
+    val read =
+        listOf(null, -1, 0, 1, 30, 31).map {
+          storedPreferences = map(soonRepeat = it)
+          repository.get(USER).soonRepeatDays
+        }
+
+    assertEquals(listOf(ExpirationPreferences.DEFAULT_REPEAT_DAYS, null, null, 1, 30, 30), read)
+  }
+
+  @Test
+  fun eachChangeWritesOnlyItsOwnFieldBroughtIntoRange() = runTest {
+    val changes =
+        listOf(
+            ExpirationChange.SoonDays(0) to (UserExpirationFields.SOON_DAYS to 1),
+            ExpirationChange.SoonDays(61) to (UserExpirationFields.SOON_DAYS to 60),
+            ExpirationChange.SoonRepeatDays(null) to
+                (UserExpirationFields.SOON_REPEAT_DAYS to UserExpirationFields.NEVER),
+            ExpirationChange.SoonRepeatDays(0) to (UserExpirationFields.SOON_REPEAT_DAYS to 1),
+            ExpirationChange.ExpiredRepeatDays(31) to
+                (UserExpirationFields.EXPIRED_REPEAT_DAYS to 30),
+            ExpirationChange.ExpiredRepeatDays(1) to
+                (UserExpirationFields.EXPIRED_REPEAT_DAYS to 1))
+
+    changes.forEach { (change, _) -> repository.update(USER, change) }
+
+    assertEquals(
+        changes.map { (_, field) ->
+          mapOf(UserExpirationFields.PREFERENCES to mapOf(field)) to SetOptions.merge()
+        },
+        writes)
+  }
+
+  @Test
+  fun aWriteTheServerHasNotAnsweredReturnsAtOnceWithAPendingAnswer() = runTest {
+    val server = TaskCompletionSource<Void>()
+    writeTask = server.task
+
+    val answer = repository.update(USER, ExpirationChange.SoonDays(9))
+
+    assertEquals(1, writes.size)
+    assertFalse(answer.isCompleted)
+    server.setResult(null)
+    assertTrue(answer.await().isSuccess)
+  }
+
+  @Test
+  fun aWriteRefusedByTheServerAnswersWithItsError() = runTest {
+    val server = TaskCompletionSource<Void>()
+    writeTask = server.task
+    val refusal =
+        FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+
+    val answer = repository.save(USER, ExpirationPreferences())
+    server.setException(refusal)
+
+    assertEquals(refusal, answer.await().exceptionOrNull())
+  }
+
+  @Test
+  fun aWriteTheSdkRejectsAtOnceAnswersWithItsErrorInsteadOfThrowing() = runTest {
+    val answer = repository.update("", ExpirationChange.SoonDays(9))
+
+    assertTrue(answer.await().exceptionOrNull() is IllegalArgumentException)
+    assertTrue(writes.isEmpty())
   }
 
   @Test

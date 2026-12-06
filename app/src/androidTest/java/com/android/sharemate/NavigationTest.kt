@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.notifications.AndroidNotificationPublisher
@@ -29,6 +31,7 @@ import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +46,9 @@ class MainActivityTest : TestCase() {
 
   @get:Rule(order = 1) val composeTestRule = createAndroidComposeRule<MainActivity>()
 
+  private val foregroundChat
+    get() = ApplicationProvider.getApplicationContext<ShareMateApplication>().foregroundChat
+
   @Before
   fun waitForMembershipAndNavigation() {
     composeTestRule.waitUntil(10_000) {
@@ -56,13 +62,7 @@ class MainActivityTest : TestCase() {
   @Test
   fun tappingAPublishedNotificationOpensTheChat() {
     val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
-    val householdId = runBlocking {
-      withTimeout(10_000) {
-        checkNotNull(
-                HouseholdRepositoryFirestore(FirebaseEmulator.firestore).getHouseholdForUser(uid))
-            .id
-      }
-    }
+    val householdId = householdIdFor(uid)
     val activity = composeTestRule.activity
     val notification =
         checkNotNull(
@@ -93,10 +93,36 @@ class MainActivityTest : TestCase() {
             .isNotEmpty()
       }
       composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
+      composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
     } finally {
       manager.activeNotifications
           .filter { it.tag == notification.key }
           .forEach { manager.cancel(it.tag, it.id) }
+    }
+  }
+
+  @Test
+  fun chatPresenceFollowsTheActivityAndDestinationLifecycle() {
+    val uid = checkNotNull(FirebaseEmulator.auth.currentUser).uid
+    val householdId = householdIdFor(uid)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
+
+    val scenario = composeTestRule.activityRule.scenario
+    scenario.moveToState(Lifecycle.State.STARTED)
+    assertFalse(foregroundChat.isShowing(uid, householdId))
+    scenario.moveToState(Lifecycle.State.RESUMED)
+    composeTestRule.waitUntil(5_000) { foregroundChat.isShowing(uid, householdId) }
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
+    composeTestRule.waitUntil(5_000) { !foregroundChat.isShowing(uid, householdId) }
+  }
+
+  private fun householdIdFor(uid: String): String = runBlocking {
+    withTimeout(10_000) {
+      checkNotNull(
+              HouseholdRepositoryFirestore(FirebaseEmulator.firestore).getHouseholdForUser(uid))
+          .id
     }
   }
 

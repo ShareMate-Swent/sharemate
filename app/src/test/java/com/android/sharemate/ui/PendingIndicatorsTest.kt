@@ -1,7 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
-package com.android.sharemate.ui.fridge
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.android.sharemate.ui
 
-import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -12,10 +12,10 @@ import org.junit.Test
 
 /** Verifies the delayed per-item state and cancellation boundaries. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PendingItemIndicatorsTest {
+class PendingIndicatorsTest {
   @Test
   fun pendingAppearsAtDelayAndConfirmationClearsIt() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    val indicators = PendingIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.observe("one")
     indicators.update(setOf("one"))
     runCurrent()
@@ -31,7 +31,7 @@ class PendingItemIndicatorsTest {
 
   @Test
   fun fastConfirmationAndRejectionNeverShowAnIndicator() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    val indicators = PendingIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.observe("one")
     indicators.update(setOf("one"))
     runCurrent()
@@ -44,7 +44,7 @@ class PendingItemIndicatorsTest {
 
   @Test
   fun itemsHaveIndependentTimersAndLeavingCardCancelsItsTimer() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    val indicators = PendingIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.update(setOf("one"))
     indicators.observe("one")
     runCurrent()
@@ -65,7 +65,7 @@ class PendingItemIndicatorsTest {
 
   @Test
   fun returningCardShowsAnOldPendingWriteImmediately() = runTest {
-    val indicators = PendingItemIndicators(backgroundScope) { testScheduler.currentTime }
+    val indicators = PendingIndicators(backgroundScope) { testScheduler.currentTime }
     indicators.update(setOf("one"))
     indicators.observe("one")
     runCurrent()

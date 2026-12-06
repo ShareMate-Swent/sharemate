@@ -33,6 +33,8 @@ import com.android.sharemate.ui.theme.Dimens
 
 /**
  * Stateless presentation: the caller owns request state and retry; no data source is created here.
+ *
+ * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
 @Composable
 fun RecipesContent(

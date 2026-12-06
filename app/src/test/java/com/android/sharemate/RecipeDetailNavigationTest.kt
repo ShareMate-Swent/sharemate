@@ -26,7 +26,7 @@ class RecipeDetailTestActivity : ImmediateStoreMainActivity() {
   override fun createRecipeRepository(userId: String, householdId: String) = RecipeRepository {
     DetailNavigationFixture.suggestions++
     RecipeRequestResult.Success(
-        (1..10).map { RecipeSuggestion(it.toString(), "Recipe $it", null, 1, 0) })
+        DetailNavigationFixture.ids.map { RecipeSuggestion(it, "Recipe $it", null, 1, 0) })
   }
 
   override fun createRecipeDetailRepository(userId: String, householdId: String) =
@@ -43,6 +43,8 @@ class RecipeDetailTestActivity : ImmediateStoreMainActivity() {
 }
 
 private object DetailNavigationFixture {
+  val defaultIds = (1..10).map(Int::toString)
+  var ids = defaultIds
   var suggestions = 0
   var cancelled = 0
   val requests = mutableListOf<Triple<String, String, CompletableDeferred<RecipeDetailResult>>>()
@@ -57,6 +59,7 @@ class RecipeDetailNavigationTest {
   val fixture =
       object : ExternalResource() {
         override fun before() {
+          DetailNavigationFixture.ids = DetailNavigationFixture.defaultIds
           DetailNavigationFixture.suggestions = 0
           DetailNavigationFixture.cancelled = 0
           DetailNavigationFixture.requests.clear()
@@ -112,6 +115,28 @@ class RecipeDetailNavigationTest {
       assertEquals(1, DetailNavigationFixture.suggestions)
       assertEquals(1, DetailNavigationFixture.requests.size)
     }
+  }
+
+  @Test
+  fun unsupportedProviderIdsNeverCreateADetailDestinationOrRequest() {
+    val ids = listOf("", "12/34", "12%2F34", "12 34", "１２", "9007199254740992")
+    DetailNavigationFixture.ids = ids
+    suggestions()
+    ids.forEachIndexed { index, id ->
+      compose.onNodeWithTag(RecipesTestTags.LIST).performScrollToIndex(index)
+      compose.onNodeWithTag(RecipesTestTags.card(id)).performClick()
+      compose.onNodeWithTag(RecipeDetailTags.BACK).assertDoesNotExist()
+    }
+    assertTrue(DetailNavigationFixture.requests.isEmpty())
+    assertEquals(1, DetailNavigationFixture.suggestions)
+  }
+
+  @Test
+  fun detailViewModelKeysSeparateUsersAndHouseholds() {
+    val scopes = listOf("a" to "b", "a" to "c", "b" to "b", "a:b" to "c", "a" to "b:c")
+    assertEquals(
+        scopes.size,
+        scopes.map { (user, home) -> recipeDetailViewModelKey(user, home) }.toSet().size)
   }
 
   @Test

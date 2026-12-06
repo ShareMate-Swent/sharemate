@@ -32,11 +32,12 @@ test("real documented contract maps ingredients and preserves section/step array
     for (const option of ["includeNutrition", "addWinePairing", "addTasteData"]) assert.equal(url.searchParams.get(option), "false");
     assert.equal(url.href.includes("test-only-key"), false);
     assert.equal(options.headers["x-api-key"], "test-only-key"); assert.equal(options.redirect, "error");
-    return response({ ...recipe, secret: "test-only-key" });
+    return response({ ...recipe, instructions: "<b>Stir</b>", secret: "test-only-key" });
   });
   assert.equal(calls, 1); assert.equal(result.id, "12");
   assert.deepEqual(result.ingredients, [{ name: "Rice", amount: 2, unit: "cups", original: "2 cups rice" }]);
   assert.deepEqual(result.sections[0].steps, [{ number: 2, text: "Mix" }, { number: 1, text: "Rest" }]);
+  assert.equal(result.instructionText, "<b>Stir</b>");
   assert.equal(JSON.stringify(result).includes("test-only-key"), false);
 });
 test("missing and malformed optional data preserve usable content and explicit absence", () => {

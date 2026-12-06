@@ -92,7 +92,11 @@ class RecipeDetailContentTest {
         .assertTextEquals("Preparation instructions are unavailable for this recipe.")
     compose.onNodeWithTag(RecipeDetailTags.SOURCE).assertDoesNotExist()
     compose.runOnIdle {
-      state.value = RecipeDetailUiState.Success(partial.copy(instructionText = "Mix and rest"))
+      state.value =
+          RecipeDetailUiState.Success(
+              partial.copy(
+                  sections = listOf(RecipeDetailSection("Preparation", emptyList())),
+                  instructionText = "Mix and rest"))
     }
     compose
         .onNodeWithTag(RecipeDetailTags.INSTRUCTIONS_TEXT)
@@ -121,6 +125,8 @@ class RecipeDetailContentTest {
         openRecipeSource(context, url))
     verifyNoInteractions(context)
     doThrow(ActivityNotFoundException()).`when`(context).startActivity(any())
+    assertFalse(openRecipeSource(context, "https://example.org"))
+    doThrow(SecurityException()).`when`(context).startActivity(any())
     assertFalse(openRecipeSource(context, "https://example.org"))
     val app = RuntimeEnvironment.getApplication()
     assertTrue(openRecipeSource(app, "https://example.org/recipe"))
