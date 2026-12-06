@@ -8,7 +8,13 @@ import com.android.sharemate.model.finance.FinanceFields.SHARES
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.google.firebase.firestore.DocumentSnapshot
 
-/** Strict mapping: corrupted financial data must fail the whole observation, never disappear. */
+/**
+ * Reads `households/{householdId}/expenses/{expenseId}`. The document contains exactly `id`
+ * (matching its path), `householdId` (matching its path), `paidBy`, `totalAmountCents` as integer
+ * CHF cents, and `shares` mapping user IDs to integer cents. [FinanceAmounts] defines the currency
+ * policy; this legacy shape contains explicit shares, with no rounding or inferred equal split.
+ * Corrupted financial data must fail the whole observation, never disappear.
+ */
 internal fun DocumentSnapshot.toSharedExpense(householdId: String): SharedExpense {
   val fields = requireNotNull(data) { "Missing expense document data" }
   require(fields.keys == setOf(ID, HOUSEHOLD_ID, PAID_BY, TOTAL_AMOUNT_CENTS, SHARES)) {

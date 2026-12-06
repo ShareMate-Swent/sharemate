@@ -8,6 +8,7 @@ import com.android.sharemate.model.finance.FinanceFields.ID
 import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
 import com.android.sharemate.model.finance.FinanceFields.RECIPIENT_ID
 import com.google.firebase.firestore.*
+import java.util.logging.Logger
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
@@ -57,6 +58,7 @@ private class FinanceSnapshotCollector(
     private val publish: (HouseholdFinanceSnapshot) -> Unit,
     private val fail: (Throwable) -> Unit,
 ) {
+  private val logger = Logger.getLogger(FinanceSnapshotCollector::class.java.name)
   private var parent: DocumentSnapshot? = null
   private var expenses: QuerySnapshot? = null
   private var payments: QuerySnapshot? = null
@@ -99,6 +101,7 @@ private class FinanceSnapshotCollector(
       action()
     } catch (error: Exception) {
       failed = true
+      logger.warning("Finance ledger observation failed: ${error.javaClass.simpleName}")
       fail(error)
     }
   }
