@@ -3,11 +3,11 @@
   "$comment": "Co-authored-by: OpenAI Codex <noreply@openai.com>",
   "$defs": {
     "index": {"type": "integer", "minimum": 0, "maximum": 49},
-    "name": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^\\u0000-\\u001f\\u007f]+(?![\\s\\S])"},
+    "name": {"$comment": "maxLength counts code points. The callable also checks UTF-16 units.", "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^,\\u0000-\\u001f\\u007f]+(?![\\s\\S])"},
     "searchName": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^,\\u0000-\\u001f\\u007f]+(?![\\s\\S])"},
     "key": {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(?![\\s\\S])"},
     "items": {
-      "type": "array", "maxItems": 50,
+      "type": "array", "minItems": 1, "maxItems": 50,
       "items": {
         "type": "object", "additionalProperties": false, "required": ["index", "name"],
         "properties": {"index": {"$ref": "#/$defs/index"}, "name": {"$ref": "#/$defs/name"}}
