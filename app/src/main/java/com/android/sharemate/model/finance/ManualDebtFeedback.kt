@@ -57,24 +57,24 @@ internal class ManualDebtFeedback(context: Context) {
             trySend(Unit)
             awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
           }
-          .combine(
-              workManager.getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)) { _, work ->
-                val running =
-                    work.filterNot { it.state.isFinished }.map { it.id.toString() }.toSet()
-                preferences.all.mapNotNull { (id, stored) ->
-                  if (id in running || stored !is String) return@mapNotNull null
-                  val value = JSONObject(stored)
-                  if (value.getString(FinanceFields.PAYER_ID) != debtor) return@mapNotNull null
-                  // The tag flow can briefly lag behind an inbox write from a fast worker.
-                  if (workManager.getWorkInfoByIdFlow(UUID.fromString(id)).first()?.state?.isFinished ==
-                      false) return@mapNotNull null
-                  ManualDebtOutcome(
-                      id,
-                      value.getString(FinanceFields.CREDITOR_NAME),
-                      value.getLong(FinanceFields.AMOUNT_CENTS),
-                      value.getBoolean(SUCCEEDED))
-                }
-              }
+          .combine(workManager.getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)) { _, work
+            ->
+            val running = work.filterNot { it.state.isFinished }.map { it.id.toString() }.toSet()
+            preferences.all.mapNotNull { (id, stored) ->
+              if (id in running || stored !is String) return@mapNotNull null
+              val value = JSONObject(stored)
+              if (value.getString(FinanceFields.PAYER_ID) != debtor) return@mapNotNull null
+              // The tag flow can briefly lag behind an inbox write from a fast worker.
+              if (workManager.getWorkInfoByIdFlow(UUID.fromString(id)).first()?.state?.isFinished ==
+                  false)
+                  return@mapNotNull null
+              ManualDebtOutcome(
+                  id,
+                  value.getString(FinanceFields.CREDITOR_NAME),
+                  value.getLong(FinanceFields.AMOUNT_CENTS),
+                  value.getBoolean(SUCCEEDED))
+            }
+          }
           .flowOn(Dispatchers.IO)
 
   /** Claims the result once before the foreground activity displays it. */
