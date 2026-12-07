@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.*
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.android.sharemate.model.finance.ExpenseRejectedException
+import com.android.sharemate.model.finance.ExpenseRejectionReason
 import com.android.sharemate.model.item.InventorySubmission
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
@@ -98,6 +100,17 @@ class ReceiptSyncWorkerTest {
         runCatching { worker { _, _, _, _, _ -> throw cancellation }.doWork() }.exceptionOrNull()
     assertTrue(failure is CancellationException)
     assertEquals(cancellation.message, failure?.message)
+  }
+
+  @Test
+  fun explicitExpenseRejectionFailsWithoutRetry() = runTest {
+    assertEquals(
+        ListenableWorker.Result.failure(),
+        worker { _, _, _, _, _ ->
+              throw ExpenseRejectedException(
+                  ExpenseRejectionReason.PermissionDenied, IllegalStateException())
+            }
+            .doWork())
   }
 
   @Test
