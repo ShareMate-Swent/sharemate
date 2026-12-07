@@ -582,26 +582,24 @@ internal fun ReceiptHistoryFlow(
                   }
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
+            addActions =
+                if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
+                  {
+                    ScanAnotherBarcodeButton(
+                        enabled =
+                            reviewEditable &&
+                                stagingState.draft == null &&
+                                barcodePhotoState?.busy != true,
+                        onClick = {
+                          barcode.startScan()
+                          barcodePhoto.reset()
+                          barcodePhoto.open()
+                        })
+                  }
+                } else null,
             itemActions = {
               if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
-                Button(
-                    enabled =
-                        reviewEditable &&
-                            stagingState.draft == null &&
-                            barcodePhotoState?.busy != true,
-                    modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                    onClick = {
-                      barcode.startScan()
-                      barcodePhoto.reset()
-                      barcodePhoto.open()
-                    }) {
-                      Text(stringResource(R.string.purchase_barcode_add))
-                    }
-                barcodeError?.let {
-                  Text(
-                      stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-                }
+                BarcodeAddFeedback(barcodeError)
               }
             },
             previewContent = {
@@ -1097,24 +1095,23 @@ internal fun ReceiptScanFlow(
                   }
                 }
               },
+          addActions =
+              if (barcode != null && barcodePhoto != null) {
+                {
+                  ScanAnotherBarcodeButton(
+                      enabled =
+                          editable && stagingState.draft == null && barcodePhotoState?.busy != true,
+                      onClick = {
+                        barcode.startScan()
+                        barcodePhoto.reset()
+                        barcodePhoto.open()
+                      })
+                }
+              } else null,
+          itemActions = {
+            if (barcode != null && barcodePhoto != null) BarcodeAddFeedback(barcodeError)
+          },
           statusContent = {
-            if (barcode != null && barcodePhoto != null) {
-              Text(stringResource(R.string.purchase_barcode_price_hint))
-              Button(
-                  enabled =
-                      editable && stagingState.draft == null && barcodePhotoState?.busy != true,
-                  modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                  onClick = {
-                    barcode.startScan()
-                    barcodePhoto.reset()
-                    barcodePhoto.open()
-                  }) {
-                    Text(stringResource(R.string.purchase_barcode_add))
-                  }
-              barcodeError?.let {
-                Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-              }
-            }
             saveState?.submission?.expense?.let { expense ->
               val names =
                   (expense.shares.keys + expense.paidBy).associateWith {
@@ -1200,6 +1197,24 @@ private const val UNSUBMITTED_REVIEW = "unsubmitted"
 object PurchaseBarcodeTestTags {
   const val START = "purchase_barcode_start"
   const val ADD = "purchase_barcode_add"
+}
+
+/** Opens the barcode photo picker to add another product to a barcode purchase. */
+@Composable
+private fun ScanAnotherBarcodeButton(enabled: Boolean, onClick: () -> Unit) {
+  Button(
+      enabled = enabled,
+      modifier = Modifier.fillMaxWidth().testTag(PurchaseBarcodeTestTags.ADD),
+      onClick = onClick) {
+        Text(stringResource(R.string.purchase_barcode_add))
+      }
+}
+
+/** Price hint and last barcode error, shown right under the add-product buttons. */
+@Composable
+private fun BarcodeAddFeedback(error: PurchaseBarcodeError?) {
+  Text(stringResource(R.string.purchase_barcode_price_hint))
+  error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
 }
 
 private fun PurchaseBarcodeError?.messageResource(): Int =

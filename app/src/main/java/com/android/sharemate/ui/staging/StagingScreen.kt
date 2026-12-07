@@ -76,6 +76,8 @@ object StagingTestTags {
   const val EMPTY = "staging_empty"
   const val CONFIRM = "staging_confirm"
   const val ADD = "staging_add"
+  /** Single block that groups every way to add a product: by hand and, if offered, by barcode. */
+  const val ADD_ACTIONS = "staging_add_actions"
   const val TOTAL = "staging_total"
   const val RECEIPT_TOTAL = "staging_receipt_total"
   const val PERSONAL_SUBTOTAL = "staging_personal_subtotal"
@@ -138,6 +140,7 @@ fun StagingScreen(
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
     savedReceipt: SavedReceiptState = SavedReceiptState(),
+    addActions: (@Composable () -> Unit)? = null,
 ) {
   val state = viewModel.state.collectAsState().value
   val savedPurchase = savedReceipt.savedPurchase
@@ -218,6 +221,7 @@ fun StagingScreen(
         previewContent = previewContent,
         itemActions = itemActions,
         savedReceipt = savedReceipt,
+        addActions = addActions,
     )
   }
   state.draft
@@ -236,7 +240,12 @@ fun StagingScreen(
       }
 }
 
-/** Stateless content of [StagingScreen], so it can be tested and previewed with any state. */
+/**
+ * Stateless content of [StagingScreen], so it can be tested and previewed with any state.
+ *
+ * [addActions] holds extra ways to add a product (such as scanning another barcode). They are shown
+ * in the same block as the "Add item" button, followed by [itemActions].
+ */
 @Composable
 fun StagingContent(
     state: StagingUiState,
@@ -253,8 +262,10 @@ fun StagingContent(
     savedReceipt: SavedReceiptState = SavedReceiptState(),
     compactReview: Boolean = continueToSharing,
     onCostSharingChange: ((String, Boolean) -> Unit)? = null,
+    addActions: (@Composable () -> Unit)? = null,
 ) {
   val savedPurchase = savedReceipt.savedPurchase
+  val addItem = onAddItem?.takeIf { !savedPurchase }
   val confirmationError = savedReceipt.confirmationError
   val totals = state.receiptTotals?.takeIf { state.items.isNotEmpty() }
   var showMissingPrices by remember { mutableStateOf(false) }
@@ -346,9 +357,7 @@ fun StagingContent(
                       }
                       if (!compactReview)
                           item(key = STATUS_KEY) {
-                            if (onAddItem != null && !savedPurchase) {
-                              AddItemButton(onAddItem, actionsEnabled)
-                            }
+                            AddActions(addItem, actionsEnabled, addActions)
                             itemActions()
                             totals?.let {
                               ReceiptCostSummary(
@@ -361,9 +370,7 @@ fun StagingContent(
                   }
               Column(Modifier.onSizeChanged { footerHeight = it.height }) {
                 if (compactReview) {
-                  if (onAddItem != null && !savedPurchase) {
-                    AddItemButton(onAddItem, actionsEnabled)
-                  }
+                  AddActions(addItem, actionsEnabled, addActions)
                   itemActions()
                   statusContent()
                 }
@@ -410,6 +417,26 @@ fun StagingContent(
 private object StagingLayout {
   /** Keeps at least one editable row reachable when the rest of the page needs to scroll. */
   val MinimumListHeight = 120.dp
+}
+
+/**
+ * Groups the "Add item" button with the [extraActions] that also add a product, so all of them are
+ * found in one place. Shows nothing when there is no way to add a product.
+ */
+@Composable
+private fun AddActions(
+    onAddItem: (() -> Unit)?,
+    enabled: Boolean,
+    extraActions: (@Composable () -> Unit)?,
+) {
+  if (onAddItem == null && extraActions == null) return
+  Column(
+      Modifier.fillMaxWidth().testTag(StagingTestTags.ADD_ACTIONS),
+      verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
+  ) {
+    onAddItem?.let { AddItemButton(it, enabled) }
+    extraActions?.invoke()
+  }
 }
 
 @Composable
