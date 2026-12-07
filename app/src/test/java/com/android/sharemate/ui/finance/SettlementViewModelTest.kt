@@ -24,6 +24,7 @@ class SettlementViewModelTest {
   private val home = Household(id = "home", memberIds = listOf("alice", "bob"))
   private val expense = SharedExpense("e", "home", "bob", 1500, mapOf("alice" to 1500L))
   private val ledger = MutableStateFlow(snapshot())
+  private val submitted = MutableStateFlow(emptySet<String>())
   private val requests = mutableListOf<Settlement>()
   private var answer = CompletableDeferred<Settlement>()
   private var listenerFailure = false
@@ -39,6 +40,8 @@ class SettlementViewModelTest {
           if (silent) awaitCancellation()
           emitAll(ledger)
         }
+
+        override fun observeExpenseSubmissions(householdId: String, userId: String) = submitted
 
         override suspend fun recordSettlement(settlement: Settlement): Settlement {
           requests += settlement
@@ -80,6 +83,23 @@ class SettlementViewModelTest {
 
   private fun remaining(vm: SettlementViewModel) =
       ready(vm).summary.netBalancesCents.getValue("bob")
+
+  @Test
+  fun controlsOnlyIncludeManualDebtsTheSignedInMemberSubmittedOnEitherSide() = runTest {
+    val own = SharedExpense("manual-debt-own", "home", "bob", 1500, expense.shares)
+    val fromBob = SharedExpense("manual-debt-creditor", "home", "bob", 1500, expense.shares)
+    val owedToMe = SharedExpense("manual-debt-owed", "home", "alice", 1500, mapOf("bob" to 1500L))
+    val notSubmitted = SharedExpense("manual-debt-other", "home", "alice", 15, mapOf("bob" to 15L))
+    val split =
+        SharedExpense("manual-debt-split", "home", "bob", 15, mapOf("alice" to 10L, "bob" to 5L))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home", listOf(own, fromBob, owedToMe, notSubmitted, expense, split), emptyList())
+    submitted.value = setOf(own.id, owedToMe.id, expense.id, split.id)
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(listOf(own, owedToMe), vm.ownManualDebts.first())
+  }
 
   @Test
   fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {

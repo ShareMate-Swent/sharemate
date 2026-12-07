@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<resources>
+    <string name="recipe_detail_back">Back to recipes</string>
+    <string name="recipe_detail_open">Open recipe: %1$s</string>
+    <string name="recipe_detail_ingredients">Ingredients</string>
+    <string name="recipe_detail_preparation">Preparation</string>
+    <string name="recipe_detail_step">%1$d. %2$s</string>
+    <string name="recipe_detail_no_ingredients">Ingredient information is unavailable.</string>
+    <string name="recipe_detail_no_instructions">Preparation instructions are unavailable for this recipe.</string>
+    <string name="recipe_detail_partial">Some recipe information is incomplete.</string>
+    <string name="recipe_detail_source">Open original recipe</string>
+    <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
+    <string name="recipe_detail_retry">Retry details</string>
+    <string name="recipe_detail_authentication">Sign in again to view recipe details.</string>
+    <string name="recipe_detail_access">You no longer have access to this household.</string>
+    <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
+    <string name="recipe_detail_offline">You are offline. Connect to load this recipe.</string>
+    <string name="recipe_detail_quota">The recipe detail limit has been reached. Try again later.</string>
+    <string name="recipe_detail_configuration">Recipe details are not available yet.</string>
+    <string name="recipe_detail_malformed">Recipe details could not be read. Please try again.</string>
+    <string name="recipe_detail_service">Recipe details could not be loaded. Please try again.</string>
+</resources>

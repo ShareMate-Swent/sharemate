@@ -1,5 +1,6 @@
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <resources>
+    <string name="recipes_sort_expiring_first">Use expiring food first</string>
     <string name="recipes_sort_label">Sort recipes</string>
     <string name="recipes_sort_title_ascending">Title A–Z</string>
     <string name="recipes_sort_title_descending">Title Z–A</string>

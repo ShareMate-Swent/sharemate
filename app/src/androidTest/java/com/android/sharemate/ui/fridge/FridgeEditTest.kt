@@ -4,6 +4,7 @@
 package com.android.sharemate.ui.fridge
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -129,11 +130,14 @@ class FridgeEditTest {
     listOf(
             C.Tag.fridge_name_input to name,
             C.Tag.fridge_quantity_input to quantity,
-            C.Tag.fridge_category_input to category,
-            C.Tag.fridge_expiration_input to date)
+            C.Tag.fridge_category_input to category)
         .forEach { (tag, value) ->
           compose.onNodeWithTag(tag).performScrollTo().assertTextContains(value)
         }
+    compose
+        .onNodeWithTag(C.Tag.fridge_expiration_input)
+        .performScrollTo()
+        .assertContentDescriptionContains(date, substring = true)
   }
 
   private fun assertError(resource: Int, vararg args: Any) {
@@ -148,11 +152,11 @@ class FridgeEditTest {
   @Test
   fun prefilledEditSavesAllFieldsWithoutCreatingAnotherItem() {
     show()
-    assertFields("Milk", "3", "Dairy", "1970-01-01")
+    assertFields("Milk", "3", "Dairy", "Jan 1, 1970")
     replace(C.Tag.fridge_name_input, "Cheese")
     replace(C.Tag.fridge_quantity_input, "4")
     pickCategory(ItemCategory.MEAT_FISH)
-    replace(C.Tag.fridge_expiration_input, "2026-12-31")
+    compose.pickExpirationDate(LocalDate.of(2026, 12, 31))
     save()
     compose.onNodeWithTag(C.Tag.fridge_add_dialog).assertDoesNotExist()
     compose.onNodeWithText("Cheese").assertIsDisplayed()
@@ -179,10 +183,10 @@ class FridgeEditTest {
     replace(C.Tag.fridge_name_input, "Changed")
     replace(C.Tag.fridge_quantity_input, "7")
     pickCategory(ItemCategory.FRUITS)
-    replace(C.Tag.fridge_expiration_input, "2027-01-01")
+    compose.pickExpirationDate(LocalDate.of(2027, 1, 1))
     cancel()
     openEdit()
-    assertFields("Milk", "3", "Dairy", "1970-01-01")
+    assertFields("Milk", "3", "Dairy", "Jan 1, 1970")
     compose.runOnIdle {
       assertTrue(repository.edits.isEmpty())
       assertEquals(listOf(item, otherItem), repository.items.value)
@@ -190,7 +194,7 @@ class FridgeEditTest {
   }
 
   @Test
-  fun invalidNameQuantityAndExpirationShowFeedbackWithoutSubmitting() {
+  fun invalidNameAndQuantityShowFeedbackWithoutSubmitting() {
     show()
     replace(C.Tag.fridge_name_input, " ")
     save()
@@ -199,10 +203,6 @@ class FridgeEditTest {
     replace(C.Tag.fridge_quantity_input, "0")
     save()
     assertError(R.string.fridge_quantity_invalid, ItemQuantity.MIN, ItemQuantity.MAX)
-    replace(C.Tag.fridge_quantity_input, "2")
-    replace(C.Tag.fridge_expiration_input, "2026-02-30")
-    save()
-    assertError(R.string.fridge_date_invalid)
     compose.runOnIdle {
       assertTrue(repository.edits.isEmpty())
       assertEquals(listOf(item, otherItem), repository.items.value)
@@ -241,7 +241,7 @@ class FridgeEditTest {
     assertError(R.string.fridge_save_failed)
     cancel()
     openEdit()
-    assertFields("Milk", "3", "Dairy", "1970-01-01")
+    assertFields("Milk", "3", "Dairy", "Jan 1, 1970")
     compose.onNodeWithTag(C.Tag.fridge_form_error).assertDoesNotExist()
     compose.runOnIdle {
       assertEquals(1, repository.edits.size)
@@ -291,7 +291,7 @@ class FridgeEditTest {
       repository.items.value = listOf(item, otherItem)
       confirmation.complete(Result.failure(IllegalStateException("Server denied")))
     }
-    assertFields("Unsaved draft", "5", "Dairy", "1970-01-01")
+    assertFields("Unsaved draft", "5", "Dairy", "Jan 1, 1970")
     cancel()
     compose.onNodeWithText("Milk").assertIsDisplayed()
     compose

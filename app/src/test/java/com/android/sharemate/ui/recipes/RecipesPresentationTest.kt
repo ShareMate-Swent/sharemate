@@ -19,7 +19,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,7 +35,10 @@ import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.SuccessResult
 import com.android.sharemate.R
+import com.android.sharemate.model.recipes.AvailableIngredient
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.IngredientExpiryStatus
+import com.android.sharemate.model.recipes.IngredientWithExpiry
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -90,7 +92,9 @@ class RecipesPresentationTest {
             { retries++ },
             imageLoader = loader,
             selectedOption = null,
-            onOptionSelected = {})
+            onOptionSelected = {},
+            onRecipeSelected = {},
+        )
       }
     }
   }
@@ -132,7 +136,9 @@ class RecipesPresentationTest {
           Column(Modifier.verticalScroll(rememberScrollState())) {
             RecipeCard(
                 soup.copy(missingIngredientCount = names.size, missingIngredients = names),
-                imageLoader = loader)
+                onClick = {},
+                imageLoader = loader,
+            )
           }
         }
       }
@@ -141,7 +147,8 @@ class RecipesPresentationTest {
     val expected =
         app.getString(
             R.string.recipes_missing_names,
-            names.joinToString(app.getString(R.string.recipes_missing_names_separator)))
+            names.joinToString(app.getString(R.string.recipes_missing_names_separator)),
+        )
     val node = compose.onNodeWithTag(RecipesTestTags.missingNames(soup.id), true)
     node.assertTextEquals(expected).performScrollTo().assertIsDisplayed()
     val card =
@@ -161,8 +168,19 @@ class RecipesPresentationTest {
                         "title" to "Vegetable soup",
                         "matchingIngredientCount" to 2,
                         "missingIngredientCount" to 1,
-                        "missingIngredients" to listOf(12))))
-    val repo = FirebaseRecipeRepository({ listOf("milk") }, { wire }, { _, _ -> })
+                        "missingIngredients" to listOf(12),
+                    )))
+    val repo =
+        FirebaseRecipeRepository(
+            {
+              listOf(
+                  IngredientWithExpiry(
+                      AvailableIngredient("milk", "milk", null),
+                      IngredientExpiryStatus.NOT_EXPIRED_YET))
+            },
+            { wire },
+            diagnostic = { _, _ -> },
+        )
     val result = runBlocking { repo.suggestRecipes() } as RecipeRequestResult.Success
     val recipe = result.recipes.single()
     state.value =
@@ -174,7 +192,8 @@ class RecipesPresentationTest {
                     recipe.imageUrl,
                     recipe.matchingIngredientCount,
                     recipe.missingIngredientCount,
-                    recipe.missingIngredients)))
+                    recipe.missingIngredients,
+                )))
     render()
     compose
         .onNodeWithTag(RecipesTestTags.missing("soup"), true)
@@ -201,7 +220,9 @@ class RecipesPresentationTest {
         .assertContentDescriptionEquals("Loading recipe suggestions")
         .assert(
             SemanticsMatcher.expectValue(
-                SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate))
+                SemanticsProperties.ProgressBarRangeInfo,
+                ProgressBarRangeInfo.Indeterminate,
+            ))
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
     assertTrue(requests.isEmpty())
@@ -250,7 +271,8 @@ class RecipesPresentationTest {
             id = "a",
             title = "Apple salad",
             matchingIngredientCount = 1,
-            missingIngredientCount = 0)
+            missingIngredientCount = 0,
+        )
     state.value = RecipesUiState.Success(listOf(first, second))
     render()
     compose
@@ -270,7 +292,7 @@ class RecipesPresentationTest {
     val secondBounds =
         compose.onNodeWithTag(RecipesTestTags.card("a")).fetchSemanticsNode().boundsInRoot
     assertTrue(firstBounds.top < secondBounds.top)
-    compose.onNodeWithTag(RecipesTestTags.card("z")).assertHasNoClickAction()
+    compose.onNodeWithTag(RecipesTestTags.card("z")).assertHasClickAction()
   }
 
   @Test
@@ -299,14 +321,16 @@ class RecipesPresentationTest {
     assertThrows(IllegalArgumentException::class.java) { soup.copy(missingIngredientCount = -1) }
     assertEquals(
         0,
-        soup.copy(matchingIngredientCount = 0, missingIngredientCount = 0).missingIngredientCount)
+        soup.copy(matchingIngredientCount = 0, missingIngredientCount = 0).missingIngredientCount,
+    )
   }
 
   @Test
   fun failedImageCanBeRetriedAtTheSameUrlWithoutRetryingRecipes() {
     val recipe = soup.copy(imageUrl = "https://fixture.invalid/retry")
-    state.value = RecipesUiState.Success(listOf(recipe))
-    render()
+    compose.setContent {
+      MaterialTheme { RecipeImage(recipe.title, recipe.id, recipe.imageUrl, loader) }
+    }
     await { requests.size == 1 }
     compose.runOnIdle { requests[0].success.complete(false) }
     await {
@@ -370,7 +394,8 @@ class RecipesPresentationTest {
     compose.onNodeWithTag(RecipesTestTags.placeholder(soup.id), true).assertDoesNotExist()
     assertEquals(
         listOf("https://fixture.invalid/broken", "https://fixture.invalid/valid"),
-        requests.map { it.url })
+        requests.map { it.url },
+    )
   }
 
   @Test
@@ -441,7 +466,7 @@ class RecipesPresentationTest {
       CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
         MaterialTheme {
           Column(Modifier.verticalScroll(rememberScrollState())) {
-            RecipeCard(soup.copy(title = title), imageLoader = loader)
+            RecipeCard(soup.copy(title = title), onClick = {}, imageLoader = loader)
           }
         }
       }
@@ -458,7 +483,7 @@ class RecipesPresentationTest {
         compose.onNodeWithTag(RecipesTestTags.card(soup.id)).fetchSemanticsNode().boundsInRoot
     val textBounds = heading.fetchSemanticsNode().boundsInRoot
     assertTrue(textBounds.left >= cardBounds.left && textBounds.right <= cardBounds.right)
-    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertHasNoClickAction()
+    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertHasClickAction()
   }
 
   private fun await(condition: () -> Boolean) {
@@ -470,6 +495,6 @@ class RecipesPresentationTest {
 
   private data class PendingImage(
       val url: String,
-      val success: CompletableDeferred<Boolean> = CompletableDeferred()
+      val success: CompletableDeferred<Boolean> = CompletableDeferred(),
   )
 }
