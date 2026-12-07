@@ -130,6 +130,7 @@ private class FinanceSnapshotCollector(
       action()
     } catch (error: Exception) {
       failed = true
+      logger.warning("Finance ledger observation failed: ${error.javaClass.simpleName}")
       fail(error)
     }
   }
