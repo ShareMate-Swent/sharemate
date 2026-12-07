@@ -150,6 +150,18 @@ class SyncStatusMonitorTest {
   }
 
   @Test
+  fun staysOnlineWithoutAskingAgainWhileTheNetworkStaysUsable() = runTest {
+    val monitor = monitor()
+    network.emit(true)
+    pass(SYNCING_MS * 2)
+    assertEquals(1, waits)
+    // A write queued now on a document nobody observes is a known limit (#655): no new wait.
+    pass(OFFLINE_MS * 5)
+    assertEquals(1, waits)
+    assertEquals(SyncStatus.Online, monitor.state.value)
+  }
+
+  @Test
   fun aFailingWaitIsLoggedNotRetriedInALoopAndDoesNotBlockTheStatus() = runTest {
     waitBehaviour = { throw IOException("cancelled by a user change") }
     val monitor = monitor()
