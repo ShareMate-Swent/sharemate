@@ -291,3 +291,40 @@ test("receipt revisions advance once and reject stale revisions even when conten
     await assert.rejects(correctReceipt(db, 'alice', { ...unchanged, operationId: 'invalid', originalRevision }), { code: 'invalid-argument' });
   }
 });
+
+test('correction of a direct receipt preserves ledger shape, time and payer', async () => {
+  const { db, records, request } = fixture();
+  const path = 'households/home/expenses/receipt';
+  const { shares, ...original } = records.get(path);
+  const createdAt = new Date('2026-12-01T00:00:00Z');
+  records.set(path, { ...original, participants: Object.keys(shares), createdAt });
+  const baseline = structuredClone(records);
+  await assert.rejects(correctReceipt(db, 'alice', request), { code: 'permission-denied' });
+  assert.deepEqual(records, baseline);
+
+  const allocation = { ...request.originalExpense, shares: { bob: '600' } };
+  await assert.rejects(
+    correctReceipt(db, 'bob', { ...request, ownerId: 'alice', expense: allocation }),
+    { code: 'permission-denied' },
+  );
+  assert.deepEqual(records, baseline);
+  await correctReceipt(db, 'alice', { ...request, expense: allocation });
+  assert.deepEqual(records.get(path), { ...original, participants: ['bob'], createdAt });
+});
+
+test('receipt metadata stays editable after an independent ledger edit', async () => {
+  const { db, records, request } = fixture();
+  const path = 'households/home/expenses/receipt';
+  const { shares, ...original } = records.get(path);
+  const adjusted = { ...original, participants: Object.keys(shares), totalAmountCents: 890n, createdAt: new Date() };
+  records.set(path, adjusted);
+  const backup = 'users/alice/receiptBackups/receipt';
+  records.set(backup, {
+    ownerId: 'alice', householdId: 'home', draft: false,
+    submission: JSON.stringify({ expense: request.originalExpense }),
+  });
+
+  await correctReceipt(db, 'bob', { ...request, ownerId: 'alice', expense: request.originalExpense });
+  assert.deepEqual(records.get(path), adjusted);
+  assert.equal(records.get(backup).title, request.title);
+});
