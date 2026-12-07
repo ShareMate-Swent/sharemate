@@ -50,6 +50,9 @@ import com.android.sharemate.ui.theme.Dimens
 /**
  * The form to add an item, or to edit one when [FridgeUiState.editingItemId] is set.
  *
+ * A new item's form offers the barcode scanner, except when it was opened from "Enter it manually"
+ * ([AddItemMethod.MANUAL]): the user chose to type the item, and the add menu has its own scanner.
+ *
  * @param onBarcodeScanOpened Called once the form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
  * @param onBarcodeDetected Looks up a barcode the camera read live; throws to keep the scanner open
@@ -131,15 +134,18 @@ fun AddItemDialog(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
               if (uiState.editingItemId == null) {
-                FilledTonalButton(
-                    onClick = photoViewModel::open,
-                    enabled = inputEnabled,
-                    modifier = Modifier.fillMaxWidth().testTag(BarcodeFormTestTags.OPEN)) {
-                      Text(stringResource(R.string.barcode_photo_scanner))
-                    }
-                if (photo.confirmed && !photo.failed)
-                    Text(stringResource(R.string.barcode_photo_selected))
-                Text(stringResource(R.string.barcode_photo_manual))
+                // "Enter it manually" asked to type the item: the scanner has its own option.
+                if (uiState.addButtonMethod != AddItemMethod.MANUAL) {
+                  FilledTonalButton(
+                      onClick = photoViewModel::open,
+                      enabled = inputEnabled,
+                      modifier = Modifier.fillMaxWidth().testTag(BarcodeFormTestTags.OPEN)) {
+                        Text(stringResource(R.string.barcode_photo_scanner))
+                      }
+                  if (photo.confirmed && !photo.failed)
+                      Text(stringResource(R.string.barcode_photo_selected))
+                  Text(stringResource(R.string.barcode_photo_manual))
+                }
                 if (personalPhotos != null && personalDraft != null) {
                   PersonalPhotoPicker(
                       personalDraft, personalPhotos, inputEnabled, isOnline = isOnline)
