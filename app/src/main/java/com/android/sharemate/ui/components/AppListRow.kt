@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.android.sharemate.ui.theme.Dimens
@@ -48,6 +49,8 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
  * @param titleModifier Applied to the title text, for example to tag it in tests.
  * @param subtitleModifier Applied to the subtitle text, for example to tag it in tests.
  * @param onClickLabel What a tap does, read by screen readers instead of a generic "activate".
+ * @param titleColor The color of the title, for example the error color of a destructive row; by
+ *   default the title keeps its style color.
  */
 @Composable
 fun AppListRow(
@@ -60,6 +63,7 @@ fun AppListRow(
     titleModifier: Modifier = Modifier,
     subtitleModifier: Modifier = Modifier,
     onClickLabel: String? = null,
+    titleColor: Color = Color.Unspecified,
 ) {
   Row(
       modifier =
@@ -82,6 +86,7 @@ fun AppListRow(
         verticalArrangement = Arrangement.spacedBy(ComponentLayout.listRowTextSpacing)) {
           SingleLineText(
               text = title,
+              color = titleColor,
               modifier = titleModifier,
               style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
           subtitle?.let {

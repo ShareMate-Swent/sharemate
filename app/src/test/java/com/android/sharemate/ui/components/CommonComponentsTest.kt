@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -325,6 +326,19 @@ class CommonComponentsTest {
 
     assertEquals("See members", node.config[SemanticsActions.OnClick].label)
     assertEquals(Role.Button, node.config[SemanticsProperties.Role])
+  }
+
+  @Test
+  fun listRowTitleCanHaveItsOwnColor() {
+    show {
+      AppListRow(title = "Leave", titleColor = Color.Red, titleModifier = Modifier.testTag("title"))
+    }
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag("title").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+
+    assertEquals(Color.Red, layouts.single().layoutInput.style.color)
   }
 
   @Test

@@ -18,9 +18,6 @@ internal object SettingsLayout {
   /** Icon size of the placeholder avatar in the profile card of Settings. */
   val profileAvatarIconSize = 28.dp
 
-  /** Visible size of the round pencil button that opens the Edit profile page. */
-  val editButtonSize = 44.dp
-
   // Edit profile page.
   /** Size of the profile photo on the Edit profile page. */
   val editAvatarSize = 88.dp

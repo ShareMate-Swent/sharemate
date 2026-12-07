@@ -207,8 +207,9 @@ private fun ProfileCard(state: SettingsUiState, onEditProfile: () -> Unit) {
       OutlinedIconButton(
           onClick = onEditProfile,
           border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
-          modifier =
-              Modifier.size(SettingsLayout.editButtonSize).testTag(SettingsTestTags.EDIT_PROFILE),
+          // No fixed size: the button keeps its 40 dp circle and the 48 dp touch target of
+          // Material.
+          modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE),
       ) {
         Icon(
             imageVector = Icons.Outlined.Edit,
@@ -335,8 +336,8 @@ private fun HouseholdSection(
       if (state.fridgeType != FridgeType.PRIVATE) {
         RowDivider()
         AppListRow(
-            title = stringResource(R.string.settings_invite_code),
-            subtitle = state.inviteCode,
+            title = state.inviteCode,
+            subtitle = stringResource(R.string.settings_invite_code),
             leading = {
               IconTile(Icons.Outlined.Key, colors.primaryContainer, colors.onPrimaryContainer)
             },
@@ -346,12 +347,13 @@ private fun HouseholdSection(
                   modifier = Modifier.testTag(SettingsTestTags.COPY_INVITE_CODE),
               )
             },
-            subtitleModifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
+            titleModifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
         )
       }
       RowDivider()
       AppListRow(
           title = stringResource(R.string.leave_household),
+          titleColor = colors.error,
           onClick = onLeaveHousehold,
           leading = {
             IconTile(
