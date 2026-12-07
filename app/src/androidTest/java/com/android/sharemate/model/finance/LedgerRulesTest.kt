@@ -116,36 +116,53 @@ class LedgerRulesTest {
   }
 
   @Test
-  fun debtorAndCreditorCanCreateTheirDirectionsButOnlyTheSubmitterCanChangeThem() {
-    await(
+  fun directExpenseRequiresSignedInAuthorAndPayer() {
+    await(expense("purchase").set(expenseData("purchase")))
+    await(expense("owes-me").set(expenseData("owes-me", participants = listOf(memberId))))
+    assertEquals(
+        ownerId, await(expense("owes-me").get(Source.SERVER)).getString(FinanceFields.AUTHOR_ID))
+    assertEquals(
+        ownerId, await(expense("owes-me").get(Source.SERVER)).getString(FinanceFields.PAID_BY))
+    assertDenied(
         expense("i-owe")
             .set(expenseData("i-owe", payer = memberId, participants = listOf(ownerId))))
-    assertEquals(
-        ownerId, await(expense("i-owe").get(Source.SERVER)).getString(FinanceFields.AUTHOR_ID))
-    assertDenied(
-        expense("someone-else-owes")
-            .set(
-                expenseData(
-                    "someone-else-owes", payer = memberId, participants = listOf(memberId))))
     assertDenied(
         expense("outsider-creditor")
             .set(
                 expenseData(
                     "outsider-creditor", payer = outsiderId, participants = listOf(ownerId))))
-    await(expense("i-owe").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
-    assertDenied(expense("i-owe").update(FinanceFields.PARTICIPANTS, listOf(ownerId, memberId)))
-
-    FirebaseEmulator.signInAs("ledger-member")
-    assertDenied(expense("i-owe").update(FinanceFields.TOTAL_AMOUNT_CENTS, 300L))
-    assertDenied(expense("i-owe").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
-    await(
-        expense("owes-me")
-            .set(expenseData("owes-me", author = memberId, participants = listOf(ownerId))))
+    await(expense("owes-me").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
     await(expense("owes-me").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
-
-    FirebaseEmulator.signInAs("ledger-owner")
+    FirebaseEmulator.signInAs("ledger-member")
     assertDenied(expense("owes-me").update(FinanceFields.VOIDED_AT, null))
-    await(expense("i-owe").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+  }
+
+  @Test
+  fun functionOwnedManualDebtIdsCannotBeWrittenByClients() {
+    assertDenied(expense("manual-debt-new").set(expenseData("manual-debt-new")))
+    seedNewExpense("manual-debt-existing")
+    assertTrue(await(expense("manual-debt-existing").get(Source.SERVER)).exists())
+    assertDenied(expense("manual-debt-existing").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
+    assertDenied(
+        expense("manual-debt-existing")
+            .update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    assertDenied(expense("manual-debt-existing").delete())
+
+    seedLegacyExpense("manual-debt-legacy", memberId)
+    FirebaseEmulator.signInAs("ledger-member")
+    assertTrue(await(expense("manual-debt-existing").get(Source.SERVER)).exists())
+    assertTrue(await(expense("manual-debt-legacy").get(Source.SERVER)).exists())
+  }
+
+  @Test
+  fun functionAuthoredDebtWithDifferentPayerCannotBeChangedByClient() {
+    seedNewExpense("function-debt", payer = memberId, participants = listOf(ownerId))
+    assertTrue(await(expense("function-debt").get(Source.SERVER)).exists())
+    assertDenied(expense("function-debt").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
+    assertDenied(
+        expense("function-debt").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    FirebaseEmulator.signInAs("ledger-member")
+    assertDenied(expense("function-debt").update(FinanceFields.TOTAL_AMOUNT_CENTS, 300L))
   }
 
   @Test
@@ -312,6 +329,24 @@ class LedgerRulesTest {
             FinanceFields.PAID_BY to paidBy,
             FinanceFields.TOTAL_AMOUNT_CENTS to 100L,
             FinanceFields.SHARES to mapOf(ownerId to 100L)))
+  }
+
+  private fun seedNewExpense(
+      id: String,
+      payer: String = ownerId,
+      participants: List<String> = listOf(memberId)
+  ) {
+    FirebaseEmulator.seedDocument(
+        "households/$householdId/${FirestoreCollections.EXPENSES}",
+        id,
+        mapOf(
+            FinanceFields.ID to id,
+            FinanceFields.HOUSEHOLD_ID to householdId,
+            FinanceFields.AUTHOR_ID to ownerId,
+            FinanceFields.PAID_BY to payer,
+            FinanceFields.TOTAL_AMOUNT_CENTS to 100L,
+            FinanceFields.PARTICIPANTS to participants,
+            FinanceFields.CREATED_AT to OLD_TIME))
   }
 
   private fun expense(id: String = EXPENSE_ID): DocumentReference =

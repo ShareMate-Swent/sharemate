@@ -390,19 +390,24 @@ service cloud.firestore {
             && data.participants.hasOnly(ledgerMembers(householdId));
       }
 
-      function validExpenseDirection(data) {
-        // A debtor may record only their own debt; a payer may record a purchase or credit.
-        return data.authorId == data.paidBy
-            || data.participants == [data.authorId];
+      function clientWritableExpenseId() {
+        // The functions retain ownership of existing and future debtor-submitted manual debts.
+        return !expenseId.matches('(?s)manual-debt-.*');
+      }
+
+      function directExpenseOwner(data) {
+        return data.get('authorId', null) == request.auth.uid
+            && data.get('paidBy', null) == request.auth.uid;
       }
 
       function validExpenseCreate() {
         let data = request.resource.data;
-        return newExpenseShape(data) && data.authorId == request.auth.uid
+        return clientWritableExpenseId() && newExpenseShape(data)
+            && directExpenseOwner(data)
             && data.paidBy in ledgerMembers(householdId)
             && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(expenseId))
             && validLedgerAmount(data.totalAmountCents)
-            && validParticipants(data) && validExpenseDirection(data)
+            && validParticipants(data)
             && data.createdAt == request.time
             && data.get('voidedAt', null) == null;
       }
@@ -420,7 +425,6 @@ service cloud.firestore {
             && changed.hasAny(['totalAmountCents', 'participants'])
             && validLedgerAmount(after.totalAmountCents)
             && validParticipantList(after)
-            && validExpenseDirection(after)
             && (!changed.hasAny(['participants']) || validParticipants(after));
       }
 
@@ -436,7 +440,7 @@ service cloud.firestore {
       allow read: if signedIn() && canUseLedger(householdId);
       allow create: if signedIn() && canUseLedger(householdId) && validExpenseCreate();
       allow update: if signedIn() && canUseLedger(householdId)
-          && resource.data.authorId == request.auth.uid
+          && clientWritableExpenseId() && directExpenseOwner(resource.data)
           && (validExpenseEdit() || validExpenseVoid());
       allow delete: if false;
     }
