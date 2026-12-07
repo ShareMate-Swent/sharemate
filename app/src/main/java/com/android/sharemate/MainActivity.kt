@@ -636,7 +636,8 @@ open class MainActivity : ComponentActivity() {
                               },
                               onScanReceiptCancelled = {
                                 navController.cancelAddItem(addItemMenu, transitions)
-                              })
+                              },
+                              expenseRecordings = shareMateApp.expenseRecordings)
                         }
                       }
                   composable(BALANCES_ROUTE) {
