@@ -31,6 +31,7 @@ class FirestoreDirectExpenseRepositoryTest {
           FinanceFields.ID to EXPENSE_ID,
           FinanceFields.HOUSEHOLD_ID to HOUSEHOLD_ID,
           FinanceFields.PAID_BY to PAYER_ID,
+          FinanceFields.AUTHOR_ID to PAYER_ID,
           FinanceFields.TOTAL_AMOUNT_CENTS to TOTAL_CENTS,
           FinanceFields.PARTICIPANTS to listOf(PAYER_ID, OTHER_MEMBER_ID),
           FinanceFields.CREATED_AT to FieldValue.serverTimestamp(),
@@ -58,6 +59,28 @@ class FirestoreDirectExpenseRepositoryTest {
 
     queuedWrite.setResult(null)
     assertTrue(result.confirmation.await().isSuccess)
+  }
+
+  @Test
+  fun debtorAuthoredExpenseKeepsAuthorSeparateFromPayer() {
+    val debt =
+        SharedExpense.fromParticipants(
+            EXPENSE_ID,
+            HOUSEHOLD_ID,
+            PAYER_ID,
+            TOTAL_CENTS,
+            listOf(OTHER_MEMBER_ID),
+            authorId = OTHER_MEMBER_ID)
+    val payload =
+        expectedPayload +
+            mapOf(
+                FinanceFields.AUTHOR_ID to OTHER_MEMBER_ID,
+                FinanceFields.PARTICIPANTS to listOf(OTHER_MEMBER_ID))
+    `when`(document.set(payload)).thenReturn(queuedWrite.task)
+
+    repository.queueNewExpense(debt)
+
+    verify(document).set(payload)
   }
 
   @Test

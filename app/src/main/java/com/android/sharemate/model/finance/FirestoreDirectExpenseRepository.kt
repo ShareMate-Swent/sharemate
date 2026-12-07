@@ -56,6 +56,7 @@ private fun SharedExpense.createPayload(): Map<String, Any> {
       FinanceFields.ID to id,
       FinanceFields.HOUSEHOLD_ID to householdId,
       FinanceFields.PAID_BY to paidBy,
+      FinanceFields.AUTHOR_ID to checkNotNull(authorId),
       FinanceFields.TOTAL_AMOUNT_CENTS to totalAmountCents,
       FinanceFields.PARTICIPANTS to participants,
       FinanceFields.CREATED_AT to FieldValue.serverTimestamp(),
