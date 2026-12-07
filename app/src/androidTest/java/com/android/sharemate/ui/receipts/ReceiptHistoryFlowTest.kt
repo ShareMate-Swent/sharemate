@@ -46,6 +46,9 @@ import com.android.sharemate.utils.FirebaseEmulator
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +63,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+/** How long the fake expense call takes: longer than leaving the receipt screen. */
+private const val SLOW_RECORDING_MS = 300L
 
 @RunWith(AndroidJUnit4::class)
 class ReceiptHistoryFlowTest {
@@ -1048,6 +1054,8 @@ class ReceiptHistoryFlowTest {
       receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
       restoration: StateRestorationTester? = null,
   ) {
+    /** One per fixture, like the app's process-wide recordings, so tests never share one. */
+    val recordings = ExpenseRecordings(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     val owner = UUID.randomUUID().toString()
     val viewer = if (asPeer) UUID.randomUUID().toString() else owner
     val home = UUID.randomUUID().toString()
@@ -1098,7 +1106,7 @@ class ReceiptHistoryFlowTest {
             override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
               recorded++
               // Slower than leaving the screen, like a real Cloud Function call (issue #627).
-              delay(300)
+              delay(SLOW_RECORDING_MS)
               return expense
             }
 
@@ -1137,7 +1145,8 @@ class ReceiptHistoryFlowTest {
               productCatalogRepository = catalog,
               expenseRepository = expenses,
               receiptCloudRepository = receiptCloud,
-              profileRepository = profiles.takeIf { purchaseServices })
+              profileRepository = profiles.takeIf { purchaseServices },
+              expenseRecordings = recordings)
         }
       }
       if (restoration == null) compose.setContent(content) else restoration.setContent(content)

@@ -95,8 +95,6 @@ class InventorySaveViewModel(
   private var submissionJob: Job? = null
   private var generation = 0
   private var expenseJob: Job? = null
-  /** The running attempt; cancelling [expenseJob] does not stop it, so callers wait for it. */
-  private var expenseAttempt: Job? = null
   private var expenseRetry = CompletableDeferred<Unit>()
   private var activeCorrection: ReceiptCorrection? = null
   private var originalTitle = ""
@@ -285,7 +283,11 @@ class InventorySaveViewModel(
   private fun launchCorrection(correction: ReceiptCorrection) {
     val token = ++generation
     activeCorrection = correction
-    val previousJobs = listOfNotNull(observation, expenseJob, expenseAttempt, submissionJob)
+    // Cancelling expenseJob does not stop a running attempt, which may also belong to a screen
+    // that was left; wait for it so the correction never races the original expense.
+    val previousJobs =
+        listOfNotNull(
+            observation, expenseJob, recordings.running(correction.original.id), submissionJob)
     observation?.cancel()
     expenseJob?.cancel()
     submissionJob?.cancel()
@@ -428,14 +430,15 @@ class InventorySaveViewModel(
           while (generation == token) {
             val attempt = retained
             // The attempt runs in [recordings], so leaving the screen cannot cancel it.
-            val running = recordings.start(attempt.id) { recordExpense(attempt, expenses, token) }
-            expenseAttempt = running
-            retained = running.await()
+            retained =
+                recordings.start(attempt.id) { recordExpense(attempt, expenses, token) }.await()
             if (generation != token) return@launch
+            // A joined attempt may come from a screen that was left: publish its outcome here.
             if (retained.expenseProgress == ExpenseProgress.CONFIRMED) {
               mutableState.value = InventorySaveState(InventorySavePhase.CONFIRMED, retained)
               return@launch
             }
+            mutableState.value = InventorySaveState(InventorySavePhase.PENDING, retained)
             if (retained.expenseProgress == ExpenseProgress.REJECTED) expenseRetry.await()
             else withTimeoutOrNull(backoff) { expenseRetry.await() }
             expenseRetry = CompletableDeferred()
@@ -544,7 +547,7 @@ class InventorySaveViewModel(
       observation?.cancelAndJoin()
       submissionJob?.cancelAndJoin()
       expenseJob?.cancelAndJoin()
-      expenseAttempt?.join()
+      recordings.running(retained.id)?.join()
       try {
         store.save(retained)
         store.setAside(retained)

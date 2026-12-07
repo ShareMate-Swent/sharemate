@@ -95,6 +95,8 @@ import kotlinx.coroutines.launch
  * @param onScanReceiptCancelled Called when the user leaves the requested scan's photo without
  *   confirming one, so the app can go back to where the user was. Returns whether the app leaves
  *   Receipts for that; if not, the screen shows again.
+ * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
+ *   leaving a receipt stops its recording until the sync worker replays it.
  */
 @Composable
 fun ReceiptsScreen(
@@ -113,6 +115,7 @@ fun ReceiptsScreen(
     scanReceiptRequested: Boolean = false,
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
       if (showBalances && financeRepository != null) {
@@ -220,6 +223,7 @@ fun ReceiptsScreen(
               expenseRepository.takeIf { !sharedHousehold || profileRepository != null },
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
+          expenseRecordings = expenseRecordings,
           userId = userId,
           householdId = householdId,
           purchaseReview =
@@ -264,6 +268,7 @@ internal fun ReceiptHistoryFlow(
     onRetryMembers: () -> Unit = {},
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val context = LocalContext.current.applicationContext
   val nav = rememberNavController()
@@ -368,7 +373,7 @@ internal fun ReceiptHistoryFlow(
                               itemSharing =
                                   if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
                               // The list opens before the expense is recorded: keep recording.
-                              recordings = ExpenseRecordings.process)
+                              recordings = expenseRecordings)
                         }
                       })
             } else null

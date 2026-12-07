@@ -427,6 +427,49 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
+  fun reopenedScreenShowsARejectionFromTheJoinedAttemptAndCanSetItAside() = runTest {
+    val recordings = ExpenseRecordings(backgroundScope)
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    owners.last().clear()
+    runCurrent()
+    val reopened = model(recordings = recordings)
+    expenses.result.completeExceptionally(
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException()))
+    runCurrent()
+    assertEquals(ExpenseProgress.REJECTED, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.PENDING, reopened.state.value.phase)
+    assertEquals(ExpenseProgress.REJECTED, reopened.state.value.submission?.expenseProgress)
+    val rejected = store.saved
+    reopened.setAside()
+    runCurrent()
+    assertEquals(listOf(rejected), store.archived)
+    assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
+  fun correctionFromAReopenedScreenWaitsForTheAttemptOfTheScreenThatWasLeft() = runTest {
+    val recordings = ExpenseRecordings(backgroundScope)
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    owners.last().clear()
+    runCurrent()
+    val reopened = model(recordings = recordings)
+    assertTrue(reopened.correctPurchase(purchase, members, "Corrected"))
+    runCurrent()
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+    expenses.result.complete(Unit)
+    runCurrent()
+    assertEquals("Corrected", expenses.corrections.single().title)
+    assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
   fun withoutSharedRecordingsLeavingTheScreenStopsTheAttempt() = runTest {
     val vm = submit()
     confirmInventory()

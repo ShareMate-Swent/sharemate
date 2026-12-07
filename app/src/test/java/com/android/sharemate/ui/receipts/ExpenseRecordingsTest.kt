@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,10 +41,12 @@ class ExpenseRecordingsTest {
     runCurrent()
     val joined = recordings.start(receipt.id, record)
     assertSame(first, joined)
+    assertSame(first, recordings.running(receipt.id))
     gate.complete(Unit)
     runCurrent()
     assertEquals(receipt, joined.await())
     assertEquals(1, runs)
+    assertNull(recordings.running(receipt.id))
   }
 
   @Test
