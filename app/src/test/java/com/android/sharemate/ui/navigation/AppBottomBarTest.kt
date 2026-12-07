@@ -24,11 +24,11 @@ class AppBottomBarTest {
   private val selected = mutableListOf<TopLevelDestination>()
   private var added = 0
 
-  private fun showBar(route: String?) =
+  private fun showBar(current: TopLevelDestination?) =
       compose.setContent {
         ShareMateTheme {
           AppBottomBar(
-              currentRoute = route,
+              selected = current,
               tabs = TopLevelDestination.bottomBar,
               onSelect = { selected += it },
               onAdd = { added++ })
@@ -37,7 +37,7 @@ class AppBottomBarTest {
 
   @Test
   fun barOffersTheFourTabsInOrderAroundTheAddButton() {
-    showBar(TopLevelDestination.FRIDGE.route)
+    showBar(TopLevelDestination.FRIDGE)
     val order =
         listOf(
                 NavigationTestTags.FRIDGE_TAB,
@@ -55,7 +55,7 @@ class AppBottomBarTest {
     compose.setContent {
       ShareMateTheme {
         AppBottomBar(
-            currentRoute = TopLevelDestination.FRIDGE.route,
+            selected = TopLevelDestination.FRIDGE,
             tabs = TopLevelDestination.bottomBarFor(FridgeType.PRIVATE),
             onSelect = { selected += it },
             onAdd = { added++ })
@@ -74,7 +74,7 @@ class AppBottomBarTest {
 
   @Test
   fun tappingATabReportsItAndTheCurrentOneIsSelected() {
-    showBar(TopLevelDestination.CHAT.route)
+    showBar(TopLevelDestination.CHAT)
     compose.onNodeWithTag(NavigationTestTags.CHAT_TAB).assertIsSelected()
     compose.onNodeWithTag(NavigationTestTags.RECEIPTS_TAB).assertIsNotSelected().performClick()
     assertEquals(listOf(TopLevelDestination.RECEIPTS), selected)
@@ -82,7 +82,7 @@ class AppBottomBarTest {
 
   @Test
   fun addButtonIsAnnouncedAndReportsATapWithoutChangingTab() {
-    showBar(TopLevelDestination.FRIDGE.route)
+    showBar(TopLevelDestination.FRIDGE)
     compose
         .onNodeWithTag(NavigationTestTags.ADD_BUTTON)
         .assertContentDescriptionEquals(compose.activity.getString(R.string.nav_add_item))
