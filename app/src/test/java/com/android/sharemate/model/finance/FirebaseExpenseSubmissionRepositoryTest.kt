@@ -290,13 +290,15 @@ class FirebaseExpenseSubmissionRepositoryTest {
           "shares" to mapOf("member" to Long.MAX_VALUE.toString(), "payer" to "0"),
       )
 
+  private val recoveryRequest = mapOf("pendingExpense" to payload)
+
   init {
     `when`(functions.getHttpsCallable("correctReceipt")).thenReturn(callable)
   }
 
   private fun respond(data: Any?) {
     val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
-    `when`(callable.call(mapOf("pendingExpense" to payload))).thenReturn(Tasks.forResult(result))
+    `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forResult(result))
   }
 
   @Test
@@ -304,7 +306,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     respond(payload)
     assertSame(expense, repository.recordExpense(expense))
     assertSame(expense, repository.recordExpense(expense))
-    verify(callable, times(2)).call(mapOf("pendingExpense" to payload))
+    verify(callable, times(2)).call(recoveryRequest)
     assertEquals("europe-west6", FirebaseExpenseSubmissionRepository.REGION)
   }
 
@@ -321,7 +323,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
   @Test
   fun transportFailureAndCancellationRemainUncertain() {
     for (error in listOf(IOException("Lost response"), CancellationException("Cancelled"))) {
-      `when`(callable.call(mapOf("pendingExpense" to payload))).thenReturn(Tasks.forException(error))
+      `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
       val failure = assertThrows(error.javaClass) { runTest { repository.recordExpense(expense) } }
       assertSame(error, failure)
     }
@@ -340,7 +342,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     for (code in FirebaseFunctionsException.Code.values()) {
       val error = mock(FirebaseFunctionsException::class.java)
       `when`(error.code).thenReturn(code)
-      `when`(callable.call(mapOf("pendingExpense" to payload))).thenReturn(Tasks.forException(error))
+      `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
       val failure =
           assertThrows(Exception::class.java) { runTest { repository.recordExpense(expense) } }
       if (code.name in rejected) {

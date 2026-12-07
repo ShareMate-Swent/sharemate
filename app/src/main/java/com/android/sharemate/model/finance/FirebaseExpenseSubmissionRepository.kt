@@ -71,7 +71,8 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                               ID to correction.original.id,
                               HOUSEHOLD_ID to correction.original.householdId))
             }
-    val response = functions.getHttpsCallable(FinanceFunctions.CORRECT_RECEIPT).call(payload).await().data
+    val callable = functions.getHttpsCallable(FinanceFunctions.CORRECT_RECEIPT)
+    val response = callable.call(payload).await().data
     check(response == mapOf(FinanceFields.OPERATION_ID to correction.operationId)) {
       "Unexpected correction response"
     }

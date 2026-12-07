@@ -3,6 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { recordExpense, recordManualDebt } = require("./expenses");
+const { correctReceipt } = require("./receipt-corrections");
 
 // Deterministic transaction double; actual Firestore contention/auth are emulator tests.
 function fixture() {
@@ -244,7 +245,6 @@ test("manual debt uses the authenticated debtor and preserves the ledger on repl
   await assert.rejects(recordManualDebt(db, "author", { ...debt, totalAmountCents: "1001",
     shares: { author: "1001" } }), { code: "already-exists" });
 });
-const { correctReceipt } = require("./receipt-corrections");
 
 test("receipt recovery preserves the original payer and never reapplies inventory", async () => {
   const { db, records, payload } = fixture();
