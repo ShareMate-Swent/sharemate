@@ -70,6 +70,17 @@ class ReceiptSynchronizationTest {
               receipt = current.withProgress(true, ExpenseProgress.CONFIRMED)
         }
 
+        override suspend fun recordExpenseRejection(
+            ownerId: String,
+            householdId: String,
+            id: String,
+            expense: SharedExpense,
+        ) {
+          val current = receipt ?: return
+          if (current.expense == expense)
+              receipt = current.withProgress(true, ExpenseProgress.REJECTED)
+        }
+
         override suspend fun recoverInventory(
             ownerId: String,
             householdId: String,
@@ -241,6 +252,28 @@ class ReceiptSynchronizationTest {
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     verify(expenses, times(1)).recordExpense(expense)
+  }
+
+  @Test
+  fun rejectedExpenseKeepsConfirmedInventoryWithoutRetryingOrUploading() = runTest {
+    val original = store.receipt!!
+    val refused =
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IllegalStateException())
+    `when`(items.observeSubmission(original))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    doAnswer { throw refused }.`when`(expenses).recordExpense(expense)
+
+    assertTrue(sync.synchronize("alice", "home", id, "alice", false))
+    val rejected = store.receipt!!
+    assertTrue(rejected.inventoryConfirmed)
+    assertEquals(ExpenseProgress.REJECTED, rejected.expenseProgress)
+    assertEquals(expense, rejected.expense)
+    `when`(items.observeSubmission(rejected))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    assertTrue(sync.synchronize("alice", "home", id, "alice", false))
+    verify(expenses).recordExpense(expense)
+    verify(items, never()).addItems(any())
+    assertTrue(uploaded.isEmpty())
   }
 
   @Test
