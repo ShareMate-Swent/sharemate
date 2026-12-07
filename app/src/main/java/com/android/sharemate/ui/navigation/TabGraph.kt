@@ -10,9 +10,12 @@ import androidx.navigation.compose.ComposeNavigatorDestinationBuilder
 import androidx.navigation.get
 import kotlin.reflect.KClass
 
-/** Declares the screens of [tab]'s nested graph, each once; see [tabGraph]. */
+/**
+ * Declares the screens of [tab]'s nested graph, each once; see [tabGraph]. [graph] stays private,
+ * so a screen can only be added through [screen] and its checks.
+ */
 class TabGraphBuilder
-internal constructor(val tab: TopLevelDestination, val graph: NavGraphBuilder) {
+internal constructor(private val tab: TopLevelDestination, private val graph: NavGraphBuilder) {
   private val declared = mutableSetOf<KClass<*>>()
 
   /**
