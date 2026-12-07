@@ -231,6 +231,22 @@ class SettlementViewModelTest {
   }
 
   @Test
+  fun firstConfirmedSnapshotWithVoidedSettlementClearsSubmissionWithoutChangingBalance() = runTest {
+    val saved = SavedStateHandle()
+    val vm = create(saved)
+    advanceUntilIdle()
+    assertTrue(vm.settle(debt(vm), 600))
+    advanceUntilIdle()
+    val payment = requests.single()
+    ledger.value =
+        snapshot(payment.copy(voidedAt = java.time.Instant.parse("2026-12-07T09:00:00Z")))
+    advanceUntilIdle()
+    assertEquals(SettlementSubmission(), ready(vm).submission)
+    assertNull(saved.get<ArrayList<String>>("settlement_home_alice"))
+    assertEquals(1500L, remaining(vm))
+  }
+
+  @Test
   fun manualDebtRecipientsExcludeTheDebtorAndProfilesOutsideTheHousehold() = runTest {
     val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
     val names = listOf("alice" to "Alice", "bob" to "Bob", "outsider" to "Eve")
