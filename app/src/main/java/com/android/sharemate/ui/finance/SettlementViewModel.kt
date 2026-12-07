@@ -61,8 +61,8 @@ class SettlementViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val calculationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: UserProfileRepository? = null,
-    private val operationId: () -> String = { UUID.randomUUID().toString() },
     private val expenseChanges: ExpenseChangesRepository? = null,
+    private val operationId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
   private data class Ledger(
       val snapshot: HouseholdFinanceSnapshot,
