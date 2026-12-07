@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.foundation.layout.Arrangement
@@ -28,18 +29,21 @@ import androidx.compose.ui.text.style.TextAlign
 import coil.ImageLoader
 import coil.imageLoader
 import com.android.sharemate.R
+import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 
 /**
- * Stateless presentation: the caller owns request state and retry; no data source is created here.
+ * Stateless presentation: the caller owns request state and requests; no data source is created
+ * here.
  *
+ * @param onRequestRecipes Asks for new suggestions, from the Suggest Recipes button or a retry.
  * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
 @Composable
 fun RecipesContent(
     state: RecipesUiState,
-    onRetry: () -> Unit,
+    onRequestRecipes: () -> Unit,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
     onRecipeSelected: (String) -> Unit,
@@ -57,6 +61,11 @@ fun RecipesContent(
             stringResource(R.string.recipes_title),
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT).semantics { heading() })
+        AppPrimaryButton(
+            text = stringResource(R.string.recipes_suggest),
+            onClick = onRequestRecipes,
+            enabled = state != RecipesUiState.Loading,
+            modifier = Modifier.testTag(RecipesTestTags.SUGGEST))
         if (state is RecipesUiState.Success) {
           RecipeOptionsBar(selectedOption, onOptionSelected)
         }
@@ -90,7 +99,8 @@ fun RecipesContent(
                                 liveRegion = LiveRegionMode.Polite
                               })
                       TextButton(
-                          onClick = onRetry, modifier = Modifier.testTag(RecipesTestTags.RETRY)) {
+                          onClick = onRequestRecipes,
+                          modifier = Modifier.testTag(RecipesTestTags.RETRY)) {
                             Text(stringResource(R.string.recipes_retry))
                           }
                     }
@@ -120,6 +130,8 @@ fun RecipesContent(
 /** Stable status tags and ID-based tags for cards and their individual accessible elements. */
 object RecipesTestTags {
   const val IDLE = "recipes_idle"
+  /** Button that asks for new suggestions; disabled while a request is loading. */
+  const val SUGGEST = "recipes_suggest"
   const val DEMO_NOTICE = "recipes_demo_notice"
   const val LOADING = "recipes_loading"
   const val EMPTY = "recipes_empty"

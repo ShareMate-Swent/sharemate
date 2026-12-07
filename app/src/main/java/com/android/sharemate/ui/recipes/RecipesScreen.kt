@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,8 @@ import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
 
 /**
- * Rendering and retries only: composing or revisiting this screen never starts a request.
+ * Rendering and explicit requests only: composing or revisiting this screen never starts a request;
+ * only the Suggest Recipes and retry buttons do.
  *
  * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
@@ -43,7 +45,7 @@ fun RecipesScreen(
     Box(Modifier.weight(1f)) {
       RecipesContent(
           state = state,
-          onRetry = viewModel::requestRecipes,
+          onRequestRecipes = viewModel::requestRecipes,
           selectedOption = selectedOption,
           onOptionSelected = viewModel::selectOption,
           onRecipeSelected = onRecipeSelected)

@@ -550,13 +550,8 @@ open class MainActivity : ComponentActivity() {
                       deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.FRIDGE)) { entry ->
                         val fridgeViewModel = fridgeViewModel(entry, session, household)
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          val recipes = recipesViewModel(navController, entry, session, household)
                           FridgeScreen(
                               viewModel = fridgeViewModel,
-                              onSuggestRecipes = {
-                                recipes.requestRecipes()
-                                navController.selectTab(TopLevelDestination.RECIPES)
-                              },
                               householdName = household.name,
                               headerTrailing = {
                                 ProfileEntry(
