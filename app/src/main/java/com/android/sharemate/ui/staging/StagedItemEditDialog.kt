@@ -78,7 +78,7 @@ fun StagedItemEditDialog(
             Button(
                 onClick = it,
                 modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.SCAN_BARCODE)) {
-                  Text(stringResource(R.string.purchase_barcode_add))
+                  Text(stringResource(R.string.purchase_barcode_scanner))
                 }
           }
           OutlinedTextField(
