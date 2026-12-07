@@ -1,6 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.staging
 
+import com.android.sharemate.model.finance.ExpenseRejectedException
+import com.android.sharemate.model.finance.ExpenseRejectionReason
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
@@ -65,6 +67,17 @@ class ReceiptSynchronizationTest {
           val current = receipt ?: return
           if (current.expense == expense && correction == null)
               receipt = current.withProgress(true, ExpenseProgress.CONFIRMED)
+        }
+
+        override suspend fun recordExpenseRejection(
+            ownerId: String,
+            householdId: String,
+            id: String,
+            expense: SharedExpense,
+        ) {
+          val current = receipt ?: return
+          if (current.expense == expense)
+              receipt = current.withProgress(true, ExpenseProgress.REJECTED)
         }
 
         override suspend fun recoverInventory(
@@ -144,6 +157,31 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
+  }
+
+  @Test
+  fun rejectedExpenseKeepsConfirmedInventoryWithoutRetryingOrUploading() = runTest {
+    val original = store.receipt!!
+    val refused =
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IllegalStateException())
+    `when`(items.observeSubmission(original))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    doAnswer { throw refused }.`when`(expenses).recordExpense(expense)
+
+    val failure =
+        runCatching { sync.synchronize("alice", "home", id, "alice", false) }.exceptionOrNull()
+
+    assertSame(refused, failure)
+    val rejected = store.receipt!!
+    assertTrue(rejected.inventoryConfirmed)
+    assertEquals(ExpenseProgress.REJECTED, rejected.expenseProgress)
+    assertEquals(expense, rejected.expense)
+    `when`(items.observeSubmission(rejected))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    assertFalse(sync.synchronize("alice", "home", id, "alice", false))
+    verify(expenses).recordExpense(expense)
+    verify(items, never()).addItems(any())
+    assertTrue(uploaded.isEmpty())
   }
 
   @Test
