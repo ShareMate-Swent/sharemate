@@ -507,16 +507,65 @@ class ReceiptHistoryFlowTest {
   fun peerSeesWhyTheyCannotRestoreTheSharedCharge() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
     fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
+    saveScreenshot("receipt-restore-peer.png")
+  }
+
+  @Test
+  fun peerCannotRestoreTheSharedChargeByAddingASharedItem() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
     compose.onNodeWithTag(StagingTestTags.ADD).performClick()
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.LIST)
+        .performScrollTo()
+        .performScrollToNode(hasText("Bread"))
+    compose.onNodeWithText("Bread").assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
+
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
+  }
+
+  @Test
+  fun ownerCanRestoreTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
+    participant.assertIsOff()
+    val validation = compose.activity.getString(R.string.purchase_no_participants)
+    compose.onNodeWithText(validation).performScrollTo().assertIsDisplayed()
+    val save = compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
+    save.assertIsNotEnabled()
+    participant.performScrollTo().performClick()
+    compose.onNodeWithText(validation).assertDoesNotExist()
+    save.performScrollTo().assertIsEnabled()
+    saveScreenshot("receipt-restore-owner.png")
+    save.performClick()
+
+    compose.waitUntil(10_000) { fixture.retained().expense?.totalAmountCents == 100L }
+    assertEquals(1, fixture.corrected)
+    assertEquals(fixture.owner, fixture.retained().expense?.paidBy)
+    assertEquals(mapOf(fixture.owner to 100L), fixture.retained().expense?.shares)
   }
 
   @Test
@@ -662,7 +711,7 @@ class ReceiptHistoryFlowTest {
   }
 
   @Test
-  fun deletionIsIgnoredWhileAReceiptCorrectionIsSubmitting() {
+  fun reviewClosesWhileAReceiptCorrectionIsStillSubmitting() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true)
     val finishCorrection = CompletableDeferred<Unit>()
     fixture.finishCorrection = finishCorrection
@@ -674,15 +723,13 @@ class ReceiptHistoryFlowTest {
     compose.waitUntil(10_000) { fixture.corrected == 1 }
 
     try {
-      confirmReceiptDeletion()
-      compose.onNodeWithText("Milk").assertIsDisplayed()
+      fixture.awaitHistory()
       assertEquals(0, fixture.deleted)
+      // Leaving cancels the in-process call; the journal keeps the correction for the worker.
+      assertEquals("Corrected groceries", fixture.pendingCorrection().title)
     } finally {
       finishCorrection.complete(Unit)
     }
-
-    fixture.awaitHistory()
-    assertEquals("Corrected groceries", fixture.details().title)
   }
 
   @Test
@@ -747,7 +794,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
-    assertEquals(ExpenseProgress.CONFIRMED, fixture.retained().expenseProgress)
+    // The list opens as soon as the inventory is queued; the expense is stored as UNKNOWN, then
+    // recorded and stored as CONFIRMED after the history shows, so wait for that last write.
+    // Leaving the screen can still cancel a slow recording: see issue #627.
+    compose.waitUntil(10_000) { fixture.retained().expenseProgress == ExpenseProgress.CONFIRMED }
     assertEquals(1, fixture.recorded)
   }
 
@@ -793,11 +843,12 @@ class ReceiptHistoryFlowTest {
     fixture.failFirstCorrection = true
     fixture.backAndKeep(waitForHistory = false)
     compose.waitUntil(10_000) { fixture.corrected == 1 }
-    compose.onNodeWithTag(InventorySaveTestTags.RETRY).assertIsDisplayed().performClick()
+    // The journaled correction no longer keeps the user on the review: back on the list, the
+    // correction stays journaled for the worker, with the same payload and no draft.
     fixture.awaitHistory()
-    assertEquals(2, fixture.corrected)
-    assertEquals(250L, fixture.retained().expense?.totalAmountCents)
-    assertEquals("Corrected groceries", fixture.details().title)
+    assertEquals(1, fixture.corrected)
+    assertEquals("Corrected groceries", fixture.pendingCorrection().title)
+    assertEquals(250L, fixture.pendingCorrection().replacement.expense?.totalAmountCents)
     assertTrue(!fixture.retained().draft)
   }
 
@@ -1116,6 +1167,8 @@ class ReceiptHistoryFlowTest {
     }
 
     fun retained() = runBlocking { checkNotNull(store.loadById(owner, home, id)) }
+
+    fun pendingCorrection() = runBlocking { checkNotNull(store.pendingCorrection(owner, home, id)) }
 
     fun details() = runBlocking { checkNotNull(store.details(owner, home, id)) }
   }

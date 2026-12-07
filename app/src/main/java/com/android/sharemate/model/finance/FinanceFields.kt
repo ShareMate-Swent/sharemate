@@ -8,6 +8,7 @@ internal object FinanceFields {
   const val RECEIPT = "receipt"
   const val HOUSEHOLD_ID = "householdId"
   const val PAID_BY = "paidBy"
+  const val AUTHOR_ID = "authorId"
   const val TOTAL_AMOUNT_CENTS = "totalAmountCents"
   const val SHARES = "shares"
   const val PARTICIPANTS = "participants"
@@ -16,10 +17,15 @@ internal object FinanceFields {
   const val PAYER_ID = "payerId"
   const val RECIPIENT_ID = "recipientId"
   const val AMOUNT_CENTS = "amountCents"
+  const val OPERATION_ID = "operationId"
+  const val ORIGINAL = "original"
+  const val REPLACEMENT = "replacement"
+  const val CREDITOR_NAME = "creditorName"
 }
 
 internal object FinanceFunctions {
   const val RECORD_EXPENSE = "recordExpense"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
+  const val CHANGE_MANUAL_DEBT = "changeManualDebt"
   const val RECORD_SETTLEMENT = "recordSettlement"
 }

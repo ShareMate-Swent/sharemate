@@ -3,8 +3,11 @@ package com.android.sharemate.model.finance
 
 import android.content.Context
 import androidx.work.*
+import com.android.sharemate.model.finance.FinanceFields.AMOUNT_CENTS
+import com.android.sharemate.model.finance.FinanceFields.CREDITOR_NAME
 import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
 import com.android.sharemate.model.finance.FinanceFields.ID
+import com.android.sharemate.model.finance.FinanceFields.OPERATION_ID
 import com.android.sharemate.model.finance.FinanceFields.PAID_BY
 import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
@@ -21,6 +24,9 @@ import kotlinx.coroutines.withTimeout
 
 private const val MAX_UPLOAD_ATTEMPTS = 5
 private const val UPLOAD_TIMEOUT_MS = 60_000L
+private const val MAX_CREDITOR_LABEL_LENGTH = 200
+internal const val REPLACEMENT_CREDITOR_ID = "replacementCreditorId"
+internal const val REPLACEMENT_AMOUNT_CENTS = "replacementAmountCents"
 
 private fun queueName(householdId: String, debtorId: String) =
     "manual-debt:${householdId.length}:$householdId:$debtorId"
@@ -45,7 +51,17 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
           }
           .distinctUntilChanged()
 
-  override suspend fun enqueue(expense: SharedExpense) {
+  override suspend fun enqueue(expense: SharedExpense, creditorName: String) =
+      enqueueWork(expense, creditorName, null)
+
+  override suspend fun enqueueChange(change: ManualDebtChange, creditorName: String) =
+      enqueueWork(change.original, creditorName, change)
+
+  private suspend fun enqueueWork(
+      expense: SharedExpense,
+      creditorName: String,
+      change: ManualDebtChange?,
+  ) {
     val (debtor, amount) = expense.shares.entries.single()
     require(debtor != expense.paidBy && amount == expense.totalAmountCents)
     val work =
@@ -58,7 +74,11 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
                     HOUSEHOLD_ID to expense.householdId,
                     PAID_BY to expense.paidBy,
                     PAYER_ID to debtor,
-                    TOTAL_AMOUNT_CENTS to amount))
+                    TOTAL_AMOUNT_CENTS to amount,
+                    CREDITOR_NAME to creditorName.take(MAX_CREDITOR_LABEL_LENGTH),
+                    OPERATION_ID to change?.operationId,
+                    REPLACEMENT_CREDITOR_ID to change?.replacement?.paidBy,
+                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents))
             .build()
     workManager
         .enqueueUniqueWork(queueName(expense.householdId, debtor), ExistingWorkPolicy.KEEP, work)
@@ -75,8 +95,17 @@ internal constructor(
     context: Context,
     params: WorkerParameters,
     private val currentUserId: () -> String?,
+    private val change: suspend (ManualDebtChange) -> Unit = {},
+    private val feedback: ManualDebtFeedback? = null,
     private val record: suspend (SharedExpense) -> Unit,
 ) : CoroutineWorker(context, params) {
+  private enum class SyncResult {
+    CONFIRMED,
+    FAILED,
+    CONFLICT,
+    RETRY,
+  }
+
   /** WorkManager entry point wired to the authenticated financial callable. */
   constructor(
       context: Context,
@@ -85,11 +114,9 @@ internal constructor(
       context,
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
-      { expense ->
-        FirebaseExpenseSubmissionRepository(
-                FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
-            .recordManualDebt(expense)
-      })
+      { change -> expenseSubmitter().changeManualDebt(change) },
+      ManualDebtFeedback(context),
+      { expense -> expenseSubmitter().recordManualDebt(expense) })
 
   override suspend fun doWork(): Result {
     val id = inputData.getString(ID) ?: return Result.failure()
@@ -98,11 +125,44 @@ internal constructor(
     val debtor = inputData.getString(PAYER_ID) ?: return Result.failure()
     val amount = inputData.getLong(TOTAL_AMOUNT_CENTS, 0)
     if (amount <= 0 || debtor == creditor) return Result.failure()
-    if (currentUserId() != debtor) return retryOrFail()
     val expense = SharedExpense(id, household, creditor, amount, mapOf(debtor to amount))
+    val operationId = inputData.getString(OPERATION_ID)
+    val replacement =
+        (inputData.getString(REPLACEMENT_CREDITOR_ID)
+                ?: inputData.getString(FinanceFields.RECIPIENT_ID))
+            ?.let {
+              val cents =
+                  inputData.getLong(REPLACEMENT_AMOUNT_CENTS, inputData.getLong(AMOUNT_CENTS, 0))
+              if (cents <= 0 || it.isBlank() || it == debtor) return Result.failure()
+              SharedExpense(id, household, it, cents, mapOf(debtor to cents))
+            }
+    val result =
+        sync(debtor) {
+          if (operationId == null) record(expense)
+          else change(ManualDebtChange(operationId, expense, replacement))
+        }
+    if (result != SyncResult.RETRY) {
+      feedback?.publish(
+          this.id,
+          debtor,
+          inputData.getString(CREDITOR_NAME)?.takeUnless { it == (replacement ?: expense).paidBy },
+          replacement?.totalAmountCents ?: amount,
+          succeeded = result == SyncResult.CONFIRMED,
+          conflict = operationId != null && result == SyncResult.CONFLICT)
+    }
+    return when (result) {
+      SyncResult.CONFIRMED -> Result.success()
+      SyncResult.FAILED,
+      SyncResult.CONFLICT -> Result.failure()
+      SyncResult.RETRY -> Result.retry()
+    }
+  }
+
+  private suspend fun sync(debtor: String, upload: suspend () -> Unit): SyncResult {
+    if (currentUserId() != debtor) return retryOrFail()
     return try {
-      withTimeout(UPLOAD_TIMEOUT_MS) { record(expense) }
-      Result.success()
+      withTimeout(UPLOAD_TIMEOUT_MS) { upload() }
+      SyncResult.CONFIRMED
     } catch (_: TimeoutCancellationException) {
       retryOrFail()
     } catch (cancelled: CancellationException) {
@@ -110,15 +170,19 @@ internal constructor(
     } catch (rejected: ExpenseRejectedException) {
       if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
           retryOrFail()
-      else Result.failure()
+      else if (rejected.reason == ExpenseRejectionReason.FailedPrecondition) SyncResult.CONFLICT
+      else SyncResult.FAILED
     } catch (unavailable: FirebaseFunctionsException) {
-      if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) Result.failure()
+      if (unavailable.code == FirebaseFunctionsException.Code.NOT_FOUND) SyncResult.FAILED
       else retryOrFail()
     } catch (_: Exception) {
       retryOrFail()
     }
   }
 
-  private fun retryOrFail(): Result =
-      if (runAttemptCount < MAX_UPLOAD_ATTEMPTS - 1) Result.retry() else Result.failure()
+  private fun retryOrFail(): SyncResult =
+      if (runAttemptCount < MAX_UPLOAD_ATTEMPTS - 1) SyncResult.RETRY else SyncResult.FAILED
 }
+
+private fun expenseSubmitter() =
+    FirebaseExpenseSubmissionRepository(FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))

@@ -9,8 +9,9 @@ import java.util.Collections
  * new records carry participants and derive their shares through [EqualSplit].
  *
  * Shares include every participant's agreed amount; zero shares are allowed. The payer need not
- * consume a share. IDs are opaque and must not be blank. Validation does not establish household
- * membership or authorization; the trusted backend must enforce those independently.
+ * consume a share. New records keep the submitting [authorId] separate from [paidBy], so a debtor
+ * can submit their own manual debt. IDs are opaque and must not be blank. Validation does not
+ * establish household membership or authorization; the trusted backend must enforce those.
  */
 class SharedExpense
 private constructor(
@@ -20,6 +21,8 @@ private constructor(
     val totalAmountCents: Long,
     shares: Map<String, Long>,
     participantIds: List<String>?,
+    /** Null for a legacy explicit-shares record with no trusted author attribution. */
+    val authorId: String?,
     val createdAt: Instant?,
     val voidedAt: Instant?,
 ) {
@@ -35,7 +38,7 @@ private constructor(
       paidBy: String,
       totalAmountCents: Long,
       shares: Map<String, Long>,
-  ) : this(id, householdId, paidBy, totalAmountCents, shares, null, null, null)
+  ) : this(id, householdId, paidBy, totalAmountCents, shares, null, null, null, null)
 
   init {
     require(id.isNotBlank()) { "Expense ID must not be blank" }
@@ -51,6 +54,10 @@ private constructor(
     }
     require(remaining == 0L) { "Expense shares must sum to the total" }
     if (participants != null) {
+      require(!authorId.isNullOrBlank()) { "New expense author must not be blank" }
+      require(authorId == paidBy || participants == listOf(authorId)) {
+        "A debtor can record only their own manual debt"
+      }
       require(shares == EqualSplit.allocate(totalAmountCents, participants)) {
         "Expense shares do not match participants"
       }
@@ -59,8 +66,9 @@ private constructor(
 
   companion object {
     /**
-     * Builds the new participant-based shape. A missing [createdAt] represents a write that the
-     * server has not acknowledged yet; the repository writes the server timestamp.
+     * Builds the new participant-based shape. [authorId] is the submitter and defaults to the
+     * payer; a debtor-submitted manual debt has the debtor as its sole participant. A missing
+     * [createdAt] represents a write that the server has not acknowledged yet.
      */
     fun fromParticipants(
         id: String,
@@ -68,6 +76,7 @@ private constructor(
         paidBy: String,
         totalAmountCents: Long,
         participants: Collection<String>,
+        authorId: String = paidBy,
         createdAt: Instant? = null,
         voidedAt: Instant? = null,
     ): SharedExpense {
@@ -82,6 +91,7 @@ private constructor(
           totalAmountCents,
           EqualSplit.allocate(totalAmountCents, ordered),
           ordered,
+          authorId,
           createdAt,
           voidedAt,
       )
@@ -96,7 +106,7 @@ private constructor(
         shares: Map<String, Long>,
         voidedAt: Instant?,
     ): SharedExpense =
-        SharedExpense(id, householdId, paidBy, totalAmountCents, shares, null, null, voidedAt)
+        SharedExpense(id, householdId, paidBy, totalAmountCents, shares, null, null, null, voidedAt)
   }
 
   override fun equals(other: Any?): Boolean =
@@ -107,6 +117,7 @@ private constructor(
           totalAmountCents == other.totalAmountCents &&
           shares == other.shares &&
           participants == other.participants &&
+          authorId == other.authorId &&
           createdAt == other.createdAt &&
           voidedAt == other.voidedAt
 
@@ -117,6 +128,7 @@ private constructor(
     result = 31 * result + totalAmountCents.hashCode()
     result = 31 * result + shares.hashCode()
     result = 31 * result + (participants?.hashCode() ?: 0)
+    result = 31 * result + (authorId?.hashCode() ?: 0)
     result = 31 * result + (createdAt?.hashCode() ?: 0)
     return 31 * result + (voidedAt?.hashCode() ?: 0)
   }
@@ -124,5 +136,6 @@ private constructor(
   override fun toString(): String =
       "SharedExpense(id=$id, householdId=$householdId, paidBy=$paidBy, " +
           "totalAmountCents=$totalAmountCents, shares=$shares, participants=$participants, " +
+          "authorId=$authorId, " +
           "createdAt=$createdAt, voidedAt=$voidedAt)"
 }

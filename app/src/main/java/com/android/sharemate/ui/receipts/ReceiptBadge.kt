@@ -8,7 +8,8 @@ import com.android.sharemate.model.item.ExpenseProgress
 internal fun receiptBadgeLabel(receipt: RetainedReceipt, online: Boolean?): Int =
     when {
       receipt.phase == InventorySavePhase.CONFIRMED -> R.string.receipt_status_saved
-      receipt.submission.expenseProgress == ExpenseProgress.REJECTED ->
+      receipt.correctionRejected ||
+          receipt.submission.expenseProgress == ExpenseProgress.REJECTED ->
           R.string.receipt_badge_rejected
       receipt.phase == InventorySavePhase.FAILED -> R.string.receipt_badge_failed
       receipt.phase == InventorySavePhase.READY -> R.string.receipt_status_draft
