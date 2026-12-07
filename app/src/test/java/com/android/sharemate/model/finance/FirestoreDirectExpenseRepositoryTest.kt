@@ -218,8 +218,8 @@ class FirestoreDirectExpenseRepositoryTest {
           PAYER_ID,
           TOTAL_CENTS,
           listOf(OTHER_MEMBER_ID, PAYER_ID),
-          createdAt,
-          voidedAt,
+          createdAt = createdAt,
+          voidedAt = voidedAt,
       )
 
   private companion object {
