@@ -54,4 +54,15 @@ class ReceiptBadgeTest {
         R.string.receipt_badge_rejected,
         receiptBadgeLabel(RetainedReceipt(submission, null, InventorySavePhase.PENDING), false))
   }
+
+  @Test
+  fun refusedJournaledEditIsLabelledRefusedEvenWithoutAnExpense() {
+    val edited =
+        RetainedReceipt(
+            receipt(InventorySavePhase.PENDING).submission, null, InventorySavePhase.PENDING)
+    assertEquals(
+        R.string.receipt_badge_rejected,
+        receiptBadgeLabel(edited.copy(correctionRejected = true), false))
+    assertEquals(R.string.receipt_badge_offline, receiptBadgeLabel(edited, false))
+  }
 }

@@ -33,6 +33,8 @@ import com.android.sharemate.ui.theme.Dimens
 
 /**
  * Stateless presentation: the caller owns request state and retry; no data source is created here.
+ *
+ * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
 @Composable
 fun RecipesContent(
@@ -40,6 +42,7 @@ fun RecipesContent(
     onRetry: () -> Unit,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
+    onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ) {
@@ -102,7 +105,10 @@ fun RecipesContent(
                       modifier = Modifier.fillMaxSize().testTag(RecipesTestTags.LIST),
                       verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
                         items(state.recipes, key = { it.id }) { recipe ->
-                          RecipeCard(recipe, imageLoader = imageLoader)
+                          RecipeCard(
+                              recipe,
+                              onClick = { onRecipeSelected(recipe.id) },
+                              imageLoader = imageLoader)
                         }
                       }
                 }

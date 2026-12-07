@@ -61,7 +61,7 @@ class PurchaseReviewContentTest {
         )
       }
     }
-    compose.onNodeWithTag("staging_payer_a").assertIsNotEnabled()
+    compose.onNodeWithTag(StagingTestTags.payer("a")).assertIsNotEnabled()
     compose.onNodeWithTag("staging_participant_a").assertIsNotEnabled()
   }
 
@@ -94,7 +94,9 @@ class PurchaseReviewContentTest {
     }
     messages.forEach { (value, resource) ->
       compose.runOnIdle { error.value = value }
-      compose.onNodeWithTag("staging_purchase_error").assertTextEquals(context.getString(resource))
+      compose
+          .onNodeWithTag(StagingTestTags.PURCHASE_ERROR)
+          .assertTextEquals(context.getString(resource))
     }
   }
 
@@ -111,7 +113,7 @@ class PurchaseReviewContentTest {
         StagingScreen(vm, onConfirm = {}, onBack = {}, onConfirmPurchase = { confirmed = it })
       }
     }
-    visibleControl("staging_payer_a").performClick().assertIsSelected()
+    visibleControl(StagingTestTags.payer("a")).performClick().assertIsSelected()
     visibleControl("staging_participant_a").performClick().assertIsOn()
     visibleControl(StagingTestTags.CONFIRM_PURCHASE).performClick()
     compose.runOnIdle {

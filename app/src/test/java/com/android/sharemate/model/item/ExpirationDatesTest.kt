@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.item
 
 import java.time.LocalDate
@@ -121,5 +122,32 @@ class ExpirationDatesTest {
           Assert.assertEquals(
               zone, ExpirationInput.Valid(date), ExpirationDates.parse("2026-10-16"))
         }
+  }
+
+  @Test
+  fun pickerMillisAreMidnightUtcOfTheInputDay() {
+    Assert.assertEquals(86_400_000L, ExpirationDates.toPickerMillis(" 1970-01-02 "))
+    Assert.assertEquals(
+        ExpirationDates.toDate(LocalDate.of(2026, 12, 31)).time,
+        ExpirationDates.toPickerMillis("2026-12-31"))
+  }
+
+  @Test
+  fun pickerMillisAreNullWithoutAValidDate() {
+    listOf("", "  ", "2026-02-30", "31/12/2026").forEach {
+      Assert.assertNull(it, ExpirationDates.toPickerMillis(it))
+    }
+  }
+
+  /** A picker may report any instant of the chosen day; the day must not shift with the zone. */
+  @Test
+  fun pickedMillisBecomeTheirUtcDayInEveryTimeZone() {
+    val midnight = ExpirationDates.toDate(LocalDate.of(2026, 12, 31)).time
+    listOf("UTC", "Pacific/Honolulu", "Pacific/Kiritimati").forEach { zone ->
+      TimeZone.setDefault(TimeZone.getTimeZone(zone))
+      Assert.assertEquals(zone, "2026-12-31", ExpirationDates.fromPickerMillis(midnight))
+      Assert.assertEquals(
+          zone, "2026-12-31", ExpirationDates.fromPickerMillis(midnight + 86_399_999L))
+    }
   }
 }
