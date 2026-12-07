@@ -794,7 +794,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
-    assertEquals(ExpenseProgress.CONFIRMED, fixture.retained().expenseProgress)
+    // The list opens as soon as the inventory is queued; the expense is stored as UNKNOWN, then
+    // recorded and stored as CONFIRMED after the history shows, so wait for that last write.
+    // Leaving the screen can still cancel a slow recording: see issue #627.
+    compose.waitUntil(10_000) { fixture.retained().expenseProgress == ExpenseProgress.CONFIRMED }
     assertEquals(1, fixture.recorded)
   }
 
