@@ -62,6 +62,7 @@ class SettlementViewModel(
     private val calculationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: UserProfileRepository? = null,
     private val operationId: () -> String = { UUID.randomUUID().toString() },
+    private val expenseChanges: ExpenseChangesRepository? = null,
 ) : ViewModel() {
   private data class Ledger(
       val snapshot: HouseholdFinanceSnapshot,
@@ -89,6 +90,59 @@ class SettlementViewModel(
             records?.names.orEmpty().filterKeys { it != userId && it in records?.members.orEmpty() }
           }
           .distinctUntilChanged()
+
+  private val localExpenseChanges = MutableStateFlow(emptyMap<String, ExpenseFeedback>())
+
+  /** Payer controls and feedback for the currently authorized ledger. */
+  internal val managedExpenses =
+      combine(ledger, localExpenseChanges) { records, changes ->
+        records
+            ?.takeIf { expenseChanges != null }
+            ?.let { current ->
+              current.snapshot.expenses
+                  .filter { it.canChangeExpense(userId) }
+                  .map { expense ->
+                    val status =
+                        if (expense.id in current.snapshot.pendingExpenseIds)
+                            ExpenseFeedback.PENDING
+                        else changes[expense.id]
+                    ManagedExpense(
+                        expense, current.members.associateWith { current.names[it] }, status)
+                  }
+            }
+            .orEmpty()
+      }
+
+  /**
+   * Queues changes to a current, eligible ledger record. Returns false for stale or invalid input.
+   */
+  internal fun changeExpense(expense: SharedExpense, change: ExpenseChange): Boolean {
+    val repository = expenseChanges ?: return false
+    val current = ledger.value ?: return false
+    if (!expense.canChangeExpense(userId) ||
+        expense !in current.snapshot.expenses ||
+        expense.id in current.snapshot.pendingExpenseIds ||
+        localExpenseChanges.value[expense.id] == ExpenseFeedback.PENDING)
+        return false
+    if (change is ExpenseChange.Edit &&
+        change.participants != expense.participants?.toSet() &&
+        !current.members.containsAll(change.participants))
+        return false
+    val confirmation =
+        try {
+          repository.queueChange(expense, change)
+        } catch (_: IllegalArgumentException) {
+          return false
+        }
+    localExpenseChanges.update { it + (expense.id to ExpenseFeedback.PENDING) }
+    viewModelScope.launch {
+      val result = confirmation.await()
+      localExpenseChanges.update {
+        if (result.isSuccess) it - expense.id else it + (expense.id to ExpenseFeedback.REJECTED)
+      }
+    }
+    return true
+  }
 
   private val availability = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   private val mutableState = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)

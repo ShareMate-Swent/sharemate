@@ -92,7 +92,11 @@ private class FinanceSnapshotCollector(
                 currentParent.metadata.isServerConfirmed() &&
                     currentExpenses.metadata.isServerConfirmed() &&
                     currentPayments.metadata.isServerConfirmed(),
-            invalidRecordPaths = invalid))
+            invalidRecordPaths = invalid,
+            pendingExpenseIds =
+                currentExpenses.documents
+                    .filter { it.metadata.hasPendingWrites() }
+                    .mapTo(mutableSetOf()) { it.id }))
   }
 
   private fun <T> parseRecords(

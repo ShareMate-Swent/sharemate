@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.android.sharemate.model.auth.AuthRepository
+import com.android.sharemate.model.finance.ExpenseChangesRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
@@ -31,6 +32,7 @@ fun BalancesRoute(
     profiles: UserProfileRepository,
     onBack: () -> Unit,
     manualDebts: ManualDebtQueue? = null,
+    expenseChanges: ExpenseChangesRepository? = null,
 ) {
   val model: SettlementViewModel =
       viewModel(
@@ -45,7 +47,8 @@ fun BalancesRoute(
                       household.id,
                       userId,
                       createSavedStateHandle(),
-                      profiles = profiles)
+                      profiles = profiles,
+                      expenseChanges = expenseChanges)
                 }
               })
   val state by model.state.collectAsStateWithLifecycle()
@@ -59,12 +62,17 @@ fun BalancesRoute(
                   initializer { ManualDebtViewModel(queue, household.id, userId) }
                 })
       }
+  val expenses by model.managedExpenses.collectAsStateWithLifecycle(emptyList())
   SettlementBalances(
       state,
       model::retryLoading,
       model::settle,
       model::retrySettlement,
       onBack,
+      expenseControls =
+          if (state is SettlementUiState.Ready && expenses.isNotEmpty()) {
+            { ExpenseControls(expenses, model::changeExpense) }
+          } else null,
       manualDebt =
           if (debts != null &&
               (state is SettlementUiState.Ready || state is SettlementUiState.Offline)) {

@@ -30,6 +30,7 @@ internal fun SettlementBalances(
     onRetrySettlement: () -> Unit,
     onBack: (() -> Unit)? = null,
     manualDebt: (@Composable () -> Unit)? = null,
+    expenseControls: (@Composable () -> Unit)? = null,
 ) {
   var recipient by rememberSaveable { mutableStateOf<String?>(null) }
   val ready = state as? SettlementUiState.Ready
@@ -59,7 +60,15 @@ internal fun SettlementBalances(
       onRetry,
       onSettle = if (canSettle) ({ recipient = it.creditorId }) else null,
       onBack = onBack,
-      actions = manualDebt,
+      actions =
+          if (manualDebt != null || expenseControls != null) {
+            {
+              Column {
+                manualDebt?.invoke()
+                expenseControls?.invoke()
+              }
+            }
+          } else null,
       feedback =
           if (cached || feedbackMessage != null) {
             {

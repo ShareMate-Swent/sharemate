@@ -57,6 +57,7 @@ import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
+import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
@@ -298,6 +299,10 @@ open class MainActivity : ComponentActivity() {
           FirebaseFirestore.getInstance(),
           FirebaseSettlementRepository(
               FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)))
+
+  private val expenseChanges by lazy {
+    FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+  }
 
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
   /** Creates the repository that deletes a private household on the server. */
@@ -571,6 +576,7 @@ open class MainActivity : ComponentActivity() {
                         session.uid,
                         profileRepository,
                         manualDebts = manualDebts,
+                        expenseChanges = expenseChanges,
                         onBack = { navController.popBackStack() })
                   }
                   // A private fridge has no chat: no tab, no route, so a chat deep link opens the

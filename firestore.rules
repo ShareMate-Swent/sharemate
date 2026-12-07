@@ -404,7 +404,7 @@ service cloud.firestore {
 
       function validExpenseCreate() {
         let data = request.resource.data;
-        return newExpenseShape(data) && data.paidBy == request.auth.uid
+        return !expenseId.matches('manual-debt-.*') && newExpenseShape(data) && data.paidBy == request.auth.uid
             && validLedgerAmount(data.totalAmountCents)
             && validParticipants(data)
             && data.createdAt == request.time
@@ -419,6 +419,7 @@ service cloud.firestore {
         let after = request.resource.data;
         let changed = expenseChangedFields();
         return newExpenseShape(resource.data) && newExpenseShape(after)
+            && resource.data.get('voidedAt', null) == null
             && changed.hasOnly(['totalAmountCents', 'participants'])
             && changed.hasAny(['totalAmountCents', 'participants'])
             && validLedgerAmount(after.totalAmountCents)
@@ -437,6 +438,7 @@ service cloud.firestore {
       allow read: if signedIn() && canUseLedger(householdId);
       allow create: if signedIn() && canUseLedger(householdId) && validExpenseCreate();
       allow update: if signedIn() && canUseLedger(householdId)
+          && !expenseId.matches('manual-debt-.*')
           && resource.data.paidBy == request.auth.uid
           && (validExpenseEdit() || validExpenseVoid());
       allow delete: if false;
