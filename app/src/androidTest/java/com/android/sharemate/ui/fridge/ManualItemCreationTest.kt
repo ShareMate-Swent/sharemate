@@ -47,6 +47,7 @@ import com.android.sharemate.model.text.limitedTo
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import java.io.File
@@ -88,7 +89,9 @@ class ManualItemCreationTest {
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     bitmap.recycle()
     try {
-      composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+      composeTestRule.runOnIdle {
+        viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL)
+      }
       composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
       Espresso.closeSoftKeyboard()
       composeTestRule
@@ -146,11 +149,7 @@ class ManualItemCreationTest {
     val viewModel = showManualEntryScreen(repository)
     val expirationDate = LocalDate.now().plusDays(30)
     val storedExpirationDate = ExpirationDates.toDate(expirationDate)
-    composeTestRule
-        .onNodeWithTag(C.Tag.fridge_add_item)
-        .assertIsDisplayed()
-        .assertIsEnabled()
-        .performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_add_dialog).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(C.Tag.fridge_quantity_input)
@@ -205,7 +204,7 @@ class ManualItemCreationTest {
   fun enteredQuantityIsSavedWithTheNewItem() {
     val repository = TestItemRepository()
     val viewModel = showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     composeTestRule
         .onNodeWithTag(C.Tag.fridge_quantity_input)
@@ -228,7 +227,7 @@ class ManualItemCreationTest {
   fun invalidQuantitiesShowValidationAndCanBeCorrected() {
     val repository = TestItemRepository()
     val viewModel = showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     listOf("", "abc", "1.5", "0", "-1", "10000", "2147483648").forEach { input ->
       composeTestRule
@@ -270,8 +269,8 @@ class ManualItemCreationTest {
   @Test
   fun cancelDoesNotSaveAnItem() {
     val repository = TestItemRepository()
-    showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    val viewModel = showManualEntryScreen(repository)
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("4")
     Espresso.closeSoftKeyboard()
@@ -280,7 +279,7 @@ class ManualItemCreationTest {
     composeTestRule.onNodeWithTag(C.Tag.fridge_add_dialog).assertDoesNotExist()
     composeTestRule.onNodeWithTag(C.Tag.fridge_empty).assertIsDisplayed()
     composeTestRule.runOnIdle { assertTrue(repository.submissions.isEmpty()) }
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).assertTextContains("1")
     composeTestRule.onNodeWithTag(C.Tag.fridge_cancel_item).performClick()
   }
@@ -289,7 +288,7 @@ class ManualItemCreationTest {
   fun failedSaveRetainsTheFormAndAllowsRetry() {
     val repository = TestItemRepository().apply { returnNullOnAdd = true }
     val viewModel = showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("3")
     Espresso.closeSoftKeyboard()
@@ -338,7 +337,7 @@ class ManualItemCreationTest {
     val confirmation = CompletableDeferred<Result<Unit>>()
     val repository = TestItemRepository().apply { addConfirmation = confirmation }
     val viewModel = showManualEntryScreen(repository)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("6")
     Espresso.closeSoftKeyboard()
@@ -368,7 +367,9 @@ class ManualItemCreationTest {
     val repository = TestItemRepository()
     val viewModel = showManualEntryScreen(repository, fridgeType = FridgeType.SHARED)
     for ((name, share) in listOf("Private milk" to false, "Shared bread" to true)) {
-      composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+      composeTestRule.runOnIdle {
+        viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL)
+      }
       // The switch is the last row of a scrollable dialog, below the fields and their counters.
       composeTestRule
           .onNodeWithTag(C.Tag.fridge_share_switch)
@@ -395,7 +396,7 @@ class ManualItemCreationTest {
   fun privateFridgeDoesNotOfferToShareAnItem() {
     val repository = TestItemRepository()
     val viewModel = showManualEntryScreen(repository, fridgeType = FridgeType.PRIVATE)
-    composeTestRule.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_add_dialog).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.fridge_share_switch).assertDoesNotExist()
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")

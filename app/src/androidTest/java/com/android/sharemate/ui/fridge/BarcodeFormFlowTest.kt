@@ -253,8 +253,8 @@ class BarcodeFormFlowTest {
 
   private fun showForm() {
     showFridge()
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
     compose.runOnIdle {
+      fridge.openAddItemDialog()
       fridge.updateName("Manual food")
       fridge.updateQuantity("3")
       fridge.updateCategory(ItemCategory.DAIRY)

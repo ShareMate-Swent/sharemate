@@ -43,7 +43,7 @@ class MainActivityAuthTest {
         .assertIsDisplayed()
         .assertTextEquals(compose.activity.getString(R.string.fridge_title))
     compose.onNodeWithText(compose.activity.getString(R.string.fridge_empty)).assertIsDisplayed()
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled()
+    compose.onNodeWithTag(NavigationTestTags.ADD_BUTTON).assertIsEnabled()
     assertEquals(listOf("student-home"), firebase.observedHouseholds)
     compose.onNodeWithTag(AuthTestTags.SUBMIT).assertDoesNotExist()
     verify(firebase.auth).signInWithEmailAndPassword("student@example.org", "secret")

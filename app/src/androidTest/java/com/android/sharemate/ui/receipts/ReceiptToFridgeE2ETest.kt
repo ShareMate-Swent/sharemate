@@ -265,7 +265,7 @@ class ReceiptToFridgeE2ETest {
   }
 
   private fun addSharedBarcodeItem(image: Uri, fridge: FridgeViewModel) {
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { fridge.openAddItemDialog() }
     compose.onNodeWithTag("barcode_photo_open").performScrollTo().performClick()
     compose.runOnUiThread { compose.activity.galleryImage = image }
     compose.onNodeWithTag(PhotoPickerTestTags.GALLERY).performScrollTo().performClick()
