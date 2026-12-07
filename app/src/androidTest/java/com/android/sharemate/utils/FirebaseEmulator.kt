@@ -35,6 +35,7 @@ object FirebaseEmulator {
   private const val FIELDS = "fields"
   private const val STRING_VALUE = "stringValue"
   private const val INTEGER_VALUE = "integerValue"
+  private const val MAP_VALUE = "mapValue"
   private const val AUTHORIZATION = "Authorization"
   private const val ADMIN_BEARER = "Bearer owner"
   private const val HTTP_NOT_FOUND = 404
@@ -253,7 +254,7 @@ object FirebaseEmulator {
             require(key is String && nested != null) { "Invalid seeded map entry: $key" }
             fields.put(key, typedValue(nested))
           }
-          JSONObject().put("mapValue", JSONObject().put(FIELDS, fields))
+          JSONObject().put(MAP_VALUE, JSONObject().put(FIELDS, fields))
         }
         else -> throw IllegalArgumentException("Unsupported seeded value: $value")
       }
