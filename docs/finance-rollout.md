@@ -9,17 +9,16 @@ agreed cutoff for older app versions.
    Deploy the ledger rules first and check that the installed app still works
    through the existing callables. Record the rules revision and deployed
    Firebase project in #590.
-2. Release the app that writes receipts and settlements directly (#587 and
-   #588). Record the app version and its release channel in #590. Verify a
+2. Deploy the receipt service with legacy recovery (#640). Then release the
+   app that writes receipts and settlements directly (#587 and #588). Record the app version and its release channel in #590. Verify a
    shared receipt and a settlement on that version, including offline queueing,
    reconnection, and the resulting balances on a second device.
 3. Upgrade a device with pending receipts created by the previous app. Check
    that confirmed inventory is preserved and that each receipt gets exactly
    one ledger entry, including a receipt already accepted by the old
    callable. Include a journal entry that names another household member as
-   payer. The receipt migration currently uses `recordExpense` for that case.
-   Before retirement, verify that the released app can recover it without
-   that callable while preserving the original payer and allocation.
+   payer. Verify that the released app recovers it through the receipt
+   service and preserves the original payer and allocation.
 4. Verify that a debtor can still record and correct a debt through
    `recordManualDebt` and `changeManualDebt`, and verify creditor-entered
    debts through the agreed path in #606. Keep the two manual-debt functions
