@@ -29,13 +29,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
 import com.android.sharemate.ui.navigation.NavigationTestTags
+import com.android.sharemate.ui.theme.Dimens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -100,8 +100,8 @@ class SettingsScreenTest {
     composeTestRule
         .onNodeWithTag(SettingsTestTags.EDIT_PROFILE)
         .assertContentDescriptionEquals(text(R.string.edit_profile_title))
-        .assertTouchHeightIsAtLeast(48.dp)
-        .assertTouchWidthIsAtLeast(48.dp)
+        .assertTouchHeightIsAtLeast(Dimens.minTouchTarget)
+        .assertTouchWidthIsAtLeast(Dimens.minTouchTarget)
         .performClick()
 
     assertEquals(1, editProfileOpens)

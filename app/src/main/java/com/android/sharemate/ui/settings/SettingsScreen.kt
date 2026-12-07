@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
@@ -207,8 +206,7 @@ private fun ProfileCard(state: SettingsUiState, onEditProfile: () -> Unit) {
       OutlinedIconButton(
           onClick = onEditProfile,
           border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
-          // No fixed size: the button keeps its 40 dp circle and the 48 dp touch target of
-          // Material.
+          // No fixed size: Material gives the button its own size and its minimum touch target.
           modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE),
       ) {
         Icon(
@@ -361,13 +359,7 @@ private fun HouseholdSection(
                 colors.errorContainer,
                 colors.onErrorContainer)
           },
-          trailing = {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = null,
-                tint = colors.error,
-            )
-          },
+          trailing = { Chevron() },
           modifier = Modifier.testTag(SettingsTestTags.LEAVE_HOUSEHOLD),
       )
     }

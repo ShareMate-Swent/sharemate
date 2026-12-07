@@ -47,7 +47,7 @@ class CommonComponentsTest {
   /** Checks the area that receives taps, which can be larger than the visible shape. */
   private fun assertTouchTarget(tag: String) {
     val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().touchBoundsInRoot
-    val minimum = with(compose.density) { 48.dp.toPx() }
+    val minimum = with(compose.density) { Dimens.minTouchTarget.toPx() }
     assertTrue("Touch target $bounds is too small", bounds.height >= minimum - 1)
     assertTrue("Touch target $bounds is too small", bounds.width >= minimum - 1)
   }
