@@ -23,6 +23,8 @@ service cloud.firestore {
       }
       allow get: if signedIn() && request.auth.uid == userId
           && (resource == null || isCurrentMember(resource.data.householdId));
+      allow list: if signedIn() && request.auth.uid == userId
+          && isCurrentMember(resource.data.householdId);
       allow create: if signedIn() && request.auth.uid == userId && validReceiptExpenseMarker();
     }
 
