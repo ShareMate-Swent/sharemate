@@ -7,6 +7,7 @@ import com.android.sharemate.model.finance.FinanceCallablePolicy
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.receipt.RECEIPT_SYNC_TAG
+import com.android.sharemate.notifications.push.FirebaseCurrentUserIdProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
@@ -34,7 +35,10 @@ class ReceiptSyncWorker(
         val store =
             AndroidInventorySubmissionStore(
                 context.applicationContext, scheduleSync = false, viewerId = actor)
-        val items = FirebaseItemRepository(FirebaseFirestore.getInstance())
+        val items =
+            FirebaseItemRepository(
+                FirebaseFirestore.getInstance(),
+                FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()))
         val expenses =
             FirebaseExpenseSubmissionRepository(
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))

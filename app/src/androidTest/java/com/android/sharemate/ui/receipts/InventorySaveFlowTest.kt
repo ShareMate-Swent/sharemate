@@ -808,9 +808,6 @@ class InventorySaveFlowTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("Unexpected edit")
 
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("Unexpected sharing update")
-
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Unexpected status update")
 

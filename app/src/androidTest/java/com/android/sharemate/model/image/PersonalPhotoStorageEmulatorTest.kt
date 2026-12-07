@@ -12,7 +12,6 @@ import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
@@ -23,6 +22,7 @@ import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
@@ -401,7 +401,7 @@ class PersonalPhotoStorageEmulatorTest {
     suspend fun fridge(user: String, photoCache: FridgeImageCacheSession? = null) =
         withContext(Dispatchers.Main) {
           FridgeViewModel(
-                  FirebaseItemRepository(firestore),
+                  emulatorItemRepository(firestore),
                   user,
                   home.id,
                   FoodImageSelector(

@@ -85,13 +85,6 @@ interface ItemRepository {
    */
   fun updateItem(itemId: String, edit: ItemEdit): ItemWrite
 
-  /**
-   * Updates sharing only, preserving ownerId and householdId. Household visibility is unchanged.
-   * The server permits only the owner to change sharing; observe [ItemWrite] confirmation for
-   * denial.
-   */
-  fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite
-
   /** Changes lifecycle only. ACTIVE also permits undoing an accidental consume/discard. */
   fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite
 
