@@ -43,7 +43,7 @@ internal fun PurchaseReviewContent(
         RadioButton(
             selected = review.paidBy == uid,
             onClick = { onPayer(uid) },
-            enabled = enabled,
+            enabled = enabled && !review.fixedPayer,
             modifier = Modifier.testTag("staging_payer_$uid"),
         )
         Text(name.ifBlank { uid }, color = MaterialTheme.colorScheme.onSurface)

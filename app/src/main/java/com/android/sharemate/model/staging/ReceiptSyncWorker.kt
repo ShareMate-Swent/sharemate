@@ -30,13 +30,17 @@ class ReceiptSyncWorker(
       context,
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
-      { owner, home, id, actor, delete ->
+      sync@{ owner, home, id, actor, delete ->
         val store =
             AndroidInventorySubmissionStore(
                 context.applicationContext, scheduleSync = false, viewerId = actor)
+        if (!delete && store.loadById(owner, home, id)?.expenseProgress == ExpenseProgress.REJECTED)
+            return@sync true
         val items = FirebaseItemRepository(FirebaseFirestore.getInstance())
         val expenses =
-            FirebaseExpenseSubmissionRepository(
+            FirebaseExpenseSubmissionRepository.forReceipts(
+                FirebaseFirestore.getInstance(),
+                FirebaseAuth.getInstance(),
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
         ReceiptSynchronization(store, items, expenses) {
               upload(context.applicationContext, store, it)
@@ -60,6 +64,8 @@ class ReceiptSyncWorker(
         val completed = synchronize(owner, home, id, actor, inputData.getBoolean("delete", false))
         if (completed) Result.success() else Result.retry()
       }
+    } catch (_: com.android.sharemate.model.finance.ExpenseRejectedException) {
+      Result.failure()
     } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
       Result.retry()
     } catch (cancelled: CancellationException) {

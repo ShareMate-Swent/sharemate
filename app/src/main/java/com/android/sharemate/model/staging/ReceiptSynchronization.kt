@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.staging
 
+import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.item.*
 import kotlinx.coroutines.flow.first
@@ -52,8 +53,14 @@ internal class ReceiptSynchronization(
       upload(receipt)
       return true
     }
+    if (receipt.expenseProgress == ExpenseProgress.REJECTED) return false
     if (receipt.expenseProgress != ExpenseProgress.CONFIRMED) {
-      expenses.recordExpense(expense)
+      try {
+        expenses.recordExpense(expense)
+      } catch (rejected: ExpenseRejectedException) {
+        store.recordExpenseRejection(owner, home, id, expense)
+        throw rejected
+      }
       store.acknowledgeExpense(owner, home, id, expense)
     }
     store.loadById(owner, home, id)?.let { upload(it) }

@@ -7,6 +7,23 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{userId}/expenseSubmissions/{receiptId} {
+      function validReceiptExpenseMarker() {
+        let homeId = request.resource.data.householdId;
+        let expense = /databases/$(database)/documents/households/$(homeId)/expenses/$(receiptId);
+        let inventory = /databases/$(database)/documents/users/$(userId)/inventorySubmissions/$(receiptId);
+        return request.resource.data.keys().hasOnly(['householdId'])
+            && homeId is string
+            && exists(inventory)
+            && get(inventory).data.householdId == homeId
+            && !exists(/databases/$(database)/documents/users/$(userId)/receiptDeletions/$(receiptId))
+            && !exists(expense)
+            && getAfter(expense).data.paidBy == userId;
+      }
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn() && request.auth.uid == userId && validReceiptExpenseMarker();
+    }
+
     match /users/{userId}/receiptDeletions/{receiptId} {
       allow read: if signedIn() && request.auth.uid == userId;
     }
@@ -16,6 +33,10 @@ service cloud.firestore {
           && (resource.data.ownerId == request.auth.uid || resource.data.draft == false);
     }
     match /users/{receiptOwner}/receiptBackups/{receiptId} {
+      function hasMatchingExpenseMarker() {
+        let marker = /databases/$(database)/documents/users/$(receiptOwner)/expenseSubmissions/$(receiptId);
+        return exists(marker) && get(marker).data.householdId == request.resource.data.householdId;
+      }
       function hasConfirmedPrivateInventory() {
         let home = get(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data;
         let marker = get(/databases/$(database)/documents/users/$(receiptOwner)/inventorySubmissions/$(receiptId)).data;
@@ -48,7 +69,7 @@ service cloud.firestore {
               && (resource.data.draft == true ||
                   request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoReady']))))
           && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(receiptId))
-          && (request.resource.data.draft == true || exists(/databases/$(database)/documents/users/$(request.auth.uid)/expenseSubmissions/$(receiptId))
+          && (request.resource.data.draft == true || hasMatchingExpenseMarker()
               || hasConfirmedPrivateInventory());
     }
     function signedIn() {
