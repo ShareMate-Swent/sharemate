@@ -3,6 +3,7 @@ const { addAbortListener } = require("node:events");
 const ingredientLexicon = require("./ingredient-lexicon");
 
 const MAX_NAME_LENGTH = 80;
+const MIN_LONG_NAME_LENGTH = 8;
 const MAX_PROPOSAL_ITEMS = 8;
 const MAX_CANDIDATE_KEYS = 5;
 const LEAD_FOR_MULTIPLE_EDITS = 2;
@@ -81,6 +82,7 @@ function rankCandidates(name, aliases, limit) {
   const bestByKey = new Map();
   const words = name.split(" ");
   for (const [alias, entries] of aliases) {
+    if (name.length < MIN_LONG_NAME_LENGTH && alias.codePointAt(0) !== name.codePointAt(0)) continue;
     const distance = boundedDistance(name, alias, limit);
     if (distance > limit || !preservesQualifiers(words, alias.split(" "))) continue;
     for (const entry of entries) {
@@ -107,7 +109,7 @@ function resolveName(index, name, aliases) {
   if (exact) return isQueryName(exact[0].searchName) ? { decision: resolved(index, exact[0]) } : unknown;
   if (normalized.length < 4) return unknown;
 
-  const automaticLimit = normalized.length < 8 ? 1 : 2;
+  const automaticLimit = normalized.length < MIN_LONG_NAME_LENGTH ? 1 : 2;
   const proposalLimit = normalized.length < 12 ? automaticLimit : automaticLimit + 1;
   // Include runners-up just outside the acceptance bound when checking the lead.
   const scanLimit = proposalLimit + LEAD_FOR_MULTIPLE_EDITS - 1;
@@ -190,7 +192,7 @@ function createIngredientNormalizer({ lexicon = ingredientLexicon, proposer = nu
     const decisions = items.map(({ index, name }) => {
       signal?.throwIfAborted();
       const { decision, candidateKeys, correction } = resolveName(index, name, aliases);
-      if (proposer && candidateKeys?.length && pending.size < MAX_PROPOSAL_ITEMS) {
+      if (proposer && correction && pending.size < MAX_PROPOSAL_ITEMS) {
         pending.set(index, { name, candidateKeys, correction });
       }
       return decision;

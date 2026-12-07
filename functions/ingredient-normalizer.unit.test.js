@@ -84,13 +84,23 @@ test("sparse and out-of-order indexes and duplicate names keep their input order
 
 test("the automatic limit at normalized lengths 3, 4, 7 and 8", async () => {
   const normalizer = createIngredientNormalizer({
-    lexicon: [entry("test-food", "rice", "bbbbbb", "dddddd")],
+    lexicon: [entry("test-food", "rice", "bbbbbb", "dddddd", "abcdefg", "hijklmno")],
   });
   assert.deepEqual(await normalizer.normalizeBatch(items(
-    "ric", "rrce", "bbbbbaa", "ddddddaa", "dddddadaa", "ddddddaaaa",
+    "ric", "rrce", "bbbbbaa", "ddddddaa", "dddddadaa", "ddddddaaaa", "xbcdefg", "xijklmno",
   )), [
     unknown(0), resolved(1, "test-food", "rice"), unknown(2),
     resolved(3, "test-food", "rice"), unknown(4), unknown(5),
+    unknown(6), resolved(7, "test-food", "rice"),
+  ]);
+});
+
+test("short fuzzy matches require the same initial after exact lookup", async () => {
+  assert.deepEqual(await normalizeBatch(items(
+    "  PÊCHE  ", "miso", "ananas", "pomes", "aples", "pome de terre", "lait entir", "leche",
+  )), [
+    unknown(0), unknown(1), unknown(2), resolved(3, "apple"), resolved(4, "apple"),
+    resolved(5, "potato"), resolved(6, "whole-milk", "whole milk"), resolved(7, "milk"),
   ]);
 });
 
@@ -197,40 +207,45 @@ for (const fixture of fixtures.groqCases) {
   });
 }
 
-test("only eligible unresolved rows compete for eight proposal slots and five keys", async () => {
-  const rivalLexicon = ["i", "j", "k", "l", "m", "n"].map((letter, i) =>
-    entry(`food-${i}`, `test food ${i}`, `abcdefgh${letter}`));
-  const calls = [];
-  const normalizer = createIngredientNormalizer({
-    lexicon: [...lexicon, ...rivalLexicon],
-    proposer: async (rows) => {
-      calls.push(rows);
-      return rows.map(({ index, candidateKeys }) => ({ index, ingredientKey: candidateKeys[0] }));
-    },
-  });
-  const input = items("lait entir", "cream", "zqxvf", ...Array(10).fill("abcdefghz"));
-  assert.deepEqual(await normalizer.normalizeBatch(input), [
-    resolved(0, "whole-milk", "whole milk"), ambiguous(1), unknown(2),
-    ...input.slice(3).map(({ index }) => ambiguous(index)),
-  ]);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].map(({ index }) => index), [3, 4, 5, 6, 7, 8, 9, 10]);
-  for (const { candidateKeys } of calls[0]) assert.equal(candidateKeys.length, 5);
-});
-
-test("a proposer cannot disambiguate a misspelled shared alias", async () => {
+test("only eligible rows count toward the eight-item proposer limit", async () => {
   const calls = [];
   const normalizer = createIngredientNormalizer({ proposer: async (rows) => {
     calls.push(rows);
-    return [{ index: 0, ingredientKey: "heavy-cream" }];
+    return rows.map(({ index }) => ({ index, ingredientKey: "potato" }));
   } });
-  assert.deepEqual(await normalizer.normalizeBatch(items("creem", "cream")), [
-    ambiguous(0), ambiguous(1),
+
+  const name = fallbackNames.get(3);
+  const input = items("lait entir", "creem", "zqxvf", ...Array(10).fill(name));
+  const eligible = input.slice(3, 11);
+  assert.deepEqual(await normalizer.normalizeBatch(input), [
+    resolved(0, "whole-milk", "whole milk"), ambiguous(1), unknown(2),
+    ...eligible.map(({ index }) => resolved(index, "potato")),
+    ambiguous(11), ambiguous(12),
   ]);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], [{
-    index: 0, name: "creem", candidateKeys: fixtures.batches[1].ambiguousKeys[0],
-  }]);
+  assert.deepEqual(calls, [eligible.map(row => ({ ...row, candidateKeys: ["potato"] }))]);
+});
+
+test("a misspelled shared alias stays ambiguous without calling the proposer", async () => {
+  let calls = 0;
+  const normalizer = createIngredientNormalizer({ proposer: async () => { calls++; } });
+  assert.deepEqual(await normalizer.normalizeBatch(items("creem")), [ambiguous(0)]);
+  assert.equal(calls, 0);
+});
+
+test("eight ambiguous rows leave room for an eligible row at its original index", async () => {
+  const calls = [];
+  const normalizer = createIngredientNormalizer({ proposer: async (rows) => {
+    calls.push(rows);
+    return [{ index: 17, ingredientKey: "potato" }];
+  } });
+
+  const ambiguousItems = items(...Array(8).fill("creem"));
+  const eligible = { index: 17, name: fallbackNames.get(3) };
+  assert.deepEqual(await normalizer.normalizeBatch([...ambiguousItems, eligible]), [
+    ...ambiguousItems.map(({ index }) => ambiguous(index)),
+    resolved(17, "potato"),
+  ]);
+  assert.deepEqual(calls, [[{ ...eligible, candidateKeys: ["potato"] }]]);
 });
 
 test("rejects an entire malformed batch and never accepts a provider search name", async () => {
