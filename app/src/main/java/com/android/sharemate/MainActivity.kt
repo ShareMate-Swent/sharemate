@@ -58,6 +58,7 @@ import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
+import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtFeedback
@@ -636,6 +637,9 @@ open class MainActivity : ComponentActivity() {
                     screen<AppRoutes.Balances> {
                       val context = LocalContext.current
                       val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
+                      val creditorExpenses = remember {
+                        FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+                      }
                       BalancesRoute(
                           financeRepository,
                           householdRepository,
@@ -644,6 +648,7 @@ open class MainActivity : ComponentActivity() {
                           session.uid,
                           profileRepository,
                           manualDebts = manualDebts,
+                          creditorExpenses = creditorExpenses,
                           onBack = { navController.leave(AppRoutes.Balances) })
                     }
                   }

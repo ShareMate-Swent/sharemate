@@ -16,6 +16,7 @@ import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtDirection
+import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
@@ -160,7 +161,8 @@ class SettlementFlowEmulatorTest {
             debtor,
             profiles,
             onBack = {},
-            manualDebts = debtQueue)
+            manualDebts = debtQueue,
+            creditorExpenses = FirestoreDirectExpenseRepository(firestore))
       }
     }
     compose.waitUntil(SERVER_TIMEOUT_MS) {
