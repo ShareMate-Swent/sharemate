@@ -507,16 +507,65 @@ class ReceiptHistoryFlowTest {
   fun peerSeesWhyTheyCannotRestoreTheSharedCharge() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
     fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
+    saveScreenshot("receipt-restore-peer.png")
+  }
+
+  @Test
+  fun peerCannotRestoreTheSharedChargeByAddingASharedItem() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
     compose.onNodeWithTag(StagingTestTags.ADD).performClick()
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.LIST)
+        .performScrollTo()
+        .performScrollToNode(hasText("Bread"))
+    compose.onNodeWithText("Bread").assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
+
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
+  }
+
+  @Test
+  fun ownerCanRestoreTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
+    participant.assertIsOff()
+    val validation = compose.activity.getString(R.string.purchase_no_participants)
+    compose.onNodeWithText(validation).performScrollTo().assertIsDisplayed()
+    val save = compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
+    save.assertIsNotEnabled()
+    participant.performScrollTo().performClick()
+    compose.onNodeWithText(validation).assertDoesNotExist()
+    save.performScrollTo().assertIsEnabled()
+    saveScreenshot("receipt-restore-owner.png")
+    save.performClick()
+
+    compose.waitUntil(10_000) { fixture.retained().expense?.totalAmountCents == 100L }
+    assertEquals(1, fixture.corrected)
+    assertEquals(fixture.owner, fixture.retained().expense?.paidBy)
+    assertEquals(mapOf(fixture.owner to 100L), fixture.retained().expense?.shares)
   }
 
   @Test
