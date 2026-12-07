@@ -590,7 +590,7 @@ internal fun ReceiptHistoryFlow(
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
             onScanBarcode =
-                if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
+                if (barcode != null && barcodePhoto != null) {
                   {
                     barcode.startScan()
                     barcodePhoto.reset()
@@ -598,9 +598,7 @@ internal fun ReceiptHistoryFlow(
                   }
                 } else null,
             itemActions = {
-              if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                BarcodeAddFeedback(barcodeError)
-              }
+              if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
             },
             previewContent = {
               Column {
@@ -1104,7 +1102,7 @@ internal fun ReceiptScanFlow(
                 }
               } else null,
           itemActions = {
-            if (barcode != null && barcodePhoto != null) BarcodeAddFeedback(barcodeError)
+            if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
           },
           statusContent = {
             saveState?.submission?.expense?.let { expense ->
@@ -1194,10 +1192,9 @@ object PurchaseBarcodeTestTags {
   const val ADD = "purchase_barcode_add"
 }
 
-/** Price hint and last barcode error, shown right under the "Add item" button. */
+/** Last barcode error, if any, shown right under the "Add item" button. */
 @Composable
-private fun BarcodeAddFeedback(error: PurchaseBarcodeError?) {
-  Text(stringResource(R.string.purchase_barcode_price_hint))
+private fun BarcodeErrorText(error: PurchaseBarcodeError?) {
   error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
 }
 
