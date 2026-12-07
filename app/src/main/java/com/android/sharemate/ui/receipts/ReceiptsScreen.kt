@@ -95,6 +95,8 @@ import kotlinx.coroutines.launch
  * @param onScanReceiptCancelled Called when the user leaves the requested scan's photo without
  *   confirming one, so the app can go back to where the user was. Returns whether the app leaves
  *   Receipts for that; if not, the screen shows again.
+ * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
+ *   leaving a receipt stops its recording until the sync worker replays it.
  */
 @Composable
 fun ReceiptsScreen(
@@ -113,6 +115,7 @@ fun ReceiptsScreen(
     scanReceiptRequested: Boolean = false,
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
       if (showBalances && financeRepository != null) {
@@ -220,6 +223,7 @@ fun ReceiptsScreen(
               expenseRepository.takeIf { !sharedHousehold || profileRepository != null },
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
+          expenseRecordings = expenseRecordings,
           userId = userId,
           householdId = householdId,
           purchaseReview =
@@ -264,6 +268,7 @@ internal fun ReceiptHistoryFlow(
     onRetryMembers: () -> Unit = {},
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val context = LocalContext.current.applicationContext
   val nav = rememberNavController()
@@ -366,7 +371,9 @@ internal fun ReceiptHistoryFlow(
                               canSave = true,
                               expenses = expenseRepository,
                               itemSharing =
-                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL)
+                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
+                              // The list opens before the expense is recorded: keep recording.
+                              recordings = expenseRecordings)
                         }
                       })
             } else null
@@ -376,13 +383,14 @@ internal fun ReceiptHistoryFlow(
         LaunchedEffect(purchaseState?.phase, purchaseState?.correctionPending, submittedHere) {
           if (purchaseState?.correctionPending == true) submittedHere = true
           if (purchaseState?.phase == InventorySavePhase.PENDING) history.refresh()
-          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-            history.refresh()
-            if (submittedHere) {
-              kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
-              nav.popBackStack(RECEIPTS_ROUTE, false)
-            }
+          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) history.refresh()
+        }
+        val saveExit = receiptSaveExit(submittedHere, purchaseState?.phase)
+        LaunchedEffect(saveExit) {
+          if (saveExit == ReceiptSaveExit.LEAVE_AFTER_MESSAGE) {
+            kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
           }
+          if (saveExit != ReceiptSaveExit.STAY) nav.popBackStack(RECEIPTS_ROUTE, false)
         }
         var awaitingConfirmation by remember(entry) { mutableStateOf(false) }
         LaunchedEffect(receipt.phase, awaitingConfirmation) {
@@ -432,13 +440,17 @@ internal fun ReceiptHistoryFlow(
                     initialTitle != receipt.details?.title.orEmpty())
         fun correctionTarget() = purchaseSave?.takeIf { it.matchesReceiptBase(receipt) }
 
+        val requiresChargeOwner =
+            purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
+                true
+        val sharingBlocked = requiresChargeOwner && stagingState.hasSharedCost
         val chargeOwnerError =
-            if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
-                true)
-                if (stagingState.hasSharedCost) R.string.receipt_only_owner_restore_charge
-                else R.string.receipt_only_owner_remove_charge
-            else null
-        val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
+            when {
+              sharingBlocked -> R.string.receipt_only_owner_restore_charge
+              requiresChargeOwner -> R.string.receipt_only_owner_remove_charge
+              else -> null
+            }
+        val sharingReview = purchaseReview?.takeUnless { requiresChargeOwner }
         val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
           val accepted =
               purchaseReview
@@ -527,6 +539,7 @@ internal fun ReceiptHistoryFlow(
             separateSharingStep = true,
             savedReceipt =
                 SavedReceiptState(
+                    sharingBlocked = sharingBlocked,
                     savedPurchase =
                         submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
                     confirmationError =
@@ -641,8 +654,10 @@ internal fun ReceiptHistoryFlow(
                     stringResource(R.string.receipt_restored_edits_discarded),
                     color = MaterialTheme.colorScheme.error)
               }
-              if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
-                Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
+              if (sharingBlocked) {
+                Text(
+                    stringResource(R.string.receipt_only_owner_restore_charge),
+                    color = MaterialTheme.colorScheme.error)
               }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(

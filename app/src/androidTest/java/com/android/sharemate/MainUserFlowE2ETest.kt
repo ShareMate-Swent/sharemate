@@ -27,6 +27,7 @@ import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AUTH_PSEUDO_TEST_TAG
 import com.android.sharemate.ui.auth.AuthTestTags
+import com.android.sharemate.ui.fridge.pickExpirationDate
 import com.android.sharemate.ui.household.CreateHouseholdTestTags
 import com.android.sharemate.ui.household.HouseholdChoiceTestTags
 import com.android.sharemate.ui.household.HouseholdGateTestTags
@@ -112,12 +113,10 @@ class MainUserFlowE2ETest {
 
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput(itemName)
     compose.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("2")
+    Espresso.closeSoftKeyboard()
     compose.onNodeWithTag(C.Tag.fridge_category_input).performClick()
     compose.onNodeWithTag(C.Tag.fridgeCategoryOption(ItemCategory.DAIRY)).performClick()
-    compose
-        .onNodeWithTag(C.Tag.fridge_expiration_input)
-        .performTextReplacement(LocalDate.now().plusDays(7).toString())
-    Espresso.closeSoftKeyboard()
+    compose.pickExpirationDate(LocalDate.now().plusDays(7))
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
 
     waitUntil("item creation dialog dismissal") {
