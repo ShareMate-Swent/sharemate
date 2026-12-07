@@ -59,6 +59,7 @@ import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
@@ -91,6 +92,7 @@ import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.sync.MonitoredItemRepository
 import com.android.sharemate.model.sync.SyncStatusHost
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -116,6 +118,7 @@ import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.canViewBalances
+import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -190,13 +193,14 @@ open class MainActivity : ComponentActivity() {
             .also { processImageCache = it }
   }
 
+  private val currentUser by lazy { FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()) }
   private val authRepository: PushTokenCleaningAuthRepository by lazy {
     PushTokenCleaningAuthRepository(
         delegate =
             FirebaseAuthRepository(
                 FirebaseAuth.getInstance(),
                 FirestorePseudoRepository(FirebaseFirestore.getInstance())),
-        currentUser = FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()),
+        currentUser = currentUser,
         registrar = pushTokenRegistrar,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         cleanupTimeoutMillis = PUSH_TOKEN_CLEANUP_TIMEOUT_MILLIS,
@@ -356,8 +360,27 @@ open class MainActivity : ComponentActivity() {
   private val notificationPermissionLauncher =
       registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+  private fun observeManualDebtFeedback() {
+    val feedback = ManualDebtFeedback(applicationContext)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        authRepository.session.collectLatest { session ->
+          feedback.observe(session?.uid).collect { outcomes ->
+            for (outcome in outcomes) {
+              if (session?.uid == currentUser.currentUserId() && feedback.claim(outcome)) {
+                val message = outcome.message(applicationContext)
+                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    observeManualDebtFeedback()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         chatSendFailures.hasRefusals.collect { pending ->
@@ -613,6 +636,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     composable(ChildRoutes.INCIDENT_REPORT) {
                       IncidentReportRoute(
+                          isOnline = LocalSyncStatus.current.isOnline,
                           // One sender per form, so a retry can reuse the uploaded photo.
                           sender =
                               remember(household.id, session.uid) {

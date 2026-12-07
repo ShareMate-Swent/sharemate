@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Offline and online policy
 
 This document is the single source of truth for how ShareMate behaves with and without a connection. It describes the **target** policy. Every rule below must be backed by a unit test or a Firestore rules test (see section 7). What the code does not do yet is listed in section 9, "Known gaps".
@@ -71,7 +72,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Balances are always derived from the list of expenses and settlements, on every device, never stored or edited. A balance computed while a write is pending is labelled *provisional*.
 - Expenses store `totalAmountCents` and the list of participants. The equal split is computed from them by one shared function. The order of the members is the order of their user ids, the sort the purchase preview (`PurchaseReview`) already uses and which stays the single implementation; it is never the household's member order, which changes when someone leaves or returns. The remainder cents go to the first members in that order. Every device reaches the same shares.
 - Expenses saved before this change store explicit `shares`; the balance calculator keeps reading them.
-- Only the author (the payer) can edit or void their expense. Only the payer can void their settlement. Voiding sets `voidedAt`; a voided record is excluded from balances and can be restored by the same author.
+- New expenses store `authorId` (the member who submits the record) separately from `paidBy` (the member who advanced the money). For purchases and "someone owes me" debts these are the same member. For an "I owe" manual debt, the author is the debtor, `paidBy` is the creditor, and the author is the only participant. Only `authorId` can edit or void the expense; only the payer can void a settlement. Voiding sets `voidedAt`; a voided record is excluded from balances and can be restored by the same author.
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
@@ -130,10 +131,10 @@ Everything else works offline: adding, editing, eating, discarding, sharing and 
 
 Validated on the server, never trusted from the client:
 
-- **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
+- **Author ids** against `request.auth.uid` (`ownerId`, expense `authorId`, settlement `payerId`, `senderId`, `lastEditedBy`). An expense's `paidBy` may differ from its author for an "I owe" debt.
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
 - **Items:** quantity is an integer from 1 to 9999; a status can change only while the item is `ACTIVE`, so a terminal status never changes; every status change carries `statusChangedAt` equal to `request.time`, and that field can change only while the item is `ACTIVE`, so a repeated status is refused too; items saved before the marker existed stay valid, and an older app that sends no marker can still repeat a status, which changes nothing but its attribution; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
-- **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
+- **Ledger:** the author, payer and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty. When `authorId != paidBy`, the sole participant is the author, so a debtor can record only their own debt. Edit or void belongs only to `authorId`, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
 - Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
 
 ## 6. Failure behaviour
@@ -204,6 +205,8 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 ### 8.2 Expenses and settlements (F1)
 
 **Decision: direct client writes (F1).** Expenses and settlements are written by the client straight into Firestore, like items and chat. The SDK queues the write offline and replays it when the connection returns. The Cloud Functions `recordExpense` and `recordSettlement` stop being the only writers and are removed once nothing uses them.
+
+**Manual debt directions.** Keep both "I owe" (debtor submits) and "someone owes me" (creditor submits). The expense records `authorId` independently of `paidBy`; the rules permit the debtor to submit only a debt where they are the sole participant. Until both callers migrate to direct writes, `recordManualDebt` remains available. Two members can still enter the same real-world debt separately, so the UI must show who submitted each record and its identity before correction or voiding.
 
 **Sequencing.** F1 is delivered after the item, chat, sync-status and cache work (phase 1). Until it is delivered, expenses and settlements are written online only through the Cloud Functions, and balances are already derived from the cache. The functions stay until every caller has moved.
 
