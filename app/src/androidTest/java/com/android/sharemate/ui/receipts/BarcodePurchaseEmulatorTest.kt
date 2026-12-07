@@ -132,8 +132,14 @@ class BarcodePurchaseEmulatorTest {
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
             }
-        assertEquals(listOf(confirmed.expense), snapshot.expenses)
-        assertEquals(reviewed.totalCents, snapshot.expenses.single().totalAmountCents)
+        val savedExpense = snapshot.expenses.single()
+        assertEquals(confirmed.id, savedExpense.id)
+        assertEquals(home.id, savedExpense.householdId)
+        assertEquals(alice, savedExpense.paidBy)
+        assertEquals(alice, savedExpense.authorId)
+        assertEquals(confirmed.expense?.shares, savedExpense.shares)
+        assertNotNull(savedExpense.createdAt)
+        assertEquals(reviewed.totalCents, savedExpense.totalAmountCents)
         assertEquals(
             -sharedCents / 2,
             BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])

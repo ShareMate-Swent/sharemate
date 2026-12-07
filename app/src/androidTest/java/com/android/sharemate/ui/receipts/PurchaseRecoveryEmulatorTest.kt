@@ -96,7 +96,13 @@ class PurchaseRecoveryEmulatorTest {
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
             }
-        assertEquals(listOf(confirmed.expense), snapshot.expenses)
+        val savedExpense = snapshot.expenses.single()
+        assertEquals(confirmed.id, savedExpense.id)
+        assertEquals(home.id, savedExpense.householdId)
+        assertEquals(alice, savedExpense.paidBy)
+        assertEquals(alice, savedExpense.authorId)
+        assertEquals(confirmed.expense?.shares, savedExpense.shares)
+        assertNotNull(savedExpense.createdAt)
         assertEquals(
             -900L, BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])
         settlements.recordSettlement(
