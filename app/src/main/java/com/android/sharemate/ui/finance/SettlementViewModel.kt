@@ -333,5 +333,4 @@ private fun Settlement.matchesSubmittedOperation(submitted: Settlement): Boolean
         householdId == submitted.householdId &&
         payerId == submitted.payerId &&
         recipientId == submitted.recipientId &&
-        amountCents == submitted.amountCents &&
-        voidedAt == null
+        amountCents == submitted.amountCents
