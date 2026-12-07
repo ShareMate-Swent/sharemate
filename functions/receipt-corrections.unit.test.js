@@ -292,12 +292,12 @@ test("receipt revisions advance once and reject stale revisions even when conten
   }
 });
 
-test('correction of a direct receipt preserves ledger shape, time and payer', async () => {
+test('correction of a direct receipt preserves ledger shape, time, author and payer', async () => {
   const { db, records, request } = fixture();
   const path = 'households/home/expenses/receipt';
   const { shares, ...original } = records.get(path);
   const createdAt = new Date('2026-12-01T00:00:00Z');
-  records.set(path, { ...original, participants: Object.keys(shares), createdAt });
+  records.set(path, { ...original, authorId: original.paidBy, participants: Object.keys(shares), createdAt });
   const baseline = structuredClone(records);
   await assert.rejects(correctReceipt(db, 'alice', request), { code: 'permission-denied' });
   assert.deepEqual(records, baseline);
@@ -309,14 +309,14 @@ test('correction of a direct receipt preserves ledger shape, time and payer', as
   );
   assert.deepEqual(records, baseline);
   await correctReceipt(db, 'alice', { ...request, expense: allocation });
-  assert.deepEqual(records.get(path), { ...original, participants: ['bob'], createdAt });
+  assert.deepEqual(records.get(path), { ...original, authorId: original.paidBy, participants: ['bob'], createdAt });
 });
 
 test('receipt metadata stays editable after an independent ledger edit', async () => {
   const { db, records, request } = fixture();
   const path = 'households/home/expenses/receipt';
   const { shares, ...original } = records.get(path);
-  const adjusted = { ...original, participants: Object.keys(shares), totalAmountCents: 890n, createdAt: new Date() };
+  const adjusted = { ...original, authorId: original.paidBy, participants: Object.keys(shares), totalAmountCents: 890n, createdAt: new Date() };
   records.set(path, adjusted);
   const backup = 'users/alice/receiptBackups/receipt';
   records.set(backup, {

@@ -115,7 +115,11 @@ class InventorySaveViewModel(
             originalRevision = restoredDetails?.revision ?: 0
             val correction = restored?.let { store.pendingCorrection(userId, householdId, it.id) }
             if (correction != null) {
-              launchCorrection(correction)
+              if (correction.rejected) {
+                mutableState.value =
+                    InventorySaveState(
+                        InventorySavePhase.FAILED, correction.original, correctionPending = true)
+              } else launchCorrection(correction)
               return@launch
             }
             mutableState.value =
@@ -284,9 +288,13 @@ class InventorySaveViewModel(
             InventorySavePhase.SUBMITTING, correction.original, correctionPending = true)
     submissionJob =
         viewModelScope.launch {
+          var journaled = false
           try {
             previousJobs.forEach { it.join() }
             store.saveCorrection(correction)
+            journaled = true
+            // Journaled: the background job finishes it, so the review can close.
+            if (token == generation) mutableState.value = queuedCorrection(correction)
             checkNotNull(expenses).correctReceipt(correction)
             val confirmed = correction.confirmedReplacement()
             store.acknowledgeCorrection(correction)
@@ -300,13 +308,34 @@ class InventorySaveViewModel(
             throw cancelled
           } catch (failure: Exception) {
             logCorrectionFailure("Receipt correction failed", failure)
+            if (journaled && failure is ExpenseRejectedException) retainRejection(correction)
             if (token == generation)
                 mutableState.value =
-                    InventorySaveState(
-                        InventorySavePhase.FAILED, correction.original, correctionPending = true)
+                    if (journaled && failure !is ExpenseRejectedException)
+                        queuedCorrection(correction)
+                    else
+                        InventorySaveState(
+                            InventorySavePhase.FAILED,
+                            correction.original,
+                            correctionPending = true)
           }
         }
   }
+
+  /** Keeps a refusal in the journal, so the list and the background job both see it. */
+  private suspend fun retainRejection(correction: ReceiptCorrection) {
+    try {
+      store.rejectCorrection(correction)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      logCorrectionFailure("Unable to retain the refused correction", failure)
+    }
+  }
+
+  /** A journaled correction waits for the background job; only a refusal is a failure. */
+  private fun queuedCorrection(correction: ReceiptCorrection) =
+      InventorySaveState(InventorySavePhase.PENDING, correction.original, correctionPending = true)
 
   private fun confirmRows(items: List<StagedItem>, purchase: ReviewedPurchase?): Boolean {
     if (!canSave || !state.value.canConfirm) return false
@@ -440,7 +469,7 @@ class InventorySaveViewModel(
             try {
               val pending =
                   current.submission?.let { store.pendingCorrection(userId, householdId, it.id) }
-              (pending ?: activeCorrection)?.let(::launchCorrection)
+              (pending ?: activeCorrection)?.let { launchCorrection(it.copy(rejected = false)) }
             } catch (cancelled: CancellationException) {
               throw cancelled
             } catch (failure: Exception) {

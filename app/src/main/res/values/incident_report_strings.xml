@@ -9,5 +9,6 @@
     <string name="incident_report_sending">Sending…</string>
     <string name="incident_report_retry">Try again</string>
     <string name="incident_report_send_failed">Could not send the report. Check your connection and try again.</string>
+    <string name="incident_report_offline">A report cannot be sent offline. You can prepare it now and send it when you are back online.</string>
     <string name="incident_report_back">Back to the chat</string>
 </resources>

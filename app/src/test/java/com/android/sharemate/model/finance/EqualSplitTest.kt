@@ -41,6 +41,21 @@ class EqualSplitTest {
   }
 
   @Test
+  fun debtorAuthoredExpenseCanOnlyNameThatDebtorAsParticipant() {
+    val debt =
+        SharedExpense.fromParticipants(
+            "debt", "home", "alice", 100, listOf("bob"), authorId = "bob")
+    assertEquals("bob", debt.authorId)
+    assertEquals("alice", debt.paidBy)
+    assertEquals(mapOf("bob" to 100L), debt.shares)
+    assertTrue(debt != SharedExpense.fromParticipants("debt", "home", "alice", 100, listOf("bob")))
+    assertThrows(IllegalArgumentException::class.java) {
+      SharedExpense.fromParticipants(
+          "forged", "home", "alice", 100, listOf("bob", "carol"), authorId = "bob")
+    }
+  }
+
+  @Test
   fun calculatorUsesSplitForNewExpenseAndKeepsFormerMembers() {
     val expense = SharedExpense.fromParticipants("e", "home", "former", 1, listOf("c", "a", "b"))
     val result =

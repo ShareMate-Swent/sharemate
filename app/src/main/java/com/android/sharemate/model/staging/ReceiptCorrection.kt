@@ -13,6 +13,8 @@ data class ReceiptCorrection(
     val title: String,
     val originalTitle: String = "",
     val originalRevision: Long = 0,
+    /** True once the server refused it: the worker stops and the list shows "Save refused". */
+    val rejected: Boolean = false,
 ) {
   init {
     require(originalRevision >= 0 && originalRevision < Long.MAX_VALUE)

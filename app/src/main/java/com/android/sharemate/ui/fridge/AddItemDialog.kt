@@ -175,15 +175,12 @@ fun AddItemDialog(
                   onSelect = onCategoryChange,
                   enabled = inputEnabled,
                   modifier = Modifier.fillMaxWidth())
-              OutlinedTextField(
-                  value = uiState.expirationDateInput,
-                  onValueChange = onExpirationDateChange,
-                  label = { Text(stringResource(R.string.fridge_item_expiration_optional)) },
-                  supportingText = { Text(stringResource(R.string.fridge_date_format)) },
-                  isError = uiState.formError == FridgeFormError.INVALID_EXPIRATION_DATE,
+              ExpirationDatePicker(
+                  input = uiState.expirationDateInput,
+                  onDateChange = onExpirationDateChange,
                   enabled = inputEnabled,
-                  singleLine = true,
-                  modifier = Modifier.fillMaxWidth().testTag(C.Tag.fridge_expiration_input))
+                  isError = uiState.formError == FridgeFormError.INVALID_EXPIRATION_DATE,
+                  modifier = Modifier.fillMaxWidth())
               ExpiryScan(enabled = inputEnabled, onDateConfirmed = onExpirationDateChange)
               if (uiState.fridgeType == FridgeType.SHARED && uiState.editingItemId == null) {
                 // The whole row is the toggle, so assistive technologies announce the label with

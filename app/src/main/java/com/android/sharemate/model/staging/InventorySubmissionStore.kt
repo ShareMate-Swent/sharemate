@@ -72,6 +72,14 @@ interface InventorySubmissionStore {
     error("Atomic correction acknowledgement unavailable")
   }
 
+  /**
+   * Marks the journaled [correction] as refused by the server, only while it still owns the
+   * journal.
+   */
+  suspend fun rejectCorrection(correction: ReceiptCorrection) {
+    error("Correction rejection unavailable")
+  }
+
   /** Updates the current rows' progress without replacing content captured before an await. */
   suspend fun acknowledgeExpense(
       ownerId: String,
@@ -565,7 +573,8 @@ class AndroidInventorySubmissionStore(
                   decode(json.getJSONObject("replacement").toString(), ownerId, householdId),
                   json.getString("title"),
                   json.optString("originalTitle", ""),
-                  json.optLong("originalRevision", 0))
+                  json.optLong("originalRevision", 0),
+                  json.optBoolean("rejected", false))
               .also { correction -> require(correction.original.id == id) }
         }
       }
@@ -575,24 +584,41 @@ class AndroidInventorySubmissionStore(
         mutationMutex.withLock {
           val original = correction.original
           check(!isDeleted(original.ownerId, original.householdId, original.id))
-          val json =
-              JSONObject()
-                  .put("operationId", correction.operationId)
-                  .put("original", encode(original))
-                  .put("replacement", encode(correction.replacement))
-                  .put("title", correction.title)
-                  .put("originalTitle", correction.originalTitle)
-                  .put("originalRevision", correction.originalRevision)
-          check(
-              preferences
-                  .edit()
-                  .putString(
-                      "correction:${key(original.ownerId, original.householdId)}:${original.id}",
-                      json.toString())
-                  .let { lifecycle.commit(original.householdId, it) })
+          check(writeCorrection(correction))
         }
         if (scheduleSync) enqueue(correction.original)
       }
+
+  override suspend fun rejectCorrection(correction: ReceiptCorrection) =
+      withContext(dispatcher) {
+        mutationMutex.withLock {
+          val original = correction.original
+          val current = pendingCorrection(original.ownerId, original.householdId, original.id)
+          if (current?.operationId != correction.operationId ||
+              isDeleted(original.ownerId, original.householdId, original.id))
+              return@withLock
+          check(writeCorrection(current.copy(rejected = true)))
+        }
+      }
+
+  private fun writeCorrection(correction: ReceiptCorrection): Boolean {
+    val original = correction.original
+    val json =
+        JSONObject()
+            .put("operationId", correction.operationId)
+            .put("original", encode(original))
+            .put("replacement", encode(correction.replacement))
+            .put("title", correction.title)
+            .put("originalTitle", correction.originalTitle)
+            .put("originalRevision", correction.originalRevision)
+            .put("rejected", correction.rejected)
+    return preferences
+        .edit()
+        .putString(
+            "correction:${key(original.ownerId, original.householdId)}:${original.id}",
+            json.toString())
+        .let { lifecycle.commit(original.householdId, it) }
+  }
 
   override suspend fun clearCorrection(ownerId: String, householdId: String, id: String) =
       withContext(dispatcher) {
