@@ -1,0 +1,89 @@
+package com.android.sharemate.ui.finance
+
+import android.content.Context
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.android.sharemate.R
+import com.android.sharemate.model.finance.ExpenseChange
+import com.android.sharemate.model.finance.SharedExpense
+import java.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class ExpenseControlsTest {
+  @get:Rule val compose = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val active = expense()
+  private val members = mapOf("alice" to "Alice", "bob" to "Bob")
+
+  @Test
+  fun editSavesOnlyAValidChangedAmountAndParticipantSelection() {
+    val requests = mutableListOf<ExpenseChange>()
+    compose.setContent {
+      MaterialTheme {
+        ExpenseControls(listOf(ManagedExpense(active, members, null))) { _, change ->
+          requests += change
+          true
+        }
+      }
+    }
+    label(R.string.expenses_manage).performClick()
+    label(R.string.expense_edit).performClick()
+    label(R.string.expense_save).assertIsNotEnabled()
+    val amount = label(R.string.settlement_amount)
+    amount.performTextReplacement("0")
+    label(R.string.expense_save).assertIsNotEnabled()
+    amount.performTextReplacement("2,25")
+    compose.onNodeWithText("Bob").performClick()
+    label(R.string.expense_save).assertIsEnabled().performClick()
+    assertEquals(listOf(ExpenseChange.Edit(225, setOf("alice"))), requests)
+    label(R.string.expense_void).assertIsDisplayed()
+  }
+
+  @Test
+  fun voidAndRestoreFollowTheLedgerAndAnnouncePendingAndRejectedChanges() {
+    var entry by mutableStateOf(ManagedExpense(active, members, null))
+    val requests = mutableListOf<Pair<SharedExpense, ExpenseChange>>()
+    compose.setContent {
+      MaterialTheme {
+        ExpenseControls(listOf(entry)) { record, change ->
+          requests += record to change
+          true
+        }
+      }
+    }
+    label(R.string.expenses_manage).performClick()
+    label(R.string.expense_void).performClick()
+    assertEquals(listOf(active to ExpenseChange.SetVoided(true)), requests)
+    compose.runOnIdle { entry = entry.copy(feedback = ExpenseFeedback.PENDING) }
+    label(R.string.expense_change_pending).assertIsDisplayed()
+    label(R.string.expense_edit).assertIsNotEnabled()
+    label(R.string.expense_void).assertIsNotEnabled()
+    compose.runOnIdle { entry = entry.copy(feedback = ExpenseFeedback.REJECTED) }
+    label(R.string.expense_change_rejected).assertIsDisplayed()
+    label(R.string.expense_void).assertIsEnabled()
+
+    val voided = expense(voidedAt = Instant.ofEpochSecond(1))
+    compose.runOnIdle { entry = ManagedExpense(voided, members, null) }
+    label(R.string.expense_edit).assertDoesNotExist()
+    label(R.string.expense_restore).performClick()
+    assertEquals(voided to ExpenseChange.SetVoided(false), requests.last())
+  }
+
+  private fun label(resource: Int) = compose.onNodeWithText(context.getString(resource))
+
+  private fun expense(voidedAt: Instant? = null) =
+      SharedExpense.fromParticipants(
+          "receipt", "home", "alice", 100, listOf("alice", "bob"), Instant.EPOCH, voidedAt)
+}

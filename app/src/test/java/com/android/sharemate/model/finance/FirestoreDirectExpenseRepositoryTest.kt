@@ -61,6 +61,61 @@ class FirestoreDirectExpenseRepositoryTest {
   }
 
   @Test
+  fun expenseChangesWriteOnlyTheFieldsTheyOwnAndReportServerRejection() = runTest {
+    val active = newExpense(createdAt = Instant.EPOCH)
+    val voided = newExpense(createdAt = Instant.EPOCH, voidedAt = Instant.ofEpochSecond(1))
+    val edits =
+        listOf(
+            Triple(
+                active,
+                ExpenseChange.Edit(200, setOf(PAYER_ID, OTHER_MEMBER_ID)),
+                mapOf(FinanceFields.TOTAL_AMOUNT_CENTS to 200L)),
+            Triple(
+                active,
+                ExpenseChange.Edit(TOTAL_CENTS, setOf(PAYER_ID)),
+                mapOf(FinanceFields.PARTICIPANTS to listOf(PAYER_ID))),
+            Triple(
+                active,
+                ExpenseChange.SetVoided(true),
+                mapOf(FinanceFields.VOIDED_AT to FieldValue.serverTimestamp())),
+            Triple(
+                voided,
+                ExpenseChange.SetVoided(false),
+                mapOf(FinanceFields.VOIDED_AT to FieldValue.delete())))
+    val denied =
+        FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    for ((record, change, fields) in edits) {
+      val write = TaskCompletionSource<Void>()
+      `when`(document.update(fields)).thenReturn(write.task)
+      val confirmation = repository.queueChange(record, change)
+      assertFalse(confirmation.isCompleted)
+      write.setException(denied)
+      assertSame(denied, confirmation.await().exceptionOrNull())
+      verify(document).update(fields)
+    }
+  }
+
+  @Test
+  fun invalidExpenseChangesNeverReachFirestoreUpdate() {
+    val active = newExpense(createdAt = Instant.EPOCH)
+    val voided = newExpense(createdAt = Instant.EPOCH, voidedAt = Instant.ofEpochSecond(1))
+    val participants = setOf(PAYER_ID, OTHER_MEMBER_ID)
+    val cases =
+        listOf(
+            newExpense() to ExpenseChange.SetVoided(true),
+            voided to ExpenseChange.SetVoided(true),
+            active to ExpenseChange.SetVoided(false),
+            voided to ExpenseChange.Edit(200, participants),
+            active to ExpenseChange.Edit(TOTAL_CENTS, participants),
+            active to ExpenseChange.Edit(0, participants),
+            active to ExpenseChange.Edit(FinanceAmounts.MAX_EXPENSE_CENTS + 1, participants))
+    for ((record, change) in cases) {
+      assertThrows(IllegalArgumentException::class.java) { repository.queueChange(record, change) }
+    }
+    verify(document, never()).update(anyMap<String, Any>())
+  }
+
+  @Test
   fun explicitRefusalReachesCallerWithoutReadOrRetry() = runTest {
     val attempt = repository.queueNewExpense(expense)
     val denied =

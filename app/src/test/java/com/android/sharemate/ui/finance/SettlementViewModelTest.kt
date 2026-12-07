@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.auth.*
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.*
+import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -62,10 +63,19 @@ class SettlementViewModelTest {
       saved: SavedStateHandle = SavedStateHandle(),
       household: Household? = home,
       profiles: com.android.sharemate.model.profile.UserProfileRepository? = null,
+      expenseChanges: ExpenseChangesRepository? = null,
   ): SettlementViewModel {
     `when`(households.getHousehold("home")).thenReturn(household)
     return SettlementViewModel(
-            repository, households, auth, "home", "alice", saved, dispatcher, profiles) {
+            repository,
+            households,
+            auth,
+            "home",
+            "alice",
+            saved,
+            dispatcher,
+            profiles,
+            expenseChanges) {
               "operation-${nextOperation++}"
             }
         .also { store.put("vm${store.keys().size}", it) }
@@ -80,6 +90,74 @@ class SettlementViewModelTest {
 
   private fun remaining(vm: SettlementViewModel) =
       ready(vm).summary.netBalancesCents.getValue("bob")
+
+  @Test
+  fun expenseControlsOnlyExposeEligiblePayerRecords() = runTest {
+    val changes = mock(ExpenseChangesRepository::class.java)
+    val owned = directExpense("owned")
+    val uncreated = directExpense("uncreated", createdAt = null)
+    val otherPayer = directExpense("other", paidBy = "bob")
+    val debt = directExpense("${FinanceFields.MANUAL_DEBT_ID_PREFIX}debt")
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home", listOf(owned, uncreated, otherPayer, debt, expense), emptyList())
+    val vm = create(expenseChanges = changes)
+    val withoutWriter = create()
+    advanceUntilIdle()
+
+    assertEquals(listOf(owned), vm.managedExpenses.first().map { it.record })
+    assertTrue(withoutWriter.managedExpenses.first().isEmpty())
+    val void = ExpenseChange.SetVoided(true)
+    for (ineligible in listOf(uncreated, otherPayer, debt, expense, directExpense("stale"))) {
+      assertFalse(vm.changeExpense(ineligible, void))
+    }
+    assertFalse(withoutWriter.changeExpense(owned, void))
+    assertFalse(vm.changeExpense(owned, ExpenseChange.Edit(150, setOf("outsider"))))
+    verifyNoInteractions(changes)
+  }
+
+  @Test
+  fun expenseFeedbackTracksLocalAndFirestorePendingWritesAndRejection() = runTest {
+    val changes = mock(ExpenseChangesRepository::class.java)
+    val owned = directExpense("owned")
+    val initial = HouseholdFinanceSnapshot("home", listOf(owned), emptyList())
+    val change = ExpenseChange.SetVoided(true)
+    val first = CompletableDeferred<Result<Unit>>()
+    val retry = CompletableDeferred<Result<Unit>>()
+    `when`(changes.queueChange(owned, change)).thenReturn(first, retry)
+    val invalid = ExpenseChange.Edit(0, setOf("alice", "bob"))
+    `when`(changes.queueChange(owned, invalid)).thenThrow(IllegalArgumentException())
+    ledger.value = initial
+    val vm = create(expenseChanges = changes)
+    advanceUntilIdle()
+
+    assertFalse(vm.changeExpense(owned, invalid))
+    ledger.value = initial.copy(pendingExpenseIds = setOf(owned.id))
+    advanceUntilIdle()
+    assertEquals(ExpenseFeedback.PENDING, vm.managedExpenses.first().single().feedback)
+    assertFalse(vm.changeExpense(owned, change))
+    ledger.value = initial
+    advanceUntilIdle()
+    assertTrue(vm.changeExpense(owned, change))
+    assertEquals(ExpenseFeedback.PENDING, vm.managedExpenses.first().single().feedback)
+    assertFalse(vm.changeExpense(owned, change))
+
+    first.complete(Result.failure(IllegalStateException("denied")))
+    advanceUntilIdle()
+    assertEquals(ExpenseFeedback.REJECTED, vm.managedExpenses.first().single().feedback)
+    assertTrue(vm.changeExpense(owned, change))
+
+    retry.complete(Result.success(Unit))
+    advanceUntilIdle()
+    assertNull(vm.managedExpenses.first().single().feedback)
+    verify(changes, times(2)).queueChange(owned, change)
+  }
+
+  private fun directExpense(
+      id: String,
+      paidBy: String = "alice",
+      createdAt: Instant? = Instant.EPOCH
+  ) = SharedExpense.fromParticipants(id, "home", paidBy, 100, listOf("alice", "bob"), createdAt)
 
   @Test
   fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {

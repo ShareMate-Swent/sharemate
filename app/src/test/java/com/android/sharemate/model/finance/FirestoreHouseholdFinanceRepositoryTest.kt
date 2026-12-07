@@ -82,19 +82,12 @@ class FirestoreHouseholdFinanceRepositoryTest {
     sync.run()
     runCurrent()
     assertEquals(1, received.size)
-    val expense = document()
-    `when`(expense.data)
-        .thenReturn(
-            mapOf(
-                "id" to "s",
-                "householdId" to "home",
-                "paidBy" to "alice",
-                "totalAmountCents" to 1500L,
-                "shares" to mapOf("bob" to 1500L)))
+    val expense = expenseDocument("s", 1500L, mapOf("bob" to 1500L))
     queries.getValue("expenses").onEvent(snapshot(listOf(expense)), null)
     sync.run()
     runCurrent()
     assertEquals(1500L, received.last().expenses.single().totalAmountCents)
+    assertTrue(received.last().pendingExpenseIds.isEmpty())
     `when`(writer.recordSettlement(payment)).thenReturn(payment)
     assertEquals(payment, repository.recordSettlement(payment))
     verify(writer).recordSettlement(payment)
@@ -279,6 +272,7 @@ class FirestoreHouseholdFinanceRepositoryTest {
     val ledger = received.single()
     assertFalse(ledger.isSynced)
     assertEquals(Instant.ofEpochSecond(1), ledger.expenses.single().createdAt)
+    assertEquals(setOf("pending"), ledger.pendingExpenseIds)
     assertTrue(ledger.invalidRecordPaths.isEmpty())
     assertEquals(
         mapOf("alice" to 1L, "bob" to -1L),
@@ -350,18 +344,25 @@ class FirestoreHouseholdFinanceRepositoryTest {
                     "amountCents" to 600L) + overrides)
       }
 
-  private fun expenseDocument(id: String, total: Long, shares: Map<String, Long>) =
-      mock(DocumentSnapshot::class.java).also {
-        `when`(it.id).thenReturn(id)
-        `when`(it.data)
-            .thenReturn(
-                mapOf(
-                    "id" to id,
-                    "householdId" to "home",
-                    "paidBy" to "alice",
-                    "totalAmountCents" to total,
-                    "shares" to shares))
-      }
+  private fun expenseDocument(
+      id: String,
+      total: Long,
+      shares: Map<String, Long>
+  ): DocumentSnapshot {
+    val confirmedMetadata = metadata()
+    return mock(DocumentSnapshot::class.java).also {
+      `when`(it.metadata).thenReturn(confirmedMetadata)
+      `when`(it.id).thenReturn(id)
+      `when`(it.data)
+          .thenReturn(
+              mapOf(
+                  "id" to id,
+                  "householdId" to "home",
+                  "paidBy" to "alice",
+                  "totalAmountCents" to total,
+                  "shares" to shares))
+    }
+  }
 
   private fun settlementDocument(id: String, overrides: Map<String, Any?> = emptyMap()) =
       mock(DocumentSnapshot::class.java).also {
