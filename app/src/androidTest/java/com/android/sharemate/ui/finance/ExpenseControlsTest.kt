@@ -1,13 +1,14 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.finance
 
-import android.content.Context
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.ExpenseChange
 import com.android.sharemate.model.finance.SharedExpense
@@ -16,14 +17,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@RunWith(AndroidJUnit4::class)
 class ExpenseControlsTest {
-  @get:Rule val compose = createComposeRule()
-  private val context = ApplicationProvider.getApplicationContext<Context>()
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val active = expense()
   private val members = mapOf("alice" to "Alice", "bob" to "Bob")
 
@@ -41,7 +38,7 @@ class ExpenseControlsTest {
     label(R.string.expenses_manage).performClick()
     label(R.string.expense_edit).performClick()
     label(R.string.expense_save).assertIsNotEnabled()
-    val amount = label(R.string.settlement_amount)
+    val amount = compose.onNode(hasSetTextAction())
     amount.performTextReplacement("0")
     label(R.string.expense_save).assertIsNotEnabled()
     amount.performTextReplacement("2,25")
@@ -81,7 +78,7 @@ class ExpenseControlsTest {
     assertEquals(voided to ExpenseChange.SetVoided(false), requests.last())
   }
 
-  private fun label(resource: Int) = compose.onNodeWithText(context.getString(resource))
+  private fun label(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource))
 
   private fun expense(voidedAt: Instant? = null) =
       SharedExpense.fromParticipants(
