@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModelStore
@@ -419,6 +420,80 @@ class PurchaseSaveViewModelTest {
   private val expenses = Expenses()
 
   @Test
+  fun leavingTheScreenKeepsASlowExpenseRecordingAndReopeningJoinsIt() = runTest {
+    val recordings = ExpenseRecordings(backgroundScope)
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    assertEquals(ExpenseProgress.UNKNOWN, store.saved?.expenseProgress)
+    owners.last().clear()
+    runCurrent()
+    val reopened = model(recordings = recordings)
+    assertEquals(1, expenses.calls.size)
+    expenses.result.complete(Unit)
+    runCurrent()
+    assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.CONFIRMED, reopened.state.value.phase)
+    assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
+  fun reopenedScreenShowsARejectionFromTheJoinedAttemptAndCanSetItAside() = runTest {
+    val recordings = ExpenseRecordings(backgroundScope)
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    owners.last().clear()
+    runCurrent()
+    val reopened = model(recordings = recordings)
+    expenses.result.completeExceptionally(
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException()))
+    runCurrent()
+    assertEquals(ExpenseProgress.REJECTED, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.PENDING, reopened.state.value.phase)
+    assertEquals(ExpenseProgress.REJECTED, reopened.state.value.submission?.expenseProgress)
+    val rejected = store.saved
+    reopened.setAside()
+    runCurrent()
+    assertEquals(listOf(rejected), store.archived)
+    assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
+  fun correctionFromAReopenedScreenWaitsForTheAttemptOfTheScreenThatWasLeft() = runTest {
+    val recordings = ExpenseRecordings(backgroundScope)
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    owners.last().clear()
+    runCurrent()
+    val reopened = model(recordings = recordings)
+    assertTrue(reopened.correctPurchase(purchase, members, "Corrected"))
+    runCurrent()
+    assertNull(store.correction)
+    assertTrue(expenses.corrections.isEmpty())
+    expenses.result.complete(Unit)
+    runCurrent()
+    assertEquals("Corrected", expenses.corrections.single().title)
+    assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
+  fun withoutSharedRecordingsLeavingTheScreenStopsTheAttempt() = runTest {
+    val vm = submit()
+    confirmInventory()
+    owners.last().clear()
+    expenses.result.complete(Unit)
+    runCurrent()
+    assertEquals(1, expenses.calls.size)
+    assertEquals(ExpenseProgress.UNKNOWN, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
+  }
+
+  @Test
   fun unknownOutcomeBackoffCapsAtOneMinuteAndManualRetryWakesIt() = runTest {
     expenses.failure = IOException("response lost")
     val vm = submit()
@@ -509,10 +584,11 @@ class PurchaseSaveViewModelTest {
       receipt: InventorySubmission? = null,
       sharing: ItemSharing = ItemSharing.SHARED,
       correctionRepository: ExpenseSubmissionRepository? = expenses,
+      recordings: ExpenseRecordings? = null,
   ): InventorySaveViewModel {
     val journal = receipt?.let { ReceiptSubmissionStore(store, it.id, it.ownerId) } ?: store
     return InventorySaveViewModel(
-            inventory, journal, uid, home, canSave, correctionRepository, sharing)
+            inventory, journal, uid, home, canSave, correctionRepository, sharing, recordings)
         .also { vm ->
           ViewModelStore().also {
             owners += it
