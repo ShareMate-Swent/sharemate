@@ -17,6 +17,7 @@ import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.newItemData
 import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
@@ -197,7 +198,11 @@ class ItemSharingDialogTest {
     assertEquals(home.id, saved.householdId)
     val withImage = saved.copy(image = ItemImage(reference = "content://photos/milk"))
     runBlocking {
-      FirebaseEmulator.firestore.collection("items").document(saved.id).set(withImage).await()
+      FirebaseEmulator.firestore
+          .collection("items")
+          .document(saved.id)
+          .set(newItemData(withImage, owner))
+          .await()
     }
     compose.waitUntil(5_000) { vm.uiState.value.items.singleOrNull()?.image == withImage.image }
     compose.waitForIdle()

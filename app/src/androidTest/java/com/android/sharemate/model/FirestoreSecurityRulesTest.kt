@@ -20,6 +20,8 @@ import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebasePseudoRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.signedInAttribution
+import com.android.sharemate.utils.updateAttributed
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
@@ -594,8 +596,8 @@ class FirestoreSecurityRulesTest {
     val memberId = FirebaseEmulator.signInAs("member")
     runBlocking { repository.joinHousehold(household.inviteCode, memberId) }
     assertDenied(itemRef.get())
-    assertDenied(itemRef.update("name", "Banana"))
-    assertDenied(itemRef.update("sharing", "SHARED"))
+    assertDenied(itemRef.updateAttributed("name", "Banana"))
+    assertDenied(itemRef.updateAttributed("sharing", "SHARED"))
     assertDenied(itemRef.delete())
     // A query that could return personal items of others is rejected as a whole.
     assertDenied(itemsOf(household.id).get())
@@ -603,7 +605,7 @@ class FirestoreSecurityRulesTest {
 
     FirebaseEmulator.signInAs("outsider")
     assertDenied(itemRef.get())
-    assertDenied(itemRef.update("name", "Banana"))
+    assertDenied(itemRef.updateAttributed("name", "Banana"))
     assertDenied(itemRef.delete())
     assertDenied(itemsOf(household.id).whereEqualTo("sharing", "SHARED").get())
   }
@@ -630,8 +632,8 @@ class FirestoreSecurityRulesTest {
           it.id
         })
     // Members edit and delete shared items, never the personal items of others.
-    Tasks.await(itemReference("shared").update("status", "EATEN"))
-    assertDenied(itemReference("personal").update("status", "EATEN"))
+    Tasks.await(itemReference("shared").updateAttributed("status", "EATEN"))
+    assertDenied(itemReference("personal").updateAttributed("status", "EATEN"))
     Tasks.await(itemReference("shared").delete())
     assertDenied(itemReference("personal").delete())
   }
@@ -643,7 +645,7 @@ class FirestoreSecurityRulesTest {
     val itemRef = itemReference("item1")
     Tasks.await(itemRef.set(itemData(creatorId, household.id, "SHARED")))
 
-    assertDenied(itemRef.update("ownerId", "someone-else"))
+    assertDenied(itemRef.updateAttributed("ownerId", "someone-else"))
   }
 
   @Test
@@ -659,10 +661,10 @@ class FirestoreSecurityRulesTest {
 
     FirebaseEmulator.signInAs("member")
     // A member can edit the item's content, but cannot unshare it, move it nor take it over.
-    Tasks.await(itemRef.update("name", "Banana"))
-    assertDenied(itemRef.update("sharing", "PERSONAL"))
-    assertDenied(itemRef.update("householdId", null))
-    assertDenied(itemRef.update("ownerId", memberId))
+    Tasks.await(itemRef.updateAttributed("name", "Banana"))
+    assertDenied(itemRef.updateAttributed("sharing", "PERSONAL"))
+    assertDenied(itemRef.updateAttributed("householdId", null))
+    assertDenied(itemRef.updateAttributed("ownerId", memberId))
   }
 
   @Test
@@ -673,12 +675,12 @@ class FirestoreSecurityRulesTest {
     val itemRef = itemReference("item1")
     Tasks.await(itemRef.set(itemData(creatorId, household.id, "PERSONAL")))
 
-    Tasks.await(itemRef.update("sharing", "SHARED"))
-    Tasks.await(itemRef.update("sharing", "PERSONAL"))
-    assertDenied(itemRef.update("sharing", "SOMETHING_ELSE"))
-    assertDenied(itemRef.update("householdId", null))
-    assertDenied(itemRef.update("householdId", ""))
-    assertDenied(itemRef.update("householdId", otherHousehold.id))
+    Tasks.await(itemRef.updateAttributed("sharing", "SHARED"))
+    Tasks.await(itemRef.updateAttributed("sharing", "PERSONAL"))
+    assertDenied(itemRef.updateAttributed("sharing", "SOMETHING_ELSE"))
+    assertDenied(itemRef.updateAttributed("householdId", null))
+    assertDenied(itemRef.updateAttributed("householdId", ""))
+    assertDenied(itemRef.updateAttributed("householdId", otherHousehold.id))
   }
 
   @Test
@@ -716,14 +718,14 @@ class FirestoreSecurityRulesTest {
     val itemRef = itemReference("item1")
     Tasks.await(itemRef.set(itemData(ownerId, household.id, "PERSONAL")))
 
-    assertDenied(itemRef.update("name", "n".repeat(TextLimits.ITEM_NAME + 1)))
-    assertDenied(itemRef.update("category", "Fruit"))
-    assertDenied(itemRef.update(mapOf("name" to "Milk", "category" to "Fruit")))
-    Tasks.await(itemRef.update("name", "n".repeat(TextLimits.ITEM_NAME)))
+    assertDenied(itemRef.updateAttributed("name", "n".repeat(TextLimits.ITEM_NAME + 1)))
+    assertDenied(itemRef.updateAttributed("category", "Fruit"))
+    assertDenied(itemRef.updateAttributed(mapOf("name" to "Milk", "category" to "Fruit")))
+    Tasks.await(itemRef.updateAttributed("name", "n".repeat(TextLimits.ITEM_NAME)))
     for (category in ItemCategory.entries) {
-      Tasks.await(itemRef.update("category", category.name))
+      Tasks.await(itemRef.updateAttributed("category", category.name))
     }
-    Tasks.await(itemRef.update("category", null))
+    Tasks.await(itemRef.updateAttributed("category", null))
   }
 
   @Test
@@ -744,9 +746,9 @@ class FirestoreSecurityRulesTest {
         itemReference("fraction")
             .set(itemData(ownerId, household.id, "PERSONAL") + ("quantity" to 1.5)))
     val itemRef = itemReference("ok${ItemQuantity.MIN}")
-    assertDenied(itemRef.update("quantity", ItemQuantity.MAX + 1))
-    assertDenied(itemRef.update("quantity", 0))
-    Tasks.await(itemRef.update("quantity", ItemQuantity.MAX))
+    assertDenied(itemRef.updateAttributed("quantity", ItemQuantity.MAX + 1))
+    assertDenied(itemRef.updateAttributed("quantity", 0))
+    Tasks.await(itemRef.updateAttributed("quantity", ItemQuantity.MAX))
   }
 
   @Test
@@ -766,11 +768,11 @@ class FirestoreSecurityRulesTest {
             "sharing" to "PERSONAL"))
     val itemRef = itemReference("legacy")
 
-    Tasks.await(itemRef.update("status", "EATEN"))
-    Tasks.await(itemRef.update("quantity", stored))
-    assertDenied(itemRef.update("quantity", stored + 1))
-    Tasks.await(itemRef.update("quantity", ItemQuantity.MAX))
-    assertDenied(itemRef.update("quantity", stored))
+    Tasks.await(itemRef.updateAttributed("status", "EATEN"))
+    Tasks.await(itemRef.updateAttributed("quantity", stored))
+    assertDenied(itemRef.updateAttributed("quantity", stored + 1))
+    Tasks.await(itemRef.updateAttributed("quantity", ItemQuantity.MAX))
+    assertDenied(itemRef.updateAttributed("quantity", stored))
   }
 
   @Test
@@ -789,16 +791,17 @@ class FirestoreSecurityRulesTest {
             mapOf("name" to longName, "category" to oldCategory))
     val itemRef = itemReference("legacy")
 
-    Tasks.await(itemRef.update("status", "EATEN"))
-    Tasks.await(itemRef.update("sharing", "SHARED"))
-    Tasks.await(itemRef.update("quantity", 2))
+    Tasks.await(itemRef.updateAttributed("status", "EATEN"))
+    Tasks.await(itemRef.updateAttributed("sharing", "SHARED"))
+    Tasks.await(itemRef.updateAttributed("quantity", 2))
     // Rewriting the old texts as they are is allowed; changing them to other free text is not.
-    Tasks.await(itemRef.update(mapOf("name" to longName, "category" to oldCategory)))
-    assertDenied(itemRef.update("name", longName + "x"))
-    assertDenied(itemRef.update("category", "Fruit"))
-    Tasks.await(itemRef.update(mapOf("name" to "Milk", "category" to ItemCategory.DAIRY.name)))
-    assertDenied(itemRef.update("name", longName))
-    assertDenied(itemRef.update("category", oldCategory))
+    Tasks.await(itemRef.updateAttributed(mapOf("name" to longName, "category" to oldCategory)))
+    assertDenied(itemRef.updateAttributed("name", longName + "x"))
+    assertDenied(itemRef.updateAttributed("category", "Fruit"))
+    Tasks.await(
+        itemRef.updateAttributed(mapOf("name" to "Milk", "category" to ItemCategory.DAIRY.name)))
+    assertDenied(itemRef.updateAttributed("name", longName))
+    assertDenied(itemRef.updateAttributed("category", oldCategory))
   }
 
   @Test
@@ -815,7 +818,7 @@ class FirestoreSecurityRulesTest {
     assertDenied(itemRef.set(itemData(otherHousehold.createdBy, otherHousehold.id, "SHARED")))
     // ...and so is moving an existing item into it.
     Tasks.await(itemRef.set(itemData(ownerId, ownHousehold.id, "PERSONAL")))
-    assertDenied(itemRef.update("householdId", otherHousehold.id))
+    assertDenied(itemRef.updateAttributed("householdId", otherHousehold.id))
   }
 
   @Test
@@ -842,7 +845,7 @@ class FirestoreSecurityRulesTest {
     // Not even their own items: no read, query, write or delete, nor a new item.
     for (id in listOf("personal", "shared")) {
       assertDenied(itemReference(id).get())
-      assertDenied(itemReference(id).update("name", "Banana"))
+      assertDenied(itemReference(id).updateAttributed("name", "Banana"))
       assertDenied(itemReference(id).set(itemData(memberId, household.id, "SHARED")))
       assertDenied(itemReference(id).delete())
     }
@@ -1469,7 +1472,10 @@ class FirestoreSecurityRulesTest {
         .commit()
   }
 
-  /** An item document that satisfies hasValidItemData; householdId may be missing or invalid. */
+  /**
+   * An item document that satisfies hasValidItemData, with the attribution of the signed-in
+   * account; householdId may be missing or invalid.
+   */
   private fun itemData(ownerId: String, householdId: String?, sharing: String): Map<String, Any?> =
       buildMap {
         put("ownerId", ownerId)
@@ -1478,6 +1484,7 @@ class FirestoreSecurityRulesTest {
         put("status", "ACTIVE")
         put("sharing", sharing)
         if (householdId != null) put("householdId", householdId)
+        putAll(signedInAttribution())
       }
 
   /** A valid item whose name and category are the given pair; a null category is left out. */

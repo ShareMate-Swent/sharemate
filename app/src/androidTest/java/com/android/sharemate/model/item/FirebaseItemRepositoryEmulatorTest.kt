@@ -10,6 +10,8 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.notifications.push.CurrentUserIdProvider
 import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.signedInAttribution
+import com.android.sharemate.utils.updateAttributed
 import com.android.sharemate.utils.withoutAttribution
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
@@ -381,7 +383,10 @@ class FirebaseItemRepositoryEmulatorTest {
             is ItemAdd.Rejected)
     assertDenied(
         document("invalid")
-            .set(Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId)))
+            .set(
+                newItemData(
+                    Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId),
+                    owner)))
     assertEquals(1, await(doc.get(Source.SERVER)).toItemOrNull()?.quantity)
     assertEquals(ItemStatus.ACTIVE, await(doc.get(Source.SERVER)).toItemOrNull()?.status)
   }
@@ -752,10 +757,10 @@ class FirebaseItemRepositoryEmulatorTest {
             "quantity" to 1,
             "status" to "ACTIVE",
             "sharing" to "SHARED")
-    await(doc.set(stored))
+    await(doc.set(stored + signedInAttribution()))
     assertEquals(ItemSharing.SHARED, await(doc.get(Source.SERVER)).toItemOrNull()!!.sharing)
     for (bad in listOf(null, "INVALID", 1L, true)) {
-      assertDenied(doc.update("sharing", bad))
+      assertDenied(doc.updateAttributed("sharing", bad))
       assertDenied(document("invalid-sharing").set(stored + ("sharing" to bad)))
     }
     val member = FirebaseEmulator.signInAs("sharing-item-member")

@@ -737,7 +737,7 @@ service cloud.firestore {
     // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, so a
     // terminal status never changes and a repeated one (which carries a new marker) is refused.
     // When the marker changes it must be the server time. A change without a marker is accepted
-    // from ACTIVE (older apps), and items saved without the marker stay valid.
+    // from ACTIVE (it still needs the attribution), and items saved without the marker stay valid.
     function hasValidStatusChange(before, after) {
       let statusKept = after.status == before.status;
       let markerKept = after.get('statusChangedAt', null) == before.get('statusChangedAt', null);
@@ -746,11 +746,28 @@ service cloud.firestore {
               && (markerKept || after.get('statusChangedAt', null) == request.time));
     }
 
+    // Every user write of an item says who made it and when: lastEditedBy is the caller and
+    // lastEditedAt the server time. Equality also fixes the types (a string and a timestamp), so a
+    // wrong type, a null or a missing field is refused. Items saved before these fields existed
+    // stay valid; their next edit adds them. This is independent of statusChangedAt.
+    function hasItemAttribution(data) {
+      return data.get('lastEditedBy', null) == request.auth.uid
+          && data.get('lastEditedAt', null) == request.time;
+    }
+
+    // The automatic image lookup and the personal photo change only the image. That is not an
+    // edit, so it carries no attribution.
+    function isImageOnlyUpdate(before, after) {
+      return after.diff(before).affectedKeys().hasOnly(['image']);
+    }
+
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner
-    // may change the sharing, and never to SHARED in a private fridge.
+    // may change the sharing, and never to SHARED in a private fridge. Every update except the
+    // image-only one carries the attribution.
     function canUpdateItem(before, after) {
       return canAccessItem(before)
           && hasValidItemData(after)
+          && (isImageOnlyUpdate(before, after) || hasItemAttribution(after))
           && hasValidStatusChange(before, after)
           && hasValidChangedItemLimits(before, after)
           && after.ownerId == before.ownerId
@@ -768,6 +785,7 @@ service cloud.firestore {
       allow create: if signedIn()
           && hasValidItemData(request.resource.data)
           && hasValidNewItemLimits(request.resource.data)
+          && hasItemAttribution(request.resource.data)
           && isOwner(request.resource.data)
           && isCurrentMember(request.resource.data.householdId)
           && sharingAllowedIn(request.resource.data.householdId, request.resource.data.sharing);
