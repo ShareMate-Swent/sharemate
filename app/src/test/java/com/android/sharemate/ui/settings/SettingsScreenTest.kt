@@ -19,8 +19,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTouchHeightIsAtLeast
-import androidx.compose.ui.test.assertTouchWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -32,10 +30,10 @@ import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
 import com.android.sharemate.ui.navigation.NavigationTestTags
-import com.android.sharemate.ui.theme.Dimens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -100,8 +98,7 @@ class SettingsScreenTest {
     composeTestRule
         .onNodeWithTag(SettingsTestTags.EDIT_PROFILE)
         .assertContentDescriptionEquals(text(R.string.edit_profile_title))
-        .assertTouchHeightIsAtLeast(Dimens.minTouchTarget)
-        .assertTouchWidthIsAtLeast(Dimens.minTouchTarget)
+        .assertTouchTargetIsAtLeastTheMinimum()
         .performClick()
 
     assertEquals(1, editProfileOpens)
