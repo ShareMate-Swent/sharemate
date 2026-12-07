@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Offline and online policy
 
 This document is the single source of truth for how ShareMate behaves with and without a connection. It describes the **target** policy. Every rule below must be backed by a unit test or a Firestore rules test (see section 7). What the code does not do yet is listed in section 9, "Known gaps".
@@ -253,7 +254,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
 - The purchase journal and the `expenseSubmissions` marker must be migrated without losing purchases already pending.
 - Expenses store `shares` today and the ledger parser is strict; the new shape (participants, `voidedAt`, author fields) must stay compatible with existing documents.
-- Balances are already derived from the cache: `FirestoreHouseholdFinanceRepository` publishes cached ledgers with `isSynced` false and the screen says they are waiting for the server. They show as offline only when the cache is empty, which is intended. What remains: `FirestoreHouseholdExpenseRepository` still waits for a server-confirmed snapshot; no class in the app uses it today, so it must follow the same rule before anything does.
 - Settlements are immutable today: there is no void.
 - Creditor debts are still recorded through `recordManualDebt`. #587 must write new ones directly with an ordinary expense id, and keep `changeManualDebt` for the `manual-debt-` debts already recorded, by creditors and debtors (section 8.2).
 - The UI does not warn when a settlement exceeds the debt.
