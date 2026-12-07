@@ -64,7 +64,6 @@ import com.android.sharemate.ui.household.LeaveHouseholdUiState
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.profile.ProfileAvatar
 import com.android.sharemate.ui.theme.Dimens
-import com.android.sharemate.ui.theme.StatusColor
 
 /** Test tags used by [SettingsScreen]. */
 object SettingsTestTags {
@@ -255,9 +254,6 @@ private fun AccountCard(
                 stringResource(
                     if (isGoogle) R.string.settings_connected
                     else R.string.settings_signed_in_with_email),
-            colors =
-                StatusColor(
-                    container = colors.primaryContainer, content = colors.onPrimaryContainer),
             modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_STATUS),
         )
       }

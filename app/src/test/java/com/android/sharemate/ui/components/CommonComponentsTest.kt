@@ -342,6 +342,21 @@ class CommonComponentsTest {
   }
 
   @Test
+  fun tagWithoutColorsUsesTheNeutralPairOfTheTheme() {
+    var expected = Color.Unspecified
+    show {
+      expected = MaterialTheme.colorScheme.onPrimaryContainer
+      AppTag("You", modifier = Modifier.testTag("tag"))
+    }
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag("tag").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+
+    assertEquals(expected, layouts.single().layoutInput.style.color)
+  }
+
+  @Test
   fun backHeaderTitleCanBeTagged() {
     show {
       AppBackHeader(
