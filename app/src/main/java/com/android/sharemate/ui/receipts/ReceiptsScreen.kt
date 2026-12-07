@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,6 +28,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -624,14 +627,15 @@ internal fun ReceiptHistoryFlow(
                     ?.photoUri
                     ?.takeIf { it.isNotBlank() }
                     ?.let { uri ->
-                      AsyncImage(
-                          model = uri,
-                          contentDescription = stringResource(R.string.receipt_photo_preview),
+                      val viewPhotoDescription =
+                          stringResource(R.string.receipt_view_receipt_description)
+                      OutlinedButton(
+                          onClick = { expandedPhotoUri = uri },
                           modifier =
-                              Modifier.fillMaxWidth()
-                                  .height(ReceiptLayout.ReviewPhotoHeight)
-                                  .clickable { expandedPhotoUri = uri }
-                                  .testTag(ReceiptHistoryTestTags.PHOTO_PREVIEW))
+                              Modifier.semantics { contentDescription = viewPhotoDescription }
+                                  .testTag(ReceiptHistoryTestTags.VIEW_PHOTO)) {
+                            Text(stringResource(R.string.receipt_view_receipt))
+                          }
                     }
               }
             },
@@ -824,7 +828,6 @@ private const val RECEIPT_SUCCESS_MESSAGE_MILLIS = 900L
 /** Photo dimensions shared by retained receipt surfaces. */
 private object ReceiptLayout {
   val CardPhotoHeight = 72.dp
-  val ReviewPhotoHeight = 160.dp
 }
 
 private fun InventorySavePhase.labelResource(): Int =
@@ -841,7 +844,9 @@ object ReceiptHistoryTestTags {
   const val TITLE = "receipt_title"
   /** Household synchronization failure, displayed once above the receipt list. */
   const val SYNC_ERROR = "receipt_sync_error"
-  const val PHOTO_PREVIEW = "receipt_photo_preview"
+  /** Button that opens the retained receipt photo full screen; shown only when a photo exists. */
+  const val VIEW_PHOTO = "receipt_view_photo"
+  /** Full-screen viewer of the retained receipt photo; tapping it or going back closes it. */
   const val PHOTO_EXPANDED = "receipt_photo_expanded"
 }
 
