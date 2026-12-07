@@ -589,19 +589,12 @@ internal fun ReceiptHistoryFlow(
                   }
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
-            addActions =
+            onScanBarcode =
                 if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
                   {
-                    ScanAnotherBarcodeButton(
-                        enabled =
-                            reviewEditable &&
-                                stagingState.draft == null &&
-                                barcodePhotoState?.busy != true,
-                        onClick = {
-                          barcode.startScan()
-                          barcodePhoto.reset()
-                          barcodePhoto.open()
-                        })
+                    barcode.startScan()
+                    barcodePhoto.reset()
+                    barcodePhoto.open()
                   }
                 } else null,
             itemActions = {
@@ -1102,17 +1095,12 @@ internal fun ReceiptScanFlow(
                   }
                 }
               },
-          addActions =
+          onScanBarcode =
               if (barcode != null && barcodePhoto != null) {
                 {
-                  ScanAnotherBarcodeButton(
-                      enabled =
-                          editable && stagingState.draft == null && barcodePhotoState?.busy != true,
-                      onClick = {
-                        barcode.startScan()
-                        barcodePhoto.reset()
-                        barcodePhoto.open()
-                      })
+                  barcode.startScan()
+                  barcodePhoto.reset()
+                  barcodePhoto.open()
                 }
               } else null,
           itemActions = {
@@ -1206,18 +1194,7 @@ object PurchaseBarcodeTestTags {
   const val ADD = "purchase_barcode_add"
 }
 
-/** Opens the barcode photo picker to add another product to a barcode purchase. */
-@Composable
-private fun ScanAnotherBarcodeButton(enabled: Boolean, onClick: () -> Unit) {
-  Button(
-      enabled = enabled,
-      modifier = Modifier.fillMaxWidth().testTag(PurchaseBarcodeTestTags.ADD),
-      onClick = onClick) {
-        Text(stringResource(R.string.purchase_barcode_add))
-      }
-}
-
-/** Price hint and last barcode error, shown right under the add-product buttons. */
+/** Price hint and last barcode error, shown right under the "Add item" button. */
 @Composable
 private fun BarcodeAddFeedback(error: PurchaseBarcodeError?) {
   Text(stringResource(R.string.purchase_barcode_price_hint))
