@@ -48,6 +48,7 @@ fun BalancesRoute(
               })
   val state by model.state.collectAsStateWithLifecycle()
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
+  val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
   val debts =
       manualDebts?.let { queue ->
         viewModel<ManualDebtViewModel>(
@@ -66,6 +67,6 @@ fun BalancesRoute(
       manualDebt =
           if (debts != null &&
               (state is SettlementUiState.Ready || state is SettlementUiState.Offline)) {
-            { ManualDebtControl(debts, recipients) }
+            { ManualDebtControl(debts, recipients, ownDebts) }
           } else null)
 }
