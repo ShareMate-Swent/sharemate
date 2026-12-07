@@ -46,6 +46,7 @@ import com.android.sharemate.utils.FirebaseEmulator
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -794,9 +795,8 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
-    // The list opens as soon as the inventory is queued; the expense is stored as UNKNOWN, then
-    // recorded and stored as CONFIRMED after the history shows, so wait for that last write.
-    // Leaving the screen can still cancel a slow recording: see issue #627.
+    // The list opens as soon as the inventory is queued; the slow recording outlives the screen
+    // and stores the expense as CONFIRMED after the history shows, so wait for that last write.
     compose.waitUntil(10_000) { fixture.retained().expenseProgress == ExpenseProgress.CONFIRMED }
     assertEquals(1, fixture.recorded)
   }
@@ -1097,6 +1097,8 @@ class ReceiptHistoryFlowTest {
           object : ExpenseSubmissionRepository {
             override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
               recorded++
+              // Slower than leaving the screen, like a real Cloud Function call (issue #627).
+              delay(300)
               return expense
             }
 

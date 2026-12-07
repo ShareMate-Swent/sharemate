@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import android.util.Log
@@ -81,7 +82,10 @@ class InventorySaveViewModel(
     private val canSave: Boolean = true,
     private val expenses: ExpenseSubmissionRepository? = null,
     private val itemSharing: ItemSharing = ItemSharing.SHARED,
+    recordings: ExpenseRecordings? = null,
 ) : ViewModel() {
+  /** Where expense attempts run; by default they end with this ViewModel. */
+  private val recordings = recordings ?: ExpenseRecordings(viewModelScope)
   private val mutableState = MutableStateFlow(InventorySaveState())
   /** Current operation and its retained reviewed rows; server confirmation alone marks success. */
   val state = mutableState.asStateFlow()
@@ -91,6 +95,8 @@ class InventorySaveViewModel(
   private var submissionJob: Job? = null
   private var generation = 0
   private var expenseJob: Job? = null
+  /** The running attempt; cancelling [expenseJob] does not stop it, so callers wait for it. */
+  private var expenseAttempt: Job? = null
   private var expenseRetry = CompletableDeferred<Unit>()
   private var activeCorrection: ReceiptCorrection? = null
   private var originalTitle = ""
@@ -279,7 +285,7 @@ class InventorySaveViewModel(
   private fun launchCorrection(correction: ReceiptCorrection) {
     val token = ++generation
     activeCorrection = correction
-    val previousJobs = listOfNotNull(observation, expenseJob, submissionJob)
+    val previousJobs = listOfNotNull(observation, expenseJob, expenseAttempt, submissionJob)
     observation?.cancel()
     expenseJob?.cancel()
     submissionJob?.cancel()
@@ -420,40 +426,62 @@ class InventorySaveViewModel(
           var retained = confirmed
           var backoff = 5_000L
           while (generation == token) {
-            try {
-              // Persist inventory confirmation and uncertainty before crossing the remote boundary.
-              retained = retained.withProgress(true, ExpenseProgress.UNKNOWN)
-              store.save(retained)
-              if (generation != token) return@launch
-              check(expenses.recordExpense(checkNotNull(retained.expense)) == retained.expense)
-              retained = retained.withProgress(true, ExpenseProgress.CONFIRMED)
-              store.save(retained)
-              if (generation == token)
-                  mutableState.value = InventorySaveState(InventorySavePhase.CONFIRMED, retained)
+            val attempt = retained
+            // The attempt runs in [recordings], so leaving the screen cannot cancel it.
+            val running = recordings.start(attempt.id) { recordExpense(attempt, expenses, token) }
+            expenseAttempt = running
+            retained = running.await()
+            if (generation != token) return@launch
+            if (retained.expenseProgress == ExpenseProgress.CONFIRMED) {
+              mutableState.value = InventorySaveState(InventorySavePhase.CONFIRMED, retained)
               return@launch
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (failure: Exception) {
-              val progress =
-                  if (failure is ExpenseRejectedException) ExpenseProgress.REJECTED
-                  else ExpenseProgress.UNKNOWN
-              retained = retained.withProgress(true, progress)
-              if (generation == token)
-                  mutableState.value = InventorySaveState(InventorySavePhase.PENDING, retained)
-              try {
-                store.save(retained)
-              } catch (cancelled: CancellationException) {
-                throw cancelled
-              } catch (_: Exception) {
-                /* Original payload remains durable. */
-              }
-              if (progress == ExpenseProgress.REJECTED) expenseRetry.await()
-              else withTimeoutOrNull(backoff) { expenseRetry.await() }
-              expenseRetry = CompletableDeferred()
-              backoff = (backoff * 2).coerceAtMost(60_000L)
             }
+            if (retained.expenseProgress == ExpenseProgress.REJECTED) expenseRetry.await()
+            else withTimeoutOrNull(backoff) { expenseRetry.await() }
+            expenseRetry = CompletableDeferred()
+            backoff = (backoff * 2).coerceAtMost(60_000L)
           }
         }
+  }
+
+  /**
+   * Records [submission]'s expense once and returns it with the stored outcome: CONFIRMED, REJECTED
+   * or UNKNOWN. Uncertainty is stored before the remote call, so a failed or interrupted attempt is
+   * replayed by the next attempt or the sync worker.
+   */
+  private suspend fun recordExpense(
+      submission: InventorySubmission,
+      expenses: ExpenseSubmissionRepository,
+      token: Int
+  ): InventorySubmission {
+    var retained = submission.withProgress(true, ExpenseProgress.UNKNOWN)
+    return try {
+      // Persist inventory confirmation and uncertainty before crossing the remote boundary.
+      store.save(retained)
+      if (generation != token) return retained
+      check(expenses.recordExpense(checkNotNull(retained.expense)) == retained.expense)
+      retained = retained.withProgress(true, ExpenseProgress.CONFIRMED)
+      store.save(retained)
+      retained
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      val progress =
+          if (failure is ExpenseRejectedException) ExpenseProgress.REJECTED
+          else ExpenseProgress.UNKNOWN
+      retained = retained.withProgress(true, progress)
+      // Shown before the save, which may be cancelled or fail.
+      if (generation == token)
+          mutableState.value = InventorySaveState(InventorySavePhase.PENDING, retained)
+      try {
+        store.save(retained)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        /* Original payload remains durable. */
+      }
+      retained
+    }
   }
 
   /**
@@ -516,6 +544,7 @@ class InventorySaveViewModel(
       observation?.cancelAndJoin()
       submissionJob?.cancelAndJoin()
       expenseJob?.cancelAndJoin()
+      expenseAttempt?.join()
       try {
         store.save(retained)
         store.setAside(retained)

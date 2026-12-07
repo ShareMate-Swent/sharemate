@@ -366,7 +366,9 @@ internal fun ReceiptHistoryFlow(
                               canSave = true,
                               expenses = expenseRepository,
                               itemSharing =
-                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL)
+                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
+                              // The list opens before the expense is recorded: keep recording.
+                              recordings = ExpenseRecordings.process)
                         }
                       })
             } else null
