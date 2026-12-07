@@ -83,6 +83,4 @@ internal class ReceiptSynchronization(
     if (isOwner)
         store.loadById(original.ownerId, original.householdId, original.id)?.let { upload(it) }
   }
-
-  /** False when the server refused the expense; the refusal is retained for the list badge. */
 }
