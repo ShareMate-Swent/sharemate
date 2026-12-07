@@ -10,6 +10,8 @@ import com.android.sharemate.model.image.*
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -98,6 +100,7 @@ class FridgePersonalPhotoTest {
     viewModel =
         FridgeViewModel(
             items,
+            RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
             "owner",
             "home",
             selector,

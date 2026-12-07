@@ -43,8 +43,12 @@ import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusalReason
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakePseudoRepository
@@ -270,6 +274,7 @@ class FridgeScreenTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             USER_ID,
             HOUSEHOLD_ID,
             FoodImageSelector(imageRepository),
@@ -353,10 +358,62 @@ class FridgeScreenTest {
   }
 
   @Test
+  fun everyRefusalReasonShowsItsOwnMessageNamingTheItems() {
+    val expected =
+        mapOf(
+            RefusalReason.DELETED to R.string.fridge_refused_deleted,
+            RefusalReason.NO_LONGER_SHARED to R.string.fridge_refused_no_longer_shared,
+            RefusalReason.ALREADY_EATEN to R.string.fridge_refused_already_eaten,
+            RefusalReason.ALREADY_DISCARDED to R.string.fridge_refused_already_discarded,
+            RefusalReason.EDIT_NOT_SYNCED to R.string.fridge_edit_sync_failed,
+            RefusalReason.STATUS_NOT_SYNCED to R.string.fridge_status_sync_failed)
+    val notices = expected.keys.map { FridgeRefusalNotice(it, listOf("Milk", "Bread")) }
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState = FridgeUiState(refusalNotices = notices, fridgeType = FridgeType.SHARED),
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
+      }
+    }
+    composeRule.mainClock.advanceTimeBy(100)
+
+    composeRule.onAllNodesWithTag(C.Tag.fridge_refusal_notice).assertCountEquals(expected.size)
+    expected.values.forEach {
+      composeRule
+          .onNodeWithText(testApplication.getString(it, "Milk, Bread"), useUnmergedTree = true)
+          .assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun aRefusalNoticeDisappearsAloneAfterItsDelay() {
+    val deleted = FridgeRefusalNotice(RefusalReason.DELETED, listOf("Milk"))
+    val dismissed = mutableListOf<FridgeRefusalNotice>()
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState =
+                FridgeUiState(refusalNotices = listOf(deleted), fridgeType = FridgeType.SHARED),
+            onDismissRefusalNotice = { dismissed += it },
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {})
+      }
+    }
+
+    composeRule.mainClock.advanceTimeBy(7_800)
+    composeRule.runOnIdle { assertEquals(emptyList<FridgeRefusalNotice>(), dismissed) }
+    composeRule.mainClock.advanceTimeBy(200)
+    composeRule.runOnIdle { assertEquals(listOf(deleted), dismissed) }
+  }
+
+  @Test
   fun editAndCreationRefusalsAreShownTogetherAndDismissedIndependently() {
-    val edit = FridgeEditSyncError("Cheese")
+    val edit = FridgeRefusalNotice(RefusalReason.EDIT_NOT_SYNCED, listOf("Cheese"))
     val creation = FridgeCreationSyncError("Bread, Eggs")
-    val dismissedEdits = mutableListOf<FridgeEditSyncError>()
+    val dismissedEdits = mutableListOf<FridgeRefusalNotice>()
     val dismissedCreations = mutableListOf<FridgeCreationSyncError>()
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
@@ -364,10 +421,10 @@ class FridgeScreenTest {
         FridgeScreen(
             uiState =
                 FridgeUiState(
-                    editSyncError = edit,
+                    refusalNotices = listOf(edit),
                     creationSyncError = creation,
                     fridgeType = FridgeType.SHARED),
-            onDismissEditSyncError = { dismissedEdits += it },
+            onDismissRefusalNotice = { dismissedEdits += it },
             onDismissCreationSyncError = { dismissedCreations += it },
             expiryStatuses = emptyMap(),
             onBarcodeDetected = {})
@@ -375,7 +432,7 @@ class FridgeScreenTest {
     }
     composeRule.mainClock.advanceTimeBy(100)
     composeRule
-        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .onNodeWithTag(C.Tag.fridge_refusal_notice)
         .assertTextEquals(testApplication.getString(R.string.fridge_edit_sync_failed, "Cheese"))
     composeRule
         .onNodeWithTag(C.Tag.fridge_creation_sync_error)
@@ -512,6 +569,7 @@ class FridgeScreenTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             USER_ID,
             HOUSEHOLD_ID,
             FoodImageSelector(imageRepository),
@@ -587,6 +645,7 @@ class FridgeScreenTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             USER_ID,
             HOUSEHOLD_ID,
             FoodImageSelector(imageRepository),
@@ -661,6 +720,7 @@ class FridgeScreenTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             USER_ID,
             HOUSEHOLD_ID,
             FoodImageSelector(imageRepository),
@@ -892,6 +952,9 @@ class FridgeScreenTest {
           householdId = "household-1")
 
   private class FakeItemRepository(items: List<Item>) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
+        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+
     private val sharedItems = MutableStateFlow(items)
 
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =

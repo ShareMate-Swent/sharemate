@@ -37,8 +37,11 @@ import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
@@ -219,6 +222,7 @@ class FridgeScreenTest {
       viewModel =
           FridgeViewModel(
               repository,
+              RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
               "alice",
               "household",
               FoodImageSelector(imageRepository),
@@ -274,6 +278,9 @@ class FridgeScreenTest {
   }
 
   private class ScreenItemRepository(items: List<Item>) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
+        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+
     val inventory = MutableStateFlow(items)
     val statusChanges = mutableListOf<Pair<String, ItemStatus>>()
     val confirmations = mutableListOf<CompletableDeferred<Result<Unit>>>()

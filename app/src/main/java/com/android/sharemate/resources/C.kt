@@ -26,7 +26,9 @@ object C {
     const val fridge_sharing_personal = "fridge_sharing_personal"
     const val fridge_name_input = "fridge_name_input"
     const val fridge_quantity_input = "fridge_quantity_input"
-    const val fridge_edit_sync_error = "fridge_edit_sync_error"
+
+    /** A notice naming the items whose edit or status write the server refused, and why. */
+    const val fridge_refusal_notice = "fridge_refusal_notice"
 
     /** The explanation shown instead of the photo button while the device is offline. */
     const val personal_photo_offline = "personal_photo_offline"

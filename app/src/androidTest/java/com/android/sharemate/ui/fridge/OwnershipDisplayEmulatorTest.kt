@@ -182,6 +182,7 @@ class OwnershipDisplayEmulatorTest {
     val firestore = FirebaseEmulator.firestore
     return FridgeViewModel(
         emulatorItemRepository(firestore),
+        RefusedWriteExplainer(emulatorItemRepository(firestore), REFUSAL_READ_TIMEOUT_MS),
         userId,
         householdId,
         FoodImageSelector(

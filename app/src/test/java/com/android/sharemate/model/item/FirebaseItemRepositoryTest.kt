@@ -22,6 +22,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -41,9 +42,12 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+
+private const val ITEM_ID = "item-1"
 
 class FirebaseItemRepositoryTest {
 
@@ -384,6 +388,102 @@ class FirebaseItemRepositoryTest {
 
     assertNotNull(item)
     assertNull(item?.statusChangedAt)
+  }
+
+  @Test
+  fun readItemFromServer_readsTheDocumentFromTheServerAndReportsItsStatus() =
+      runBlocking<Unit> {
+        for (status in ItemStatus.values()) {
+          val doc = serverDocument(exists = true, status = status.name)
+
+          assertEquals(ItemServerRead.Found(status), repository.readItemFromServer(ITEM_ID))
+          verify(doc).get(Source.SERVER)
+        }
+      }
+
+  @Test
+  fun readItemFromServer_keepsAnItemWithAnUnknownStatusAsFound() =
+      runBlocking<Unit> {
+        serverDocument(exists = true, status = "ARCHIVED")
+
+        assertEquals(ItemServerRead.Found(null), repository.readItemFromServer(ITEM_ID))
+      }
+
+  @Test
+  fun readItemFromServer_reportsAnAbsentDocumentAsMissing() =
+      runBlocking<Unit> {
+        serverDocument(exists = false)
+
+        assertEquals(ItemServerRead.Missing, repository.readItemFromServer(ITEM_ID))
+      }
+
+  @Test
+  fun readItemFromServer_mapsOnlyAPermissionDenialToAccessDenied() =
+      runBlocking<Unit> {
+        val denied =
+            FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        val unavailable =
+            FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+
+        serverFailure(denied)
+        assertEquals(ItemServerRead.AccessDenied, repository.readItemFromServer(ITEM_ID))
+        serverFailure(unavailable)
+        assertEquals(ItemServerRead.Failed(unavailable), repository.readItemFromServer(ITEM_ID))
+      }
+
+  @Test
+  fun readItemFromServer_reportsAnyOtherErrorAsFailedWithoutThrowing() =
+      runBlocking<Unit> {
+        val failure = IllegalArgumentException("Invalid document id")
+        `when`(collection.document(ITEM_ID)).thenThrow(failure)
+
+        assertEquals(ItemServerRead.Failed(failure), repository.readItemFromServer(ITEM_ID))
+      }
+
+  @Test
+  fun readItemFromServer_neverRetriesAFailedRead() =
+      runBlocking<Unit> {
+        val doc =
+            serverFailure(
+                FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE))
+
+        repository.readItemFromServer(ITEM_ID)
+
+        verify(doc, times(1)).get(Source.SERVER)
+      }
+
+  @Test
+  fun readItemFromServer_letsTheCallerCancel() {
+    val pending = TaskCompletionSource<DocumentSnapshot>()
+    val doc = mock(DocumentReference::class.java)
+    `when`(collection.document(ITEM_ID)).thenReturn(doc)
+    `when`(doc.get(Source.SERVER)).thenReturn(pending.task)
+
+    val read = runBlocking {
+      val job = launch(Dispatchers.Unconfined) { repository.readItemFromServer(ITEM_ID) }
+      job.cancel()
+      job.join()
+      job.isCancelled
+    }
+
+    assertTrue(read)
+  }
+
+  private fun serverDocument(exists: Boolean, status: String? = null): DocumentReference {
+    val snapshot = mock(DocumentSnapshot::class.java)
+    `when`(snapshot.exists()).thenReturn(exists)
+    `when`(snapshot.get(ItemFields.STATUS)).thenReturn(status)
+    val doc = mock(DocumentReference::class.java)
+    `when`(collection.document(ITEM_ID)).thenReturn(doc)
+    `when`(doc.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
+    return doc
+  }
+
+  private fun serverFailure(failure: Exception): DocumentReference {
+    val doc = mock(DocumentReference::class.java)
+    `when`(collection.document(ITEM_ID)).thenReturn(doc)
+    `when`(doc.get(Source.SERVER)).thenReturn(Tasks.forException(failure))
+    return doc
   }
 
   private fun itemSnapshot(): DocumentSnapshot =

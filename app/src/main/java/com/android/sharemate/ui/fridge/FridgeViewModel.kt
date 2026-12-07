@@ -36,6 +36,8 @@ import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.RefusedWrite
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductLookupResult
 import com.android.sharemate.model.product.ProductLookupResult.Failure
@@ -70,7 +72,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val TAG = "FridgeViewModel"
-private const val ITEM_NAME_SEPARATOR = ", "
 private const val OWNER_NAMES_FAILURE_MESSAGE = "Owner names"
 private const val ACTIVITY_SEND_FAILURE_MESSAGE = "Fridge activity message could not be sent"
 private const val FRIDGE_SYNC_FAILURE_MESSAGE = "Unable to observe confirmed fridge items"
@@ -102,6 +103,7 @@ internal data class FridgeScreenState(
  */
 class FridgeViewModel(
     private val itemRepository: ItemRepository,
+    private val refusalExplainer: RefusedWriteExplainer,
     private val userId: String,
     private val householdId: String,
     foodImageSelector: FoodImageSelector,
@@ -447,7 +449,7 @@ class FridgeViewModel(
           is ItemWrite.Rejected -> {
             if (write.cause is CancellationException) throw write.cause
             pendingActivity?.let { removePendingActivity(it) }
-            reportStatusError(item.name, false)
+            reportStatusError(item.name)
           }
           is ItemWrite.Queued -> {
             confirmationTracked = true
@@ -458,7 +460,9 @@ class FridgeViewModel(
                 },
                 onFailure = {
                   viewModelScope.launch { pendingActivity?.let { removePendingActivity(it) } }
-                  if (latestStatusWrites[itemId] === operation) reportStatusError(item.name, true)
+                  explainRefusal(itemId, item.name, RefusedWrite.STATUS) {
+                    latestStatusWrites[itemId] === operation
+                  }
                 },
                 onSuccess = {
                   if (latestStatusWrites[itemId] === operation) {
@@ -471,7 +475,7 @@ class FridgeViewModel(
         throw cancelled
       } catch (_: Exception) {
         pendingActivity?.let { removePendingActivity(it) }
-        reportStatusError(item.name, false)
+        reportStatusError(item.name)
       } finally {
         if (!confirmationTracked) pendingActivity?.let { inFlightActivityIds -= it.id }
         mutableUiState.update { it.copy(pendingStatusIds = it.pendingStatusIds - itemId) }
@@ -634,8 +638,8 @@ class FridgeViewModel(
     }
   }
 
-  private fun reportStatusError(name: String, syncFailure: Boolean) {
-    mutableUiState.update { it.copy(statusError = FridgeStatusError(name, syncFailure)) }
+  private fun reportStatusError(name: String) {
+    mutableUiState.update { it.copy(statusError = FridgeStatusError(name)) }
   }
 
   fun dismissStatusError(error: FridgeStatusError) {
@@ -1064,7 +1068,7 @@ class FridgeViewModel(
               it.resetItemFields()
                   .copy(isSaving = false, isAddItemDialogOpen = false, editingItemId = null)
             }
-            trackConfirmation(write) { reportEditSyncError(editedItemName) }
+            trackConfirmation(write) { explainRefusal(itemId, editedItemName, RefusedWrite.EDIT) }
           }
         }
       } catch (cancelled: CancellationException) {
@@ -1138,12 +1142,29 @@ class FridgeViewModel(
     }
   }
 
-  private fun reportEditSyncError(name: String) {
-    mutableUiState.update { it.copy(editSyncError = FridgeEditSyncError(name)) }
+  // The read that names the reason runs once, off the main flow, so the revert is never delayed.
+  private fun explainRefusal(
+      itemId: String,
+      name: String,
+      write: RefusedWrite,
+      isStillCurrent: () -> Boolean = { true },
+  ) {
+    if (!isStillCurrent()) return
+    viewModelScope.launch {
+      val reason = refusalExplainer.explain(itemId, write)
+      if (isStillCurrent()) {
+        mutableUiState.update {
+          it.copy(refusalNotices = it.refusalNotices.withRefusal(reason, name))
+        }
+      }
+    }
   }
 
-  fun dismissEditSyncError(error: FridgeEditSyncError) {
-    mutableUiState.update { if (it.editSyncError === error) it.copy(editSyncError = null) else it }
+  /** Removes [notice] once it was shown; a notice that was replaced meanwhile is left alone. */
+  fun dismissRefusalNotice(notice: FridgeRefusalNotice) {
+    mutableUiState.update {
+      it.copy(refusalNotices = it.refusalNotices.filterNot { n -> n === notice })
+    }
   }
 
   private fun String?.normalizedFilter(): String? = this?.trim()?.takeIf(String::isNotEmpty)

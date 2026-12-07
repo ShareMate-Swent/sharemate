@@ -1199,6 +1199,9 @@ class ReceiptHistoryFlowTest {
   }
 
   private object UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
+        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 

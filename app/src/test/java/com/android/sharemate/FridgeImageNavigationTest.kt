@@ -25,6 +25,8 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -155,6 +157,7 @@ class FridgeImageNavigationTest {
                               initializer {
                                 FridgeViewModel(
                                     repository,
+                                    RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
                                     "owner",
                                     "home",
                                     selector,

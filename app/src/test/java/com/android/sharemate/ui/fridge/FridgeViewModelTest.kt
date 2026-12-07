@@ -45,6 +45,9 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusalReason
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -267,10 +270,7 @@ class FridgeViewModelTest {
         assertEquals(listOf(milk), vm.uiState.value.items)
         assertTrue(vm.uiState.value.pendingStatusIds.isEmpty())
         assertEquals(failure !is CancellationException, vm.uiState.value.statusError != null)
-        vm.uiState.value.statusError?.let {
-          assertFalse(it.isSyncFailure)
-          vm.dismissStatusError(it)
-        }
+        vm.uiState.value.statusError?.let { vm.dismissStatusError(it) }
         repository.statusFailure = null
         repository.statusException = null
         vm.setItemStatus(milk.id, ItemStatus.EATEN)
@@ -934,8 +934,8 @@ class FridgeViewModelTest {
     runCurrent()
     second.complete(Result.failure(IOException("Newer rejection")))
     runCurrent()
-    val error = vm.uiState.value.statusError!!
-    assertTrue(error.isSyncFailure)
+    val notice = vm.uiState.value.refusalNotices.single()
+    assertEquals(RefusalReason.STATUS_NOT_SYNCED, notice.reason)
     assertEquals(ItemStatus.DISCARDED, vm.uiState.value.items.single().status)
     repository.emitItems(listOf(milk.copy(name = "Newer values")))
     runCurrent()
@@ -947,9 +947,9 @@ class FridgeViewModelTest {
     assertEquals("Newer values", vm.uiState.value.items.single().name)
     assertEquals("Unsaved draft", vm.uiState.value.itemName)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
-    assertSame(error, vm.uiState.value.statusError)
-    vm.dismissStatusError(error)
-    assertNull(vm.uiState.value.statusError)
+    assertSame(notice, vm.uiState.value.refusalNotices.single())
+    vm.dismissRefusalNotice(notice)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
@@ -1029,8 +1029,8 @@ class FridgeViewModelTest {
     first.complete(Result.failure(IOException("Milk rejected")))
     runCurrent()
 
-    assertEquals(milk.name, vm.uiState.value.statusError?.itemName)
-    assertTrue(vm.uiState.value.statusError!!.isSyncFailure)
+    assertEquals(listOf(milk.name), vm.uiState.value.refusalNotices.single().itemNames)
+    assertEquals(RefusalReason.STATUS_NOT_SYNCED, vm.uiState.value.refusalNotices.single().reason)
     assertEquals(
         listOf(milk.copy(status = ItemStatus.EATEN), bread.copy(status = ItemStatus.DISCARDED)),
         vm.uiState.value.items)
@@ -1274,15 +1274,17 @@ class FridgeViewModelTest {
     second.complete(Result.failure(IOException("Permission denied")))
     runCurrent()
     assertEquals(listOf(milk), vm.uiState.value.items)
-    assertEquals("New draft", vm.uiState.value.editSyncError?.itemName)
+    val notice = vm.uiState.value.refusalNotices.single()
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, notice.reason)
+    assertEquals(listOf("New draft"), notice.itemNames)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
     assertEquals("Unsaved draft", vm.uiState.value.itemName)
-    vm.dismissEditSyncError(vm.uiState.value.editSyncError!!)
-    assertNull(vm.uiState.value.editSyncError)
+    vm.dismissRefusalNotice(notice)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
-  fun olderRejectionNeverOverwritesNewerEditOrClearsNewerError() = runTest {
+  fun olderRejectionNeverOverwritesNewerEditAndJoinsItsNotice() = runTest {
     repository.emitItems(listOf(milk))
     val first = CompletableDeferred<Result<Unit>>()
     val second = CompletableDeferred<Result<Unit>>()
@@ -1297,13 +1299,13 @@ class FridgeViewModelTest {
     }
     second.complete(Result.failure(IOException("Newer rejection")))
     runCurrent()
-    val error = vm.uiState.value.editSyncError!!
+    val newer = vm.uiState.value.refusalNotices.single()
     first.completeExceptionally(IOException("Older rejection"))
     runCurrent()
     assertEquals("Edit 1", vm.uiState.value.items.single().name)
-    assertEquals("Edit 0", vm.uiState.value.editSyncError?.itemName)
-    vm.dismissEditSyncError(error)
-    assertEquals("Edit 0", vm.uiState.value.editSyncError?.itemName)
+    assertEquals(listOf("Edit 1", "Edit 0"), vm.uiState.value.refusalNotices.single().itemNames)
+    vm.dismissRefusalNotice(newer)
+    assertEquals(listOf("Edit 1", "Edit 0"), vm.uiState.value.refusalNotices.single().itemNames)
   }
 
   @Test
@@ -1386,11 +1388,11 @@ class FridgeViewModelTest {
     runCurrent()
     viewModelStore.clear()
     runCurrent()
-    assertNull(vm.uiState.value.editSyncError)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
     assertFalse(confirmation.isCancelled)
     assertTrue(confirmation.complete(Result.failure(IOException("Rejected after clear"))))
     runCurrent()
-    assertNull(vm.uiState.value.editSyncError)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
@@ -2061,6 +2063,7 @@ class FridgeViewModelTest {
   ): FridgeViewModel =
       FridgeViewModel(
               items,
+              RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
               "test-user",
               householdId,
               imageSelector,
@@ -2249,6 +2252,7 @@ class FridgeViewModelTest {
     assertThrows(IllegalArgumentException::class.java) {
       FridgeViewModel(
           repository,
+          RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
           " ",
           "test-household",
           imageSelector,
@@ -2265,6 +2269,7 @@ class FridgeViewModelTest {
     assertThrows(IllegalArgumentException::class.java) {
       FridgeViewModel(
           repository,
+          RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
           "test-user",
           "",
           imageSelector,
@@ -3100,12 +3105,12 @@ class FridgeViewModelTest {
     runCurrent()
 
     assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
-    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    assertEquals(listOf("Cheese"), vm.uiState.value.refusalNotices.single().itemNames)
     vm.dismissCreationSyncError(first)
     assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
     vm.dismissCreationSyncError(vm.uiState.value.creationSyncError!!)
     assertNull(vm.uiState.value.creationSyncError)
-    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    assertEquals(listOf("Cheese"), vm.uiState.value.refusalNotices.single().itemNames)
   }
 
   @Test
@@ -3183,6 +3188,7 @@ class FridgeViewModelTest {
     val vm =
         FridgeViewModel(
             delayedInventory,
+            RefusedWriteExplainer(delayedInventory, REFUSAL_READ_TIMEOUT_MS),
             "test-user",
             "test-household",
             imageSelector,

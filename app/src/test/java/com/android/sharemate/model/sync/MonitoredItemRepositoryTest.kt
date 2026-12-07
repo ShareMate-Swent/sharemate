@@ -3,6 +3,8 @@ package com.android.sharemate.model.sync
 
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.FridgeSyncSnapshot
+import com.android.sharemate.model.item.ItemServerRead
+import com.android.sharemate.model.item.ItemStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -45,7 +47,17 @@ class MonitoredItemRepositoryTest {
         assertEquals(PendingWriteTracker.Summary(false, false), tracker.summary.first())
       }
 
+  @Test
+  fun theServerReadThatExplainsARefusalIsDelegatedUntouched() =
+      runTest(UnconfinedTestDispatcher()) {
+        fake.serverRead = ItemServerRead.Found(ItemStatus.EATEN)
+
+        assertEquals(ItemServerRead.Found(ItemStatus.EATEN), repository.readItemFromServer(ITEM))
+        assertEquals(listOf(ITEM), fake.serverReadItemIds)
+      }
+
   private companion object {
+    const val ITEM = "milk"
     const val HOUSEHOLD = "home"
     const val USER = "user"
   }
