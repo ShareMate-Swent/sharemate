@@ -105,7 +105,7 @@ class CommonComponentsTest {
 
   @Test
   fun tagShowsItsText() {
-    show { AppTag("In 2 days", ShareMateTheme.statusColors.expiringSoon) }
+    show { AppTag("In 2 days", colors = ShareMateTheme.statusColors.expiringSoon) }
     compose.onNodeWithText("In 2 days").assertIsDisplayed()
   }
 

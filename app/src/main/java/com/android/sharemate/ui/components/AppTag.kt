@@ -13,15 +13,15 @@ import com.android.sharemate.ui.theme.StatusColor
  * A small pastel label, such as an expiry date or an owner.
  *
  * @param text The label.
+ * @param modifier Applied to the tag.
  * @param colors The pastel pair: the status colors for a meaning (`ShareMateTheme.statusColors`),
  *   or by default the neutral pair of the theme, [AppTagDefaults.colors].
- * @param modifier Applied to the tag.
  */
 @Composable
 fun AppTag(
     text: String,
-    colors: StatusColor = AppTagDefaults.colors(),
     modifier: Modifier = Modifier,
+    colors: StatusColor = AppTagDefaults.colors(),
 ) {
   SingleLineText(
       text = text,
