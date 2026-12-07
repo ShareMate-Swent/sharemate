@@ -221,7 +221,6 @@ class ReceiptSynchronizationTest {
     }
     assertFalse(store.correction!!.rejected)
   }
-  }
 
   @Test
   fun queuedExpenseResumesOnceWithoutReinsertingFridgeItems() = runTest {

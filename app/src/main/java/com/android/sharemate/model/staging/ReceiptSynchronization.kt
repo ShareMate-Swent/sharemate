@@ -3,7 +3,6 @@ package com.android.sharemate.model.staging
 
 import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
-import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
 import kotlinx.coroutines.flow.first
 
