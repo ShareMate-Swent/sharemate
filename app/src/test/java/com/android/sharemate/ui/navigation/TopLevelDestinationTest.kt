@@ -146,10 +146,11 @@ class TopLevelDestinationTest {
     val screens = TopLevelDestination.entries.flatMap { it.screens }
     assertEquals(screens.distinct(), screens)
     TopLevelDestination.entries.forEach {
-      assertEquals(it.start, it.screens.first())
-      assertFalse(it.start in it.opens)
+      assertEquals(it.start::class, it.screens.first())
+      assertFalse(it.start::class in it.opens)
     }
-    assertEquals(listOf(AppRoutes.Balances), TopLevelDestination.RECEIPTS.opens)
+    assertEquals(listOf(AppRoutes.Balances::class), TopLevelDestination.RECEIPTS.opens)
+    assertEquals(listOf(AppRoutes.RecipeDetail::class), TopLevelDestination.RECIPES.opens)
     assertEquals(emptyList<Any>(), TopLevelDestination.FRIDGE.opens)
   }
 

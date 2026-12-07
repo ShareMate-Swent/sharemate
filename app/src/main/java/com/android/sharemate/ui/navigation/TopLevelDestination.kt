@@ -9,10 +9,12 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
+import kotlin.reflect.KClass
 
 /**
- * A tab of the app: its nested [graph], its own screen [start], the screens it [opens], and [path],
- * the name used in its deep link URIs ([AppDeepLinks]).
+ * A tab of the app: its nested [graph], its own screen [start], the route classes of the screens it
+ * [opens] (a class, since a route like [AppRoutes.RecipeDetail] has arguments), and [path], the
+ * name used in its deep link URIs ([AppDeepLinks]).
  *
  * This is the only place that says which screen belongs to which tab: [tabGraph] refuses a graph
  * whose screens differ from [screens], so the app and its tests cannot disagree.
@@ -23,7 +25,7 @@ enum class TopLevelDestination(
     val start: Any,
     @StringRes val labelRes: Int,
     val testTag: String,
-    val opens: List<Any> = emptyList(),
+    val opens: List<KClass<*>> = emptyList(),
 ) {
   FRIDGE(
       "fridge",
@@ -36,21 +38,22 @@ enum class TopLevelDestination(
       AppRoutes.RecipesTab,
       AppRoutes.Recipes,
       R.string.recipes_title,
-      NavigationTestTags.RECIPES_TAB),
+      NavigationTestTags.RECIPES_TAB,
+      opens = listOf(AppRoutes.RecipeDetail::class)),
   RECEIPTS(
       "receipts",
       AppRoutes.ReceiptsTab,
       AppRoutes.Receipts,
       R.string.receipts_title,
       NavigationTestTags.RECEIPTS_TAB,
-      opens = listOf(AppRoutes.Balances)),
+      opens = listOf(AppRoutes.Balances::class)),
   CHAT(
       "chat",
       AppRoutes.ChatTab,
       AppRoutes.Chat,
       R.string.chat_title,
       NavigationTestTags.CHAT_TAB,
-      opens = listOf(AppRoutes.IncidentReport)),
+      opens = listOf(AppRoutes.IncidentReport::class)),
   SETTINGS(
       "settings",
       AppRoutes.SettingsTab,
@@ -59,11 +62,13 @@ enum class TopLevelDestination(
       NavigationTestTags.PROFILE_ENTRY,
       opens =
           listOf(
-              AppRoutes.EditProfile, AppRoutes.HouseholdMembers, AppRoutes.NotificationSettings));
+              AppRoutes.EditProfile::class,
+              AppRoutes.HouseholdMembers::class,
+              AppRoutes.NotificationSettings::class));
 
-  /** Every screen of this tab's graph: its own screen [start], then the screens it [opens]. */
-  val screens: List<Any>
-    get() = listOf(start) + opens
+  /** The route classes of this tab's graph: its own screen [start], then the screens it [opens]. */
+  val screens: List<KClass<*>>
+    get() = listOf(start::class) + opens
 
   /** Whether this tab should show as selected while [destination] is the open screen. */
   fun isSelected(destination: NavDestination?): Boolean =

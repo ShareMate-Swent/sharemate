@@ -25,10 +25,10 @@ internal fun NavGraphBuilder.testAppGraph(
       .forEach { tab ->
         tabGraph(tab) {
           tab.screens.forEach { route ->
-            screen(route::class) {
+            screen(route) {
               when (route) {
-                AppRoutes.Fridge -> fridge(it)
-                tab.start -> Placeholder(tab)
+                AppRoutes.Fridge::class -> fridge(it)
+                tab.start::class -> Placeholder(tab)
               }
             }
           }

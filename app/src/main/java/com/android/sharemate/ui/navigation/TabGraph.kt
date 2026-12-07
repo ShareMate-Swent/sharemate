@@ -25,7 +25,7 @@ internal constructor(val tab: TopLevelDestination, val graph: NavGraphBuilder) {
       route: KClass<*>,
       content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
   ) {
-    require(tab.screens.any { it::class == route }) {
+    require(route in tab.screens) {
       "${route.simpleName} is not a screen of $tab; add it to $tab.opens"
     }
     require(declared.add(route)) { "${route.simpleName} is declared twice in $tab" }
@@ -44,7 +44,7 @@ internal constructor(val tab: TopLevelDestination, val graph: NavGraphBuilder) {
 
   /** Fails unless every screen of [tab] was declared. */
   internal fun checkComplete() {
-    val missing = tab.screens.filterNot { it::class in declared }
+    val missing = tab.screens.filterNot { it in declared }.map { it.simpleName }
     require(missing.isEmpty()) { "$tab does not declare its screens $missing" }
   }
 }

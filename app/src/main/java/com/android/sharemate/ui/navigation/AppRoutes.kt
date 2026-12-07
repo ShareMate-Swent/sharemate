@@ -23,6 +23,12 @@ object AppRoutes {
   /** The recipe suggestions. */
   @Serializable object Recipes
 
+  /**
+   * The details of the recipe [id], opened from Recipes. Build it with `recipeDetailRoute`, which
+   * refuses an id the detail service does not accept.
+   */
+  @Serializable data class RecipeDetail(val id: String)
+
   /** The Receipts tab's graph. */
   @Serializable object ReceiptsTab
 

@@ -254,6 +254,34 @@ test("only the original current debtor can change a manual debt and retries neve
     "PERMISSION_DENIED");
 });
 
+test("a deleted manual debt ID stays reserved and an old marker never authorizes a new entry", async () => {
+  const home = db.collection("households").doc("manual-debt-reuse-tests");
+  await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId, outsider.localId] });
+  const original = purchase("manual-debt-reused", {
+    householdId: home.id, paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const change = (data, user = author) => call(data, user, "changeManualDebt");
+  const document = home.collection("expenses").doc(original.id);
+  const tombstone = home.collection("manualDebtDeletions").doc(original.id);
+  assert.deepEqual((await call(original, author, "recordManualDebt")).result, original);
+  const stored = (await document.get()).data();
+  const deletion = { operationId: "reuse-delete", original, replacement: null };
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.equal((await tombstone.get()).get("deletedBy"), author.localId);
+
+  // No member can record a new debt under the deleted ID, even one without a marker for it.
+  const reused = { ...original, paidBy: outsider.localId, shares: { [payer.localId]: "1000" } };
+  assert.equal((await call(reused, payer, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
+  assert.equal((await document.get()).exists, false);
+
+  // An ID deleted before tombstones existed can hold a newer entry; the old marker must not match it.
+  await tombstone.delete();
+  await document.set(stored);
+  assert.equal((await change({ ...deletion, operationId: "stale-marker" })).error?.status,
+    "PERMISSION_DENIED");
+  assert.equal((await document.get()).exists, true);
+});
+
 test("manual debts can change after older payments and freeze after later payments", async () => {
   const home = db.collection("households").doc("manual-debt-payment-tests");
   await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId] });
