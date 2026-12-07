@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { HttpsError } = require("firebase-functions/v2/https");
-const { parseExpense, sameExpense } = require("./expenses");
+const { isOwnManualDebt, parseExpense, sameExpense } = require("./expenses");
 const {
   USERS, HOUSEHOLDS, EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, SETTLEMENT_REVISION,
   SETTLEMENTS, SHARED_FRIDGE_TYPE, MANUAL_DEBT_PREFIX, MANUAL_DEBT_CORRECTIONS,
@@ -8,9 +9,12 @@ const {
 } = require("./finance-common");
 
 const REQUEST_FIELDS = ["operationId", "original", "replacement"];
+/**
+ * A manual debt [uid] may change: as its single debtor, or as its creditor. Only the account that
+ * recorded it holds its submission marker, which the transaction checks.
+ */
 const isOwnDebt = (debt, uid) => debt && debt.id.startsWith(MANUAL_DEBT_PREFIX) &&
-  debt.paidBy !== uid && Object.keys(debt.shares).length === 1 &&
-  debt.shares[uid] === debt.totalAmountCents;
+  isOwnManualDebt(debt, uid, true);
 
 async function changeManualDebt(db, uid, request) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to change a debt.");
@@ -21,7 +25,9 @@ async function changeManualDebt(db, uid, request) {
       !REQUEST_FIELDS.every((field) => Object.hasOwn(request, field)) || !isId(operationId) ||
       !isOwnDebt(original, uid) || (request.replacement !== null &&
         (!isOwnDebt(replacement, uid) || replacement.id !== original.id ||
-          replacement.householdId !== original.householdId))) {
+          replacement.householdId !== original.householdId ||
+          // The recorder keeps their side: a debtor cannot become the creditor, or the reverse.
+          (replacement.paidBy === uid) !== (original.paidBy === uid)))) {
     throw new HttpsError("invalid-argument", "Invalid debt change.");
   }
 
@@ -43,11 +49,12 @@ async function changeManualDebt(db, uid, request) {
       if (parent?.type !== SHARED_FRIDGE_TYPE || !Array.isArray(parent.memberIds) ||
           !parent.memberIds.includes(uid) ||
           (await tx.get(submission)).get("householdId") !== home.id) {
-        throw new HttpsError("permission-denied", "Only the original debtor can change this debt.");
+        throw new HttpsError("permission-denied", "Only the member who recorded this debt can change it.");
       }
       if (previous) throw new HttpsError("already-exists", "Change ID is already in use.");
-      if (replacement && !parent.memberIds.includes(replacement.paidBy)) {
-        throw new HttpsError("permission-denied", "The new creditor must be a current member.");
+      if (replacement && ![replacement.paidBy, ...Object.keys(replacement.shares)].every((id) =>
+        parent.memberIds.includes(id))) {
+        throw new HttpsError("permission-denied", "The new members must be current members.");
       }
 
       await tx.get(revision);

@@ -300,42 +300,87 @@ class ManualDebtWorkerTest {
   }
 
   @Test
-  fun neverSendsAChangeForADebtTheSubmitterDoesNotOweAlone() = runTest {
+  fun creditorChangesTheDebtOwedToThemButNeverSwitchesSides() = runTest {
     signedIn = "inge"
-    val creditorEdit =
-        Data.Builder()
-            .putAll(debtInput(submitter = "inge"))
-            .putString(FinanceFields.OPERATION_ID, "edit")
-            .build()
-    val splitDeletion =
+    val split =
+        SharedExpense(
+            "manual-debt-123", "home", "inge", 5000, mapOf(debtor to 2500L, "bob" to 2500L))
+    val corrected =
+        SharedExpense(split.id, "home", "inge", 6001, mapOf(debtor to 3001L, "bob" to 3000L))
+    fun change(operation: String, replacement: Data.Builder.() -> Unit = {}) =
         Data.Builder()
             .putAll(debtInput(submitter = "inge").keyValueMap - FinanceFields.PAYER_ID)
             .putStringArray(MANUAL_DEBT_DEBTORS_KEY, arrayOf(debtor, "bob"))
             .putLongArray(MANUAL_DEBT_DEBTOR_CENTS_KEY, longArrayOf(2500, 2500))
-            .putString(FinanceFields.OPERATION_ID, "delete")
+            .putString(FinanceFields.OPERATION_ID, operation)
+            .apply(replacement)
             .build()
-    assertEquals(Result.failure(), worker(creditorEdit).doWork())
-    assertEquals(Result.failure(), worker(splitDeletion).doWork())
-    assertTrue(changes.isEmpty())
+    fun Data.Builder.replacement(creditor: String, debtors: Array<String>?, cents: LongArray?) {
+      putString(REPLACEMENT_CREDITOR_ID, creditor)
+      putLong(REPLACEMENT_AMOUNT_CENTS, 6001)
+      debtors?.let { putStringArray(REPLACEMENT_DEBTORS_KEY, it) }
+      cents?.let { putLongArray(REPLACEMENT_DEBTOR_CENTS_KEY, it) }
+    }
+
+    assertTrue(worker(change("delete")).doWork() is Result.Success)
+    assertTrue(
+        worker(
+                change("edit") {
+                  replacement("inge", arrayOf(debtor, "bob"), longArrayOf(3001, 3000))
+                })
+            .doWork() is Result.Success)
+    // Work without replacement debtors makes the submitter the debtor: that would switch sides.
+    assertEquals(
+        Result.failure(), worker(change("flip") { replacement("sara", null, null) }).doWork())
+    assertEquals(
+        Result.failure(),
+        worker(change("mismatch") { replacement("inge", arrayOf(debtor), longArrayOf(3000, 3001)) })
+            .doWork())
+    assertEquals(
+        Result.failure(),
+        worker(change("short") { replacement("inge", arrayOf(debtor, "bob"), longArrayOf(1, 1)) })
+            .doWork())
+    assertEquals(
+        listOf(ManualDebtChange("delete", split, null), ManualDebtChange("edit", split, corrected)),
+        changes)
     assertTrue(received.isEmpty())
   }
 
   @Test
-  fun queueAcceptsChangesOnlyForSingleDebtorDebts() = runTest {
+  fun queueStoresACreditorCorrectionAndRejectsChangesFromTheOtherSide() = runTest {
     WorkManagerTestInitHelper.initializeTestWorkManager(
         context, Configuration.Builder().setWorkerFactory(factory).build())
     val queue = WorkManagerManualDebtQueue(context)
+    signedIn = "inge"
     val split =
         SharedExpense(
             "manual-debt-split", "home", "inge", 5000, mapOf(debtor to 2500L, "bob" to 2500L))
     val own = SharedExpense("manual-debt-own", "home", "inge", 5000, mapOf(debtor to 5000L))
     val movedDebtor = SharedExpense(own.id, "home", "inge", 5000, mapOf("bob" to 5000L))
-    for (change in
-        listOf(
-            ManualDebtChange("split", split, null), ManualDebtChange("moved", own, movedDebtor))) {
-      assertTrue(
-          runCatching { queue.enqueueChange(change, "Inge") }.exceptionOrNull()
-              is IllegalArgumentException)
+    val flipped = SharedExpense(split.id, "home", debtor, 5000, mapOf("inge" to 5000L))
+    val corrected = SharedExpense(split.id, "home", "inge", 3, mapOf(debtor to 2L, "bob" to 1L))
+
+    withContext(Dispatchers.Default) {
+      withTimeout(10_000) {
+        for ((change, submitter) in
+            listOf(
+                ManualDebtChange("split", split, null) to debtor,
+                ManualDebtChange("moved", own, movedDebtor) to debtor,
+                ManualDebtChange("flipped", split, flipped) to "inge")) {
+          assertTrue(
+              runCatching { queue.enqueueChange(change, submitter, "Inge") }.exceptionOrNull()
+                  is IllegalArgumentException)
+        }
+        queue.enqueueChange(ManualDebtChange("edit", split, corrected), "inge", "Alice, Bob")
+        val work =
+            WorkManager.getInstance(context)
+                .getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)
+                .first()
+                .single()
+        checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
+        queue.observe("home", "inge").first { it == ManualDebtStatus.RECORDED }
+        assertEquals(listOf(ManualDebtChange("edit", split, corrected)), changes)
+      }
     }
   }
 }

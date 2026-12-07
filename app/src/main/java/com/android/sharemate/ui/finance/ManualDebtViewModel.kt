@@ -12,7 +12,7 @@ import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.SharedExpense
-import com.android.sharemate.model.finance.isManualDebtOf
+import com.android.sharemate.model.finance.isValidFor
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
@@ -62,43 +62,58 @@ internal class ManualDebtViewModel(
       direction: ManualDebtDirection,
       names: String
   ): Boolean {
+    val expense =
+        debt("$MANUAL_DEBT_ID_PREFIX${operationId()}", members, amountCents, direction)
+            ?: return false
+    return queueWrite { queue.enqueue(expense, userId, names) }
+  }
+
+  /** The user's side of [debt]: its creditor ([ManualDebtDirection.OWED_TO_ME]) or a debtor. */
+  fun directionOf(debt: SharedExpense): ManualDebtDirection =
+      if (debt.paidBy == userId) ManualDebtDirection.OWED_TO_ME else ManualDebtDirection.I_OWE
+
+  /**
+   * Queues a correction of [original], which the user recorded, to [amount] between the user and
+   * [members], keeping the user on the same side of the debt. [names] labels the members in the
+   * sync result. Returns false for invalid input or an unchanged debt.
+   */
+  fun correct(original: SharedExpense, members: Set<String>, amount: Long, names: String): Boolean {
+    val replacement = debt(original.id, members, amount, directionOf(original)) ?: return false
+    if (replacement == original) return false
+    return change(original, replacement, names)
+  }
+
+  /** Queues deletion of the confirmed entry, leaving existing payments in the ledger. */
+  fun delete(original: SharedExpense, names: String): Boolean = change(original, null, names)
+
+  /** The debt [id] of [amountCents] between the user and [members], or null if it is invalid. */
+  private fun debt(
+      id: String,
+      members: Set<String>,
+      amountCents: Long,
+      direction: ManualDebtDirection
+  ): SharedExpense? {
     if (members.isEmpty() ||
         members.any { it.isBlank() || it == userId } ||
         (direction == ManualDebtDirection.I_OWE && members.size != 1) ||
         amountCents !in members.size.toLong()..MAX_EXPENSE_CENTS)
-        return false
-    val (creditor, shares) =
-        when (direction) {
-          ManualDebtDirection.I_OWE -> members.single() to mapOf(userId to amountCents)
-          ManualDebtDirection.OWED_TO_ME -> userId to EqualSplit.shares(amountCents, members)
-        }
-    val expense =
-        SharedExpense(
-            "$MANUAL_DEBT_ID_PREFIX${operationId()}", householdId, creditor, amountCents, shares)
-    return queueWrite { queue.enqueue(expense, userId, names) }
-  }
-
-  /** Queues a corrected amount and creditor against the exact debt shown in confirmation. */
-  fun correct(original: SharedExpense, recipient: String, amount: Long, name: String): Boolean {
-    if (!validDebt(recipient, amount)) return false
-    val replacement =
-        SharedExpense(original.id, householdId, recipient, amount, mapOf(userId to amount))
-    if (replacement == original) return false
-    return change(original, replacement, name)
-  }
-
-  /** Queues deletion of the confirmed entry, leaving existing payments in the ledger. */
-  fun delete(original: SharedExpense, name: String): Boolean = change(original, null, name)
-
-  private fun change(original: SharedExpense, replacement: SharedExpense?, name: String): Boolean {
-    if (original.householdId != householdId || !original.isManualDebtOf(userId)) return false
-    return queueWrite {
-      queue.enqueueChange(ManualDebtChange(operationId(), original, replacement), name)
+        return null
+    return when (direction) {
+      ManualDebtDirection.I_OWE ->
+          SharedExpense(
+              id, householdId, members.single(), amountCents, mapOf(userId to amountCents))
+      ManualDebtDirection.OWED_TO_ME ->
+          SharedExpense(
+              id, householdId, userId, amountCents, EqualSplit.shares(amountCents, members))
     }
   }
 
-  private fun validDebt(recipient: String, amount: Long): Boolean =
-      recipient.isNotBlank() && recipient != userId && amount in 1..MAX_EXPENSE_CENTS
+  private fun change(original: SharedExpense, replacement: SharedExpense?, names: String): Boolean {
+    if (original.householdId != householdId) return false
+    val change = ManualDebtChange(operationId(), original, replacement)
+    if (!change.isValidFor(userId)) return false
+    return queueWrite { queue.enqueueChange(change, userId, names) }
+  }
 
   private fun queueWrite(write: suspend () -> Unit): Boolean {
     val current = status.value

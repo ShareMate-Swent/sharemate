@@ -35,10 +35,11 @@ interface ManualDebtQueue {
   suspend fun enqueue(expense: SharedExpense, submitterId: String, counterpartyName: String)
 
   /**
-   * Queues an edit or deletion by the debt's only debtor. [creditorName] names the creditor of the
-   * replacement, or of the original when deleting, in the sync result.
+   * Queues an edit or deletion by [submitterId], who recorded the debt as its creditor or as its
+   * single debtor and stays on that side ([ManualDebtChange.isValidFor]). [counterpartyName] names
+   * the other members of the replacement, or of the original when deleting, in the sync result.
    */
-  suspend fun enqueueChange(change: ManualDebtChange, creditorName: String)
+  suspend fun enqueueChange(change: ManualDebtChange, submitterId: String, counterpartyName: String)
 }
 
 /** A null replacement deletes the original debt. The operation ID stays stable across retries. */
@@ -48,9 +49,22 @@ data class ManualDebtChange(
     val replacement: SharedExpense?,
 )
 
-/** Checks the single-debtor manual debt schema that the debtor may still edit or delete. */
-internal fun SharedExpense.isManualDebtOf(debtor: String): Boolean =
-    id.startsWith(FinanceFields.MANUAL_DEBT_ID_PREFIX) &&
-        paidBy != debtor &&
-        shares.size == 1 &&
-        shares[debtor] == totalAmountCents
+/**
+ * True when this is a manual debt that [member] could have recorded, so may change if they did: as
+ * its creditor, or as its single debtor. Whether they recorded it is checked separately.
+ */
+internal fun SharedExpense.isManualDebtChangeableBy(member: String): Boolean =
+    id.startsWith(FinanceFields.MANUAL_DEBT_ID_PREFIX) && isValidManualDebt(this, member)
+
+/**
+ * True when [submitter] may send this change: the original and any replacement are debts they can
+ * change, with the same ID and household, and the replacement keeps them on the same side.
+ */
+internal fun ManualDebtChange.isValidFor(submitter: String): Boolean {
+  if (!original.isManualDebtChangeableBy(submitter)) return false
+  val replacement = replacement ?: return true
+  return replacement.isManualDebtChangeableBy(submitter) &&
+      replacement.id == original.id &&
+      replacement.householdId == original.householdId &&
+      (replacement.paidBy == submitter) == (original.paidBy == submitter)
+}

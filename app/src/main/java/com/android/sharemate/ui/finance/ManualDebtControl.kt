@@ -54,8 +54,8 @@ internal object ManualDebtTestTags {
 }
 
 /**
- * Shows manual-debt actions and local queue status for this household. [ownDebts] are the
- * single-debtor debts the user entered, which they may still edit or delete.
+ * Shows manual-debt actions and local queue status for this household. [ownDebts] are the manual
+ * debts the user entered, as a debtor or as the creditor, which they may still edit or delete.
  */
 @Composable
 internal fun ManualDebtControl(
@@ -97,7 +97,7 @@ internal fun ManualDebtControl(
       Text(stringResource(R.string.manual_debt_own), style = MaterialTheme.typography.titleMedium)
       Text(stringResource(R.string.manual_debt_correction_policy))
       ownDebts.forEach { debt ->
-        Text(debtDescription(debt, recipients, locale))
+        Text(debtDescription(debt, model.directionOf(debt), recipients, locale))
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
           TextButton(
               enabled = enabled && recipients.isNotEmpty(),
@@ -117,33 +117,36 @@ internal fun ManualDebtControl(
   }
   if (opened && recipients.isNotEmpty()) {
     ManualDebtDialog(recipients, enabled, { opened = false }) { members, amount, direction ->
-      val names = members.map(recipients::getValue).sorted().joinToString()
-      if (model.submit(members, amount, direction, names)) opened = false
+      if (model.submit(members, amount, direction, memberNames(members, recipients))) opened = false
     }
   }
   ownDebts
       .firstOrNull { it.id == editing }
       ?.let { debt ->
         key(debt) {
-          ManualDebtDialog(recipients, enabled, { editing = null }, debt) { members, amount, _ ->
-            val recipient = members.single()
-            if (model.correct(debt, recipient, amount, recipients.getValue(recipient)))
-                editing = null
-          }
+          ManualDebtDialog(
+              recipients, enabled, { editing = null }, debt, model.directionOf(debt)) {
+                  members,
+                  amount,
+                  _ ->
+                if (model.correct(debt, members, amount, memberNames(members, recipients)))
+                    editing = null
+              }
         }
       }
   ownDebts
       .firstOrNull { it.id == deleting }
       ?.let { debt ->
-        val name = recipients[debt.paidBy] ?: stringResource(R.string.manual_debt_former_member)
+        val direction = model.directionOf(debt)
+        val names = counterpartyNames(debt, direction, recipients)
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.manual_debt_delete_title)) },
-            text = { Text(debtDescription(debt, recipients, locale)) },
+            text = { Text(debtDescription(debt, direction, recipients, locale)) },
             confirmButton = {
               TextButton(
                   enabled = enabled,
-                  onClick = { if (model.delete(debt, name)) deleting = null },
+                  onClick = { if (model.delete(debt, names)) deleting = null },
                   modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
                     Text(stringResource(R.string.manual_debt_delete))
                   }
@@ -154,15 +157,38 @@ internal fun ManualDebtControl(
       }
 }
 
+/** Sorted names of [members], each a key of [recipients], for the sync result. */
+private fun memberNames(members: Set<String>, recipients: Map<String, String>) =
+    members.map(recipients::getValue).sorted().joinToString()
+
+/** Sorted names of the other members of [debt], seen from the user's [direction]. */
+@Composable
+private fun counterpartyNames(
+    debt: SharedExpense,
+    direction: ManualDebtDirection,
+    recipients: Map<String, String>
+): String {
+  val former = stringResource(R.string.manual_debt_former_member)
+  return debt.membersFor(direction).map { recipients[it] ?: former }.sorted().joinToString()
+}
+
+/** The other members of this debt: its debtors when the user is the creditor, else the creditor. */
+private fun SharedExpense.membersFor(direction: ManualDebtDirection): Set<String> =
+    when (direction) {
+      ManualDebtDirection.I_OWE -> setOf(paidBy)
+      ManualDebtDirection.OWED_TO_ME -> shares.keys
+    }
+
 @Composable
 private fun debtDescription(
     debt: SharedExpense,
+    direction: ManualDebtDirection,
     recipients: Map<String, String>,
     locale: java.util.Locale
 ) =
     stringResource(
-        R.string.balances_you_owe,
-        recipients[debt.paidBy] ?: stringResource(R.string.manual_debt_former_member),
+        direction.reviewText(debt.shares.size),
+        counterpartyNames(debt, direction, recipients),
         formatFinanceAmount(debt.totalAmountCents, locale))
 
 /**
@@ -170,8 +196,9 @@ private fun debtDescription(
  * calling [onConfirm] with the member IDs, cents and direction. "I owe" takes one member; "Owes me"
  * takes several, and the amount is the total split equally between them. The review keeps the
  * members it showed; if one of them leaves [recipients], the form reopens instead of saving a
- * different split. [original] edits that "I owe" debt: it seeds the form, fixes the direction and
- * is shown beside the correction. [enabled] gates saving and [onDismiss] closes the form.
+ * different split. [original] edits that debt, on the user's [originalDirection]: it seeds the
+ * form, fixes the direction and is shown beside the correction. [enabled] gates saving and
+ * [onDismiss] closes the form.
  */
 @Composable
 internal fun ManualDebtDialog(
@@ -179,11 +206,21 @@ internal fun ManualDebtDialog(
     enabled: Boolean,
     onDismiss: () -> Unit,
     original: SharedExpense? = null,
+    originalDirection: ManualDebtDirection = ManualDebtDirection.I_OWE,
     onConfirm: (Set<String>, Long, ManualDebtDirection) -> Unit,
 ) {
-  var direction by rememberSaveable { mutableStateOf(ManualDebtDirection.I_OWE) }
-  var recipientId by rememberSaveable { mutableStateOf(original?.paidBy) }
-  var debtorIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+  val originalMembers = original?.membersFor(originalDirection)
+  var direction by rememberSaveable { mutableStateOf(originalDirection) }
+  var recipientId by rememberSaveable {
+    mutableStateOf(original?.paidBy?.takeIf { originalDirection == ManualDebtDirection.I_OWE })
+  }
+  var debtorIds by rememberSaveable {
+    mutableStateOf(
+        originalMembers
+            ?.takeIf { originalDirection == ManualDebtDirection.OWED_TO_ME }
+            ?.toList()
+            .orEmpty())
+  }
   var amount by rememberSaveable {
     mutableStateOf(
         original
@@ -200,10 +237,7 @@ internal fun ManualDebtDialog(
   val locale = LocalConfiguration.current.locales[0]
   val cents = FinanceAmounts.parseExpenseCents(amount, locale)
   val tooSmall = cents != null && cents < members.size
-  val changed =
-      original == null ||
-          original.paidBy != members.singleOrNull() ||
-          original.totalAmountCents != cents
+  val changed = original == null || members != originalMembers || original.totalAmountCents != cents
   // Members shown in the review, fixed when it opens; null while the form is shown.
   var reviewed by
       rememberSaveable(stateSaver = ReviewedMembersSaver) { mutableStateOf<List<String>?>(null) }
@@ -227,7 +261,7 @@ internal fun ManualDebtDialog(
               else
                   stringResource(
                       R.string.manual_debt_change_summary,
-                      debtDescription(original, recipients, locale),
+                      debtDescription(original, originalDirection, recipients, locale),
                       updated))
         },
         confirmButton = {
@@ -256,7 +290,7 @@ internal fun ManualDebtDialog(
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-              // An edit keeps the debt's direction: only "I owe" debts can be corrected.
+              // An edit keeps the user's side of the debt, so it shows no direction picker.
               if (original == null) ManualDebtDirectionPicker(direction) { direction = it }
               when (direction) {
                 ManualDebtDirection.I_OWE ->

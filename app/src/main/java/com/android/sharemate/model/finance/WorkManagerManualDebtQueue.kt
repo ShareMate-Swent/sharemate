@@ -37,6 +37,12 @@ internal const val MANUAL_DEBT_DEBTORS_KEY = "debtorIds"
 internal const val MANUAL_DEBT_DEBTOR_CENTS_KEY = "debtorCents"
 
 /**
+ * Work input keys of a replacement's debtors and cents; absent when the submitter is its debtor.
+ */
+internal const val REPLACEMENT_DEBTORS_KEY = "replacementDebtorIds"
+internal const val REPLACEMENT_DEBTOR_CENTS_KEY = "replacementDebtorCents"
+
+/**
  * True when [expense] is a manual debt that [submitterId] may record: positive shares that add up
  * to the total, no share for the creditor, and either the creditor submits it or its only debtor.
  */
@@ -81,12 +87,13 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
     enqueueWork(expense, submitterId, counterpartyName, null)
   }
 
-  override suspend fun enqueueChange(change: ManualDebtChange, creditorName: String) {
-    // Only the debt's single debtor may change it, so the debtor is also the submitter.
-    val debtor = change.original.shares.keys.singleOrNull()
-    require(debtor != null && change.original.isManualDebtOf(debtor))
-    require(change.replacement?.isManualDebtOf(debtor) ?: true)
-    enqueueWork(change.original, debtor, creditorName, change)
+  override suspend fun enqueueChange(
+      change: ManualDebtChange,
+      submitterId: String,
+      counterpartyName: String
+  ) {
+    require(change.isValidFor(submitterId))
+    enqueueWork(change.original, submitterId, counterpartyName, change)
   }
 
   private suspend fun enqueueWork(
@@ -96,6 +103,7 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
       change: ManualDebtChange?,
   ) {
     val debtors = expense.shares.keys.toList()
+    val replacementShares = change?.replacement?.shares?.entries?.toList()
     val work =
         OneTimeWorkRequestBuilder<ManualDebtWorker>()
             .setConstraints(
@@ -113,7 +121,10 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
                     CREDITOR_NAME to counterpartyName.take(MAX_CREDITOR_LABEL_LENGTH),
                     OPERATION_ID to change?.operationId,
                     REPLACEMENT_CREDITOR_ID to change?.replacement?.paidBy,
-                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents))
+                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents,
+                    REPLACEMENT_DEBTORS_KEY to replacementShares?.map { it.key }?.toTypedArray(),
+                    REPLACEMENT_DEBTOR_CENTS_KEY to
+                        replacementShares?.map { it.value }?.toLongArray()))
             .build()
     workManager
         .enqueueUniqueWork(
@@ -159,7 +170,10 @@ internal constructor(
     val household = inputData.getString(HOUSEHOLD_ID) ?: return Result.failure()
     val creditor = inputData.getString(PAID_BY) ?: return Result.failure()
     val amount = inputData.getLong(TOTAL_AMOUNT_CENTS, 0)
-    val shares = storedShares(amount) ?: return Result.failure()
+    val shares =
+        storedShares(MANUAL_DEBT_DEBTORS_KEY, MANUAL_DEBT_DEBTOR_CENTS_KEY) {
+          inputData.getString(PAYER_ID)?.let { mapOf(it to amount) }
+        } ?: return Result.failure()
     // Work queued before either side could record a debt was always queued by its only debtor.
     val submitter =
         inputData.getString(MANUAL_DEBT_SUBMITTER_KEY)
@@ -169,22 +183,25 @@ internal constructor(
     val expense = runCatching { SharedExpense(id, household, creditor, amount, shares) }.getOrNull()
     if (expense == null || !isValidManualDebt(expense, submitter)) return Result.failure()
     val operationId = inputData.getString(OPERATION_ID)
-    // Only the single debtor changes a debt; the replacement keeps that debtor.
-    if (operationId != null && !expense.isManualDebtOf(submitter)) return Result.failure()
     val replacement =
         (inputData.getString(REPLACEMENT_CREDITOR_ID)
                 ?: inputData.getString(FinanceFields.RECIPIENT_ID))
-            ?.let {
+            ?.let { replacementCreditor ->
               val cents =
                   inputData.getLong(REPLACEMENT_AMOUNT_CENTS, inputData.getLong(AMOUNT_CENTS, 0))
-              if (cents <= 0 || it.isBlank() || it == submitter) return Result.failure()
-              SharedExpense(id, household, it, cents, mapOf(submitter to cents))
+              // Without stored debtors, the submitter is the replacement's only debtor.
+              val debtors =
+                  storedShares(REPLACEMENT_DEBTORS_KEY, REPLACEMENT_DEBTOR_CENTS_KEY) {
+                    mapOf(submitter to cents)
+                  } ?: return Result.failure()
+              runCatching { SharedExpense(id, household, replacementCreditor, cents, debtors) }
+                  .getOrNull() ?: return Result.failure()
             }
+    val pending = operationId?.let { ManualDebtChange(it, expense, replacement) }
+    // The submitter changes only a debt they can change, and stays on the same side of it.
+    if (pending != null && !pending.isValidFor(submitter)) return Result.failure()
     val result =
-        sync(submitter) {
-          if (operationId == null) record(expense, submitter)
-          else change(ManualDebtChange(operationId, expense, replacement))
-        }
+        sync(submitter) { if (pending == null) record(expense, submitter) else change(pending) }
     if (result != SyncResult.RETRY) {
       feedback?.publish(
           this.id,
@@ -202,13 +219,18 @@ internal constructor(
     }
   }
 
-  /** Debtor shares from the stored arrays, or the single debtor of work queued by older apps. */
-  private fun storedShares(amount: Long): Map<String, Long>? {
-    val debtors = inputData.getStringArray(MANUAL_DEBT_DEBTORS_KEY)
-    val cents = inputData.getLongArray(MANUAL_DEBT_DEBTOR_CENTS_KEY)
-    if (debtors == null && cents == null) {
-      return inputData.getString(PAYER_ID)?.let { mapOf(it to amount) }
-    }
+  /**
+   * Debtor shares from the arrays stored under [debtorsKey] and [centsKey], or [legacy] when work
+   * queued by an older app stored neither.
+   */
+  private fun storedShares(
+      debtorsKey: String,
+      centsKey: String,
+      legacy: () -> Map<String, Long>?
+  ): Map<String, Long>? {
+    val debtors = inputData.getStringArray(debtorsKey)
+    val cents = inputData.getLongArray(centsKey)
+    if (debtors == null && cents == null) return legacy()
     if (debtors == null || cents == null || debtors.size != cents.size) return null
     if (debtors.toSet().size != debtors.size) return null
     return debtors.zip(cents.toList()).toMap()

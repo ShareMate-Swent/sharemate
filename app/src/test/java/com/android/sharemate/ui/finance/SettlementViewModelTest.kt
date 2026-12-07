@@ -85,18 +85,20 @@ class SettlementViewModelTest {
       ready(vm).summary.netBalancesCents.getValue("bob")
 
   @Test
-  fun controlsOnlyIncludeSingleDebtorEntriesTheSignedInDebtorSubmitted() = runTest {
+  fun controlsOnlyIncludeManualDebtsTheSignedInMemberSubmittedOnEitherSide() = runTest {
     val own = SharedExpense("manual-debt-own", "home", "bob", 1500, expense.shares)
     val fromBob = SharedExpense("manual-debt-creditor", "home", "bob", 1500, expense.shares)
-    val other = SharedExpense("manual-debt-other", "home", "alice", 1500, mapOf("bob" to 1500L))
+    val owedToMe = SharedExpense("manual-debt-owed", "home", "alice", 1500, mapOf("bob" to 1500L))
+    val notSubmitted = SharedExpense("manual-debt-other", "home", "alice", 15, mapOf("bob" to 15L))
     val split =
         SharedExpense("manual-debt-split", "home", "bob", 15, mapOf("alice" to 10L, "bob" to 5L))
     ledger.value =
-        HouseholdFinanceSnapshot("home", listOf(own, fromBob, other, expense, split), emptyList())
-    submitted.value = setOf(own.id, other.id, expense.id, split.id)
+        HouseholdFinanceSnapshot(
+            "home", listOf(own, fromBob, owedToMe, notSubmitted, expense, split), emptyList())
+    submitted.value = setOf(own.id, owedToMe.id, expense.id, split.id)
     val vm = create()
     advanceUntilIdle()
-    assertEquals(listOf(own), vm.ownManualDebts.first())
+    assertEquals(listOf(own, owedToMe), vm.ownManualDebts.first())
   }
 
   @Test

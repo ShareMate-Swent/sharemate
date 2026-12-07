@@ -39,11 +39,17 @@ class ManualDebtDialogTest {
   private var confirmed: Triple<Set<String>, Long, ManualDebtDirection>? = null
   private var dismissed = 0
 
-  private fun show(enabled: Boolean = true, original: SharedExpense? = null) {
+  private fun show(
+      enabled: Boolean = true,
+      original: SharedExpense? = null,
+      originalDirection: ManualDebtDirection = ManualDebtDirection.I_OWE
+  ) {
     compose.setContent {
       MaterialTheme {
-        ManualDebtDialog(recipients, enabled, { dismissed++ }, original) { members, cents, direction
-          ->
+        ManualDebtDialog(recipients, enabled, { dismissed++ }, original, originalDirection) {
+            members,
+            cents,
+            direction ->
           confirmed = Triple(members, cents, direction)
         }
       }
@@ -190,6 +196,30 @@ class ManualDebtDialogTest {
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
 
     assertEquals(Triple(setOf("ben"), 1250L, ManualDebtDirection.I_OWE), confirmed)
+  }
+
+  @Test
+  fun editingAnOwedToMeDebtStartsFromItsDebtorsAndKeepsTheDirection() {
+    val debt =
+        SharedExpense("manual-debt-2", "home", "me", 1000, mapOf("ana" to 500L, "ben" to 500L))
+    show(original = debt, originalDirection = ManualDebtDirection.OWED_TO_ME)
+
+    compose
+        .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.I_OWE))
+        .assertDoesNotExist()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("ben")).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNodeWithText(
+            string(
+                R.string.manual_debt_change_summary,
+                string(R.string.manual_debt_owe_you_split, "Ana, Ben", amount(1000)),
+                string(R.string.manual_debt_owes_you, "Ana", amount(1000))))
+        .assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+
+    assertEquals(Triple(setOf("ana"), 1000L, ManualDebtDirection.OWED_TO_ME), confirmed)
   }
 
   @Test

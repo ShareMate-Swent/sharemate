@@ -148,4 +148,6 @@ async function recordManualDebt(db, uid, request) {
   return request;
 }
 
-module.exports = { recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal };
+module.exports = {
+  isOwnManualDebt, recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal,
+};
