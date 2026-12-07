@@ -77,6 +77,7 @@ The four questions of the course are answered here: who wins on the same field (
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
 - **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. A debt recorded by its creditor becomes an ordinary expense once #587 moves it to direct writes: the creditor is the author, so it follows the rules above and works offline. Until then it goes through the same function and queue as the debtor's (section 8.2). A debt recorded by its debtor cannot be: the writer is not the payer. It is written and changed only through the Cloud Functions `recordManualDebt` and `changeManualDebt` (section 8.2). The debtor can record, correct or delete it offline: the request is queued on the device and sent when the connection returns, and the debt counts in the balances once the function has written it.
+- The new ledger shape keeps `authorId` to identify who recorded an expense separately from `paidBy`. The reader in #596 uses it, and the retained functions adapted in #585 can preserve the debtor as author of a function-written debt. For direct client writes, both fields must name the signed-in payer.
 
 ### 2.7 Chat
 
@@ -133,11 +134,11 @@ Everything else works offline: adding, editing, eating, discarding, sharing and 
 
 Validated on the server, never trusted from the client:
 
-- **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
+- **Author ids** against `request.auth.uid` (`ownerId`, direct-expense `authorId`, settlement `payerId`, `senderId`, `lastEditedBy`). New direct expenses also require `paidBy == authorId`; a function-owned "I owe" debt may have a different payer.
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
 - **Items:** quantity is an integer from 1 to 9999; a status can change only while the item is `ACTIVE`, so a terminal status never changes; every status change carries `statusChangedAt` equal to `request.time`, and that field can change only while the item is `ACTIVE`, so a repeated status is refused too; items saved before the marker existed stay valid, and an older app that sends no marker can still repeat a status, which changes nothing but its attribution; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
-- **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
-- Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
+- **Ledger:** the author, payer and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty. A new direct expense requires `authorId == paidBy == request.auth.uid`, and clients cannot write any expense whose id begins `manual-debt-`. Direct edit or void belongs only to that authenticated author and payer; updates may touch only the allowed fields. Creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation. Members can still read function-owned and legacy records.
+- Because rules cannot sum values, new direct expenses store only the total and the participants, with shares computed on read. Historical function-owned `shares` records remain readable.
 
 ## 6. Failure behaviour
 
@@ -225,7 +226,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - The server-side check that shares sum to the total. Replaced by construction: only the total and the participants are stored, and one shared function computes the equal split.
 - The atomic update of a stored balance. Balances are not stored, they are derived from the ledger.
 
-**What the rules still enforce (section 5):** author id against `request.auth.uid`, household membership of the author and the participants, positive and capped amounts, non-empty participants, timestamps against `request.time`, edit and void by the author only.
+**What the rules still enforce (section 5):** direct expense `authorId == paidBy == request.auth.uid`, no client writes to `manual-debt-` IDs, household membership of the author and participants, positive and capped amounts, non-empty participants, timestamps against `request.time`, and direct edit and void by the author and payer only.
 
 **Residual risk:** a household member can still declare a false expense in their own name. This is the same trust level as before; the record is a declaration, not a proof of payment.
 
