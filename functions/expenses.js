@@ -8,7 +8,7 @@ const SUBMITTER_ID = "submitterId";
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
   EXPENSES, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, LAST_EXPENSE_ID,
-  MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
+  MANUAL_DEBT_DELETIONS, MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
 
 function cents(value, positive = false) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) return null;
@@ -104,6 +104,8 @@ async function recordExpense(db, uid, request, manual = false, allowCreditor = f
       }
       if ((await transaction.get(household.collection(EXPENSE_SUBMISSIONS).doc(expense.id))).data())
         throw new HttpsError("already-exists", "Receipt charge must be restored by correction.");
+      if (manual && (await transaction.get(household.collection(MANUAL_DEBT_DELETIONS).doc(expense.id))).exists)
+        throw new HttpsError("already-exists", "This debt ID was deleted.");
       if (![expense.paidBy, ...Object.keys(expense.shares)].every((id) =>
         parent.memberIds.includes(id))) {
         throw new HttpsError("permission-denied", "Payer and participants must be current members.");
