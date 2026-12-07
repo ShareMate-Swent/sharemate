@@ -64,6 +64,7 @@ fun BalancesScreen(
     onSettle: ((Debt) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     feedback: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
@@ -93,6 +94,7 @@ fun BalancesScreen(
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingS),
     ) {
       if (feedback != null) item { feedback() }
+      if (actions != null) item(key = "balances_actions") { actions() }
       when (state) {
         BalancesUiState.Loading ->
             item {

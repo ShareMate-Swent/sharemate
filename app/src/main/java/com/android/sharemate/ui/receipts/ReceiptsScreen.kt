@@ -54,6 +54,7 @@ import com.android.sharemate.model.receipt.ReceiptReader
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
 import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
@@ -73,6 +74,7 @@ import com.android.sharemate.ui.staging.SavedReceiptState
 import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -271,9 +273,7 @@ internal fun ReceiptHistoryFlow(
   val receipts by history.receipts.collectAsStateWithLifecycle()
   val editFailed by history.error.collectAsStateWithLifecycle()
   val syncFailed by history.syncError.collectAsStateWithLifecycle()
-  val online by
-      remember(context) { com.android.sharemate.model.receipt.receiptConnectivity(context) }
-          .collectAsStateWithLifecycle(initialValue = null)
+  val online = LocalSyncStatus.current.isOnline
   val scan: ReceiptScanViewModel =
       viewModel(
           factory =
@@ -376,13 +376,14 @@ internal fun ReceiptHistoryFlow(
         LaunchedEffect(purchaseState?.phase, purchaseState?.correctionPending, submittedHere) {
           if (purchaseState?.correctionPending == true) submittedHere = true
           if (purchaseState?.phase == InventorySavePhase.PENDING) history.refresh()
-          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-            history.refresh()
-            if (submittedHere) {
-              kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
-              nav.popBackStack(RECEIPTS_ROUTE, false)
-            }
+          if (purchaseState?.phase == InventorySavePhase.CONFIRMED) history.refresh()
+        }
+        val saveExit = receiptSaveExit(submittedHere, purchaseState?.phase)
+        LaunchedEffect(saveExit) {
+          if (saveExit == ReceiptSaveExit.LEAVE_AFTER_MESSAGE) {
+            kotlinx.coroutines.delay(RECEIPT_SUCCESS_MESSAGE_MILLIS)
           }
+          if (saveExit != ReceiptSaveExit.STAY) nav.popBackStack(RECEIPTS_ROUTE, false)
         }
         var awaitingConfirmation by remember(entry) { mutableStateOf(false) }
         LaunchedEffect(receipt.phase, awaitingConfirmation) {
@@ -432,13 +433,17 @@ internal fun ReceiptHistoryFlow(
                     initialTitle != receipt.details?.title.orEmpty())
         fun correctionTarget() = purchaseSave?.takeIf { it.matchesReceiptBase(receipt) }
 
+        val requiresChargeOwner =
+            purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
+                true
+        val sharingBlocked = requiresChargeOwner && stagingState.hasSharedCost
         val chargeOwnerError =
-            if (purchaseSave?.requiresChargeOwner(receipt.submission, stagingState.hasSharedCost) ==
-                true)
-                if (stagingState.hasSharedCost) R.string.receipt_only_owner_restore_charge
-                else R.string.receipt_only_owner_remove_charge
-            else null
-        val sharingReview = purchaseReview?.takeUnless { chargeOwnerError != null }
+            when {
+              sharingBlocked -> R.string.receipt_only_owner_restore_charge
+              requiresChargeOwner -> R.string.receipt_only_owner_remove_charge
+              else -> null
+            }
+        val sharingReview = purchaseReview?.takeUnless { requiresChargeOwner }
         val correctInventoryOnly: (List<StagedItem>) -> Boolean = { items ->
           val accepted =
               purchaseReview
@@ -496,6 +501,9 @@ internal fun ReceiptHistoryFlow(
               confirmationError = stringResource(barcodeError.messageResource()),
               onImageConfirmed = { uri ->
                 barcode.read(uri)?.let { if (reviewEditable) staging.appendBarcode(it) }
+              },
+              onBarcodeDetected = { value ->
+                barcode.appendLiveBarcode(value, reviewEditable, staging::appendBarcode)
               })
         }
         StagingScreen(
@@ -524,6 +532,7 @@ internal fun ReceiptHistoryFlow(
             separateSharingStep = true,
             savedReceipt =
                 SavedReceiptState(
+                    sharingBlocked = sharingBlocked,
                     savedPurchase =
                         submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED,
                     confirmationError =
@@ -638,8 +647,10 @@ internal fun ReceiptHistoryFlow(
                     stringResource(R.string.receipt_restored_edits_discarded),
                     color = MaterialTheme.colorScheme.error)
               }
-              if (chargeOwnerError == R.string.receipt_only_owner_restore_charge) {
-                Text(stringResource(chargeOwnerError), color = MaterialTheme.colorScheme.error)
+              if (sharingBlocked) {
+                Text(
+                    stringResource(R.string.receipt_only_owner_restore_charge),
+                    color = MaterialTheme.colorScheme.error)
               }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
@@ -1060,6 +1071,9 @@ internal fun ReceiptScanFlow(
             confirmationError = stringResource(barcodeError.messageResource()),
             onImageConfirmed = { uri ->
               barcode.read(uri)?.let { item -> if (editable) staging.appendBarcode(item) }
+            },
+            onBarcodeDetected = { value ->
+              barcode.appendLiveBarcode(value, editable, staging::appendBarcode)
             })
       }
       StagingScreen(

@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.push
 
-import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,11 +9,15 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.android.sharemate.ShareMateApplication
 import com.android.sharemate.notifications.AppNotificationChannel
+import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.notifications.FakeNotificationPreferencesRepository
 import com.android.sharemate.notifications.NotificationPermission
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,8 +36,13 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNotificationManager
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = PushMessagingServiceTest.TestApplication::class)
 class PushMessagingServiceTest {
-  private val context = ApplicationProvider.getApplicationContext<Application>()
+  class TestApplication : ShareMateApplication() {
+    internal override val notificationPreferences = FakeNotificationPreferencesRepository()
+  }
+
+  private val context = ApplicationProvider.getApplicationContext<TestApplication>()
   private val postedNotifications
     get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
@@ -63,6 +71,57 @@ class PushMessagingServiceTest {
     assertEquals(
         "sharemate://app/chat?householdId=home",
         shadowOf(posted.contentIntent).savedIntent.dataString)
+  }
+
+  @Test
+  fun allPushTypesHonorTheirOwnToggle() = runTest {
+    val preferences = context.notificationPreferences
+    val pushes =
+        mapOf(
+            AppNotificationType.CHAT_MESSAGE to chat,
+            AppNotificationType.FOOD_EATEN to
+                (chat + mapOf("type" to "FOOD_EATEN", "count" to "2")),
+            AppNotificationType.ITEM_ADDED to
+                (chat + mapOf("type" to "ITEM_ADDED", "itemName" to "Milk")),
+            AppNotificationType.RECEIPT_ADDED to
+                (chat + mapOf("type" to "RECEIPT_ADDED", "count" to "2")))
+
+    for ((type, payload) in pushes) {
+      preferences.setEnabled("alice", setOf(type), false)
+      receiveChatPushAs("alice", payload)
+      assertTrue("Muted $type was posted", postedNotifications.isEmpty())
+
+      preferences.setEnabled("alice", setOf(type), true)
+      receiveChatPushAs("alice", payload)
+      assertEquals(type.channel.id, postedNotifications.single().channelId)
+      context.getSystemService(NotificationManager::class.java).cancelAll()
+    }
+  }
+
+  @Test
+  fun aMuteForAnotherAccountDoesNotSilenceChat() = runTest {
+    context.notificationPreferences.setEnabled(
+        "bob", setOf(AppNotificationType.CHAT_MESSAGE), false)
+
+    receiveChatPushAs("alice")
+    assertEquals(AppNotificationChannel.CHAT.id, postedNotifications.single().channelId)
+  }
+
+  @Test
+  fun onlyTheVisibleHouseholdChatIsSilentUntilItCloses() {
+    val hideChat = context.foregroundChat.show("alice", "home")
+    try {
+      receiveChatPushAs("alice")
+      assertTrue(postedNotifications.isEmpty())
+
+      receiveChatPushAs("alice", chat + ("householdId" to "another-home"))
+      assertEquals(1, postedNotifications.size)
+    } finally {
+      hideChat()
+    }
+
+    receiveChatPushAs("alice")
+    assertEquals(2, postedNotifications.size)
   }
 
   @Test

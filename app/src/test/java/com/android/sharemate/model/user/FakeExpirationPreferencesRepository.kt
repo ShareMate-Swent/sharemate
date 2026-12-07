@@ -1,6 +1,9 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.user
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -11,7 +14,7 @@ class FakeExpirationPreferencesRepository(
 ) : ExpirationPreferencesRepository {
   private val stored = MutableStateFlow(initial)
 
-  /** When set, [save] throws it instead of storing anything. */
+  /** When set, [save] and [update] are refused with it instead of storing anything. */
   var saveFailure: Exception? = null
 
   /** When set, [get] and [observe] throw it instead of reading anything. */
@@ -30,17 +33,30 @@ class FakeExpirationPreferencesRepository(
     return stored.value[userId] ?: ExpirationPreferences()
   }
 
-  override suspend fun save(userId: String, preferences: ExpirationPreferences) {
-    saveFailure?.let { throw it }
+  override fun save(userId: String, preferences: ExpirationPreferences): Deferred<Result<Unit>> {
+    saveFailure?.let {
+      return CompletableDeferred(Result.failure(it))
+    }
     saved += userId to preferences
     stored.value = stored.value + (userId to preferences)
+    return CompletableDeferred(Result.success(Unit))
   }
 
+  /** Every [update] call that was accepted, in order. */
   val updates = mutableListOf<Pair<String, ExpirationChange>>()
 
-  override suspend fun update(userId: String, change: ExpirationChange) {
-    saveFailure?.let { throw it }
+  /** How many times [update] was called, refused ones included. */
+  var updateAttempts = 0
+    private set
+
+  override fun update(userId: String, change: ExpirationChange): Deferred<Result<Unit>> {
+    updateAttempts++
+    saveFailure?.let {
+      return CompletableDeferred(Result.failure(it))
+    }
     updates += userId to change
-    stored.value = stored.value + (userId to change.applyTo(get(userId)))
+    val current = stored.value[userId] ?: ExpirationPreferences()
+    stored.value = stored.value + (userId to change.applyTo(current))
+    return CompletableDeferred(Result.success(Unit))
   }
 }

@@ -4,8 +4,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, isId } = require("./finance-common");
-const EXPENSES = "expenses";
+  EXPENSES, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, LAST_EXPENSE_ID,
+  MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
 
 function cents(value, positive = false) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) return null;
@@ -54,14 +54,19 @@ function sharedSubtotal(rows) {
   return total;
 }
 
-async function recordExpense(db, uid, request) {
+async function recordExpense(db, uid, request, manual = false) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to record an expense.");
   const expense = parseExpense(request);
-  if (!expense) throw new HttpsError("invalid-argument", "Invalid expense.");
+  if (!expense || expense.id.startsWith(MANUAL_DEBT_PREFIX) !== manual)
+    throw new HttpsError("invalid-argument", "Invalid expense.");
+  if (manual && (expense.paidBy === uid || Object.keys(expense.shares).length !== 1 ||
+      expense.shares[uid] !== expense.totalAmountCents)) {
+    throw new HttpsError("permission-denied", "Record only your own debt to another member.");
+  }
   const household = db.collection(HOUSEHOLDS).doc(expense.householdId);
   const document = household.collection(EXPENSES).doc(expense.id);
   // Bind one submitter's stable operation to one household, including across scope switches.
-  const user = db.collection("users").doc(uid);
+  const user = db.collection(USERS).doc(uid);
   const operation = user.collection(EXPENSE_SUBMISSIONS).doc(expense.id);
   const revision = household.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
   const rejection = await db.runTransaction(async (transaction) => {
@@ -72,7 +77,7 @@ async function recordExpense(db, uid, request) {
         throw new HttpsError("permission-denied", "Shared household membership is required.");
       }
       const previous = (await transaction.get(operation)).data();
-      if ((await transaction.get(user.collection("receiptDeletions").doc(expense.id))).exists)
+      if (!manual && (await transaction.get(user.collection(RECEIPT_DELETIONS).doc(expense.id))).exists)
         throw new HttpsError("failed-precondition", "Receipt was deleted.");
       const existing = (await transaction.get(document)).data();
       if (previous || existing) {
@@ -89,17 +94,19 @@ async function recordExpense(db, uid, request) {
         parent.memberIds.includes(id))) {
         throw new HttpsError("permission-denied", "Payer and participants must be current members.");
       }
-      const receipt = (await transaction.get(user.collection(INVENTORY_SUBMISSIONS).doc(expense.id))).data();
-      // The client writes the marker, so this only checks consistency with the saved rows.
-      if (Array.isArray(receipt?.rows) && receipt.rows.length > 0 &&
-          (receipt.ownerId !== uid || receipt.householdId !== expense.householdId ||
-           sharedSubtotal(receipt.rows) !== expense.totalAmountCents))
-        throw new HttpsError("failed-precondition", "Expense does not match the shared receipt rows.");
+      if (!manual) {
+        const receipt = (await transaction.get(user.collection(INVENTORY_SUBMISSIONS).doc(expense.id))).data();
+        // The client writes the marker, so this only checks consistency with the saved rows.
+        if (Array.isArray(receipt?.rows) && receipt.rows.length > 0 &&
+            (receipt.ownerId !== uid || receipt.householdId !== expense.householdId ||
+             sharedSubtotal(receipt.rows) !== expense.totalAmountCents))
+          throw new HttpsError("failed-precondition", "Expense does not match the shared receipt rows.");
+      }
       // Share settlement's contention document so concurrent new expenses/payments serialize.
       await transaction.get(revision);
       transaction.create(document, expense);
       transaction.create(operation, { householdId: expense.householdId });
-      transaction.set(revision, { lastExpenseId: expense.id });
+      transaction.set(revision, { [LAST_EXPENSE_ID]: expense.id });
     } catch (error) {
       // Finish expected no-write rejections before releasing transaction read locks.
       if (error instanceof HttpsError) return error;
@@ -110,4 +117,8 @@ async function recordExpense(db, uid, request) {
   return request;
 }
 
-module.exports = { recordExpense, parseExpense, sameExpense, sharedSubtotal };
+function recordManualDebt(db, uid, request) {
+  return recordExpense(db, uid, request, true);
+}
+
+module.exports = { recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal };

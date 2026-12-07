@@ -13,7 +13,10 @@ import org.mockito.Mockito.*
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-internal fun detailWire(): Map<String, Any?> =
+internal fun detailWire(
+    steps: List<Map<String, Any>> =
+        listOf(mapOf("number" to 2, "text" to "Mix"), mapOf("number" to 1, "text" to "Rest")),
+): Map<String, Any?> =
     mapOf(
         "id" to "12",
         "title" to "Soup",
@@ -24,14 +27,7 @@ internal fun detailWire(): Map<String, Any?> =
                     "amount" to 2.0,
                     "unit" to "cups",
                     "original" to "2 cups rice")),
-        "sections" to
-            listOf(
-                mapOf(
-                    "name" to "Sauce",
-                    "steps" to
-                        listOf(
-                            mapOf("number" to 2, "text" to "Mix"),
-                            mapOf("number" to 1, "text" to "Rest")))),
+        "sections" to listOf(mapOf("name" to "Sauce", "steps" to steps)),
         "sourceUrl" to "https://example.org/recipe",
         "partial" to false)
 

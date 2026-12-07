@@ -90,7 +90,7 @@ The four questions of the course are answered here: who wins on the same field (
 - A shared item can be read, edited and deleted by any current member of the household.
 - Only the owner can change the sharing of an item, offline or online. Ownership and household never change.
 - A member who left the household while offline sees their pending writes refused when the connection returns (state *rejected*, section 4).
-- User settings are written without waiting for the server. When they cannot be read (for example the expiry reminder preferences), the app falls back to default values. Every feature reads a setting through the same function, so the same boundary rule applies everywhere, and the boundary values are tested.
+- User settings are written without waiting for the server. When they cannot be read (for example the expiry reminder preferences), the app falls back to default values. Every feature reads a setting through the same function, so the same boundary rule applies everywhere, and the boundary values are tested. The one exception is the screen that edits the setting: it hides its controls and offers a retry instead of showing the defaults, so nothing is saved on top of values the user never saw. A refused setting write is reported while that screen is open and is never retried.
 
 ## 3. What is blocked offline
 
@@ -104,7 +104,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Incident message (photo and description) | The photo goes to Storage, and the message is posted only once the photo is confirmed uploaded | Disabled with an explanation. By decision, incident messages are not made available offline |
 | Image lookup for an item | External web service and a server transaction | Automatic and best effort: the item is saved without an image. Where the user starts a search: "Needs a connection" |
 | Product lookup by barcode | External web service | "Needs a connection"; the product can still be entered by hand |
-| Live recipe suggestions and all recipe details | Need the callable/provider; ingredients and instructions have no authorized offline cache | Explicit offline feedback; dated metadata-only previews from the last successful batch can be read. See [recipe recovery policy](issue-347-recipe-recovery.md). |
+| Live recipe suggestions and all recipe details | Need the callable/provider; ingredients and instructions have no authorized offline cache | Explicit offline feedback; dated metadata-only previews from the last successful batch can be read. See [recipe recovery work (#347)](https://github.com/ShareMate-Swent/sharemate/issues/347). |
 | Receipt cloud backup (receipt and photo) | Transaction and Storage upload | Runs as a background job when the connection returns; the user never waits for it |
 | Write an expense or a settlement | Until phase 2 (section 8.2) | "Needs a connection"; balances stay readable from the cache |
 
@@ -123,7 +123,7 @@ Everything else works offline: adding, editing, eating, discarding, sharing and 
 ### 4.1 Where the state comes from
 
 - **Pending:** the `hasPendingWrites` metadata of each Firestore document or snapshot. The indicator appears after a short delay, so it does not flash on every write made while online.
-- **Offline banner:** Firestore gives no direct online flag, so the app combines the Android network state with the snapshot metadata (`isFromCache`). One class owns this decision and is injected where needed; no screen decides on its own.
+- **Offline banner:** Firestore gives no direct online flag, so the app combines the Android network state with the snapshot metadata (`isFromCache`). One class owns this decision and is injected where needed; no screen decides on its own. `SyncStatusMonitor` publishes `Online`, `Syncing` or `Offline`. Offline shows after 2 s of continuous network loss, so a brief drop never flickers; syncing shows after the same short delay as the pending indicator. If the network state cannot be read, the metadata alone decides. The pending writes come from the active listeners (the fridge first); a write that nobody observes is not seen, which is a known limit.
 - **Local cache:** the Firestore persistent cache is enabled explicitly, with a fixed size defined once as a named constant, so cached data and pending writes survive a restart. The configuration is applied in one place that runs before any Firestore use in every entry point, background workers included. Pending writes are never evicted; when the size limit is reached, only cached documents that are not pending are removed.
 - **Rejected:** a refusal is reported to the user only while the app process is alive. See section 6 for the limit.
 
@@ -234,11 +234,6 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
 - A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
 
-**Chat and settings**
-
-- The chat sending indicator and estimated-time label for pending text messages are tracked in [#531](https://github.com/ShareMate-Swent/sharemate/issues/531).
-- User settings writes (expiry reminders) wait for the server. They must be queued.
-
 **Finances (phase 2)**
 
 - Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
@@ -251,8 +246,4 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 **Sync status and blocked actions**
 
 - The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in section 2.5 (deleted, no longer shared) do not exist in the string resources.
-- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); the only network state the app reads is the one of the receipts screen (`receiptConnectivity`), so no action is disabled in advance.
-
-**Infrastructure**
-
-- There is no single class deciding the offline banner, and only the receipts screen reads the Android network state (`receiptConnectivity`), for its own badges.
+- The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); no action is disabled in advance yet. The shared `SyncStatusMonitor` state is available for it.

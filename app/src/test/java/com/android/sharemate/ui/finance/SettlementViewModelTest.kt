@@ -24,6 +24,7 @@ class SettlementViewModelTest {
   private val home = Household(id = "home", memberIds = listOf("alice", "bob"))
   private val expense = SharedExpense("e", "home", "bob", 1500, mapOf("alice" to 1500L))
   private val ledger = MutableStateFlow(snapshot())
+  private val submitted = MutableStateFlow(emptySet<String>())
   private val requests = mutableListOf<Settlement>()
   private var answer = CompletableDeferred<Settlement>()
   private var listenerFailure = false
@@ -39,6 +40,8 @@ class SettlementViewModelTest {
           if (silent) awaitCancellation()
           emitAll(ledger)
         }
+
+        override fun observeExpenseSubmissions(householdId: String, userId: String) = submitted
 
         override suspend fun recordSettlement(settlement: Settlement): Settlement {
           requests += settlement
@@ -82,11 +85,27 @@ class SettlementViewModelTest {
       ready(vm).summary.netBalancesCents.getValue("bob")
 
   @Test
+  fun controlsOnlyIncludeSingleDebtorEntriesTheSignedInDebtorSubmitted() = runTest {
+    val own = SharedExpense("manual-debt-own", "home", "bob", 1500, expense.shares)
+    val fromBob = SharedExpense("manual-debt-creditor", "home", "bob", 1500, expense.shares)
+    val other = SharedExpense("manual-debt-other", "home", "alice", 1500, mapOf("bob" to 1500L))
+    val split =
+        SharedExpense("manual-debt-split", "home", "bob", 15, mapOf("alice" to 10L, "bob" to 5L))
+    ledger.value =
+        HouseholdFinanceSnapshot("home", listOf(own, fromBob, other, expense, split), emptyList())
+    submitted.value = setOf(own.id, other.id, expense.id, split.id)
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(listOf(own), vm.ownManualDebts.first())
+  }
+
+  @Test
   fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList(), isSynced = false)
     val vm = create()
     advanceUntilIdle()
     assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(vm.manualDebtRecipients.first().isEmpty())
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 600))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList())
     advanceUntilIdle()
@@ -167,6 +186,7 @@ class SettlementViewModelTest {
     advanceTimeBy(1)
     runCurrent()
     assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(vm.manualDebtRecipients.first().isEmpty())
     silent = false
     vm.retryLoading()
     advanceUntilIdle()
@@ -175,6 +195,21 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertEquals(SettlementUiState.InvalidData, vm.state.value)
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 1))
+  }
+
+  @Test
+  fun manualDebtRecipientsExcludeTheDebtorAndProfilesOutsideTheHousehold() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    val names = listOf("alice" to "Alice", "bob" to "Bob", "outsider" to "Eve")
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                names.map { (id, name) ->
+                  com.android.sharemate.model.profile.UserProfile(id, name)
+                }))
+    val vm = create(profiles = profiles)
+    advanceUntilIdle()
+    assertEquals(mapOf("bob" to "Bob"), vm.manualDebtRecipients.first())
   }
 
   @Test

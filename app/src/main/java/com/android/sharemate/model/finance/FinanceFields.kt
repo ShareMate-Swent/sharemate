@@ -4,6 +4,7 @@ package com.android.sharemate.model.finance
 /** Shared wire names for ledger documents and financial callable payloads. */
 internal object FinanceFields {
   const val ID = "id"
+  const val MANUAL_DEBT_ID_PREFIX = "manual-debt-"
   const val RECEIPT = "receipt"
   const val HOUSEHOLD_ID = "householdId"
   const val PAID_BY = "paidBy"
@@ -12,9 +13,15 @@ internal object FinanceFields {
   const val PAYER_ID = "payerId"
   const val RECIPIENT_ID = "recipientId"
   const val AMOUNT_CENTS = "amountCents"
+  const val OPERATION_ID = "operationId"
+  const val ORIGINAL = "original"
+  const val REPLACEMENT = "replacement"
+  const val CREDITOR_NAME = "creditorName"
 }
 
 internal object FinanceFunctions {
   const val RECORD_EXPENSE = "recordExpense"
+  const val RECORD_MANUAL_DEBT = "recordManualDebt"
+  const val CHANGE_MANUAL_DEBT = "changeManualDebt"
   const val RECORD_SETTLEMENT = "recordSettlement"
 }

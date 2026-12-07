@@ -46,7 +46,7 @@ function mapDetails(row, id) {
     return steps.length ? [{ name: text(section.name, 200), steps }] : [];
   });
   return { id, title: row.title.trim(), imageUrl: httpsUrl(row.image), sourceUrl: httpsUrl(row.sourceUrl),
-    ingredients, sections, instructionText: sections.length ? null : text(row.instructions), partial };
+    ingredients, sections, instructionText: text(row.instructions), partial };
 }
 /** Fixed host, one information request, no optional nutrition/wine/taste charges. */
 async function getRecipeDetails(db, uid, data, key, transport = fetch, timeoutMillis = 8000) {

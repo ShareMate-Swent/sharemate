@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { storedInteger } = require("./stored-integer");
 const { recipeError, nextUtcDay } = require("./recipe-errors");
 // Approved policy: independent of suggestion reservations. Each provider attempt costs 1 point.
 const DETAIL_POLICY = Object.freeze({ userDaily: 20, projectDaily: 60, cooldownMillis: 2000 });
@@ -8,19 +9,11 @@ function detailBudgetRefs(db, uid) {
   const collection = db.collection("recipeDetailBudgets");
   return [collection.doc(createHash("sha256").update(uid).digest("hex")), collection.doc("project")];
 }
-/** The composition-root Firestore client uses useBigInt; reject lossy or string coercions. */
-function storedInteger(value) {
-  if (typeof value !== "number" && typeof value !== "bigint") throw new Error("Invalid stored integer");
-  const number = Number(value);
-  if (!Number.isSafeInteger(number)) throw new Error("Invalid stored integer");
-  return number;
-}
 function budget(snapshot, limit, current) {
   const raw = snapshot.exists ? snapshot.data() : null;
   const previous = raw ? { day: raw.day, count: storedInteger(raw.count), lastAcceptedAt: storedInteger(raw.lastAcceptedAt) } : null;
   const day = new Date(current).toISOString().slice(0, 10);
-  if (previous && (!Number.isInteger(previous.count) || previous.count < 1 || previous.count > limit ||
-      !Number.isSafeInteger(previous.lastAcceptedAt) || previous.lastAcceptedAt < 0 ||
+  if (previous && (previous.count < 1 || previous.count > limit || previous.lastAcceptedAt < 0 ||
       previous.day !== new Date(previous.lastAcceptedAt).toISOString().slice(0, 10)))
     throw new Error("Invalid detail budget");
   return { previous, day, count: previous?.day === day ? previous.count : 0 };
