@@ -32,6 +32,7 @@ import com.android.sharemate.R
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpirationInput
 import com.android.sharemate.resources.C
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -52,8 +53,8 @@ internal fun expirationFieldText(input: String, locale: Locale = Locale.getDefau
  * such a day and throws if asked to. The old text field accepted any four-digit year.
  */
 internal fun calendarSelection(input: String, years: IntRange): Long? {
-  val parsed = ExpirationDates.parse(input) as? ExpirationInput.Valid ?: return null
-  return parsed.date.time.takeIf { ExpirationDates.toLocalDate(parsed.date).year in years }
+  val millis = ExpirationDates.toPickerMillis(input) ?: return null
+  return millis.takeIf { ExpirationDates.toLocalDate(Date(millis)).year in years }
 }
 
 /**
