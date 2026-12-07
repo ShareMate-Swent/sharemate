@@ -134,6 +134,15 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
       }
 
   companion object {
+    /** Production receipt writes use Firestore; the callable remains for legacy recovery. */
+    internal fun forReceipts(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        auth: com.google.firebase.auth.FirebaseAuth,
+        functions: FirebaseFunctions,
+    ): ExpenseSubmissionRepository =
+        FirestoreReceiptExpenseRepository(
+            firestore, { auth.currentUser?.uid }, FirebaseExpenseSubmissionRepository(functions))
+
     /** Region hosting the financial callables. */
     const val REGION = FinanceCallablePolicy.REGION
   }

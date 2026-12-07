@@ -135,7 +135,9 @@ class StagingViewModel(
       state.copy(
           purchase =
               state.purchase?.let {
-                if (initialize) PurchaseReview.forUser(it.currentUserId, members)
+                if (initialize)
+                    PurchaseReview.forUser(it.currentUserId, members)
+                        .copy(fixedPayer = it.fixedPayer)
                 else it.withMembers(members).copy(membersAvailable = true)
               })
     }
@@ -146,7 +148,8 @@ class StagingViewModel(
       state.copy(
           purchase =
               state.purchase?.let {
-                if (userId in it.members) it.copy(paidBy = userId, membershipChanged = false)
+                if (!it.fixedPayer && userId in it.members)
+                    it.copy(paidBy = userId, membershipChanged = false)
                 else it
               })
     }

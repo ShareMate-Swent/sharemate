@@ -84,7 +84,8 @@ internal class ReceiptSynchronization(
     try {
       expenses.recordExpense(expense)
     } catch (_: ExpenseRejectedException) {
-      if (isSessionCurrent()) store.save(receipt.withProgress(true, ExpenseProgress.REJECTED))
+      if (isSessionCurrent())
+        store.recordExpenseRejection(receipt.ownerId, receipt.householdId, receipt.id, expense)
       return false
     }
     store.acknowledgeExpense(receipt.ownerId, receipt.householdId, receipt.id, expense)

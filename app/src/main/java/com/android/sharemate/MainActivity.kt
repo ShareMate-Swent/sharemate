@@ -345,7 +345,9 @@ open class MainActivity : ComponentActivity() {
     createPrivateHouseholdDeletionRepository()
   }
   private val expenseRepository by lazy {
-    FirebaseExpenseSubmissionRepository(
+    FirebaseExpenseSubmissionRepository.forReceipts(
+        FirebaseFirestore.getInstance(),
+        FirebaseAuth.getInstance(),
         FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION))
   }
 
