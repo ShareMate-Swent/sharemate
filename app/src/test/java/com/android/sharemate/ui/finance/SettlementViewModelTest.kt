@@ -132,7 +132,9 @@ class SettlementViewModelTest {
     advanceUntilIdle()
 
     assertFalse(vm.changeExpense(owned, invalid))
-    ledger.value = initial.copy(pendingExpenseIds = setOf(owned.id))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home", listOf(owned), emptyList(), pendingExpenseIds = setOf(owned.id))
     advanceUntilIdle()
     assertEquals(ExpenseFeedback.PENDING, vm.managedExpenses.first().single().feedback)
     assertFalse(vm.changeExpense(owned, change))
