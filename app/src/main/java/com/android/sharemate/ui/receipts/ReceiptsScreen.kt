@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,21 +16,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -608,36 +611,34 @@ internal fun ReceiptHistoryFlow(
               }
             },
             previewContent = {
-              Column {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = {
-                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
-                    },
-                    label = { Text(stringResource(R.string.receipt_title_label)) },
-                    placeholder = { Text(stringResource(R.string.receipt_title_example)) },
-                    singleLine = true,
-                    readOnly =
-                        baseChanged || savingReview || purchaseState?.correctionPending == true,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(bottom = Dimens.spacingS)
-                            .testTag(ReceiptHistoryTestTags.TITLE))
-                receipt.details
-                    ?.photoUri
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { uri ->
-                      val viewPhotoDescription =
-                          stringResource(R.string.receipt_view_receipt_description)
-                      OutlinedButton(
-                          onClick = { expandedPhotoUri = uri },
-                          modifier =
-                              Modifier.semantics { contentDescription = viewPhotoDescription }
-                                  .testTag(ReceiptHistoryTestTags.VIEW_PHOTO)) {
-                            Text(stringResource(R.string.receipt_view_receipt))
-                          }
-                    }
-              }
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.spacingS)) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = {
+                          titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                        },
+                        label = { Text(stringResource(R.string.receipt_title_label)) },
+                        placeholder = { Text(stringResource(R.string.receipt_title_example)) },
+                        singleLine = true,
+                        readOnly =
+                            baseChanged || savingReview || purchaseState?.correctionPending == true,
+                        modifier = Modifier.weight(1f).testTag(ReceiptHistoryTestTags.TITLE))
+                    receipt.details
+                        ?.photoUri
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { uri ->
+                          IconButton(
+                              onClick = { expandedPhotoUri = uri },
+                              modifier = Modifier.testTag(ReceiptHistoryTestTags.VIEW_PHOTO)) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ReceiptLong,
+                                    contentDescription =
+                                        stringResource(R.string.receipt_view_receipt_description))
+                              }
+                        }
+                  }
             },
             statusContent = {
               if (baseChanged && !submittedHere) {
