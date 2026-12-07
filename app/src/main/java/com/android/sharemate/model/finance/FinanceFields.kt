@@ -9,6 +9,7 @@ internal object FinanceFields {
   const val RECEIPT = "receipt"
   const val HOUSEHOLD_ID = "householdId"
   const val PAID_BY = "paidBy"
+  const val AUTHOR_ID = "authorId"
   const val TOTAL_AMOUNT_CENTS = "totalAmountCents"
   const val SHARES = "shares"
   const val PARTICIPANTS = "participants"

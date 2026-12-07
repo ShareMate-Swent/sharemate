@@ -369,12 +369,13 @@ service cloud.firestore {
     // New client writes use total plus participants. Historical shares documents remain readable.
     match /households/{householdId}/expenses/{expenseId} {
       function newExpenseShape(data) {
-        let required = ['id', 'householdId', 'paidBy', 'totalAmountCents',
-            'participants', 'createdAt'];
+        let required = ['id', 'householdId', 'paidBy', 'authorId',
+            'totalAmountCents', 'participants', 'createdAt'];
         return data.keys().hasOnly(required.concat(['voidedAt']))
             && data.keys().hasAll(required)
             && data.id == expenseId && data.householdId == householdId
-            && data.paidBy is string && data.createdAt is timestamp
+            && data.paidBy is string && data.authorId is string
+            && data.createdAt is timestamp
             && (data.get('voidedAt', null) == null || data.voidedAt is timestamp);
       }
 
@@ -389,12 +390,19 @@ service cloud.firestore {
             && data.participants.hasOnly(ledgerMembers(householdId));
       }
 
+      function validExpenseDirection(data) {
+        // A debtor may record only their own debt; a payer may record a purchase or credit.
+        return data.authorId == data.paidBy
+            || data.participants == [data.authorId];
+      }
+
       function validExpenseCreate() {
         let data = request.resource.data;
-        return newExpenseShape(data) && data.paidBy == request.auth.uid
+        return newExpenseShape(data) && data.authorId == request.auth.uid
+            && data.paidBy in ledgerMembers(householdId)
             && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(expenseId))
             && validLedgerAmount(data.totalAmountCents)
-            && validParticipants(data)
+            && validParticipants(data) && validExpenseDirection(data)
             && data.createdAt == request.time
             && data.get('voidedAt', null) == null;
       }
@@ -412,6 +420,7 @@ service cloud.firestore {
             && changed.hasAny(['totalAmountCents', 'participants'])
             && validLedgerAmount(after.totalAmountCents)
             && validParticipantList(after)
+            && validExpenseDirection(after)
             && (!changed.hasAny(['participants']) || validParticipants(after));
       }
 
@@ -427,7 +436,7 @@ service cloud.firestore {
       allow read: if signedIn() && canUseLedger(householdId);
       allow create: if signedIn() && canUseLedger(householdId) && validExpenseCreate();
       allow update: if signedIn() && canUseLedger(householdId)
-          && resource.data.paidBy == request.auth.uid
+          && resource.data.authorId == request.auth.uid
           && (validExpenseEdit() || validExpenseVoid());
       allow delete: if false;
     }

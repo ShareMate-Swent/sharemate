@@ -98,6 +98,13 @@ class LedgerRulesTest {
   fun expenseCreateRequiresAuthenticatedMemberAuthorAndUniqueCurrentParticipants() {
     assertDenied(expense("forged").set(expenseData("forged") + (FinanceFields.PAID_BY to memberId)))
     assertDenied(
+        expense("forged-author")
+            .set(expenseData("forged-author") + (FinanceFields.AUTHOR_ID to memberId)))
+    assertDenied(
+        expense("missing-author").set(expenseData("missing-author") - FinanceFields.AUTHOR_ID))
+    assertDenied(
+        expense("blank-author").set(expenseData("blank-author") + (FinanceFields.AUTHOR_ID to "")))
+    assertDenied(
         expense("outsider-party")
             .set(expenseData("outsider-party", participants = listOf(outsiderId))))
     assertDenied(expense("empty-party").set(expenseData("empty-party", participants = emptyList())))
@@ -106,6 +113,39 @@ class LedgerRulesTest {
             .set(expenseData("duplicate-party", participants = listOf(ownerId, ownerId))))
     FirebaseEmulator.signInAs("ledger-outsider")
     assertDenied(expense("outsider-write").set(expenseData("outsider-write", author = outsiderId)))
+  }
+
+  @Test
+  fun debtorAndCreditorCanCreateTheirDirectionsButOnlyTheSubmitterCanChangeThem() {
+    await(
+        expense("i-owe")
+            .set(expenseData("i-owe", payer = memberId, participants = listOf(ownerId))))
+    assertEquals(
+        ownerId, await(expense("i-owe").get(Source.SERVER)).getString(FinanceFields.AUTHOR_ID))
+    assertDenied(
+        expense("someone-else-owes")
+            .set(
+                expenseData(
+                    "someone-else-owes", payer = memberId, participants = listOf(memberId))))
+    assertDenied(
+        expense("outsider-creditor")
+            .set(
+                expenseData(
+                    "outsider-creditor", payer = outsiderId, participants = listOf(ownerId))))
+    await(expense("i-owe").update(FinanceFields.TOTAL_AMOUNT_CENTS, 200L))
+    assertDenied(expense("i-owe").update(FinanceFields.PARTICIPANTS, listOf(ownerId, memberId)))
+
+    FirebaseEmulator.signInAs("ledger-member")
+    assertDenied(expense("i-owe").update(FinanceFields.TOTAL_AMOUNT_CENTS, 300L))
+    assertDenied(expense("i-owe").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+    await(
+        expense("owes-me")
+            .set(expenseData("owes-me", author = memberId, participants = listOf(ownerId))))
+    await(expense("owes-me").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
+
+    FirebaseEmulator.signInAs("ledger-owner")
+    assertDenied(expense("owes-me").update(FinanceFields.VOIDED_AT, null))
+    await(expense("i-owe").update(FinanceFields.VOIDED_AT, FieldValue.serverTimestamp()))
   }
 
   @Test
@@ -158,6 +198,7 @@ class LedgerRulesTest {
                     FinanceFields.TOTAL_AMOUNT_CENTS to 2L,
                     FinanceFields.VOIDED_AT to FieldValue.serverTimestamp())))
     assertDenied(expense().update(FinanceFields.PAID_BY, memberId))
+    assertDenied(expense().update(FinanceFields.AUTHOR_ID, memberId))
     assertDenied(expense().update(FinanceFields.CREATED_AT, FieldValue.serverTimestamp()))
     assertDenied(expense().update("unapproved", true))
     FirebaseEmulator.signInAs("ledger-member")
@@ -290,13 +331,15 @@ class LedgerRulesTest {
   private fun expenseData(
       id: String = EXPENSE_ID,
       author: String = ownerId,
+      payer: String = author,
       amount: Long = 100,
       participants: List<String> = listOf(ownerId, memberId)
   ): Map<String, Any> =
       mapOf(
           FinanceFields.ID to id,
           FinanceFields.HOUSEHOLD_ID to householdId,
-          FinanceFields.PAID_BY to author,
+          FinanceFields.PAID_BY to payer,
+          FinanceFields.AUTHOR_ID to author,
           FinanceFields.TOTAL_AMOUNT_CENTS to amount,
           FinanceFields.PARTICIPANTS to participants,
           FinanceFields.CREATED_AT to FieldValue.serverTimestamp())
