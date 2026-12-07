@@ -43,7 +43,8 @@ class PurchaseRecoveryEmulatorTest {
         FirebaseEmulator.signInAs("purchase-alice")
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
-        val expenses = FirebaseExpenseSubmissionRepository(functions)
+        val expenses =
+            FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
         val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(

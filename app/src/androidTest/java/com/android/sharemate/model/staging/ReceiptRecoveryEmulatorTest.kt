@@ -88,7 +88,17 @@ class ReceiptRecoveryEmulatorTest {
       val expense =
           SharedExpense(UUID.randomUUID().toString(), home.id, owner, 100, mapOf(owner to 100L))
       val functions = receiptFunctions()
-      FirebaseExpenseSubmissionRepository(functions).recordExpense(expense)
+      // Simulate an older client that already submitted this charge before upgrading.
+      functions
+          .getHttpsCallable("recordExpense")
+          .call(
+              mapOf(
+                  "id" to expense.id,
+                  "householdId" to expense.householdId,
+                  "paidBy" to expense.paidBy,
+                  "totalAmountCents" to expense.totalAmountCents.toString(),
+                  "shares" to expense.shares.mapValues { it.value.toString() }))
+          .await()
       val repository =
           FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
       assertEquals(expense, repository.recordExpense(expense))
