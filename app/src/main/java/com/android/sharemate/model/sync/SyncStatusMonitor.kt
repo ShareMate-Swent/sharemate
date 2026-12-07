@@ -3,7 +3,9 @@ package com.android.sharemate.model.sync
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,12 +80,17 @@ class SyncStatusMonitor(
         emit(NetworkInput(online = true, waiting = false))
       }
 
+  /**
+   * Waits for the queued writes. An error is logged and ends the wait, so the syncing state cannot
+   * stay on. When the signed-in user changes the SDK ends the wait with a CANCELLED error; a wait
+   * that comes back as a cancellation while this coroutine is still active is handled the same way.
+   * Only the cancellation of this coroutine itself is propagated.
+   */
   private suspend fun awaitQueuedWrites() {
     try {
       waiter.awaitPendingWrites()
-    } catch (cancelled: CancellationException) {
-      throw cancelled
     } catch (error: Exception) {
+      if (error is CancellationException) currentCoroutineContext().ensureActive()
       logError(SyncStatusLog.PENDING_WAIT_FAILED, error)
     }
   }

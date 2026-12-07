@@ -1,7 +1,9 @@
 // Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate.model.sync
 
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -156,6 +158,42 @@ class SyncStatusMonitorTest {
     assertEquals(1, waits)
     assertEquals(listOf(SyncStatusLog.PENDING_WAIT_FAILED), errors.map { it.first })
     assertEquals(SyncStatus.Online, monitor.state.value)
+  }
+
+  @Test
+  fun aWaitCancelledBecauseTheUserChangedClearsASyncingStatusThatWasShowing() = runTest {
+    val release = CompletableDeferred<Unit>()
+    waitBehaviour = { release.await() }
+    val monitor = monitor()
+    network.emit(true)
+    pass(SYNCING_MS)
+    assertEquals(SyncStatus.Syncing, monitor.state.value)
+
+    release.completeExceptionally(
+        FirebaseFirestoreException(
+            "'waitForPendingWrites' task is cancelled due to User change.",
+            FirebaseFirestoreException.Code.CANCELLED))
+    runCurrent()
+    assertEquals(SyncStatus.Online, monitor.state.value)
+    assertEquals(listOf(SyncStatusLog.PENDING_WAIT_FAILED), errors.map { it.first })
+  }
+
+  @Test
+  fun aTaskCancellationWhileTheCoroutineIsStillActiveClearsSyncingAndIsLogged() = runTest {
+    val release = CompletableDeferred<Unit>()
+    waitBehaviour = {
+      release.await()
+      throw CancellationException("task cancelled by the SDK")
+    }
+    val monitor = monitor()
+    network.emit(true)
+    pass(SYNCING_MS)
+    assertEquals(SyncStatus.Syncing, monitor.state.value)
+
+    release.complete(Unit)
+    runCurrent()
+    assertEquals(SyncStatus.Online, monitor.state.value)
+    assertEquals(listOf(SyncStatusLog.PENDING_WAIT_FAILED), errors.map { it.first })
   }
 
   @Test
