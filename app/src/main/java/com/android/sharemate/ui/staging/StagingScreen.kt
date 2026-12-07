@@ -81,6 +81,7 @@ object StagingTestTags {
   const val PERSONAL_SUBTOTAL = "staging_personal_subtotal"
   /** Confirms the reviewed payer and participant allocation. */
   const val CONFIRM_PURCHASE = "staging_confirm_purchase"
+  const val PURCHASE_ERROR = "staging_purchase_error"
   /** Opens the receipt actions menu. */
   const val RECEIPT_MORE = "receipt_more"
   /** Requests receipt deletion, before confirmation. */
@@ -98,6 +99,8 @@ object StagingTestTags {
 
   fun costSharing(id: String) = "staging_share_cost_$id"
 
+  fun payer(id: String) = "staging_payer_$id"
+
   fun participant(id: String) = "staging_participant_$id"
 
   fun share(id: String) = "staging_share_$id"
@@ -110,11 +113,13 @@ object StagingTestTags {
  * @property confirmationError the message shown when a correction could not start, if any.
  * @property onDeleteReceipt opens deletion for the receipt owner. Null when deletion is
  *   unavailable.
+ * @property sharingBlocked whether receipt ownership prevents restoring the shared charge.
  */
 data class SavedReceiptState(
     val savedPurchase: Boolean = false,
     val confirmationError: String? = null,
     val onDeleteReceipt: (() -> Unit)? = null,
+    val sharingBlocked: Boolean = false,
 )
 
 /**
@@ -141,6 +146,7 @@ fun StagingScreen(
   val stagedPurchase = separateSharingStep && showSharing
   val canConfirmPurchase =
       actionsEnabled &&
+          !savedReceipt.sharingBlocked &&
           state.canConfirm &&
           state.purchasePreview?.error == null &&
           onConfirmPurchase != null
@@ -161,12 +167,14 @@ fun StagingScreen(
               backTag = StagingTestTags.BACK,
               actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) })
           ReceiptProgress(if (savedPurchase) 3 else 2)
-          PurchaseReviewContent(
-              state.purchasePreview,
-              checkNotNull(state.purchase),
-              viewModel::selectPayer,
-              viewModel::toggleParticipant,
-              actionsEnabled)
+          if (!savedReceipt.sharingBlocked) {
+            PurchaseReviewContent(
+                state.purchasePreview,
+                checkNotNull(state.purchase),
+                viewModel::selectPayer,
+                viewModel::toggleParticipant,
+                actionsEnabled)
+          }
           if (!savedPurchase)
               ConfirmPurchaseButton(
                   canConfirmPurchase,

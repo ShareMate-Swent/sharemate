@@ -53,7 +53,7 @@ class RecipesScreenFlowTest {
             RecipeSuggestion("full", "Full", null, 3, 0),
             RecipeSuggestion("first-one", "First one", null, 2, 1, listOf("Milk")),
             RecipeSuggestion("second-one", "Second one", null, 2, 1, listOf("Egg")))
-    compose.setContent { MaterialTheme { RecipesScreen(model) } }
+    compose.setContent { MaterialTheme { RecipesScreen(model, {}) } }
     compose.runOnIdle {
       model.requestRecipes()
       pending.complete(RecipeRequestResult.Success(input))
@@ -82,7 +82,9 @@ class RecipesScreenFlowTest {
       MaterialTheme {
         val currentVersion = version.value
         RecipesScreen(
-            model, modifier = Modifier.semantics { contentDescription = "Version $currentVersion" })
+            onRecipeSelected = {},
+            viewModel = model,
+            modifier = Modifier.semantics { contentDescription = "Version $currentVersion" })
       }
     }
     compose.onNodeWithTag(RecipesTestTags.IDLE).assertIsDisplayed()
@@ -105,7 +107,9 @@ class RecipesScreenFlowTest {
 
   @Test
   fun demoSourceIsClearlyLabelledAndDoesNotFetchOnScreenEntry() {
-    compose.setContent { MaterialTheme { RecipesScreen(model, isDemo = true) } }
+    compose.setContent {
+      MaterialTheme { RecipesScreen(model, onRecipeSelected = {}, isDemo = true) }
+    }
     compose
         .onNodeWithTag(RecipesTestTags.DEMO_NOTICE)
         .assertIsDisplayed()
