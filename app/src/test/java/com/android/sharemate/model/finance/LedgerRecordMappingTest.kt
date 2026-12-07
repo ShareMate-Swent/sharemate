@@ -27,6 +27,7 @@ class LedgerRecordMappingTest {
             .toLedgerExpense("home")
     assertEquals(listOf("alice", "bob", "carol"), mapped.participants)
     assertEquals(mapOf("alice" to 1L, "bob" to 0L, "carol" to 0L), mapped.shares)
+    assertEquals("former", mapped.authorId)
     assertEquals(instant, mapped.createdAt)
     assertEquals(instant, mapped.voidedAt)
   }
@@ -35,6 +36,7 @@ class LedgerRecordMappingTest {
   fun legacyExpenseKeepsExplicitSharesIncludingFormerMember() {
     val mapped = expenseDocument(legacyExpense()).toLedgerExpense("home")
     assertNull(mapped.participants)
+    assertNull(mapped.authorId)
     assertNull(mapped.createdAt)
     assertEquals(mapOf("former" to 0L, "bob" to 1L), mapped.shares)
     assertEquals("former", mapped.paidBy)
@@ -64,6 +66,15 @@ class LedgerRecordMappingTest {
   }
 
   @Test
+  fun debtorAuthoredManualDebtKeepsSubmitterSeparateFromPayer() {
+    val mapped =
+        expenseDocument(newExpense() + (FinanceFields.AUTHOR_ID to "bob")).toLedgerExpense("home")
+    assertEquals("bob", mapped.authorId)
+    assertEquals("former", mapped.paidBy)
+    assertEquals(mapOf("bob" to 1L), mapped.shares)
+  }
+
+  @Test
   fun newSettlementRespectsCapWhileLegacyAmountsKeepTheirPreviousRange() {
     val maximum = FinanceAmounts.MAX_EXPENSE_CENTS
     assertEquals(
@@ -90,6 +101,10 @@ class LedgerRecordMappingTest {
             newExpense() + ("participants" to listOf("bob", "bob")),
             newExpense() + ("participants" to listOf("bob", 1L)),
             newExpense() + ("totalAmountCents" to 0L),
+            newExpense() - FinanceFields.AUTHOR_ID,
+            newExpense() + (FinanceFields.AUTHOR_ID to " "),
+            newExpense() + (FinanceFields.AUTHOR_ID to 1L),
+            newExpense() + (FinanceFields.AUTHOR_ID to "alice"),
             newExpense() + ("createdAt" to "client time"),
             newExpense() + ("householdId" to "another"),
             newExpense() + ("extra" to true))) {
@@ -199,6 +214,7 @@ class LedgerRecordMappingTest {
           "id" to "e",
           "householdId" to "home",
           "paidBy" to "former",
+          FinanceFields.AUTHOR_ID to "former",
           "totalAmountCents" to 1L,
           "participants" to listOf("bob"),
           "createdAt" to serverTime)

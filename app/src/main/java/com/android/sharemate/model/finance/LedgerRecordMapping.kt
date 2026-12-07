@@ -2,6 +2,7 @@
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.finance.FinanceFields.AMOUNT_CENTS
+import com.android.sharemate.model.finance.FinanceFields.AUTHOR_ID
 import com.android.sharemate.model.finance.FinanceFields.CREATED_AT
 import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
 import com.android.sharemate.model.finance.FinanceFields.ID
@@ -36,7 +37,7 @@ internal fun DocumentSnapshot.toLedgerExpense(householdId: String): SharedExpens
         }
     SharedExpense.fromLegacy(id, householdId, paidBy, total, shares, voidedAt)
   } else {
-    val required = common + PARTICIPANTS + CREATED_AT
+    val required = common + AUTHOR_ID + PARTICIPANTS + CREATED_AT
     val allowed = required + VOIDED_AT
     require(fields.keys.containsAll(required) && allowed.containsAll(fields.keys)) {
       "Unexpected expense fields"
@@ -51,6 +52,7 @@ internal fun DocumentSnapshot.toLedgerExpense(householdId: String): SharedExpens
         paidBy,
         total,
         participants,
+        authorId = requireNotNull(fields[AUTHOR_ID] as? String) { "Invalid expense author" },
         createdAt = pendingCreatedAt(fields),
         voidedAt = voidedAt,
     )

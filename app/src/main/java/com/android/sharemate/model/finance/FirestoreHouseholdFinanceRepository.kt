@@ -2,6 +2,7 @@
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
 import com.google.firebase.firestore.*
 import java.util.logging.Level
 import java.util.logging.Logger
