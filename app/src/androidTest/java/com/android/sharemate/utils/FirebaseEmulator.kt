@@ -9,13 +9,16 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.firestore.FirebaseFirestore
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ExecutionException
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -35,6 +38,10 @@ object FirebaseEmulator {
   private const val FIELDS = "fields"
   private const val STRING_VALUE = "stringValue"
   private const val INTEGER_VALUE = "integerValue"
+  private const val MAP_VALUE = "mapValue"
+  private const val ARRAY_VALUE = "arrayValue"
+  private const val TIMESTAMP_VALUE = "timestampValue"
+  private const val VALUES = "values"
   private const val AUTHORIZATION = "Authorization"
   private const val ADMIN_BEARER = "Bearer owner"
   private const val HTTP_NOT_FOUND = 404
@@ -150,7 +157,7 @@ object FirebaseEmulator {
   /**
    * Creates the document [collection]/[documentId] with [fields] without going through
    * `firestore.rules`, to model data written before a rule existed. A field value must be a
-   * [String], an [Int] or a [Long].
+   * [String], [Int], [Long], [Timestamp], a list, or a map of those values.
    */
   fun seedDocument(collection: String, documentId: String, fields: Map<String, Any>) {
     val typedFields = JSONObject()
@@ -247,6 +254,27 @@ object FirebaseEmulator {
         is String -> JSONObject().put(STRING_VALUE, value)
         is Int,
         is Long -> JSONObject().put(INTEGER_VALUE, value.toString())
+        is Timestamp ->
+            JSONObject()
+                .put(
+                    TIMESTAMP_VALUE,
+                    Instant.ofEpochSecond(value.seconds, value.nanoseconds.toLong()).toString())
+        is List<*> -> {
+          val values = JSONArray()
+          value.forEach { element ->
+            require(element != null) { "Invalid seeded list entry" }
+            values.put(typedValue(element))
+          }
+          JSONObject().put(ARRAY_VALUE, JSONObject().put(VALUES, values))
+        }
+        is Map<*, *> -> {
+          val fields = JSONObject()
+          value.forEach { (key, nested) ->
+            require(key is String && nested != null) { "Invalid seeded map entry: $key" }
+            fields.put(key, typedValue(nested))
+          }
+          JSONObject().put(MAP_VALUE, JSONObject().put(FIELDS, fields))
+        }
         else -> throw IllegalArgumentException("Unsupported seeded value: $value")
       }
 
