@@ -269,9 +269,9 @@ test("a deleted manual debt ID stays reserved and an old marker never authorizes
   assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
   assert.equal((await tombstone.get()).get("deletedBy"), author.localId);
 
-  // No member can record a new debt under the deleted ID.
-  const reused = { ...original, paidBy: outsider.localId };
-  assert.equal((await call(reused, author, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
+  // No member can record a new debt under the deleted ID, even one without a marker for it.
+  const reused = { ...original, paidBy: outsider.localId, shares: { [payer.localId]: "1000" } };
+  assert.equal((await call(reused, payer, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
   assert.equal((await document.get()).exists, false);
 
   // An ID deleted before tombstones existed can hold a newer entry; the old marker must not match it.
