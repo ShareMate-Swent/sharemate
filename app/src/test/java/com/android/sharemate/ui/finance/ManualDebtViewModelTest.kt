@@ -198,9 +198,7 @@ class ManualDebtViewModelTest {
         assertTrue(model.submit(group, 1001, ManualDebtDirection.OWED_TO_ME, "Bob, Inge"))
         runCurrent()
         assertEquals(mapOf("bob" to 1L, "inge" to 1L), credits.first().shares)
-        assertEquals(
-            mapOf("bob" to 501L, "inge" to 500L),
-            credits.last().shares)
+        assertEquals(mapOf("bob" to 501L, "inge" to 500L), credits.last().shares)
         assertTrue(queued.isEmpty())
       }
 
