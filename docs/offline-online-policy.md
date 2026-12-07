@@ -75,6 +75,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
+- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. A debt recorded by its creditor is an ordinary expense: the creditor is the author, so it follows the rules above and works offline. A debt recorded by its debtor cannot be: the writer is not the payer. It stays online only, written and changed through the Cloud Functions `recordManualDebt` and `changeManualDebt` (section 8.2).
 
 ### 2.7 Chat
 
@@ -106,6 +107,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Recipes | Reads the server | "You are offline" |
 | Receipt cloud backup (receipt and photo) | Transaction and Storage upload | Runs as a background job when the connection returns; the user never waits for it |
 | Write an expense or a settlement | Until phase 2 (section 8.2) | "Needs a connection"; balances stay readable from the cache |
+| Record, correct or delete a debt you owe (manual debt) | Written by a Cloud Function, also after phase 2 (section 8.2) | "Needs a connection" |
 
 Everything else works offline: adding, editing, eating, discarding, sharing and deleting items; chat text messages; user settings; and reading all shared data from the cache. Data that cannot be refreshed stays readable from the cache with its last update time.
 
@@ -226,6 +228,19 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 **Residual risk:** a household member can still declare a false expense in their own name. This is the same trust level as before; the record is a declaration, not a proof of payment.
 
+**Manual debts (#606).** A debt recorded by its debtor has the creditor as `paidBy`, so the author of the write is not the payer and F1 cannot accept it.
+
+- **Decision:** the debtor keeps the Cloud Functions. `recordManualDebt` records a debt the caller owes and `changeManualDebt` corrects or deletes it. Both stay when the other finance functions are removed (#590), and both write the same expense shape as direct writes (#585), so the balance calculator reads one format.
+- **Creditor:** a debt recorded by its creditor (#607) is a direct write once callers move (#587): an ordinary expense id, `paidBy` the writer, the debtors as participants. It is edited and voided like any expense, offline included.
+- **Rules (#584):** an expense whose id starts with `manual-debt-` is written only by the functions. Clients can read it, and the rules refuse any client create, update or void of it. Without this, its `paidBy` (the creditor) could edit a debt that the debtor recorded. The rule check is the id prefix, so no new field is needed.
+- **What it costs:** a debtor needs a connection to record or change a debt they owe.
+- **Open point:** creditor debts recorded through the function before #587 also get a `manual-debt-` id. With one debtor, such a debt looks the same as one recorded by the debtor, so neither the rules nor `changeManualDebt` can tell who may change it. Creditor debts need their own id prefix (or a recorder field written by the function) before their creditor can change them.
+
+| Option | Why not chosen |
+|---|---|
+| Add an author field distinct from `paidBy` | Changes the expense shape and the rules of #584 and #585 before they are deployed, for one flow |
+| Only the creditor records a debt | Removes the debtor flow (#557) and its corrections (#568), both already delivered |
+
 ## 9. Known gaps (to align with this policy)
 
 **Items**
@@ -240,6 +255,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Expenses store `shares` today and the ledger parser is strict; the new shape (participants, `voidedAt`, author fields) must stay compatible with existing documents.
 - Balances are already derived from the cache: `FirestoreHouseholdFinanceRepository` publishes cached ledgers with `isSynced` false and the screen says they are waiting for the server. They show as offline only when the cache is empty, which is intended. What remains: `FirestoreHouseholdExpenseRepository` still waits for a server-confirmed snapshot; no class in the app uses it today, so it must follow the same rule before anything does.
 - Settlements are immutable today: there is no void.
+- Creditor debts recorded through `recordManualDebt` cannot be told apart from debtor debts, so their creditor cannot change them yet (section 8.2, open point).
 - The UI does not warn when a settlement exceeds the debt.
 
 **Sync status and blocked actions**
