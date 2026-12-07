@@ -272,7 +272,9 @@ class ReceiptSynchronizationTest {
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     verify(expenses).recordExpense(expense)
-    verify(items, never()).addItems(any())
+    verify(items).observeSubmission(original)
+    verify(items).observeSubmission(rejected)
+    verifyNoMoreInteractions(items)
     assertTrue(uploaded.isEmpty())
   }
 
