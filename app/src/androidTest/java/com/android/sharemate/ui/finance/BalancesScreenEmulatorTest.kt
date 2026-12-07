@@ -1,7 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.finance
 
+import android.content.ContentValues
 import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,32 @@ class BalancesScreenEmulatorTest {
     compose.onNodeWithTag(BalancesTestTags.RETRY).performClick()
     assertEquals(1, retries)
     screenshot("balances-error")
+  }
+
+  @Test
+  fun incompleteLedgerHidesBalancesAndSettlementAndCapturesMessage() {
+    compose.setContent { ShareMateTheme { BalancesScreen(BalancesUiState.InvalidData, {}) } }
+    compose
+        .onNodeWithText("Some expense or settlement records could not be read", substring = true)
+        .assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertDoesNotExist()
+    compose.onNodeWithText("Settle up", ignoreCase = true).assertDoesNotExist()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+    val values =
+        ContentValues().apply {
+          put(MediaStore.MediaColumns.DISPLAY_NAME, "balances-incomplete.png")
+          put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+          put(
+              MediaStore.MediaColumns.RELATIVE_PATH,
+              "${Environment.DIRECTORY_PICTURES}/ShareMateTest")
+        }
+    val uri =
+        checkNotNull(
+            context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+    checkNotNull(context.contentResolver.openOutputStream(uri)).use {
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
   }
 
   @Test
