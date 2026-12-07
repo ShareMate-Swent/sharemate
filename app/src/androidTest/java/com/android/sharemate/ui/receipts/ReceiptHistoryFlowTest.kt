@@ -616,6 +616,13 @@ class ReceiptHistoryFlowTest {
     compose.runOnIdle { org.junit.Assert.assertEquals(1, attempts) }
   }
 
+  /** Opens the "Add item" form and starts a scan from its "Barcode Scanner" button. */
+  private fun openBarcodeScanner() {
+    compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
+  }
+
   @Test
   fun realReceiptEditorAddsBarcodeProductAndKeepsItsEnteredPrice() {
     var scans = 0
@@ -636,10 +643,10 @@ class ReceiptHistoryFlowTest {
                 })
     fixture.open()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).assertDoesNotExist()
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    openBarcodeScanner()
     compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().performClick()
     assertEquals(0, scans)
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    openBarcodeScanner()
     val directory = File(compose.activity.cacheDir, "test-fixtures").apply { mkdirs() }
     val input = File.createTempFile("barcode-review", ".png", directory)
     val sourceUri =
