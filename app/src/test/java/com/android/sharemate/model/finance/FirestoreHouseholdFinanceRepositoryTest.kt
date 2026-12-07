@@ -387,6 +387,7 @@ class FirestoreHouseholdFinanceRepositoryTest {
                   FinanceFields.ID to "pending",
                   FinanceFields.HOUSEHOLD_ID to "home",
                   FinanceFields.PAID_BY to "alice",
+                  FinanceFields.AUTHOR_ID to "alice",
                   FinanceFields.TOTAL_AMOUNT_CENTS to 1L,
                   FinanceFields.PARTICIPANTS to listOf("bob"),
                   FinanceFields.CREATED_AT to null))

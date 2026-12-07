@@ -25,6 +25,7 @@ class SettlementViewModelTest {
   private val home = Household(id = "home", memberIds = listOf("alice", "bob"))
   private val expense = SharedExpense("e", "home", "bob", 1500, mapOf("alice" to 1500L))
   private val ledger = MutableStateFlow(snapshot())
+  private val submitted = MutableStateFlow(emptySet<String>())
   private val requests = mutableListOf<Settlement>()
   private var answer = CompletableDeferred<Settlement>()
   private var listenerFailure = false
@@ -40,6 +41,8 @@ class SettlementViewModelTest {
           if (silent) awaitCancellation()
           emitAll(ledger)
         }
+
+        override fun observeExpenseSubmissions(householdId: String, userId: String) = submitted
 
         override suspend fun recordSettlement(settlement: Settlement): Settlement {
           requests += settlement
@@ -97,10 +100,21 @@ class SettlementViewModelTest {
     val owned = directExpense("owned")
     val uncreated = directExpense("uncreated", createdAt = null)
     val otherPayer = directExpense("other", paidBy = "bob")
+    val debtorAuthored =
+        SharedExpense.fromParticipants(
+            "debtor-authored",
+            "home",
+            "alice",
+            100,
+            listOf("bob"),
+            authorId = "bob",
+            createdAt = Instant.EPOCH)
     val debt = directExpense("${FinanceFields.MANUAL_DEBT_ID_PREFIX}debt")
     ledger.value =
         HouseholdFinanceSnapshot(
-            "home", listOf(owned, uncreated, otherPayer, debt, expense), emptyList())
+            "home",
+            listOf(owned, uncreated, otherPayer, debtorAuthored, debt, expense),
+            emptyList())
     val vm = create(expenseChanges = changes)
     val withoutWriter = create()
     advanceUntilIdle()
@@ -111,6 +125,7 @@ class SettlementViewModelTest {
     for (ineligible in listOf(uncreated, otherPayer, debt, expense, directExpense("stale"))) {
       assertFalse(vm.changeExpense(ineligible, void))
     }
+    assertFalse(vm.changeExpense(debtorAuthored, void))
     assertFalse(withoutWriter.changeExpense(owned, void))
     assertFalse(vm.changeExpense(owned, ExpenseChange.Edit(150, setOf("outsider"))))
     verifyNoInteractions(changes)
@@ -159,7 +174,24 @@ class SettlementViewModelTest {
       id: String,
       paidBy: String = "alice",
       createdAt: Instant? = Instant.EPOCH
-  ) = SharedExpense.fromParticipants(id, "home", paidBy, 100, listOf("alice", "bob"), createdAt)
+  ) =
+      SharedExpense.fromParticipants(
+          id, "home", paidBy, 100, listOf("alice", "bob"), createdAt = createdAt)
+
+  @Test
+  fun controlsOnlyIncludeSingleDebtorEntriesTheSignedInDebtorSubmitted() = runTest {
+    val own = SharedExpense("manual-debt-own", "home", "bob", 1500, expense.shares)
+    val fromBob = SharedExpense("manual-debt-creditor", "home", "bob", 1500, expense.shares)
+    val other = SharedExpense("manual-debt-other", "home", "alice", 1500, mapOf("bob" to 1500L))
+    val split =
+        SharedExpense("manual-debt-split", "home", "bob", 15, mapOf("alice" to 10L, "bob" to 5L))
+    ledger.value =
+        HouseholdFinanceSnapshot("home", listOf(own, fromBob, other, expense, split), emptyList())
+    submitted.value = setOf(own.id, other.id, expense.id, split.id)
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(listOf(own), vm.ownManualDebts.first())
+  }
 
   @Test
   fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {
@@ -257,6 +289,55 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertEquals(SettlementUiState.InvalidData, vm.state.value)
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 1))
+  }
+
+  @Test
+  fun incompleteLedgerHidesBalancesBlocksSettlementAndRecoversWhenFixed() = runTest {
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(1500L, remaining(vm))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home", listOf(expense), emptyList(), invalidRecordPaths = listOf("settlements/bad"))
+    advanceUntilIdle()
+    assertEquals(SettlementUiState.InvalidData, vm.state.value)
+    assertFalse(vm.settle(Debt("alice", "bob", 1500), 600))
+    assertTrue(vm.manualDebtRecipients.first().isEmpty())
+    ledger.value = snapshot()
+    advanceUntilIdle()
+    assertEquals(1500L, remaining(vm))
+  }
+
+  @Test
+  fun serverTimestampOnObservedSettlementConfirmsSubmittedOperation() = runTest {
+    val saved = SavedStateHandle()
+    val vm = create(saved)
+    advanceUntilIdle()
+    assertTrue(vm.settle(debt(vm), 600))
+    advanceUntilIdle()
+    val payment = requests.single()
+    ledger.value =
+        snapshot(payment.copy(createdAt = java.time.Instant.parse("2026-12-06T12:00:00Z")))
+    advanceUntilIdle()
+    assertEquals(SettlementSubmission(), ready(vm).submission)
+    assertNull(saved.get<ArrayList<String>>("settlement_home_alice"))
+    assertEquals(900L, remaining(vm))
+  }
+
+  @Test
+  fun firstConfirmedSnapshotWithVoidedSettlementClearsSubmissionWithoutChangingBalance() = runTest {
+    val saved = SavedStateHandle()
+    val vm = create(saved)
+    advanceUntilIdle()
+    assertTrue(vm.settle(debt(vm), 600))
+    advanceUntilIdle()
+    val payment = requests.single()
+    ledger.value =
+        snapshot(payment.copy(voidedAt = java.time.Instant.parse("2026-12-07T09:00:00Z")))
+    advanceUntilIdle()
+    assertEquals(SettlementSubmission(), ready(vm).submission)
+    assertNull(saved.get<ArrayList<String>>("settlement_home_alice"))
+    assertEquals(1500L, remaining(vm))
   }
 
   @Test

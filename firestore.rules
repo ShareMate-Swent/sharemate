@@ -18,9 +18,11 @@ service cloud.firestore {
             && get(inventory).data.householdId == homeId
             && !exists(/databases/$(database)/documents/users/$(userId)/receiptDeletions/$(receiptId))
             && !exists(expense)
+            && getAfter(expense).data.authorId == userId
             && getAfter(expense).data.paidBy == userId;
       }
-      allow get: if signedIn() && request.auth.uid == userId;
+      allow get: if signedIn() && request.auth.uid == userId
+          && (resource == null || isCurrentMember(resource.data.householdId));
       allow create: if signedIn() && request.auth.uid == userId && validReceiptExpenseMarker();
     }
 
@@ -386,27 +388,40 @@ service cloud.firestore {
     // New client writes use total plus participants. Historical shares documents remain readable.
     match /households/{householdId}/expenses/{expenseId} {
       function newExpenseShape(data) {
-        let required = ['id', 'householdId', 'paidBy', 'totalAmountCents',
-            'participants', 'createdAt'];
+        let required = ['id', 'householdId', 'paidBy', 'authorId',
+            'totalAmountCents', 'participants', 'createdAt'];
         return data.keys().hasOnly(required.concat(['voidedAt']))
             && data.keys().hasAll(required)
             && data.id == expenseId && data.householdId == householdId
-            && data.paidBy is string && data.createdAt is timestamp
+            && data.paidBy is string && data.authorId is string
+            && data.createdAt is timestamp
             && (data.get('voidedAt', null) == null || data.voidedAt is timestamp);
       }
 
-      function validParticipants(data) {
+      function validParticipantList(data) {
         return data.participants is list
             && data.participants.size() > 0
-            && data.participants.size() == data.participants.toSet().size()
+            && data.participants.size() == data.participants.toSet().size();
+      }
+
+      function validParticipants(data) {
+        return validParticipantList(data)
             && data.participants.hasOnly(ledgerMembers(householdId));
+      }
+
+      function validExpenseDirection(data) {
+        // A debtor may record only their own debt; a payer may record a purchase or credit.
+        return data.authorId == data.paidBy
+            || data.participants == [data.authorId];
       }
 
       function validExpenseCreate() {
         let data = request.resource.data;
-        return !expenseId.matches('manual-debt-.*') && newExpenseShape(data) && data.paidBy == request.auth.uid
+        return !expenseId.matches('manual-debt-.*') && newExpenseShape(data) && data.authorId == request.auth.uid
+            && data.paidBy in ledgerMembers(householdId)
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(expenseId))
             && validLedgerAmount(data.totalAmountCents)
-            && validParticipants(data)
+            && validParticipants(data) && validExpenseDirection(data)
             && data.createdAt == request.time
             && data.get('voidedAt', null) == null;
       }
@@ -423,7 +438,9 @@ service cloud.firestore {
             && changed.hasOnly(['totalAmountCents', 'participants'])
             && changed.hasAny(['totalAmountCents', 'participants'])
             && validLedgerAmount(after.totalAmountCents)
-            && validParticipants(after);
+            && validParticipantList(after)
+            && validExpenseDirection(after)
+            && (!changed.hasAny(['participants']) || validParticipants(after));
       }
 
       function validExpenseVoid() {
@@ -439,7 +456,7 @@ service cloud.firestore {
       allow create: if signedIn() && canUseLedger(householdId) && validExpenseCreate();
       allow update: if signedIn() && canUseLedger(householdId)
           && !expenseId.matches('manual-debt-.*')
-          && resource.data.paidBy == request.auth.uid
+          && resource.data.authorId == request.auth.uid
           && (validExpenseEdit() || validExpenseVoid());
       allow delete: if false;
     }

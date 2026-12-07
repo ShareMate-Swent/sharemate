@@ -46,7 +46,7 @@ class RecipeOptionsBarTest {
             },
             presentation = RecipePresentation())
     store.put("recipes", vm)
-    compose.setContent { MaterialTheme { RecipesScreen(vm) } }
+    compose.setContent { MaterialTheme { RecipesScreen(vm, {}) } }
     compose.runOnIdle { vm.requestRecipes() }
     compose.onNodeWithTag(RecipeOptionsTestTags.BAR).assertIsDisplayed()
     compose.onNodeWithTag(RecipeOptionsTestTags.CLEAR).assertIsNotEnabled()
@@ -84,7 +84,7 @@ class RecipeOptionsBarTest {
     val vm =
         RecipesViewModel(FakeRecipeRepository(delayMillis = 0), presentation = RecipePresentation())
     store.put("recipes", vm)
-    compose.setContent { MaterialTheme { RecipesScreen(vm) } }
+    compose.setContent { MaterialTheme { RecipesScreen(vm, {}) } }
     compose.runOnIdle { vm.requestRecipes() }
     compose
         .onNodeWithTag(RecipeOptionsTestTags.option(RecipePresentationOption.entries.first()))
@@ -97,11 +97,7 @@ class RecipeOptionsBarTest {
   @Test
   fun idleLoadingAndErrorKeepTheirContentWithoutAnOptionsBar() {
     val state = mutableStateOf<RecipesUiState>(RecipesUiState.Idle)
-    compose.setContent {
-      MaterialTheme {
-        RecipesContent(state.value, {}, selectedOption = null, onOptionSelected = {})
-      }
-    }
+    compose.setContent { MaterialTheme { RecipesContent(state.value, {}, null, {}, {}) } }
     for ((value, tag) in
         listOf(
             RecipesUiState.Idle to RecipesTestTags.IDLE,

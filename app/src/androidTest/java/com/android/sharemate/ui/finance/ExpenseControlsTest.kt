@@ -82,5 +82,11 @@ class ExpenseControlsTest {
 
   private fun expense(voidedAt: Instant? = null) =
       SharedExpense.fromParticipants(
-          "receipt", "home", "alice", 100, listOf("alice", "bob"), Instant.EPOCH, voidedAt)
+          "receipt",
+          "home",
+          "alice",
+          100,
+          listOf("alice", "bob"),
+          createdAt = Instant.EPOCH,
+          voidedAt = voidedAt)
 }

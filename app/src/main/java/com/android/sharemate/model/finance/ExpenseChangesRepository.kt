@@ -24,6 +24,7 @@ sealed interface ExpenseChange {
 /** Legacy records have no trusted direct-write author and remain outside these controls. */
 internal fun SharedExpense.canChangeExpense(userId: String): Boolean =
     paidBy == userId &&
+        authorId == userId &&
         participants != null &&
         createdAt != null &&
         !id.startsWith(FinanceFields.MANUAL_DEBT_ID_PREFIX)

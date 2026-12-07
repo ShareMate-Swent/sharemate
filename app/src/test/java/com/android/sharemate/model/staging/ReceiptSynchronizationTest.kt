@@ -100,6 +100,11 @@ class ReceiptSynchronizationTest {
         override suspend fun clearCorrection(ownerId: String, householdId: String, id: String) {
           correction = null
         }
+
+        override suspend fun rejectCorrection(correction: ReceiptCorrection) {
+          if (this.correction?.operationId == correction.operationId)
+              this.correction = correction.copy(rejected = true)
+        }
       }
   private val sync = ReceiptSynchronization(store, items, expenses) { uploaded += it }
 
@@ -178,12 +183,44 @@ class ReceiptSynchronizationTest {
     assertEquals(expense, rejected.expense)
     `when`(items.observeSubmission(rejected))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
-    assertFalse(sync.synchronize("alice", "home", id, "alice", false))
+    assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     verify(expenses).recordExpense(expense)
     verify(items).observeSubmission(original)
     verify(items).observeSubmission(rejected)
     verifyNoMoreInteractions(items)
     assertTrue(uploaded.isEmpty())
+  }
+
+  @Test
+  fun refusedCorrectionIsRetainedAndNeverReplayedAgain() = runTest {
+    val original = store.receipt!!
+    val correction = ReceiptCorrection("refused", original, original, "Edit")
+    store.correction = correction
+    doAnswer {
+          throw ExpenseRejectedException(
+              ExpenseRejectionReason.PermissionDenied, RuntimeException())
+        }
+        .`when`(expenses)
+        .correctReceipt(correction)
+    assertTrue(sync.synchronize("alice", "home", id, "alice", false))
+    assertEquals(correction.copy(rejected = true), store.correction)
+    assertTrue(uploaded.isEmpty())
+    assertTrue(sync.synchronize("alice", "home", id, "alice", false))
+    verify(expenses, times(1)).correctReceipt(correction)
+    verify(expenses, never()).correctReceipt(correction.copy(rejected = true))
+  }
+
+  @Test
+  fun transientCorrectionFailureStillRetriesTheJob() = runTest {
+    val original = store.receipt!!
+    val correction = ReceiptCorrection("offline", original, original, "Edit")
+    store.correction = correction
+    doAnswer { throw java.io.IOException("Offline") }.`when`(expenses).correctReceipt(correction)
+    assertThrows(java.io.IOException::class.java) {
+      kotlinx.coroutines.runBlocking { sync.synchronize("alice", "home", id, "alice", false) }
+    }
+    assertFalse(store.correction!!.rejected)
+  }
   }
 
   @Test

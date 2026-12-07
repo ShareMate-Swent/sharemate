@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
+import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
 import kotlinx.coroutines.flow.first
 
@@ -28,9 +29,7 @@ internal class ReceiptSynchronization(
     }
     val receipt = store.loadById(owner, home, id) ?: return true
     store.pendingCorrection(owner, home, id)?.let { correction ->
-      expenses.correctReceipt(correction)
-      store.acknowledgeCorrection(correction)
-      if (actor == owner) store.loadById(owner, home, id)?.let { upload(it) }
+      replayCorrection(correction, actor == owner)
       return true
     }
     if (actor != owner) return true
@@ -53,7 +52,7 @@ internal class ReceiptSynchronization(
       upload(receipt)
       return true
     }
-    if (receipt.expenseProgress == ExpenseProgress.REJECTED) return false
+    if (receipt.expenseProgress == ExpenseProgress.REJECTED) return true
     if (receipt.expenseProgress != ExpenseProgress.CONFIRMED) {
       try {
         expenses.recordExpense(expense)
@@ -66,4 +65,24 @@ internal class ReceiptSynchronization(
     store.loadById(owner, home, id)?.let { upload(it) }
     return true
   }
+
+  /**
+   * Replays a journaled correction. A refusal is final: it is retained as rejected, so the job
+   * stops and the list shows "Save refused" instead of retrying forever.
+   */
+  private suspend fun replayCorrection(correction: ReceiptCorrection, isOwner: Boolean) {
+    if (correction.rejected) return
+    try {
+      expenses.correctReceipt(correction)
+    } catch (_: ExpenseRejectedException) {
+      store.rejectCorrection(correction)
+      return
+    }
+    store.acknowledgeCorrection(correction)
+    val original = correction.original
+    if (isOwner)
+        store.loadById(original.ownerId, original.householdId, original.id)?.let { upload(it) }
+  }
+
+  /** False when the server refused the expense; the refusal is retained for the list badge. */
 }

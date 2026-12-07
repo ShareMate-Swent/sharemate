@@ -67,7 +67,8 @@ class SettlementViewModel(
   private data class Ledger(
       val snapshot: HouseholdFinanceSnapshot,
       val members: List<String>,
-      val names: Map<String, String>
+      val names: Map<String, String>,
+      val submittedIds: Set<String>
   )
 
   private val savedKey = "settlement_${householdId}_${userId}"
@@ -143,6 +144,16 @@ class SettlementViewModel(
     }
     return true
   }
+
+  /** Single-debtor entries submitted by this user, including entries hidden by netting. */
+  internal val ownManualDebts =
+      ledger
+          .map { records ->
+            records?.snapshot?.expenses.orEmpty().filter {
+              it.id in records?.submittedIds.orEmpty() && it.isManualDebtOf(userId)
+            }
+          }
+          .distinctUntilChanged()
 
   private val availability = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   private val mutableState = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
@@ -232,11 +243,27 @@ class SettlementViewModel(
                           if (failure is CancellationException) throw failure
                           emit(emptyMap())
                         } ?: flowOf(emptyMap())
-                combine(finances.observeHouseholdFinances(householdId), names) { snapshot, labels ->
-                      snapshot to labels
-                    }
-                    .collect { (snapshot, labels) ->
+                val submittedIds =
+                    finances
+                        .observeExpenseSubmissions(householdId, userId)
+                        .onStart { emit(emptySet()) }
+                        .catch { emit(emptySet()) }
+                combine(
+                        finances.observeHouseholdFinances(householdId),
+                        names,
+                        submittedIds,
+                        { snapshot, labels, ids -> Ledger(snapshot, home.memberIds, labels, ids) })
+                    .collect { records ->
+                      val snapshot = records.snapshot
                       require(snapshot.householdId == householdId)
+                      if (snapshot.invalidRecordPaths.isNotEmpty()) {
+                        renderedLedger = null
+                        ledger.value = null
+                        availability.value = SettlementUiState.InvalidData
+                        writeJob?.cancel()
+                        waiting.cancel()
+                        return@collect
+                      }
                       // Validate the whole ledger before making it available for submissions.
                       withContext(calculationDispatcher) {
                         BalanceCalculator.calculate(snapshot, home.memberIds)
@@ -244,7 +271,9 @@ class SettlementViewModel(
                       val pending = submission.value.operation
                       val recorded = snapshot.settlements.firstOrNull { it.id == pending?.id }
                       if (recorded != null) {
-                        check(recorded == pending) { "Settlement operation mismatch" }
+                        check(pending != null && recorded.matchesSubmittedOperation(pending)) {
+                          "Settlement operation mismatch"
+                        }
                       }
                       if (recorded != null && snapshot.isSynced) {
                         writeJob?.cancel()
@@ -255,7 +284,7 @@ class SettlementViewModel(
                         // Profile-only updates must not dismiss the rejection.
                         submission.value = SettlementSubmission()
                       }
-                      ledger.value = Ledger(snapshot, home.memberIds, labels)
+                      ledger.value = records
                       waiting.cancel()
                     }
               }
@@ -352,3 +381,10 @@ class SettlementViewModel(
     internal const val INITIAL_LOAD_TIMEOUT_MS = 10_000L
   }
 }
+
+private fun Settlement.matchesSubmittedOperation(submitted: Settlement): Boolean =
+    id == submitted.id &&
+        householdId == submitted.householdId &&
+        payerId == submitted.payerId &&
+        recipientId == submitted.recipientId &&
+        amountCents == submitted.amountCents

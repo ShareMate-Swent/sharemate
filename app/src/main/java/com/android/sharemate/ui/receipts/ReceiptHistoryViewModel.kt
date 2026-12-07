@@ -30,6 +30,8 @@ data class RetainedReceipt(
     val submission: InventorySubmission,
     val details: ReceiptDetails?,
     val phase: InventorySavePhase,
+    /** True when the server refused the journaled edit; the list shows "Save refused". */
+    val correctionRejected: Boolean = false,
 )
 
 /** Owns on-device receipt history for one authenticated account and household. */
@@ -223,15 +225,12 @@ class ReceiptHistoryViewModel(
               submission ->
             val details = store.details(submission.ownerId, householdId, submission.id)
             val prior = receipts.value.firstOrNull { it.submission.id == submission.id }
+            val correction = store.pendingCorrection(submission.ownerId, householdId, submission.id)
             RetainedReceipt(
                 submission,
                 details,
-                receiptHistoryPhase(
-                    submission,
-                    details,
-                    prior?.phase,
-                    store.pendingCorrection(submission.ownerId, householdId, submission.id) !=
-                        null))
+                receiptHistoryPhase(submission, details, prior?.phase, correction != null),
+                correctionRejected = correction?.rejected == true)
           }
       mutableReceipts.value = if (accessEnded) emptyList() else entries
       entries

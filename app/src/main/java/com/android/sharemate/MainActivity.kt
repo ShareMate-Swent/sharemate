@@ -43,10 +43,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
@@ -60,6 +62,7 @@ import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.AndroidDeletedHouseholdStore
 import com.android.sharemate.model.household.DeletedHouseholdStore
@@ -86,12 +89,15 @@ import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
+import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.sync.MonitoredItemRepository
 import com.android.sharemate.model.sync.SyncStatusHost
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -117,6 +123,7 @@ import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BALANCES_ROUTE
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.canViewBalances
+import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -144,9 +151,15 @@ import com.android.sharemate.ui.navigation.startAddItem
 import com.android.sharemate.ui.profile.ProfilePhotoPicker
 import com.android.sharemate.ui.profile.profilePhotoCamera
 import com.android.sharemate.ui.receipts.ReceiptsScreen
+import com.android.sharemate.ui.recipes.RECIPE_DETAIL_ARG
+import com.android.sharemate.ui.recipes.RECIPE_DETAIL_ROUTE
+import com.android.sharemate.ui.recipes.RecipeDetailScreen
+import com.android.sharemate.ui.recipes.RecipeDetailViewModel
 import com.android.sharemate.ui.recipes.RecipePresentation
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
+import com.android.sharemate.ui.recipes.recipeDetailRoute
+import com.android.sharemate.ui.recipes.recipeDetailViewModelKey
 import com.android.sharemate.ui.settings.EditProfileScreen
 import com.android.sharemate.ui.settings.EditProfileViewModel
 import com.android.sharemate.ui.settings.NotificationSettingsScreen
@@ -191,13 +204,14 @@ open class MainActivity : ComponentActivity() {
             .also { processImageCache = it }
   }
 
+  private val currentUser by lazy { FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()) }
   private val authRepository: PushTokenCleaningAuthRepository by lazy {
     PushTokenCleaningAuthRepository(
         delegate =
             FirebaseAuthRepository(
                 FirebaseAuth.getInstance(),
                 FirestorePseudoRepository(FirebaseFirestore.getInstance())),
-        currentUser = FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()),
+        currentUser = currentUser,
         registrar = pushTokenRegistrar,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         cleanupTimeoutMillis = PUSH_TOKEN_CLEANUP_TIMEOUT_MILLIS,
@@ -270,6 +284,18 @@ open class MainActivity : ComponentActivity() {
         householdId,
         userId)
   }
+
+  /**
+   * Detail access is authenticated by Firebase and checked against this household on the server.
+   * [userId] scopes factory overrides to the session; the production callable uses the Firebase
+   * SDK's authenticated identity.
+   */
+  protected open fun createRecipeDetailRepository(
+      userId: String,
+      householdId: String
+  ): RecipeDetailRepository =
+      FirebaseRecipeDetailRepository(
+          { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) }, householdId)
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */
   @Composable
@@ -363,8 +389,27 @@ open class MainActivity : ComponentActivity() {
   private val notificationPermissionLauncher =
       registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+  private fun observeManualDebtFeedback() {
+    val feedback = ManualDebtFeedback(applicationContext)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        authRepository.session.collectLatest { session ->
+          feedback.observe(session?.uid).collect { outcomes ->
+            for (outcome in outcomes) {
+              if (session?.uid == currentUser.currentUserId() && feedback.claim(outcome)) {
+                val message = outcome.message(applicationContext)
+                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    observeManualDebtFeedback()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         chatSendFailures.hasRefusals.collect { pending ->
@@ -535,8 +580,37 @@ open class MainActivity : ComponentActivity() {
                       TopLevelDestination.RECIPES.route,
                       deepLinks = AppDeepLinks.navDeepLinks(TopLevelDestination.RECIPES)) { entry ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          RecipesScreen(recipesViewModel(navController, entry, session, household))
+                          RecipesScreen(
+                              recipesViewModel(navController, entry, session, household),
+                              onRecipeSelected = { id ->
+                                recipeDetailRoute(id)?.let { route ->
+                                  navController.navigate(route) { launchSingleTop = true }
+                                }
+                              })
                         }
+                      }
+                  composable(
+                      RECIPE_DETAIL_ROUTE,
+                      arguments =
+                          listOf(navArgument(RECIPE_DETAIL_ARG) { type = NavType.StringType })) {
+                          entry ->
+                        val recipeId = entry.arguments?.getString(RECIPE_DETAIL_ARG).orEmpty()
+                        val detail: RecipeDetailViewModel =
+                            viewModel(
+                                viewModelStoreOwner = entry,
+                                key = recipeDetailViewModelKey(session.uid, household.id),
+                                factory =
+                                    viewModelFactory {
+                                      initializer {
+                                        RecipeDetailViewModel(
+                                            createRecipeDetailRepository(session.uid, household.id))
+                                      }
+                                    })
+                        LaunchedEffect(detail, recipeId) { detail.open(recipeId) }
+                        DisposableEffect(detail) {
+                          onDispose { if (!isChangingConfigurations) detail.leave() }
+                        }
+                        RecipeDetailScreen(detail, onBack = { navController.popBackStack() })
                       }
                   composable(
                       TopLevelDestination.RECEIPTS.route,
@@ -621,6 +695,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     composable(ChildRoutes.INCIDENT_REPORT) {
                       IncidentReportRoute(
+                          isOnline = LocalSyncStatus.current.isOnline,
                           // One sender per form, so a retry can reuse the uploaded photo.
                           sender =
                               remember(household.id, session.uid) {
@@ -896,6 +971,12 @@ internal fun clearFridgeNavigation(navController: NavHostController) {
   if (fridgeEntry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.CREATED) == true) {
     fridgeEntry.viewModelStore.clear()
   }
+  // Destination-owned detail requests must also stop during session/household teardown.
+  navController.currentBackStackEntry
+      ?.takeIf { it.destination.route == RECIPE_DETAIL_ROUTE }
+      ?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED) }
+      ?.viewModelStore
+      ?.clear()
   // Graph-owned requests must stop even if Navigation retains entries during a transition.
   val graphEntry =
       try {
