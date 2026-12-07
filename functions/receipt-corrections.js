@@ -1,7 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { HttpsError } = require("firebase-functions/v2/https");
 const { createHash } = require("node:crypto");
-const { parseExpense, sameExpense, sharedSubtotal } = require("./expenses");
+const { parseExpense, recoverLegacyReceiptExpense, sameExpense, sharedSubtotal } = require("./expenses");
 const { EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, HOUSEHOLDS, INCLUDED_IN_EXPENSE,
   INVENTORY_SUBMISSIONS, ITEMS, LAST_RECEIPT_CORRECTION, MANUAL_DEBT_PREFIX, RECEIPT_BACKUPS,
   RECEIPT_CORRECTIONS, RECEIPT_ITEM_LINKS, SETTLEMENT_REVISION, USERS, isId } = require("./finance-common");
@@ -69,6 +69,9 @@ const stable = value => Array.isArray(value) ? value.map(stable) : value && type
   ? Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])])) : value;
 
 async function correctReceipt(db, uid, request) {
+  if (request && Object.keys(request).length === 1 && Object.hasOwn(request, "pendingExpense")) {
+    return recoverLegacyReceiptExpense(db, uid, request.pendingExpense);
+  }
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
   const ownerId = request?.ownerId ?? uid;
   const inventoryOnly = request?.expense === null;

@@ -71,14 +71,21 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                               ID to correction.original.id,
                               HOUSEHOLD_ID to correction.original.householdId))
             }
-    val response = functions.getHttpsCallable("correctReceipt").call(payload).await().data
+    val response = functions.getHttpsCallable(FinanceFunctions.CORRECT_RECEIPT).call(payload).await().data
     check(response == mapOf(FinanceFields.OPERATION_ID to correction.operationId)) {
       "Unexpected correction response"
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+  /** Recovers a pre-upgrade receipt whose payer differs from the receipt owner. */
+  override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+    val payload = expensePayload(expense)
+    val response =
+        callFinance(
+            FinanceFunctions.CORRECT_RECEIPT, mapOf(FinanceFields.PENDING_EXPENSE to payload))
+    check(response == payload) { "Unexpected receipt recovery response" }
+    return expense
+  }
 
   /**
    * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
@@ -134,7 +141,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
       }
 
   companion object {
-    /** Production receipt writes use Firestore; the callable remains for legacy recovery. */
+    /** Uses direct receipt writes and the receipt service for legacy recovery. */
     internal fun forReceipts(
         firestore: com.google.firebase.firestore.FirebaseFirestore,
         auth: com.google.firebase.auth.FirebaseAuth,

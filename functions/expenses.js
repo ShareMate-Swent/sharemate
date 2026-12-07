@@ -69,11 +69,13 @@ function isOwnManualDebt(expense, uid, allowCreditor) {
   return (allowCreditor && expense.paidBy === uid) || (debtors.length === 1 && debtors[0] === uid);
 }
 
-async function recordExpense(db, uid, request, manual = false, allowCreditor = false) {
+async function recordExpense(db, uid, request, { manual = false, allowCreditor = false, recovery = false } = {}) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to record an expense.");
   const expense = parseExpense(request);
   if (!expense || expense.id.startsWith(MANUAL_DEBT_PREFIX) !== manual)
     throw new HttpsError("invalid-argument", "Invalid expense.");
+  if (recovery && expense.paidBy === uid)
+    throw new HttpsError("invalid-argument", "Use a direct expense for your own receipt.");
   if (manual && !isOwnManualDebt(expense, uid, allowCreditor)) {
     throw new HttpsError("permission-denied", "Record only a debt between you and another member.");
   }
@@ -95,8 +97,8 @@ async function recordExpense(db, uid, request, manual = false, allowCreditor = f
         throw new HttpsError("failed-precondition", "Receipt was deleted.");
       const existing = (await transaction.get(document)).data();
       if (previous || existing) {
-        if (previous?.householdId !== expense.householdId || !existing ||
-            !sameExpense(existing, expense)) {
+        if (previous?.householdId !== expense.householdId || previous.inventoryOnly === true ||
+            !existing || (!recovery && !sameExpense(existing, expense))) {
           throw new HttpsError("already-exists", "Expense ID is already in use.");
         }
         // Historical payer/participants may have left; only the retrying caller must be current.
@@ -112,10 +114,11 @@ async function recordExpense(db, uid, request, manual = false, allowCreditor = f
       }
       if (!manual) {
         const receipt = (await transaction.get(user.collection(INVENTORY_SUBMISSIONS).doc(expense.id))).data();
-        // The client writes the marker, so this only checks consistency with the saved rows.
-        if (Array.isArray(receipt?.rows) && receipt.rows.length > 0 &&
-            (receipt.ownerId !== uid || receipt.householdId !== expense.householdId ||
-             sharedSubtotal(receipt.rows) !== expense.totalAmountCents))
+        const hasRows = Array.isArray(receipt?.rows) && receipt.rows.length > 0;
+        // Recovery is limited to an inventory-confirmed receipt owned by this caller.
+        if ((recovery && (!hasRows || receipt.id !== expense.id)) ||
+            (hasRows && (receipt.ownerId !== uid || receipt.householdId !== expense.householdId ||
+             sharedSubtotal(receipt.rows) !== expense.totalAmountCents)))
           throw new HttpsError("failed-precondition", "Expense does not match the shared receipt rows.");
       }
       // Share settlement's contention document so concurrent new expenses/payments serialize.
@@ -141,15 +144,20 @@ async function recordExpense(db, uid, request, manual = false, allowCreditor = f
 async function recordManualDebt(db, uid, request) {
   if (!request || typeof request !== "object" || Array.isArray(request) ||
       !Object.hasOwn(request, SUBMITTER_ID)) {
-    return recordExpense(db, uid, request, true);
+    return recordExpense(db, uid, request, { manual: true });
   }
   const { [SUBMITTER_ID]: submitter, ...expense } = request;
   if (uid && submitter !== uid)
     throw new HttpsError("permission-denied", "The debt was queued by another account.");
-  await recordExpense(db, uid, expense, true, true);
+  await recordExpense(db, uid, expense, { manual: true, allowCreditor: true });
   return request;
 }
 
+function recoverLegacyReceiptExpense(db, uid, request) {
+  return recordExpense(db, uid, request, { recovery: true });
+}
+
 module.exports = {
-  isOwnManualDebt, recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal,
+  isOwnManualDebt, recordExpense, recordManualDebt, recoverLegacyReceiptExpense,
+  parseExpense, sameExpense, sharedSubtotal,
 };

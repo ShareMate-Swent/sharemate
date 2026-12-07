@@ -244,3 +244,36 @@ test("manual debt uses the authenticated debtor and preserves the ledger on repl
   await assert.rejects(recordManualDebt(db, "author", { ...debt, totalAmountCents: "1001",
     shares: { author: "1001" } }), { code: "already-exists" });
 });
+const { correctReceipt } = require("./receipt-corrections");
+
+test("receipt recovery preserves the original payer and never reapplies inventory", async () => {
+  const { db, records, payload } = fixture();
+  const request = { pendingExpense: { ...payload, paidBy: "payer" } };
+  const inventoryPath = "users/author/inventorySubmissions/operation";
+  const expensePath = "households/home/expenses/operation";
+
+  await assert.rejects(correctReceipt(db, "author", request), { code: "failed-precondition" });
+  await assert.rejects(correctReceipt(db, "outsider", request), { code: "permission-denied" });
+  await assert.rejects(correctReceipt(db, "author", { pendingExpense: payload }), { code: "invalid-argument" });
+  assert.equal(records.has(expensePath), false);
+
+  const inventory = {
+    id: "operation", ownerId: "author", householdId: "home", rows: [{ priceCents: 1000n }],
+  };
+  records.set(inventoryPath, { ...inventory, householdId: "other" });
+  await assert.rejects(correctReceipt(db, "author", request), { code: "failed-precondition" });
+  assert.equal(records.has(expensePath), false);
+  records.set(inventoryPath, inventory);
+
+  assert.equal(await correctReceipt(db, "author", request), request.pendingExpense);
+  assert.deepEqual(records.get(expensePath), {
+    ...request.pendingExpense, totalAmountCents: 1000n, shares: { author: 500n, payer: 500n },
+  });
+  assert.equal(records.get(inventoryPath), inventory);
+
+  const updated = { ...records.get(expensePath), totalAmountCents: 600n, shares: { author: 600n } };
+  records.set(expensePath, updated);
+  const before = structuredClone(records);
+  await correctReceipt(db, "author", request);
+  assert.deepEqual(records, before);
+});
