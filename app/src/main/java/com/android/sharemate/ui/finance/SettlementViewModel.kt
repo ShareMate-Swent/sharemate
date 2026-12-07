@@ -96,7 +96,7 @@ class SettlementViewModel(
       ledger
           .map { records ->
             records?.snapshot?.expenses.orEmpty().filter {
-              it.id in records?.submittedIds.orEmpty() && it.isManualDebtOf(userId)
+              it.id in records?.submittedIds.orEmpty() && it.isManualDebtChangeableBy(userId)
             }
           }
           .distinctUntilChanged()
