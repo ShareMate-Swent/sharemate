@@ -46,6 +46,10 @@ import com.android.sharemate.utils.FirebaseEmulator
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -59,6 +63,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+/** How long the fake expense call takes: longer than leaving the receipt screen. */
+private const val SLOW_RECORDING_MS = 300L
 
 @RunWith(AndroidJUnit4::class)
 class ReceiptHistoryFlowTest {
@@ -507,16 +514,65 @@ class ReceiptHistoryFlowTest {
   fun peerSeesWhyTheyCannotRestoreTheSharedCharge() {
     val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
     fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
+    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
+    assertEquals(0, fixture.corrected)
+    assertNull(fixture.retained().expense)
+    saveScreenshot("receipt-restore-peer.png")
+  }
+
+  @Test
+  fun peerCannotRestoreTheSharedChargeByAddingASharedItem() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true, asPeer = true)
+    fixture.open()
     compose.onNodeWithTag(StagingTestTags.ADD).performClick()
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.LIST)
+        .performScrollTo()
+        .performScrollToNode(hasText("Bread"))
+    compose.onNodeWithText("Bread").assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
+
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
+  }
+
+  @Test
+  fun ownerCanRestoreTheSharedCharge() {
+    val fixture = WorkflowFixture(draft = false, allExcluded = true)
+    fixture.open()
+    compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+
+    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
+    participant.assertIsOff()
+    val validation = compose.activity.getString(R.string.purchase_no_participants)
+    compose.onNodeWithText(validation).performScrollTo().assertIsDisplayed()
+    val save = compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
+    save.assertIsNotEnabled()
+    participant.performScrollTo().performClick()
+    compose.onNodeWithText(validation).assertDoesNotExist()
+    save.performScrollTo().assertIsEnabled()
+    saveScreenshot("receipt-restore-owner.png")
+    save.performClick()
+
+    compose.waitUntil(10_000) { fixture.retained().expense?.totalAmountCents == 100L }
+    assertEquals(1, fixture.corrected)
+    assertEquals(fixture.owner, fixture.retained().expense?.paidBy)
+    assertEquals(mapOf(fixture.owner to 100L), fixture.retained().expense?.shares)
   }
 
   @Test
@@ -745,7 +801,9 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
-    assertEquals(ExpenseProgress.CONFIRMED, fixture.retained().expenseProgress)
+    // The list opens as soon as the inventory is queued; the slow recording outlives the screen
+    // and stores the expense as CONFIRMED after the history shows, so wait for that last write.
+    compose.waitUntil(10_000) { fixture.retained().expenseProgress == ExpenseProgress.CONFIRMED }
     assertEquals(1, fixture.recorded)
   }
 
@@ -996,6 +1054,8 @@ class ReceiptHistoryFlowTest {
       receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
       restoration: StateRestorationTester? = null,
   ) {
+    /** One per fixture, like the app's process-wide recordings, so tests never share one. */
+    val recordings = ExpenseRecordings(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     val owner = UUID.randomUUID().toString()
     val viewer = if (asPeer) UUID.randomUUID().toString() else owner
     val home = UUID.randomUUID().toString()
@@ -1045,6 +1105,8 @@ class ReceiptHistoryFlowTest {
           object : ExpenseSubmissionRepository {
             override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
               recorded++
+              // Slower than leaving the screen, like a real Cloud Function call (issue #627).
+              delay(SLOW_RECORDING_MS)
               return expense
             }
 
@@ -1083,7 +1145,8 @@ class ReceiptHistoryFlowTest {
               productCatalogRepository = catalog,
               expenseRepository = expenses,
               receiptCloudRepository = receiptCloud,
-              profileRepository = profiles.takeIf { purchaseServices })
+              profileRepository = profiles.takeIf { purchaseServices },
+              expenseRecordings = recordings)
         }
       }
       if (restoration == null) compose.setContent(content) else restoration.setContent(content)

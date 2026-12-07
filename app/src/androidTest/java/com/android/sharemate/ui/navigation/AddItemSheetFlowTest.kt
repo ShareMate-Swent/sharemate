@@ -28,7 +28,7 @@ class AddItemSheetFlowTest {
         ShareMateTheme {
           val open by menu.isSheetOpen.collectAsState()
           AppBottomBar(
-              currentRoute = TopLevelDestination.CHAT.route,
+              selected = TopLevelDestination.CHAT,
               tabs = TopLevelDestination.bottomBar,
               onSelect = {},
               onAdd = menu::openSheet)
