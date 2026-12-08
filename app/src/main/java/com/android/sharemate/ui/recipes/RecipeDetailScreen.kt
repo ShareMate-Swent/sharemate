@@ -40,17 +40,13 @@ import com.android.sharemate.model.recipes.RecipeDetailFailure
 import com.android.sharemate.model.recipes.RecipeDetailIngredient
 import com.android.sharemate.model.recipes.isRecipeDetailId
 import com.android.sharemate.model.recipes.recipeHttpsUrl
+import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.theme.Dimens
 import java.text.NumberFormat
 
-private const val RECIPE_DETAIL_PATH = "recipes/detail"
-internal const val RECIPE_DETAIL_ARG = "recipeId"
-
-/** Navigation pattern for a detail destination identified by a Spoonacular recipe ID. */
-internal const val RECIPE_DETAIL_ROUTE = "$RECIPE_DETAIL_PATH/{$RECIPE_DETAIL_ARG}"
-
-internal fun recipeDetailRoute(id: String): String? =
-    if (isRecipeDetailId(id)) "$RECIPE_DETAIL_PATH/${Uri.encode(id)}" else null
+/** The detail screen of the Spoonacular recipe [id], or null for an id the service refuses. */
+internal fun recipeDetailRoute(id: String): AppRoutes.RecipeDetail? =
+    if (isRecipeDetailId(id)) AppRoutes.RecipeDetail(id) else null
 
 /** Separates detail state for each user and household without delimiter collisions. */
 internal fun recipeDetailViewModelKey(userId: String, householdId: String): String =

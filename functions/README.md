@@ -168,8 +168,8 @@ The emulator suite uses the production read mode and verifies repeat requests,
 concurrent/daily boundaries, UTC rollover and retained charges on provider failure.
 The limits do not alter the `suggestRecipes` request
 or success-response contract. Clients before #347 use their existing generic error
-fallback. Recovery clients distinguish safe quota reasons and known recovery timing
-when versioned metadata is present, or conservatively show an unclassified limit.
+fallback. The versioned reason and timing metadata is available to the Android clients
+introduced by #578 and #579.
 
 Tests require no real API key. Run all `*.unit.test.js` files for policy and failure
 cases, and `recipe-rate-limit.test.js` with local Auth/Firestore emulators for real
@@ -250,6 +250,6 @@ included. See [the contract, security, quota and verification map](../docs/issue
 Recipe callables now return safe version-1 reason/timing metadata alongside standard
 Firebase codes. Policies, atomic reservations and the BigInt correction are unchanged.
 Only known application reset/cooldown information is returned; provider reset stays
-unknown. Android persists only the author-approved exempt metadata preview, never
-ingredients or instructions. See [recipe recovery work (#347)](https://github.com/ShareMate-Swent/sharemate/issues/347).
+unknown. The preview store accepts only IDs, titles, image URLs and retrieval time.
+The list and navigation integration follows in #579 and #580. See [recipe recovery work (#347)](https://github.com/ShareMate-Swent/sharemate/issues/347).
 No deployment is included.

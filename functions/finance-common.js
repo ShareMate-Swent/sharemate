@@ -1,11 +1,14 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const USERS = "users";
 const ITEMS = "items";
 const EXPENSES = "expenses";
 const SETTLEMENTS = "settlements";
 const MANUAL_DEBT_CORRECTIONS = "manualDebtCorrections";
 const LAST_MANUAL_DEBT_CORRECTION = "lastManualDebtCorrection";
+// Household-level IDs of deleted manual debts, which can never be recorded again.
+const MANUAL_DEBT_DELETIONS = "manualDebtDeletions";
 const RECEIPT_BACKUPS = "receiptBackups";
 const RECEIPT_CORRECTIONS = "receiptCorrections";
 const RECEIPT_DELETIONS = "receiptDeletions";
@@ -40,5 +43,5 @@ module.exports = {
   HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, LAST_EXPENSE_ID, LAST_SETTLEMENT_ID,
   LATEST_SETTLEMENT, RECORDED_AT, LAST_RECEIPT_CORRECTION, LAST_RECEIPT_DELETION, SHARED_FRIDGE_TYPE, PRIVATE_FRIDGE_TYPE,
   MAX_CENTS, MANUAL_DEBT_PREFIX, SETTLEMENTS, MANUAL_DEBT_CORRECTIONS,
-  LAST_MANUAL_DEBT_CORRECTION, isId,
+  LAST_MANUAL_DEBT_CORRECTION, MANUAL_DEBT_DELETIONS, isId,
 };

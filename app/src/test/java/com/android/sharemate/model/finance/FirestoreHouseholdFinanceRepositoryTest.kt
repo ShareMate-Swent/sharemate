@@ -1,7 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.*
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.catch
@@ -192,7 +194,6 @@ class FirestoreHouseholdFinanceRepositoryTest {
             "settlements",
             "expensesNull",
             "settlementsNull",
-            "malformed",
             "register")) {
       clearInvocations(registration)
       val received = mutableListOf<HouseholdFinanceSnapshot>()
@@ -220,14 +221,6 @@ class FirestoreHouseholdFinanceRepositoryTest {
         "settlements" -> queries.getValue(source).onEvent(null, denied)
         "expensesNull",
         "settlementsNull" -> queries.getValue(source.removeSuffix("Null")).onEvent(null, null)
-        "malformed" -> {
-          membership.onEvent(parentSnapshot(), null)
-          queries.getValue("expenses").onEvent(snapshot(), null)
-          queries
-              .getValue("settlements")
-              .onEvent(snapshot(listOf(document(mapOf("extra" to true)))), null)
-          sync.run()
-        }
       }
       runCurrent()
       job.join()
@@ -235,6 +228,62 @@ class FirestoreHouseholdFinanceRepositoryTest {
       assertTrue(received.isEmpty())
       verify(registration, times(if (source == "register") 3 else 4)).remove()
     }
+  }
+
+  @Test
+  fun malformedRecordsAreFlaggedWithoutHidingValidBalancesOrClosingTheListener() = runTest {
+    val received = mutableListOf<HouseholdFinanceSnapshot>()
+    val job = launch { repository.observeHouseholdFinances("home").collect { received += it } }
+    runCurrent()
+    membership.onEvent(parentSnapshot(), null)
+    queries
+        .getValue("expenses")
+        .onEvent(
+            snapshot(
+                listOf(
+                    expenseDocument("valid", 100L, mapOf("bob" to 100L)),
+                    expenseDocument("bad", 99L, mapOf("bob" to 100L)))),
+            null)
+    queries
+        .getValue("settlements")
+        .onEvent(
+            snapshot(listOf(document(), settlementDocument("bad-payment", mapOf("extra" to true)))),
+            null)
+    sync.run()
+    runCurrent()
+
+    val ledger = received.single()
+    assertEquals(listOf("valid"), ledger.expenses.map { it.id })
+    assertEquals(listOf(payment), ledger.settlements)
+    assertEquals(listOf("expenses/bad", "settlements/bad-payment"), ledger.invalidRecordPaths)
+    val summary = BalanceCalculator.calculate(ledger, listOf("alice", "bob"))
+    assertEquals(mapOf("alice" to -500L, "bob" to 500L), summary.netBalancesCents)
+    assertEquals(ledger.invalidRecordPaths, summary.invalidRecordPaths)
+    assertTrue(job.isActive)
+    job.cancelAndJoin()
+  }
+
+  @Test
+  fun pendingTimestampExpenseProducesProvisionalBalances() = runTest {
+    val received = mutableListOf<HouseholdFinanceSnapshot>()
+    val job = launch { repository.observeHouseholdFinances("home").collect { received += it } }
+    runCurrent()
+    membership.onEvent(parentSnapshot(), null)
+    queries
+        .getValue("expenses")
+        .onEvent(snapshot(listOf(pendingExpenseDocument()), pending = true), null)
+    queries.getValue("settlements").onEvent(snapshot(), null)
+    sync.run()
+    runCurrent()
+
+    val ledger = received.single()
+    assertFalse(ledger.isSynced)
+    assertEquals(Instant.ofEpochSecond(1), ledger.expenses.single().createdAt)
+    assertTrue(ledger.invalidRecordPaths.isEmpty())
+    assertEquals(
+        mapOf("alice" to 1L, "bob" to -1L),
+        BalanceCalculator.calculate(ledger, emptyList()).netBalancesCents)
+    job.cancelAndJoin()
   }
 
   @Test
@@ -249,7 +298,9 @@ class FirestoreHouseholdFinanceRepositoryTest {
             mapOf("amountCents" to "600"),
             mapOf("payerId" to null),
             mapOf("recipientId" to "bob"))) {
-      assertThrows(IllegalArgumentException::class.java) { document(fields).toSettlement("home") }
+      assertThrows(IllegalArgumentException::class.java) {
+        document(fields).toLedgerSettlement("home")
+      }
     }
     verifyNoInteractions(db)
   }
@@ -298,4 +349,52 @@ class FirestoreHouseholdFinanceRepositoryTest {
                     "recipientId" to "alice",
                     "amountCents" to 600L) + overrides)
       }
+
+  private fun expenseDocument(id: String, total: Long, shares: Map<String, Long>) =
+      mock(DocumentSnapshot::class.java).also {
+        `when`(it.id).thenReturn(id)
+        `when`(it.data)
+            .thenReturn(
+                mapOf(
+                    "id" to id,
+                    "householdId" to "home",
+                    "paidBy" to "alice",
+                    "totalAmountCents" to total,
+                    "shares" to shares))
+      }
+
+  private fun settlementDocument(id: String, overrides: Map<String, Any?> = emptyMap()) =
+      mock(DocumentSnapshot::class.java).also {
+        `when`(it.id).thenReturn(id)
+        `when`(it.data)
+            .thenReturn(
+                mapOf(
+                    "id" to id,
+                    "householdId" to "home",
+                    "payerId" to "bob",
+                    "recipientId" to "alice",
+                    "amountCents" to 600L) + overrides)
+      }
+
+  private fun pendingExpenseDocument(): DocumentSnapshot {
+    val pendingMetadata = metadata(pending = true)
+    return mock(DocumentSnapshot::class.java).also {
+      `when`(it.id).thenReturn("pending")
+      `when`(it.data)
+          .thenReturn(
+              mapOf(
+                  FinanceFields.ID to "pending",
+                  FinanceFields.HOUSEHOLD_ID to "home",
+                  FinanceFields.PAID_BY to "alice",
+                  FinanceFields.AUTHOR_ID to "alice",
+                  FinanceFields.TOTAL_AMOUNT_CENTS to 1L,
+                  FinanceFields.PARTICIPANTS to listOf("bob"),
+                  FinanceFields.CREATED_AT to null))
+      `when`(it.metadata).thenReturn(pendingMetadata)
+      `when`(
+              it.getTimestamp(
+                  FinanceFields.CREATED_AT, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
+          .thenReturn(Timestamp(1L, 0))
+    }
+  }
 }

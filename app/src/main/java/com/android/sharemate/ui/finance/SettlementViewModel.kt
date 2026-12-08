@@ -96,7 +96,7 @@ class SettlementViewModel(
       ledger
           .map { records ->
             records?.snapshot?.expenses.orEmpty().filter {
-              it.id in records?.submittedIds.orEmpty() && it.isManualDebtOf(userId)
+              it.id in records?.submittedIds.orEmpty() && it.isManualDebtChangeableBy(userId)
             }
           }
           .distinctUntilChanged()
@@ -202,6 +202,14 @@ class SettlementViewModel(
                     .collect { records ->
                       val snapshot = records.snapshot
                       require(snapshot.householdId == householdId)
+                      if (snapshot.invalidRecordPaths.isNotEmpty()) {
+                        renderedLedger = null
+                        ledger.value = null
+                        availability.value = SettlementUiState.InvalidData
+                        writeJob?.cancel()
+                        waiting.cancel()
+                        return@collect
+                      }
                       // Validate the whole ledger before making it available for submissions.
                       withContext(calculationDispatcher) {
                         BalanceCalculator.calculate(snapshot, home.memberIds)
@@ -209,7 +217,9 @@ class SettlementViewModel(
                       val pending = submission.value.operation
                       val recorded = snapshot.settlements.firstOrNull { it.id == pending?.id }
                       if (recorded != null) {
-                        check(recorded == pending) { "Settlement operation mismatch" }
+                        check(pending != null && recorded.matchesSubmittedOperation(pending)) {
+                          "Settlement operation mismatch"
+                        }
                       }
                       if (recorded != null && snapshot.isSynced) {
                         writeJob?.cancel()
@@ -317,3 +327,10 @@ class SettlementViewModel(
     internal const val INITIAL_LOAD_TIMEOUT_MS = 10_000L
   }
 }
+
+private fun Settlement.matchesSubmittedOperation(submitted: Settlement): Boolean =
+    id == submitted.id &&
+        householdId == submitted.householdId &&
+        payerId == submitted.payerId &&
+        recipientId == submitted.recipientId &&
+        amountCents == submitted.amountCents

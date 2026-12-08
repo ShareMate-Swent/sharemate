@@ -2,6 +2,7 @@
 package com.android.sharemate.model.recipes
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -10,6 +11,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Answers.RETURNS_SELF
+import org.mockito.Mockito
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -146,12 +149,28 @@ class RecipePreviewStoreTest {
             saved.copy(recipes = listOf(RecipePreview("12", "Rice", "file:///private"))),
             saved.copy(retrievedAtMillis = -1))
     for (snapshot in invalid) {
-      try {
-        store.write(snapshot)
-        fail("Invalid snapshot accepted")
-      } catch (_: IllegalArgumentException) {}
+      store.write(snapshot)
       assertEquals(saved, store.read())
     }
+  }
+
+  @Test
+  fun failedCommitsDoNotEscapeAndKeepPreviewHidden() = runTest {
+    val app = Mockito.mock(Context::class.java)
+    val prefs = Mockito.mock(SharedPreferences::class.java)
+    val editor = Mockito.mock(SharedPreferences.Editor::class.java, RETURNS_SELF)
+    Mockito.`when`(app.applicationContext).thenReturn(app)
+    Mockito.`when`(app.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE))
+        .thenReturn(prefs)
+    Mockito.`when`(prefs.all).thenReturn(mapOf("scope" to """["alice","home"]"""))
+    Mockito.`when`(prefs.edit()).thenReturn(editor)
+    Mockito.`when`(editor.commit()).thenReturn(false)
+    val store = SharedPreferencesRecipePreviews(app, RecipePreviewIdentity()).bind("alice", "home")
+
+    store.write(saved)
+    store.clear()
+    assertNull(store.read())
+    Mockito.verify(editor, Mockito.times(4)).commit()
   }
 
   @Test

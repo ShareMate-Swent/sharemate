@@ -51,54 +51,32 @@ class AndroidNetworkStatusSource(
   private suspend fun ProducerScope<Boolean?>.observe(manager: ConnectivityManager) {
     val stateLock = Any()
     var receivedCallback = false
-    var latestNetwork: Network? = null
-    var latestLost = false
+    fun publishCallback(connected: Boolean) {
+      synchronized(stateLock) {
+        receivedCallback = true
+        trySend(connected)
+      }
+    }
     val callback =
         object : ConnectivityManager.NetworkCallback() {
-          override fun onAvailable(network: Network) {
-            synchronized(stateLock) {
-              latestNetwork = network
-              latestLost = false
-              receivedCallback = true
-            }
-          }
+          override fun onLost(network: Network) = publishCallback(false)
 
-          override fun onLost(network: Network) {
-            synchronized(stateLock) {
-              if (latestNetwork != null && latestNetwork != network) return
-              latestNetwork = network
-              latestLost = true
-              receivedCallback = true
-              trySend(false)
-            }
-          }
-
-          override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            synchronized(stateLock) {
-              if (latestNetwork != null && (latestNetwork != network || latestLost)) return
-              latestNetwork = network
-              receivedCallback = true
-              trySend(capabilities.isValidated())
-            }
-          }
+          override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+              publishCallback(capabilities.isValidated())
         }
     manager.registerDefaultNetworkCallback(callback)
     // Seed the initial state only; callback arguments are authoritative after registration.
     // onAvailable is followed by onCapabilitiesChanged, so it needs no synchronous query.
-    val (initialNetwork, capabilities) =
+    val capabilities =
         try {
-          val network = manager.activeNetwork
-          network to manager.getNetworkCapabilities(network)
+          manager.getNetworkCapabilities(manager.activeNetwork)
         } catch (error: RuntimeException) {
           manager.unregisterNetworkCallback(callback)
           throw error
         }
     synchronized(stateLock) {
       // A callback may arrive while the initial snapshot is being read.
-      if (!receivedCallback) {
-        latestNetwork = initialNetwork
-        trySend(capabilities?.isValidated() == true)
-      }
+      if (!receivedCallback) trySend(capabilities?.isValidated() == true)
     }
     awaitClose { manager.unregisterNetworkCallback(callback) }
   }
