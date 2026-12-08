@@ -119,7 +119,10 @@ private fun SettlementFeedback(
   }
 }
 
-/** Confirms recipient and amount; amounts use exact positive cents bounded by the current debt. */
+/**
+ * A bottom sheet that confirms the recipient and amount of a payment; amounts use exact positive
+ * cents bounded by the current debt.
+ */
 @Composable
 internal fun SettleUpDialog(
     debt: Debt,
@@ -134,48 +137,38 @@ internal fun SettleUpDialog(
       }
   val cents = FinanceAmounts.parseCents(input.replace(',', '.'))?.takeIf { it <= debt.amountCents }
   val locale = LocalConfiguration.current.locales[0]
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = {
+  BalancesSheet(
+      title = stringResource(R.string.settlement_with, recipient),
+      onDismiss = onDismiss,
+      secondaryLabel = stringResource(R.string.cancel),
+      onSecondary = onDismiss,
+      primaryLabel = stringResource(R.string.settlement_confirm),
+      primaryEnabled = cents != null,
+      primaryTestTag = BalancesTestTags.SETTLEMENT_CONFIRM,
+      onPrimary = { cents?.let(onConfirm) }) {
         Text(
-            stringResource(R.string.settlement_with, recipient),
-            style = MaterialTheme.typography.headlineSmall)
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-          Text(
-              stringResource(
-                  R.string.settlement_recipient,
-                  recipient,
-                  formatFinanceAmount(debt.amountCents, locale)),
-              color = MaterialTheme.colorScheme.onSurfaceVariant)
-          AppBanner(
-              stringResource(R.string.settlement_record_only),
-              AppBannerTone.INFO,
-              BalancesTestTags.SETTLEMENT_RECORD_ONLY)
-          OutlinedTextField(
-              value = input,
-              onValueChange = { input = it },
-              modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
-              singleLine = true,
-              label = { Text(stringResource(R.string.settlement_amount)) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              isError = cents == null,
-              supportingText = {
-                Text(
-                    stringResource(
-                        if (cents == null) R.string.settlement_invalid
-                        else R.string.settlement_input_hint))
-              })
-        }
-      },
-      confirmButton = {
-        TextButton(
-            onClick = { cents?.let(onConfirm) },
-            enabled = cents != null,
-            modifier = Modifier.testTag(BalancesTestTags.SETTLEMENT_CONFIRM)) {
-              Text(stringResource(R.string.settlement_confirm))
-            }
-      },
-      dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+            stringResource(
+                R.string.settlement_recipient,
+                recipient,
+                formatFinanceAmount(debt.amountCents, locale)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
+            singleLine = true,
+            label = { Text(stringResource(R.string.settlement_amount)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = cents == null,
+            supportingText = {
+              Text(
+                  stringResource(
+                      if (cents == null) R.string.settlement_invalid
+                      else R.string.settlement_input_hint))
+            })
+        AppBanner(
+            stringResource(R.string.settlement_record_only),
+            AppBannerTone.INFO,
+            BalancesTestTags.SETTLEMENT_RECORD_ONLY)
+      }
 }

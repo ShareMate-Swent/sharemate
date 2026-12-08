@@ -3,14 +3,19 @@
 package com.android.sharemate.ui.finance
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -18,6 +23,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -25,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
+import com.android.sharemate.model.finance.EqualSplit
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import com.android.sharemate.model.finance.ManualDebtDirection
@@ -53,6 +60,15 @@ internal object ManualDebtTestTags {
 
   /** Banner with the local queue status of the last debt: saving, queued or failed. */
   const val STATUS = "manual_debt_status"
+
+  /** What each selected member owes, under the amount of an "owes me" debt. */
+  const val EACH_OWES = "manual_debt_each_owes"
+
+  /** Banner in the review saying until when a debt can be changed. */
+  const val REVIEW_POLICY = "manual_debt_review_policy"
+
+  /** Tag of the review row with what the member [memberId] owes. */
+  fun share(memberId: String) = "manual_debt_share_$memberId"
 
   /** Tag of the checkbox row of the member [memberId] in the "owes me" list. */
   fun debtor(memberId: String) = "manual_debt_debtor_$memberId"
@@ -356,100 +372,153 @@ internal fun ManualDebtDialog(
   LaunchedEffect(reviewed, recipients) {
     if (reviewed != null && reviewedMembers == null) reviewed = null
   }
-  if (!reviewedMembers.isNullOrEmpty() && cents != null && cents >= reviewedMembers.size) {
-    val names = reviewedMembers.map(recipients::getValue).sorted().joinToString()
-    AlertDialog(
-        onDismissRequest = { reviewed = null },
-        title = { Text(stringResource(R.string.manual_debt_review)) },
-        text = {
+  val review = reviewedMembers?.takeIf { it.isNotEmpty() && cents != null && cents >= it.size }
+  // One sheet holds both steps, so going to the review and back never closes it.
+  BalancesSheet(
+      title =
+          stringResource(
+              when {
+                review != null -> R.string.manual_debt_review
+                original == null -> R.string.manual_debt_add
+                else -> R.string.manual_debt_edit_title
+              }),
+      onDismiss = onDismiss,
+      secondaryLabel = stringResource(if (review != null) R.string.back else R.string.cancel),
+      onSecondary = { if (review != null) reviewed = null else onDismiss() },
+      primaryLabel =
+          stringResource(
+              if (review != null) R.string.manual_debt_save else R.string.manual_debt_review),
+      primaryEnabled =
+          if (review != null) enabled
+          else enabled && members.isNotEmpty() && cents != null && !tooSmall && changed,
+      primaryTestTag =
+          if (review != null) ManualDebtTestTags.CONFIRM else ManualDebtTestTags.REVIEW,
+      onPrimary = {
+        if (review != null && cents != null) onConfirm(review, cents, direction)
+        else reviewed = members.toList()
+      }) {
+        if (review != null && cents != null) {
+          val names = review.map(recipients::getValue).sorted().joinToString()
           val updated =
               stringResource(
-                  direction.reviewText(reviewedMembers.size),
-                  names,
-                  formatFinanceAmount(cents, locale))
-          Text(
+                  direction.reviewText(review.size), names, formatFinanceAmount(cents, locale))
+          ReviewCard(
               if (original == null) updated
               else
                   stringResource(
                       R.string.manual_debt_change_summary,
                       debtDescription(original, originalDirection, recipients, locale),
-                      updated))
-        },
-        confirmButton = {
-          TextButton(
-              enabled = enabled,
-              onClick = { onConfirm(reviewedMembers, cents, direction) },
-              modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
-                Text(stringResource(R.string.manual_debt_save))
+                      updated),
+              direction.sharesOf(review, cents),
+              recipients,
+              locale)
+          AppBanner(
+              stringResource(R.string.manual_debt_correction_policy),
+              AppBannerTone.INFO,
+              ManualDebtTestTags.REVIEW_POLICY)
+          return@BalancesSheet
+        }
+        // An edit keeps the user's side of the debt, so it shows no direction picker.
+        if (original == null) ManualDebtDirectionPicker(direction) { direction = it }
+        when (direction) {
+          ManualDebtDirection.I_OWE ->
+              CreditorDropdown(recipients, photos, recipientId) { recipientId = it }
+          ManualDebtDirection.OWED_TO_ME ->
+              DebtorChecklist(recipients, photos, debtorIds.toSet()) { id, checked ->
+                debtorIds = if (checked) debtorIds + id else debtorIds - id
               }
-        },
-        dismissButton = {
-          TextButton(onClick = { reviewed = null }) { Text(stringResource(R.string.cancel)) }
-        })
-    return
+        }
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { amount = it },
+            modifier = Modifier.fillMaxWidth().testTag(ManualDebtTestTags.AMOUNT),
+            singleLine = true,
+            label = {
+              Text(stringResource(R.string.manual_debt_amount, FinanceAmounts.CURRENCY_CODE))
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = (amount.isNotBlank() && cents == null) || tooSmall,
+            supportingText = {
+              when {
+                amount.isNotBlank() && cents == null ->
+                    Text(
+                        stringResource(
+                            R.string.manual_debt_invalid,
+                            formatFinanceAmount(MAX_EXPENSE_CENTS, locale)))
+                tooSmall ->
+                    Text(
+                        stringResource(
+                            R.string.manual_debt_too_small,
+                            formatFinanceAmount(members.size.toLong(), locale)))
+                direction == ManualDebtDirection.OWED_TO_ME ->
+                    Text(
+                        stringResource(R.string.manual_debt_split_hint),
+                        modifier = Modifier.testTag(ManualDebtTestTags.SPLIT_HINT))
+              }
+            })
+        if (direction == ManualDebtDirection.OWED_TO_ME &&
+            members.isNotEmpty() &&
+            cents != null &&
+            !tooSmall) {
+          EachOwes(EqualSplit.shares(cents, members).values, locale)
+        }
+      }
+}
+
+/** What each [direction] member owes of [cents]: all of it, or an equal split of it. */
+private fun ManualDebtDirection.sharesOf(members: Set<String>, cents: Long): Map<String, Long> =
+    when (this) {
+      ManualDebtDirection.I_OWE -> members.associateWith { cents }
+      ManualDebtDirection.OWED_TO_ME -> EqualSplit.shares(cents, members)
+    }
+
+/** "Each selected member owes" and the share, or the two shares when the cents do not divide. */
+@Composable
+private fun EachOwes(shares: Collection<Long>, locale: java.util.Locale) {
+  val low = formatFinanceAmount(shares.min(), locale)
+  val high = formatFinanceAmount(shares.max(), locale)
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(
+        stringResource(R.string.manual_debt_each_owes),
+        Modifier.weight(1f),
+        style = MaterialTheme.typography.titleSmall)
+    Text(
+        if (low == high) low else stringResource(R.string.manual_debt_share_range, low, high),
+        Modifier.testTag(ManualDebtTestTags.EACH_OWES),
+        style = MaterialTheme.typography.titleSmall)
   }
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = {
-        Text(
-            stringResource(
-                if (original == null) R.string.manual_debt_add
-                else R.string.manual_debt_edit_title))
-      },
-      text = {
-        // Scrolls so the amount stays reachable with many members or the keyboard open.
+}
+
+/** The review [summary] in a tinted card, with one row per member and what they owe. */
+@Composable
+private fun ReviewCard(
+    summary: String,
+    shares: Map<String, Long>,
+    recipients: Map<String, String>,
+    locale: java.util.Locale,
+) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+      shape = MaterialTheme.shapes.medium,
+      color = colors.surfaceContainerLow,
+      modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
+            Modifier.padding(Dimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-              // An edit keeps the user's side of the debt, so it shows no direction picker.
-              if (original == null) ManualDebtDirectionPicker(direction) { direction = it }
-              when (direction) {
-                ManualDebtDirection.I_OWE ->
-                    CreditorDropdown(recipients, photos, recipientId) { recipientId = it }
-                ManualDebtDirection.OWED_TO_ME ->
-                    DebtorChecklist(recipients, photos, debtorIds.toSet()) { id, checked ->
-                      debtorIds = if (checked) debtorIds + id else debtorIds - id
+              Text(summary, color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+              shares.entries
+                  .sortedBy { recipients[it.key] }
+                  .forEach { (id, cents) ->
+                    Row(Modifier.fillMaxWidth().testTag(ManualDebtTestTags.share(id))) {
+                      Text(
+                          recipients[id].orEmpty(),
+                          Modifier.weight(1f),
+                          color = colors.onSurfaceVariant)
+                      Text(formatFinanceAmount(cents, locale), color = colors.onSurface)
                     }
-              }
-              OutlinedTextField(
-                  value = amount,
-                  onValueChange = { amount = it },
-                  modifier = Modifier.fillMaxWidth().testTag(ManualDebtTestTags.AMOUNT),
-                  singleLine = true,
-                  label = {
-                    Text(stringResource(R.string.manual_debt_amount, FinanceAmounts.CURRENCY_CODE))
-                  },
-                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                  isError = (amount.isNotBlank() && cents == null) || tooSmall,
-                  supportingText = {
-                    when {
-                      amount.isNotBlank() && cents == null ->
-                          Text(
-                              stringResource(
-                                  R.string.manual_debt_invalid,
-                                  formatFinanceAmount(MAX_EXPENSE_CENTS, locale)))
-                      tooSmall ->
-                          Text(
-                              stringResource(
-                                  R.string.manual_debt_too_small,
-                                  formatFinanceAmount(members.size.toLong(), locale)))
-                      direction == ManualDebtDirection.OWED_TO_ME ->
-                          Text(
-                              stringResource(R.string.manual_debt_split_hint),
-                              modifier = Modifier.testTag(ManualDebtTestTags.SPLIT_HINT))
-                    }
-                  })
+                  }
             }
-      },
-      confirmButton = {
-        TextButton(
-            enabled = enabled && members.isNotEmpty() && cents != null && !tooSmall && changed,
-            onClick = { reviewed = members.toList() },
-            modifier = Modifier.testTag(ManualDebtTestTags.REVIEW)) {
-              Text(stringResource(R.string.manual_debt_review))
-            }
-      },
-      dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+      }
 }
 
 /**
@@ -501,29 +570,37 @@ private fun DebtorChecklist(
     selectedIds: Set<String>,
     onToggle: (String, Boolean) -> Unit
 ) {
-  Column {
+  Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
     Text(
         stringResource(ManualDebtDirection.OWED_TO_ME.memberLabel),
         style = MaterialTheme.typography.labelLarge)
-    recipients.entries
-        .sortedBy { it.value }
-        .forEach { (id, name) ->
-          val checked = id in selectedIds
-          Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .toggleable(
-                          value = checked,
-                          role = Role.Checkbox,
-                          onValueChange = { onToggle(id, it) })
-                      .minimumInteractiveComponentSize()
-                      .testTag(ManualDebtTestTags.debtor(id))) {
-                Checkbox(checked = checked, onCheckedChange = null)
-                SmallMemberAvatar(id, photos[id])
-                Text(name, style = MaterialTheme.typography.bodyLarge)
-              }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(Dimens.borderWidth, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface) {
+          Column(Modifier.padding(horizontal = Dimens.spacingS)) {
+            recipients.entries
+                .sortedBy { it.value }
+                .forEachIndexed { index, (id, name) ->
+                  if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  val checked = id in selectedIds
+                  Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
+                      modifier =
+                          Modifier.fillMaxWidth()
+                              .toggleable(
+                                  value = checked,
+                                  role = Role.Checkbox,
+                                  onValueChange = { onToggle(id, it) })
+                              .minimumInteractiveComponentSize()
+                              .testTag(ManualDebtTestTags.debtor(id))) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        SmallMemberAvatar(id, photos[id])
+                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                      }
+                }
+          }
         }
   }
 }
@@ -562,25 +639,41 @@ private val ManualDebtDirection.optionLabel: Int
         ManualDebtDirection.OWED_TO_ME -> R.string.manual_debt_direction_owed_to_me
       }
 
-/** Two exclusive options showing [selected]; [onSelect] receives the chosen direction. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Two exclusive options in a pill, the selected one raised on the surface color; [onSelect]
+ * receives the chosen direction.
+ */
 @Composable
 private fun ManualDebtDirectionPicker(
     selected: ManualDebtDirection,
     onSelect: (ManualDebtDirection) -> Unit
 ) {
-  val options = ManualDebtDirection.entries
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-    options.forEachIndexed { index, option ->
-      SegmentedButton(
-          selected = option == selected,
-          onClick = { onSelect(option) },
-          shape = SegmentedButtonDefaults.itemShape(index, options.size),
-          modifier = Modifier.testTag(ManualDebtTestTags.direction(option))) {
-            Text(stringResource(option.optionLabel))
-          }
-    }
-  }
+  val colors = MaterialTheme.colorScheme
+  Row(
+      Modifier.fillMaxWidth()
+          .background(colors.surfaceContainerHigh, CircleShape)
+          .padding(Dimens.spacingXxs)
+          .selectableGroup()) {
+        ManualDebtDirection.entries.forEach { option ->
+          val active = option == selected
+          Surface(
+              selected = active,
+              onClick = { onSelect(option) },
+              shape = CircleShape,
+              color = if (active) colors.surface else Color.Transparent,
+              contentColor = if (active) colors.primary else colors.onSurfaceVariant,
+              modifier =
+                  Modifier.weight(1f)
+                      .heightIn(min = Dimens.minTouchTarget - Dimens.spacingXs)
+                      .testTag(ManualDebtTestTags.direction(option))) {
+                Box(contentAlignment = Alignment.Center) {
+                  Text(
+                      stringResource(option.optionLabel),
+                      style = MaterialTheme.typography.labelLarge)
+                }
+              }
+        }
+      }
 }
 
 /** Formats the foreground sync message for a terminal debt outcome. */

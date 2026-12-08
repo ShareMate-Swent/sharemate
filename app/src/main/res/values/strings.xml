@@ -379,6 +379,8 @@
     <string name="manual_debt_direction_owed_to_me">Owes me</string>
     <string name="manual_debt_owes_you">%1$s owes you %2$s</string>
     <string name="manual_debt_owe_you_split">%1$s owe you %2$s in total, split equally</string>
+    <string name="manual_debt_each_owes">Each selected member owes</string>
+    <string name="manual_debt_share_range">%1$s – %2$s</string>
     <string name="manual_debt_split_hint">This is the total. It is split equally between the selected members.</string>
     <string name="manual_debt_too_small">Enter at least %1$s so each selected member owes something.</string>
     <string name="manual_debt_amount">Amount (%1$s)</string>
