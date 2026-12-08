@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import android.content.Context
 import androidx.work.*
+import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.finance.FinanceCallablePolicy
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.item.*
@@ -32,6 +33,7 @@ class ReceiptSyncWorker(
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
       { owner, home, id, actor, delete ->
+        val isSessionCurrent = FirebaseAuth.getInstance().captureSessionGuard(actor)
         val store =
             AndroidInventorySubmissionStore(
                 context.applicationContext, scheduleSync = false, viewerId = actor)
@@ -42,7 +44,7 @@ class ReceiptSyncWorker(
         val expenses =
             FirebaseExpenseSubmissionRepository(
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
-        ReceiptSynchronization(store, items, expenses) {
+        ReceiptSynchronization(store, items, expenses, isSessionCurrent) {
               upload(context.applicationContext, store, it)
             }
             .synchronize(owner, home, id, actor, delete)
@@ -75,12 +77,16 @@ class ReceiptSyncWorker(
   }
 
   companion object {
-    /** Reuses one job per receipt; execution survives navigation and process restarts. */
+    /**
+     * Reuses one job per receipt across navigation and process restarts. [actor] is the account
+     * that started the operation, even if another account signs in during the journal save.
+     */
     fun enqueue(
         context: Context,
         receipt: InventorySubmission,
         delete: Boolean = false,
-        replace: Boolean = true
+        replace: Boolean = true,
+        actor: String = receipt.ownerId,
     ) {
       WorkManager.getInstance(context)
           .enqueueUniqueWork(
@@ -96,8 +102,7 @@ class ReceiptSyncWorker(
                                   .generation(receipt.householdId),
                           "owner" to receipt.ownerId,
                           "delete" to delete,
-                          "actor" to
-                              (FirebaseAuth.getInstance().currentUser?.uid ?: receipt.ownerId),
+                          "actor" to actor,
                           "home" to receipt.householdId,
                           "id" to receipt.id))
                   .setConstraints(

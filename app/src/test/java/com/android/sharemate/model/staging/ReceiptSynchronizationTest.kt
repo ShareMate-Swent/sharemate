@@ -7,6 +7,7 @@ import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
 import java.util.UUID
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -142,7 +143,7 @@ class ReceiptSynchronizationTest {
             expense
           }
           .`when`(expenses)
-          .recordExpense(expense)
+          .recordExpense(expense, "alice")
       assertTrue(sync.synchronize("alice", "home", id, "alice", false))
       assertEquals(latest, store.receipt)
     }
@@ -185,6 +186,44 @@ class ReceiptSynchronizationTest {
   }
 
   @Test
+  fun workerLeavesTheExpenseRecoverableWhenTheSessionChangesDuringInventoryObservation() = runTest {
+    val original = store.receipt!!
+    var signedIn = true
+    val guardedSync =
+        ReceiptSynchronization(store, items, expenses, { signedIn }) { uploaded += it }
+    `when`(items.observeSubmission(original))
+        .thenReturn(
+            flow {
+              signedIn = false
+              emit(InventorySubmissionStatus.CONFIRMED)
+            })
+
+    assertTrue(guardedSync.synchronize("alice", "home", id, "alice", false))
+    verifyNoInteractions(expenses)
+    assertEquals(original, store.receipt)
+    assertTrue(uploaded.isEmpty())
+  }
+
+  @Test
+  fun workerKeepsTheExpensePendingIfTheSessionEndsBeforeRefusal() = runTest {
+    val original = store.receipt!!
+    var signedIn = true
+    val guardedSync = ReceiptSynchronization(store, items, expenses, { signedIn }) {}
+    `when`(items.observeSubmission(original))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    doAnswer {
+          signedIn = false
+          throw ExpenseRejectedException(
+              ExpenseRejectionReason.PermissionDenied, RuntimeException())
+        }
+        .`when`(expenses)
+        .recordExpense(expense, "alice")
+
+    assertTrue(guardedSync.synchronize("alice", "home", id, "alice", false))
+    assertEquals(original, store.receipt)
+  }
+
+  @Test
   fun refusedExpenseIsRetainedAsRejectedAndTheJobStopsRetrying() = runTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
@@ -193,7 +232,7 @@ class ReceiptSynchronizationTest {
               ExpenseRejectionReason.PermissionDenied, RuntimeException())
         }
         .`when`(expenses)
-        .recordExpense(expense)
+        .recordExpense(expense, "alice")
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     assertEquals(ExpenseProgress.REJECTED, store.receipt!!.expenseProgress)
     assertTrue(store.receipt!!.inventoryConfirmed)
@@ -201,7 +240,7 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses, times(1)).recordExpense(expense)
+    verify(expenses, times(1)).recordExpense(expense, "alice")
   }
 
   @Test
@@ -209,13 +248,13 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses).recordExpense(expense)
+    verify(expenses).recordExpense(expense, "alice")
     assertEquals(ExpenseProgress.CONFIRMED, store.receipt!!.expenseProgress)
     assertEquals(listOf(store.receipt), uploaded)
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses, times(1)).recordExpense(expense)
+    verify(expenses, times(1)).recordExpense(expense, "alice")
     verifyNoMoreInteractions(expenses)
   }
 
@@ -229,7 +268,7 @@ class ReceiptSynchronizationTest {
     val order = inOrder(items, expenses)
     order.verify(items).observeSubmission(original)
     order.verify(items).addItems(original)
-    order.verify(expenses).recordExpense(expense)
+    order.verify(expenses).recordExpense(expense, "alice")
     assertEquals(ExpenseProgress.CONFIRMED, store.receipt!!.expenseProgress)
   }
 

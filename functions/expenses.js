@@ -3,7 +3,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
-// Account that queued a manual debt; never stored, only matched against the caller.
+// Account that queued the expense; never stored, only matched against the caller.
 const SUBMITTER_ID = "submitterId";
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
@@ -71,7 +71,17 @@ function isOwnManualDebt(expense, uid, allowCreditor) {
 
 async function recordExpense(db, uid, request, manual = false, allowCreditor = false) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to record an expense.");
-  const expense = parseExpense(request);
+  let payload = request;
+  // Older receipt clients omit this field. New clients bind the request to the queued owner.
+  if (!manual && request && Object.hasOwn(request, SUBMITTER_ID)) {
+    const { [SUBMITTER_ID]: submitter, ...fields } = request;
+    if (!isId(submitter)) throw new HttpsError("invalid-argument", "Invalid submitter.");
+    // The original account can still retry, so report a retryable session failure.
+    if (submitter !== uid)
+      throw new HttpsError("aborted", "The receipt was queued by another account.");
+    payload = fields;
+  }
+  const expense = parseExpense(payload);
   if (!expense || expense.id.startsWith(MANUAL_DEBT_PREFIX) !== manual)
     throw new HttpsError("invalid-argument", "Invalid expense.");
   if (manual && !isOwnManualDebt(expense, uid, allowCreditor)) {

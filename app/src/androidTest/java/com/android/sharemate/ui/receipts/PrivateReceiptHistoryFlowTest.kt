@@ -89,8 +89,10 @@ class PrivateReceiptHistoryFlowTest {
             sharedHousehold = false,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("Private receipt must not create a shared expense")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("Private receipt must not create a shared expense")
                 },
             receiptCloudRepository =
                 com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository(
@@ -145,8 +147,10 @@ class PrivateReceiptHistoryFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-              error("Private receipt has no shared expense")
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense = error("Private receipt has no shared expense")
 
           override suspend fun correctReceipt(correction: ReceiptCorrection) {
             corrections += correction
