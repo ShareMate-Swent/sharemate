@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,21 +20,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +43,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,9 +61,17 @@ import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
+import com.android.sharemate.ui.components.AppCard
+import com.android.sharemate.ui.components.AppCardSlice
+import com.android.sharemate.ui.components.AppPrimaryButton
+import com.android.sharemate.ui.components.AppSecondaryButton
+import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.receipts.ReceiptHeader
 import com.android.sharemate.ui.receipts.ReceiptProgress
 import com.android.sharemate.ui.theme.Dimens
+import com.android.sharemate.ui.theme.ShareMateTheme
 
 private const val ITEM_NAME_MAX_LINES = 1
 private const val COMPACT_ITEM_NAME_MAX_LINES = 2
@@ -92,6 +99,8 @@ object StagingTestTags {
   const val RECEIPT_DELETE_DIALOG = "receipt_delete_dialog"
   /** Explains why items without prices cannot be confirmed. */
   const val MISSING_PRICES = "staging_missing_prices"
+  /** Explains why a saved receipt could not be corrected. */
+  const val CONFIRMATION_ERROR = "staging_confirmation_error"
 
   fun item(id: String) = "staging_item_$id"
 
@@ -268,8 +277,8 @@ fun StagingContent(
                   vertical = Dimens.screenVerticalPadding,
               )) {
         val density = LocalDensity.current
-        var headerHeight by remember { mutableStateOf(0) }
-        var footerHeight by remember { mutableStateOf(0) }
+        var headerHeight by remember { mutableIntStateOf(0) }
+        var footerHeight by remember { mutableIntStateOf(0) }
         val listHeight =
             (maxHeight - with(density) { (headerHeight + footerHeight).toDp() }).coerceAtLeast(
                 StagingLayout.MinimumListHeight)
@@ -303,7 +312,9 @@ fun StagingContent(
                                 .then(
                                     if (state.items.isEmpty()) Modifier
                                     else Modifier.testTag(StagingTestTags.LIST)),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
+                        // Compact rows are slices of one card, so they sit edge to edge.
+                        verticalArrangement =
+                            Arrangement.spacedBy(if (compactReview) 0.dp else Dimens.spacingXs),
                     ) {
                       if (!compactReview)
                           item(key = DESCRIPTION_KEY) {
@@ -330,9 +341,11 @@ fun StagingContent(
                           }
                         }
                       } else {
-                        items(state.items, key = { it.id }) { item ->
+                        itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
                           StagedItemRow(
                               item,
+                              first = index == 0,
+                              last = index == state.items.lastIndex,
                               onClick = { onItemClick(item.id) },
                               onDelete = { onDeleteItem(item.id) },
                               enabled = actionsEnabled,
@@ -376,32 +389,35 @@ fun StagingContent(
                   }
                 }
                 if (showMissingPrices) {
-                  Text(
+                  AppBanner(
                       stringResource(R.string.staging_missing_prices),
-                      color = MaterialTheme.colorScheme.error,
-                      modifier = Modifier.testTag(StagingTestTags.MISSING_PRICES),
-                  )
+                      AppBannerTone.WARNING,
+                      StagingTestTags.MISSING_PRICES,
+                      Modifier.padding(bottom = Dimens.spacingXs))
                 }
                 if (!continueToSharing && confirmationError != null) {
-                  Text(confirmationError, color = MaterialTheme.colorScheme.error)
+                  AppBanner(
+                      confirmationError,
+                      AppBannerTone.ERROR,
+                      StagingTestTags.CONFIRMATION_ERROR,
+                      Modifier.padding(bottom = Dimens.spacingXs))
                 }
                 if (!savedPurchase || continueToSharing)
-                    Button(
-                        shape = MaterialTheme.shapes.medium,
+                    AppPrimaryButton(
+                        text =
+                            stringResource(
+                                if (continueToSharing) R.string.receipt_continue
+                                else if (state.purchase != null)
+                                    R.string.purchase_save_inventory_only
+                                else R.string.staging_confirm),
                         onClick = {
                           if (state.hasMissingPrices) showMissingPrices = true else onConfirm()
                         },
                         enabled =
                             (state.items.isNotEmpty() && state.draft == null && actionsEnabled) ||
                                 savedPurchase,
-                        modifier = Modifier.fillMaxWidth().testTag(StagingTestTags.CONFIRM),
-                    ) {
-                      Text(
-                          stringResource(
-                              if (continueToSharing) R.string.receipt_continue
-                              else if (state.purchase != null) R.string.purchase_save_inventory_only
-                              else R.string.staging_confirm))
-                    }
+                        modifier = Modifier.testTag(StagingTestTags.CONFIRM),
+                    )
               }
             }
       }
@@ -414,14 +430,11 @@ private object StagingLayout {
 
 @Composable
 private fun AddItemButton(onClick: () -> Unit, enabled: Boolean) {
-  TextButton(
+  AppSecondaryButton(
+      text = stringResource(R.string.staging_add_item),
       onClick = onClick,
       enabled = enabled,
-      modifier = Modifier.fillMaxWidth().testTag(StagingTestTags.ADD)) {
-        Icon(Icons.Default.Add, contentDescription = null)
-        Spacer(Modifier.width(Dimens.spacingXs))
-        Text(stringResource(R.string.staging_add_item))
-      }
+      modifier = Modifier.padding(vertical = Dimens.spacingXs).testTag(StagingTestTags.ADD))
 }
 
 @Composable
@@ -434,29 +447,31 @@ private fun PurchaseTotal(totalCents: Long, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ReceiptCostSummary(totals: ReceiptTotals, modifier: Modifier = Modifier) {
-  Column(modifier, verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
-    Text(
-        stringResource(R.string.purchase_total, receiptCost(totals.full)),
-        Modifier.testTag(StagingTestTags.RECEIPT_TOTAL))
-    Text(
-        stringResource(R.string.purchase_personal_subtotal, receiptCost(totals.personal)),
-        Modifier.testTag(StagingTestTags.PERSONAL_SUBTOTAL))
-    Text(
-        stringResource(R.string.purchase_shared_subtotal, receiptCost(totals.shared)),
-        Modifier.testTag(StagingTestTags.TOTAL),
-        fontWeight = FontWeight.Bold)
+  AppCard(modifier) {
+    Column(
+        Modifier.padding(vertical = Dimens.spacingXs),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+          Text(
+              stringResource(R.string.purchase_total, receiptCost(totals.full)),
+              Modifier.testTag(StagingTestTags.RECEIPT_TOTAL))
+          Text(
+              stringResource(R.string.purchase_personal_subtotal, receiptCost(totals.personal)),
+              Modifier.testTag(StagingTestTags.PERSONAL_SUBTOTAL))
+          Text(
+              stringResource(R.string.purchase_shared_subtotal, receiptCost(totals.shared)),
+              Modifier.testTag(StagingTestTags.TOTAL),
+              fontWeight = FontWeight.Bold)
+        }
   }
 }
 
 @Composable
 private fun ConfirmPurchaseButton(enabled: Boolean, onClick: () -> Unit, label: String) {
-  Button(
+  AppPrimaryButton(
+      text = label,
       onClick = onClick,
       enabled = enabled,
-      shape = MaterialTheme.shapes.medium,
-      modifier = Modifier.fillMaxWidth().testTag(StagingTestTags.CONFIRM_PURCHASE)) {
-        Text(label)
-      }
+      modifier = Modifier.testTag(StagingTestTags.CONFIRM_PURCHASE))
 }
 
 @Composable
@@ -516,7 +531,10 @@ private const val DESCRIPTION_KEY = 0
 private const val EMPTY_KEY = 1
 private const val STATUS_KEY = 2
 
-/** A staged item: tap to edit it, swipe it to the left or tap its delete button to remove it. */
+/**
+ * A staged item: tap to edit it, swipe it to the left or tap its delete button to remove it. In a
+ * [compact] review it is a slice of one card, from [first] to [last].
+ */
 @OptIn(ExperimentalMaterial3Api::class) // SwipeToDismissBox is still experimental in Material 3.
 @Composable
 private fun StagedItemRow(
@@ -524,49 +542,14 @@ private fun StagedItemRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     enabled: Boolean,
+    first: Boolean = true,
+    last: Boolean = true,
     compact: Boolean = false,
     onCostSharingChange: ((Boolean) -> Unit)? = null,
 ) {
   if (compact) {
-    Column(Modifier.fillMaxWidth()) {
-      Row(
-          Modifier.fillMaxWidth()
-              .clickable(enabled = enabled, onClick = onClick)
-              .testTag(StagingTestTags.item(item.id))
-              .padding(vertical = Dimens.spacingM),
-          verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                item.name,
-                Modifier.weight(1f),
-                maxLines = COMPACT_ITEM_NAME_MAX_LINES,
-                style = MaterialTheme.typography.bodyMedium)
-            Text(
-                stringResource(R.string.staging_quantity, item.quantity),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.spacingXs))
-            Text(
-                item.priceCents?.let { stringResource(R.string.staging_price, Prices.format(it)) }
-                    ?: stringResource(R.string.staging_no_price),
-                fontWeight = FontWeight.Bold)
-            IconButton(
-                onClick = onDelete,
-                enabled = enabled,
-                modifier = Modifier.testTag(StagingTestTags.delete(item.id))) {
-                  Icon(
-                      Icons.Outlined.Delete,
-                      stringResource(R.string.staging_delete_item, item.name),
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-          }
-      if (onCostSharingChange != null) {
-        CostSharingToggle(
-            item.includedInExpense,
-            onCostSharingChange,
-            enabled,
-            Modifier.testTag(StagingTestTags.costSharing(item.id)),
-            item.name)
-      }
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    AppCardSlice(first, last) {
+      CompactItemRow(item, onClick, onDelete, enabled, onCostSharingChange)
     }
     return
   }
@@ -674,5 +657,72 @@ private fun StagedItemCard(
               .testTag(StagingTestTags.costSharing(item.id)),
           item.name)
     }
+  }
+}
+
+/**
+ * A row of the compact review: the name, the quantity and price (or a red "No price" tag), the
+ * delete button and, when costs are shared, the Shared / Personal switch under them.
+ */
+@Composable
+private fun ColumnScope.CompactItemRow(
+    item: StagedItem,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    enabled: Boolean,
+    onCostSharingChange: ((Boolean) -> Unit)?,
+) {
+  val colors = MaterialTheme.colorScheme
+  Row(
+      Modifier.fillMaxWidth()
+          .clickable(enabled = enabled, onClick = onClick)
+          .testTag(StagingTestTags.item(item.id))
+          .padding(vertical = Dimens.spacingS),
+      verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs)) {
+          Text(
+              item.name,
+              maxLines = COMPACT_ITEM_NAME_MAX_LINES,
+              overflow = TextOverflow.Ellipsis,
+              color = colors.onSurface,
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.SemiBold)
+          Row(
+              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
+              verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.staging_quantity, item.quantity),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+                val price = item.priceCents
+                if (price == null)
+                    AppTag(
+                        stringResource(R.string.staging_no_price),
+                        colors = ShareMateTheme.statusColors.expired)
+                else
+                    Text(
+                        stringResource(R.string.staging_price, Prices.format(price)),
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold)
+              }
+        }
+        IconButton(
+            onClick = onDelete,
+            enabled = enabled,
+            modifier = Modifier.testTag(StagingTestTags.delete(item.id))) {
+              Icon(
+                  Icons.Outlined.Delete,
+                  stringResource(R.string.staging_delete_item, item.name),
+                  tint = colors.onSurfaceVariant)
+            }
+      }
+  if (onCostSharingChange != null) {
+    CostSharingToggle(
+        item.includedInExpense,
+        onCostSharingChange,
+        enabled,
+        Modifier.align(Alignment.End).testTag(StagingTestTags.costSharing(item.id)),
+        item.name)
   }
 }

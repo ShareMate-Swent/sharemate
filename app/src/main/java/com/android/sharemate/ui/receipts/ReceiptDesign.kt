@@ -1,9 +1,12 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,12 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppBackButton
 import com.android.sharemate.ui.navigation.NavigationTestTags
+import com.android.sharemate.ui.theme.Dimens
 
 @Composable
 internal fun ReceiptExitDialog(
@@ -72,7 +74,7 @@ internal fun ReceiptSyncFeedback(
       }
   if (message != null)
       Row(
-          Modifier.fillMaxWidth().padding(vertical = 8.dp),
+          Modifier.fillMaxWidth().padding(vertical = Dimens.spacingXs),
           verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(message),
@@ -87,22 +89,50 @@ internal fun ReceiptSyncFeedback(
           }
 }
 
+/** The three steps of a receipt, in order: photo, review and share. */
+private val RECEIPT_STEPS =
+    listOf(R.string.receipt_step_photo, R.string.receipt_step_review, R.string.receipt_step_share)
+
+/**
+ * The three steps of a receipt as numbered pills: the [completed] ones carry a check, the current
+ * one is filled like them, and the later ones are outlined. Screen readers get the progress.
+ *
+ * @param completed How many steps are done, from 0 to 3.
+ */
 @Composable
-/** Displays the completed portion of the three-step receipt workflow. */
 fun ReceiptProgress(completed: Int) {
+  val colors = MaterialTheme.colorScheme
   Row(
-      Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics {
-        progressBarRangeInfo = ProgressBarRangeInfo(completed.toFloat(), 0f..3f, 2)
+      Modifier.fillMaxWidth().padding(vertical = Dimens.spacingS).semantics {
+        progressBarRangeInfo =
+            ProgressBarRangeInfo(completed.toFloat(), 0f..RECEIPT_STEPS.size.toFloat(), 2)
       },
-      horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        repeat(3) { index ->
-          Box(
-              Modifier.weight(1f)
-                  .height(5.dp)
-                  .background(
-                      if (index < completed) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.outlineVariant,
-                      RoundedCornerShape(5.dp)))
+      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+        RECEIPT_STEPS.forEachIndexed { index, label ->
+          val reached = index <= completed
+          Surface(
+              shape = CircleShape,
+              color = if (reached) colors.primary else colors.surface,
+              contentColor = if (reached) colors.onPrimary else colors.onSurfaceVariant,
+              border = if (reached) null else BorderStroke(Dimens.borderWidth, colors.outline),
+              modifier = Modifier.weight(1f)) {
+                Row(
+                    Modifier.padding(horizontal = Dimens.spacingS, vertical = Dimens.spacingXs),
+                    horizontalArrangement =
+                        Arrangement.spacedBy(Dimens.spacingXxs, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                      if (index < completed)
+                          Icon(
+                              Icons.Default.Check,
+                              contentDescription = null,
+                              modifier = Modifier.size(Dimens.iconSmall))
+                      Text(
+                          stringResource(R.string.receipt_step, index + 1, stringResource(label)),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          style = MaterialTheme.typography.labelMedium)
+                    }
+              }
         }
       }
 }
@@ -115,17 +145,18 @@ fun ReceiptHeader(
     backTag: String = ReceiptDashboardTestTags.BACK,
     actions: @Composable (() -> Unit)? = null,
 ) {
-  Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.Center) {
-    if (onBack != null) AppBackButton(onBack, backTag, Modifier.align(Alignment.CenterStart))
-    Text(
-        title,
-        fontSize = 26.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier =
-            if (onBack == null)
-                Modifier.align(Alignment.CenterStart).testTag(NavigationTestTags.PAGE_CONTENT)
-            else Modifier)
-    actions?.let { content -> Box(Modifier.align(Alignment.CenterEnd)) { content() } }
-  }
+  Box(
+      Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget),
+      contentAlignment = Alignment.Center) {
+        if (onBack != null) AppBackButton(onBack, backTag, Modifier.align(Alignment.CenterStart))
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier =
+                if (onBack == null)
+                    Modifier.align(Alignment.CenterStart).testTag(NavigationTestTags.PAGE_CONTENT)
+                else Modifier)
+        actions?.let { content -> Box(Modifier.align(Alignment.CenterEnd)) { content() } }
+      }
 }

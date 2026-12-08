@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -32,6 +34,42 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
       modifier = modifier.fillMaxWidth(),
   ) {
     Column(Modifier.padding(horizontal = Dimens.spacingM), content = content)
+  }
+}
+
+/**
+ * One piece of an [AppCard] whose rows are separate items of a lazy list, so a long card still
+ * composes lazily. The first slice has the card's top corners, the last one its bottom corners, and
+ * every slice but the first starts with a divider.
+ *
+ * @param first Whether this slice is the top of the card.
+ * @param last Whether this slice is the bottom of the card.
+ * @param modifier Applied to the slice.
+ * @param content The slice's content, usually one list row.
+ */
+@Composable
+fun AppCardSlice(
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+  val shape = MaterialTheme.shapes.large
+  val square = CornerSize(0)
+  Surface(
+      shape =
+          shape.copy(
+              topStart = if (first) shape.topStart else square,
+              topEnd = if (first) shape.topEnd else square,
+              bottomStart = if (last) shape.bottomStart else square,
+              bottomEnd = if (last) shape.bottomEnd else square),
+      color = MaterialTheme.colorScheme.surface,
+      modifier = modifier.fillMaxWidth(),
+  ) {
+    Column(Modifier.padding(horizontal = Dimens.spacingM)) {
+      if (!first) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      content()
+    }
   }
 }
 
