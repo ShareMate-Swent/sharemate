@@ -42,6 +42,8 @@ import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.chat.QueuedChatMessage
 import com.android.sharemate.model.incident.IncidentPhotoReference
+import com.android.sharemate.ui.PendingIndicators
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.theme.Dimens
 import java.text.DateFormat
 import java.time.LocalDate
@@ -55,8 +57,14 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,6 +76,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatScreenTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -360,7 +369,8 @@ class ChatScreenTest {
             return QueuedChatMessage("id", CompletableDeferred(Unit))
           }
         }
-    val viewModel = ChatViewModel(repository, "h", "me", "Alex", ChatSendFailures())
+    val viewModel =
+        ChatViewModel(repository, "h", "me", "Alex", ChatSendFailures(), nowMillis = { 0L })
     composeTestRule.setContent { ChatScreen(viewModel) }
     composeTestRule.onNodeWithText("Hi").assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("yo")
@@ -771,7 +781,9 @@ class ChatScreenTest {
 
   @Test
   fun screenPassesHouseholdToHeader() {
-    val viewModel = ChatViewModel(EmptyChatRepository, "h", "me", "Alex", ChatSendFailures())
+    val viewModel =
+        ChatViewModel(
+            EmptyChatRepository, "h", "me", "Alex", ChatSendFailures(), nowMillis = { 0L })
     composeTestRule.setContent {
       ChatScreen(viewModel, householdName = "Casa Rosa", memberCount = 3)
     }
@@ -833,5 +845,68 @@ class ChatScreenTest {
         Base64.getDecoder()
             .decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+  }
+
+  @Test
+  fun pendingMessageShowsSendingIndicatorAfterDelayWithItsDescription() {
+    val scope = TestScope(StandardTestDispatcher())
+    val indicators = PendingIndicators(scope) { scope.testScheduler.currentTime }
+    val time = Date(0)
+    val pending = Message("p", "me", "Alex", "Hi", time, isPending = true)
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(messages = listOf(pending), isLoading = false),
+          "me",
+          onDraftChange = {},
+          onSend = {},
+          pendingIndicators = indicators)
+    }
+    val sending = composeTestRule.onNodeWithTag(ChatTestTags.SENDING, useUnmergedTree = true)
+    sending.assertDoesNotExist()
+
+    composeTestRule.runOnIdle {
+      indicators.update(setOf(pending.id))
+      scope.testScheduler.runCurrent()
+      scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+      scope.testScheduler.runCurrent()
+    }
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithTag(ChatTestTags.SENDING, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    val formatted = DateFormat.getTimeInstance(DateFormat.SHORT).format(time)
+    composeTestRule
+        .onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.chat_message_sending_at, formatted))
+        .assertExists()
+
+    composeTestRule.runOnIdle { indicators.update(emptySet()) }
+    sending.assertDoesNotExist()
+    composeTestRule.onNodeWithText(formatted).assertExists()
+    composeTestRule.runOnIdle { scope.cancel() }
+  }
+
+  @Test
+  fun pendingMessageWithoutTimeIsDescribedAsSending() {
+    val scope = TestScope(StandardTestDispatcher())
+    val indicators = PendingIndicators(scope) { scope.testScheduler.currentTime }
+    val pending = Message("p", "me", "Alex", "Hi", null, isPending = true)
+    indicators.update(setOf(pending.id))
+    scope.testScheduler.advanceTimeBy(SYNC_INDICATOR_DELAY_MS)
+    composeTestRule.setContent {
+      ChatContent(
+          ChatUiState(messages = listOf(pending), isLoading = false),
+          "me",
+          onDraftChange = {},
+          onSend = {},
+          pendingIndicators = indicators)
+    }
+    composeTestRule
+        .onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.chat_message_sending))
+        .assertExists()
+    composeTestRule.runOnIdle { scope.cancel() }
   }
 }

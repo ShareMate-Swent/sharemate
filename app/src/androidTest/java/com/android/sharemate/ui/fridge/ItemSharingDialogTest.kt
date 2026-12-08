@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.activity.ComponentActivity
@@ -14,7 +15,6 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationChange
@@ -23,9 +23,14 @@ import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.barcode.BarcodeFormTestTags
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.withoutAttribution
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -76,7 +81,8 @@ class ItemSharingDialogTest {
             onSharingChange = {
               changes++
               state.value = state.value.copy(itemSharing = it)
-            })
+            },
+            onBarcodeDetected = {})
       }
     }
     compose
@@ -113,7 +119,8 @@ class ItemSharingDialogTest {
             {},
             {},
             { saves++ },
-            {})
+            {},
+            onBarcodeDetected = {})
       }
     }
     compose.onNodeWithTag(C.Tag.fridge_sharing_selector).assertDoesNotExist()
@@ -125,7 +132,7 @@ class ItemSharingDialogTest {
 
   @Test
   fun runtimeFormCreatesBothChoicesEditsBothWaysAndDiscardsCancelledDraft() {
-    val repository = FirebaseItemRepository(FirebaseEmulator.firestore)
+    val repository = emulatorItemRepository(FirebaseEmulator.firestore)
     val owner = FirebaseEmulator.signInAs("sharing-ui-owner")
     val home = runBlocking {
       HouseholdRepositoryFirestore(FirebaseEmulator.firestore).createHousehold("Home", owner)
@@ -151,14 +158,14 @@ class ItemSharingDialogTest {
 
                         override suspend fun get(userId: String) = ExpirationPreferences()
 
-                        override suspend fun save(
-                            userId: String,
-                            preferences: ExpirationPreferences
-                        ) {}
+                        override fun save(userId: String, preferences: ExpirationPreferences) =
+                            CompletableDeferred(Result.success(Unit))
 
-                        override suspend fun update(userId: String, change: ExpirationChange) {
-                          error("Preference updates are not used by this dialog test")
-                        }
+                        override fun update(
+                            userId: String,
+                            change: ExpirationChange
+                        ): Deferred<Result<Unit>> =
+                            error("Preference updates are not used by this dialog test")
                       }),
               fridgeType = FridgeType.SHARED,
               memberNameRepository = testMemberNameRepository(),
@@ -168,7 +175,7 @@ class ItemSharingDialogTest {
       store.put("sharing-dialog", vm)
     }
     compose.setContent { ShareMateTheme { FridgeScreen(vm) } }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { vm.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOff()
     assertTrue(
@@ -225,7 +232,9 @@ class ItemSharingDialogTest {
               .await()
               .getString("sharing")
         })
-    assertEquals(withImage.copy(sharing = ItemSharing.SHARED), vm.uiState.value.items.single())
+    assertEquals(
+        withImage.copy(sharing = ItemSharing.SHARED).withoutAttribution(),
+        vm.uiState.value.items.single().withoutAttribution())
     compose.runOnIdle { vm.openEditItemDialog(saved.id) }
     compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().performClick()
     compose.onNodeWithTag(C.Tag.fridge_cancel_item).performClick()
@@ -247,7 +256,8 @@ class ItemSharingDialogTest {
       !vm.uiState.value.isAddItemDialogOpen &&
           vm.uiState.value.items.singleOrNull()?.sharing == ItemSharing.PERSONAL
     }
-    assertEquals(withImage, vm.uiState.value.items.single())
+    assertEquals(
+        withImage.withoutAttribution(), vm.uiState.value.items.single().withoutAttribution())
     assertEquals(
         "PERSONAL",
         runBlocking {
@@ -258,7 +268,7 @@ class ItemSharingDialogTest {
               .await()
               .getString("sharing")
         })
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { vm.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Bread")
     compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOff().performClick()
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()

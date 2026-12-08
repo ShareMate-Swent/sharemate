@@ -33,16 +33,16 @@ class ItemMutationTest {
     document = mock(DocumentReference::class.java)
     `when`(firestore.collection(FirestoreCollections.ITEMS)).thenReturn(collection)
     `when`(collection.document("item")).thenReturn(document)
-    repository = FirebaseItemRepository(firestore)
+    repository = FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Test
   fun editWritesOnlyTheChangedFieldsAndTrimsTheName() = runBlocking {
     val fields = mapOf("name" to "Milk")
-    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+    `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
     val result = repository.updateItem("item", ItemEdit(name = FieldEdit.Changed(" Milk ")))
     assertTrue((result as ItemWrite.Queued).confirmation.await().isSuccess)
-    verify(document).update(fields)
+    verify(document).update(withAttribution(fields))
     verifyNoMoreInteractions(document)
   }
 
@@ -59,9 +59,9 @@ class ItemMutationTest {
                 mapOf("expirationDate" to expiry),
             ItemEdit(expirationDate = FieldEdit.Changed(null)) to mapOf("expirationDate" to null))
     for ((edit, fields) in cases) {
-      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+      `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
       assertTrue(repository.updateItem("item", edit) is ItemWrite.Queued)
-      verify(document).update(fields)
+      verify(document).update(withAttribution(fields))
     }
     verifyNoMoreInteractions(document)
   }
@@ -72,7 +72,7 @@ class ItemMutationTest {
     val fields =
         mapOf(
             "name" to "Apple", "quantity" to 3, "category" to "FRUITS", "expirationDate" to expiry)
-    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+    `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
     val result =
         repository.updateItem(
             "item",
@@ -82,7 +82,7 @@ class ItemMutationTest {
                 FieldEdit.Changed(ItemCategory.FRUITS),
                 FieldEdit.Changed(expiry)))
     assertTrue((result as ItemWrite.Queued).confirmation.await().isSuccess)
-    verify(document).update(fields)
+    verify(document).update(withAttribution(fields))
     verifyNoMoreInteractions(document)
   }
 
@@ -97,7 +97,7 @@ class ItemMutationTest {
     for (sharing in ItemSharing.values()) {
       val fields = mapOf("sharing" to sharing.name, "shared" to FieldValue.delete())
       val pending = TaskCompletionSource<Void>()
-      `when`(document.update(fields)).thenReturn(pending.task)
+      `when`(document.update(withAttribution(fields))).thenReturn(pending.task)
       val write =
           repository.updateItem("item", ItemEdit(sharing = FieldEdit.Changed(sharing)))
               as ItemWrite.Queued
@@ -105,19 +105,7 @@ class ItemMutationTest {
       val denied = IllegalStateException("Permission denied")
       pending.setException(denied)
       assertSame(denied, write.confirmation.await().exceptionOrNull())
-      verify(document).update(fields)
-    }
-    verifyNoMoreInteractions(document)
-  }
-
-  @Test
-  fun sharingOnlyUpdateAlsoRemovesLegacyBoolean() = runBlocking {
-    for (sharing in ItemSharing.values()) {
-      val fields = mapOf("sharing" to sharing.name, "shared" to FieldValue.delete())
-      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
-      val result = repository.setItemSharing("item", sharing) as ItemWrite.Queued
-      assertTrue(result.confirmation.await().isSuccess)
-      verify(document).update(fields)
+      verify(document).update(withAttribution(fields))
     }
     verifyNoMoreInteractions(document)
   }
@@ -137,14 +125,19 @@ class ItemMutationTest {
   fun everyStatusChangeCarriesTheServerTimeMarkerAndNothingElse() {
     ItemStatus.values().forEach { status ->
       val fields = statusFields(status)
-      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+      `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
 
       assertTrue(repository.setItemStatus("item", status) is ItemWrite.Queued)
 
-      verify(document).update(fields)
+      verify(document).update(withAttribution(fields))
     }
     assertEquals(
-        setOf(ItemFields.STATUS, ItemFields.STATUS_CHANGED_AT), statusFields(ItemStatus.EATEN).keys)
+        setOf(
+            ItemFields.STATUS,
+            ItemFields.STATUS_CHANGED_AT,
+            ItemFields.LAST_EDITED_BY,
+            ItemFields.LAST_EDITED_AT),
+        statusFields(ItemStatus.EATEN).keys)
   }
 
   @Test
@@ -300,10 +293,10 @@ class ItemMutationTest {
   fun editsAtTheQuantityBoundsAreSubmitted() {
     for (quantity in listOf(ItemQuantity.MIN, ItemQuantity.MAX)) {
       val fields = mapOf("quantity" to quantity)
-      `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+      `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
 
       assertTrue(repository.updateItem("item", quantityEdit(quantity)) is ItemWrite.Queued)
-      verify(document).update(fields)
+      verify(document).update(withAttribution(fields))
     }
   }
 
@@ -312,19 +305,20 @@ class ItemMutationTest {
   @Test
   fun aLegacyQuantityAboveTheLimitStaysEditableWhenItsQuantityIsUntouched() {
     val fields = mapOf("name" to "Milk")
-    `when`(document.update(fields)).thenReturn(Tasks.forResult(null))
+    `when`(document.update(withAttribution(fields))).thenReturn(Tasks.forResult(null))
 
     assertTrue(
         repository.updateItem("item", ItemEdit(name = FieldEdit.Changed("Milk")))
             is ItemWrite.Queued)
     assertTrue(
         repository.updateItem("item", quantityEdit(ItemQuantity.MAX + 1)) is ItemWrite.Rejected)
-    verify(document).update(fields)
+    verify(document).update(withAttribution(fields))
   }
 
-  /** The fields a status change writes: the status and the server-time marker. */
-  private fun statusFields(status: ItemStatus): Map<String, Any> =
-      mapOf(
-          ItemFields.STATUS to status.name,
-          ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp())
+  /** The fields a status change writes: the status, the marker and the attribution. */
+  private fun statusFields(status: ItemStatus): Map<String, Any?> =
+      withAttribution(
+          mapOf(
+              ItemFields.STATUS to status.name,
+              ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()))
 }

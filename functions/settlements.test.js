@@ -166,6 +166,8 @@ test("serializes competing payments against the remaining 900 cents", async () =
 
   const partial = payment("partial", 600, { householdId: id });
   assert.deepEqual((await call(partial)).result, partial);
+  const revision = await parent.collection("financeMetadata").doc("settlementRevision").get();
+  assert.deepEqual(revision.data(), { lastSettlementId: partial.id });
   const attempts = ["finish-one", "finish-two"].map((key) =>
     payment(key, 900, { householdId: id }),
   );

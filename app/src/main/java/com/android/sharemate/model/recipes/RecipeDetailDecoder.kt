@@ -3,25 +3,21 @@ package com.android.sharemate.model.recipes
 
 import androidx.core.text.HtmlCompat
 
+private const val MAX_STEP_TEXT = 10000
+
 /** HTML is converted to plain text, never rendered by a WebView or exposed as clickable markup. */
-private fun plain(value: Any?, max: Int = 10000): String? =
+private fun plain(value: Any?, max: Int = MAX_STEP_TEXT): String? =
     (value as? String)
         ?.takeIf { it.length <= max }
         ?.let {
-          HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY)
-              .toString()
-              .trim()
-              .takeIf(String::isNotEmpty)
+          HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim().ifEmpty {
+            null
+          }
         }
-
-private fun List<*>.bounded(limit: Int): List<*> {
-  require(size <= limit)
-  return this
-}
 
 private fun rows(row: Map<*, *>, key: String, max: Int): List<*> =
     if (row[key] == null) emptyList<Any>()
-    else (row[key] as? List<*>)?.bounded(max) ?: error("Invalid detail array")
+    else (row[key] as? List<*>)?.also { require(it.size <= max) } ?: error("Invalid detail array")
 
 /** Strict callable structure and identity; invalid optional scalars are treated as absent. */
 internal fun decodeRecipeDetail(response: Any?, expectedId: String): RecipeDetail {
@@ -37,27 +33,28 @@ internal fun decodeRecipeDetail(response: Any?, expectedId: String): RecipeDetai
             plain(item["unit"], 80),
             plain(item["original"], 1000))
       }
+  var partial = row["partial"] == true
+  var stepBudget = 250
   val sections =
       rows(row, "sections", 50).map { value ->
         val section = value as? Map<*, *> ?: error("Invalid section")
+        val steps = rows(section, "steps", stepBudget)
+        stepBudget -= steps.size
         RecipeDetailSection(
             plain(section["name"], 200),
-            rows(section, "steps", 250).map { valueStep ->
+            steps.mapNotNull { valueStep ->
               val step = valueStep as? Map<*, *> ?: error("Invalid step")
+              val raw = step["text"] as? String ?: error("Missing step text")
+              require(raw.length <= MAX_STEP_TEXT)
+              val text = plain(raw)
+              if (text == null) {
+                partial = true
+                return@mapNotNull null
+              }
               val number = (step["number"] as? Number)?.toDouble()
-              RecipeDetailStep(
-                  number
-                      ?.takeIf {
-                        it.isFinite() &&
-                            it >= 1 &&
-                            it <= Int.MAX_VALUE &&
-                            it == it.toInt().toDouble()
-                      }
-                      ?.toInt(),
-                  plain(step["text"]) ?: error("Missing step text"))
+              RecipeDetailStep(number?.toInt()?.takeIf { it > 0 && it.toDouble() == number }, text)
             })
       }
-  require(sections.sumOf { it.steps.size } <= 250)
   return RecipeDetail(
       expectedId,
       title,
@@ -66,5 +63,5 @@ internal fun decodeRecipeDetail(response: Any?, expectedId: String): RecipeDetai
       sections,
       plain(row["instructionText"]),
       recipeHttpsUrl(row["sourceUrl"] as? String),
-      row["partial"] == true)
+      partial)
 }

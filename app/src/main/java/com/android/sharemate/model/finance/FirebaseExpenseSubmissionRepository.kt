@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
@@ -6,6 +7,7 @@ import com.android.sharemate.model.finance.FinanceFields.ID
 import com.android.sharemate.model.finance.FinanceFields.PAID_BY
 import com.android.sharemate.model.finance.FinanceFields.RECEIPT
 import com.android.sharemate.model.finance.FinanceFields.SHARES
+import com.android.sharemate.model.finance.FinanceFields.SUBMITTER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as RowFields
@@ -51,7 +53,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
         }
     val payload =
         mapOf(
-                "operationId" to correction.operationId,
+                FinanceFields.OPERATION_ID to correction.operationId,
                 "ownerId" to correction.original.ownerId,
                 "originalRows" to rows(correction.original),
                 "originalTitle" to correction.originalTitle,
@@ -70,31 +72,66 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                               HOUSEHOLD_ID to correction.original.householdId))
             }
     val response = functions.getHttpsCallable("correctReceipt").call(payload).await().data
-    check(response == mapOf("operationId" to correction.operationId)) {
+    check(response == mapOf(FinanceFields.OPERATION_ID to correction.operationId)) {
       "Unexpected correction response"
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
-    val payload =
-        mapOf(
-            ID to expense.id,
-            HOUSEHOLD_ID to expense.householdId,
-            PAID_BY to expense.paidBy,
-            TOTAL_AMOUNT_CENTS to expense.totalAmountCents.toString(),
-            SHARES to expense.shares.mapValues { it.value.toString() },
-        )
-    val response =
-        try {
-          functions.getHttpsCallable(FinanceFunctions.RECORD_EXPENSE).call(payload).await().data
-        } catch (error: FirebaseFunctionsException) {
-          val reason = FinanceCallablePolicy.rejectionReason(error.code)
-          if (reason != null) throw ExpenseRejectedException(reason, error)
-          throw error
-        }
-    check(response == payload) { "Unexpected expense response" }
+  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
+      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+
+  /**
+   * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
+   * caller is still [submitterId], since the auth token is read after the worker's account check.
+   */
+  internal suspend fun recordManualDebt(
+      expense: SharedExpense,
+      submitterId: String
+  ): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
+    check(callFinance(FinanceFunctions.RECORD_MANUAL_DEBT, payload) == payload) {
+      "Unexpected expense response"
+    }
     return expense
   }
+
+  /** Confirms a queued change using the same original snapshot and operation ID on every retry. */
+  internal suspend fun changeManualDebt(change: ManualDebtChange) {
+    val result =
+        callFinance(
+            FinanceFunctions.CHANGE_MANUAL_DEBT,
+            mapOf(
+                FinanceFields.OPERATION_ID to change.operationId,
+                FinanceFields.ORIGINAL to expensePayload(change.original),
+                FinanceFields.REPLACEMENT to change.replacement?.let(::expensePayload)))
+    check(result == mapOf(FinanceFields.OPERATION_ID to change.operationId)) {
+      "Unexpected debt change response"
+    }
+  }
+
+  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
+    val payload = expensePayload(expense)
+    check(callFinance(function, payload) == payload) { "Unexpected expense response" }
+    return expense
+  }
+
+  private fun expensePayload(expense: SharedExpense) =
+      mapOf(
+          ID to expense.id,
+          HOUSEHOLD_ID to expense.householdId,
+          PAID_BY to expense.paidBy,
+          TOTAL_AMOUNT_CENTS to expense.totalAmountCents.toString(),
+          SHARES to expense.shares.mapValues { it.value.toString() },
+      )
+
+  private suspend fun callFinance(function: String, payload: Map<String, Any?>): Any? =
+      try {
+        functions.getHttpsCallable(function).call(payload).await().data
+      } catch (error: FirebaseFunctionsException) {
+        val reason = FinanceCallablePolicy.rejectionReason(error.code)
+        if (reason != null) throw ExpenseRejectedException(reason, error)
+        throw error
+      }
 
   companion object {
     /** Region hosting the financial callables. */

@@ -1,15 +1,16 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.user
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.UserProfileFields
+import com.android.sharemate.model.WRITE_CANCELLED_MESSAGE
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdFields
+import com.android.sharemate.model.serverConfirmation
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
-import java.util.concurrent.Executor
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
@@ -129,14 +130,8 @@ class FirebaseMemberNameRepository(private val firestore: FirebaseFirestore) :
         if (name == null) reference.delete()
         else reference.set(mapOf(UserProfileFields.DISPLAY_NAME to name))
     if (task.isComplete && !task.isSuccessful)
-        throw task.exception ?: IllegalStateException("Write cancelled")
-    val confirmation = CompletableDeferred<Result<Unit>>()
-    task.addOnCompleteListener(Executor { it.run() }) { completed ->
-      confirmation.complete(
-          if (completed.isSuccessful) Result.success(Unit)
-          else Result.failure(completed.exception ?: IllegalStateException("Write cancelled")))
-    }
-    return confirmation
+        throw task.exception ?: IllegalStateException(WRITE_CANCELLED_MESSAGE)
+    return task.serverConfirmation()
   }
 }
 

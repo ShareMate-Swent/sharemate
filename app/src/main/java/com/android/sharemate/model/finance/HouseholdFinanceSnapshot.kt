@@ -14,9 +14,12 @@ class HouseholdFinanceSnapshot(
     settlements: List<Settlement>,
     /** False for cached/pending data, including an empty cache whose server ledger is unknown. */
     val isSynced: Boolean = true,
+    invalidRecordPaths: List<String> = emptyList(),
 ) {
   val expenses: List<SharedExpense> = Collections.unmodifiableList(ArrayList(expenses))
   val settlements: List<Settlement> = Collections.unmodifiableList(ArrayList(settlements))
+  /** Invalid entries excluded from balances, named as `expenses/id` or `settlements/id`. */
+  val invalidRecordPaths: List<String> = Collections.unmodifiableList(ArrayList(invalidRecordPaths))
 
   init {
     require(householdId.isNotBlank()) { "Household ID must not be blank" }
@@ -37,12 +40,15 @@ class HouseholdFinanceSnapshot(
           householdId == other.householdId &&
           expenses == other.expenses &&
           settlements == other.settlements &&
-          isSynced == other.isSynced
+          isSynced == other.isSynced &&
+          invalidRecordPaths == other.invalidRecordPaths
 
   override fun hashCode(): Int =
-      31 * (31 * (31 * householdId.hashCode() + expenses.hashCode()) + settlements.hashCode()) +
-          isSynced.hashCode()
+      31 *
+          (31 *
+              (31 * (31 * householdId.hashCode() + expenses.hashCode()) + settlements.hashCode()) +
+              isSynced.hashCode()) + invalidRecordPaths.hashCode()
 
   override fun toString(): String =
-      "HouseholdFinanceSnapshot(householdId=$householdId, expenses=$expenses, settlements=$settlements, isSynced=$isSynced)"
+      "HouseholdFinanceSnapshot(householdId=$householdId, expenses=$expenses, settlements=$settlements, isSynced=$isSynced, invalidRecordPaths=$invalidRecordPaths)"
 }

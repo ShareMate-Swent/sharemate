@@ -111,7 +111,7 @@ class FirestoreSecurityRulesTest {
             ExpirationPreferences(soon.first, soonRepeatDays = null, expiredRepeatDays = null))
 
     accepted.forEach {
-      repository.save(userId, it)
+      repository.save(userId, it).await().getOrThrow()
 
       assertEquals(it, repository.get(userId))
     }
@@ -156,7 +156,7 @@ class FirestoreSecurityRulesTest {
     val userId = FirebaseEmulator.signInAs("alice")
     val repository = FirebaseExpirationPreferencesRepository(firestore)
     val saved = ExpirationPreferences(soonDays = 10, soonRepeatDays = 2, expiredRepeatDays = 5)
-    repository.save(userId, saved)
+    repository.save(userId, saved).await().getOrThrow()
 
     assertDenied(expiryPreferencesWrite(userId, mapOf(UserExpirationFields.SOON_DAYS to 1000)))
 
@@ -166,7 +166,10 @@ class FirestoreSecurityRulesTest {
   @Test
   fun userCanStillUpdateOtherProfileFieldsAlongsideSavedExpiryPreferences() = runBlocking {
     val userId = FirebaseEmulator.signInAs("alice")
-    FirebaseExpirationPreferencesRepository(firestore).save(userId, ExpirationPreferences())
+    FirebaseExpirationPreferencesRepository(firestore)
+        .save(userId, ExpirationPreferences())
+        .await()
+        .getOrThrow()
 
     Tasks.await(userReference(userId).set(mapOf("householdId" to "home"), SetOptions.merge()))
 

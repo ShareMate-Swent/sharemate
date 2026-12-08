@@ -204,7 +204,7 @@ class InventorySaveFlowTest {
     compose
         .onNodeWithText(compose.activity.getString(R.string.purchase_members_loading))
         .assertDoesNotExist()
-    compose.onNodeWithTag("staging_payer_owner").performScrollTo().assertIsSelected()
+    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
     compose.onAllNodesWithText("Alice").assertCountEquals(2)
     compose.onAllNodesWithText("bob@example.org").assertCountEquals(2)
     compose.onAllNodesWithText("charlie").assertCountEquals(2)
@@ -258,7 +258,7 @@ class InventorySaveFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsEnabled()
     compose.runOnIdle { updates.trySend(emptyList()) }
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
-    compose.onNodeWithTag("staging_payer_owner").performScrollTo().assertIsSelected()
+    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
     compose.onNodeWithTag("purchase_members_retry").performScrollTo().performClick()
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
@@ -287,7 +287,7 @@ class InventorySaveFlowTest {
     compose.runOnIdle {
       review.value = PurchaseReview.forUser("owner", mapOf("owner" to "Alice", "bob" to "Bob"))
     }
-    compose.onNodeWithTag("staging_payer_owner").performScrollTo().assertIsSelected()
+    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
   }
 
   @Test
@@ -306,7 +306,7 @@ class InventorySaveFlowTest {
         .assertIsOn()
         .assertIsNotEnabled()
     compose.onNodeWithTag("staging_share_bob").assertIsDisplayed()
-    compose.onNodeWithTag("staging_purchase_error").assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
     val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
     File(compose.activity.getExternalFilesDir(null), "purchase-recovery.png").outputStream().use {
       screenshot.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it)
@@ -330,7 +330,7 @@ class InventorySaveFlowTest {
         }
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose
-        .onNodeWithTag("staging_payer_owner")
+        .onNodeWithTag(StagingTestTags.payer("owner"))
         .performScrollTo()
         .assertIsSelected()
         .assertIsNotEnabled()
@@ -480,19 +480,19 @@ class InventorySaveFlowTest {
     compose.setContent {
       MaterialTheme { ReceiptScanFlow(photo, ReceiptReader { error("No scan") }, save) }
     }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertDoesNotExist()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertDoesNotExist()
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
     compose.onNodeWithTag(InventorySaveTestTags.RETRY).performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_set_aside").performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.SET_ASIDE).performScrollTo().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled()
     compose.runOnIdle {
       assertEquals(listOf(retained), archived)
       assertEquals(null, active)
     }
     compose.runOnIdle { assertTrue(save.confirm(listOf(StagedItem("bread", "Bread", 1, 200)))) }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsNotEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsNotEnabled()
     compose.runOnIdle { assertEquals(listOf(retained), archived) }
   }
 
@@ -807,9 +807,6 @@ class InventorySaveFlowTest {
     ): ItemImageUpdateResult = error("Unexpected image update")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("Unexpected edit")
-
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("Unexpected sharing update")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Unexpected status update")

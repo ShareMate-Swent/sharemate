@@ -35,7 +35,10 @@ import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.SuccessResult
 import com.android.sharemate.R
+import com.android.sharemate.model.recipes.AvailableIngredient
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.IngredientExpiryStatus
+import com.android.sharemate.model.recipes.IngredientWithExpiry
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -167,7 +170,17 @@ class RecipesPresentationTest {
                         "missingIngredientCount" to 1,
                         "missingIngredients" to listOf(12),
                     )))
-    val repo = FirebaseRecipeRepository({ listOf("milk") }, { wire }, diagnostic = { _, _ -> })
+    val repo =
+        FirebaseRecipeRepository(
+            {
+              listOf(
+                  IngredientWithExpiry(
+                      AvailableIngredient("milk", "milk", null),
+                      IngredientExpiryStatus.NOT_EXPIRED_YET))
+            },
+            { wire },
+            diagnostic = { _, _ -> },
+        )
     val result = runBlocking { repo.suggestRecipes() } as RecipeRequestResult.Success
     val recipe = result.recipes.single()
     state.value =

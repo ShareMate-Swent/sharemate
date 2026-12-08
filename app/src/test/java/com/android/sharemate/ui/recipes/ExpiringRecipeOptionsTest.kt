@@ -28,7 +28,7 @@ class ExpiringRecipeOptionsTest {
   fun stablePriorityPreservesFullMatchOrderInBothGroupsAndClearRestoresIt() = runTest {
     var calls = 0
     fun recipe(id: String, title: String, missing: Int, soon: Boolean) =
-        RecipeSuggestion(id, title, null, 1, missing, usesExpiresSoonIngredients = soon)
+        RecipeSuggestion(id, title, null, 1, missing, usesExpiringIngredients = soon)
     val input =
         listOf(
             recipe("soon-two", "Banana", 2, true),
@@ -109,9 +109,9 @@ class ExpiringRecipeOptionsTest {
                   RecipeRequestResult.Success(
                       listOf(
                           RecipeSuggestion(
-                              "second", "B", null, 1, 2, usesExpiresSoonIngredients = soon),
+                              "second", "B", null, 1, 2, usesExpiringIngredients = soon),
                           RecipeSuggestion(
-                              "first", "A", null, 1, 0, usesExpiresSoonIngredients = soon),
+                              "first", "A", null, 1, 0, usesExpiringIngredients = soon),
                       )),
                   0,
               ),

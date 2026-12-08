@@ -1,9 +1,11 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.ui.settings
 
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,10 +46,13 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.android.sharemate.R
 import com.android.sharemate.model.user.ExpirationPreferences
+import com.android.sharemate.notifications.AppNotificationType
 import com.android.sharemate.notifications.NotificationPermission
 import com.android.sharemate.ui.theme.Dimens
 
@@ -62,6 +70,23 @@ object NotificationSettingsTestTags {
   const val SYSTEM_STATUS = "notification_settings_system_status"
   /** The button that opens the phone's notification settings. */
   const val OPEN_SYSTEM_SETTINGS = "notification_settings_open_system"
+
+  /** The card for a section of notification types. */
+  internal fun sectionCard(section: NotificationSection) =
+      "notification_settings_section_${section.name}"
+
+  /** The master switch for a section. */
+  internal fun sectionSwitch(section: NotificationSection) =
+      "notification_settings_section_switch_${section.name}"
+
+  /** The button that expands or collapses the section's individual options. */
+  internal fun sectionExpand(section: NotificationSection) =
+      "notification_settings_section_expand_${section.name}"
+
+  /** The switch for an individual notification type. */
+  internal fun typeSwitch(type: AppNotificationType) =
+      "notification_settings_type_switch_${type.name}"
+
   /** The card holding the "expiring soon" window. */
   const val SOON_CARD = "notification_settings_soon_card"
   /** The number of days of the "expiring soon" window. */
@@ -99,8 +124,8 @@ object NotificationSettingsTestTags {
 private val CardShape = RoundedCornerShape(SettingsLayout.cardCornerRadius)
 
 /**
- * The notification settings sub-page of Settings: the system permission, when food counts as
- * "expiring soon" and how often to be reminded.
+ * The notification settings sub-page of Settings: phone permissions, notification switches and
+ * expiry timing.
  *
  * @param isSystemAllowed Whether the system currently lets the app show notifications.
  * @param onRetryLoad Asked when the user taps "Retry" after the saved settings could not be read.
@@ -111,6 +136,7 @@ fun NotificationSettingsScreen(
     isSystemAllowed: Boolean,
     onBack: () -> Unit,
     onOpenSystemSettings: () -> Unit,
+    onNotificationTypesChange: (Set<AppNotificationType>, Boolean) -> Unit,
     onSoonDaysChange: (Int) -> Unit,
     onSoonRepeatChange: (Int?) -> Unit,
     onExpiredRepeatChange: (Int?) -> Unit,
@@ -140,10 +166,6 @@ fun NotificationSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
           Spacer(Modifier.height(Dimens.spacingXs))
           SystemPermissionCard(isSystemAllowed, onOpenSystemSettings)
-          if (state.isLoaded) {
-            SoonCard(state.preferences, onSoonDaysChange)
-            FrequencyCard(state.preferences, onSoonRepeatChange, onExpiredRepeatChange)
-          }
           if (state.loadFailed) {
             Text(
                 text = stringResource(R.string.notification_settings_load_failed),
@@ -155,6 +177,13 @@ fun NotificationSettingsScreen(
                 modifier = Modifier.testTag(NotificationSettingsTestTags.RETRY)) {
                   Text(stringResource(R.string.notification_settings_retry))
                 }
+          }
+          NotificationSection.entries.forEach { section ->
+            NotificationSectionCard(section, state.disabledTypes, onNotificationTypesChange)
+          }
+          if (state.isLoaded) {
+            SoonCard(state.preferences, onSoonDaysChange)
+            FrequencyCard(state.preferences, onSoonRepeatChange, onExpiredRepeatChange)
           }
           if (state.saveFailed) {
             Text(
@@ -182,6 +211,91 @@ private fun SettingsCard(tag: String, content: @Composable () -> Unit) {
               content()
             }
       }
+}
+
+/** Groups notification types under one title and master switch. */
+internal enum class NotificationSection(
+    @StringRes val title: Int,
+    val items: Map<AppNotificationType, Int>,
+) {
+  CHAT(
+      R.string.notification_settings_chat,
+      mapOf(AppNotificationType.CHAT_MESSAGE to R.string.notification_settings_chat)),
+  FOOD(
+      R.string.notification_settings_food,
+      mapOf(
+          AppNotificationType.FOOD_EATEN to R.string.notification_settings_eaten,
+          AppNotificationType.EXPIRATION to R.string.notification_settings_expiry)),
+  GROCERIES(
+      R.string.notification_settings_groceries,
+      mapOf(
+          AppNotificationType.ITEM_ADDED to R.string.notification_settings_item_added,
+          AppNotificationType.RECEIPT_ADDED to R.string.notification_settings_receipt_added)),
+}
+
+@Composable
+private fun NotificationSectionCard(
+    section: NotificationSection,
+    disabledTypes: Set<AppNotificationType>,
+    onChange: (Set<AppNotificationType>, Boolean) -> Unit,
+) {
+  val title = stringResource(section.title)
+  val types = section.items.keys
+  val enabledCount = types.count { it !in disabledTypes }
+  var expanded by rememberSaveable { mutableStateOf(false) }
+
+  SettingsCard(NotificationSettingsTestTags.sectionCard(section)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        if (enabledCount in 1 until types.size) {
+          Text(
+              pluralStringResource(
+                  R.plurals.notification_settings_enabled_count,
+                  enabledCount,
+                  enabledCount,
+                  types.size),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+      if (types.size > 1) {
+        IconButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag(NotificationSettingsTestTags.sectionExpand(section))) {
+              Icon(
+                  if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                  contentDescription =
+                      stringResource(
+                          if (expanded) R.string.notification_settings_collapse_section
+                          else R.string.notification_settings_expand_section,
+                          title))
+            }
+      }
+      Switch(
+          checked = enabledCount > 0,
+          onCheckedChange = { onChange(types, it) },
+          modifier =
+              Modifier.testTag(NotificationSettingsTestTags.sectionSwitch(section)).semantics {
+                contentDescription = title
+              })
+    }
+    if (expanded) {
+      section.items.forEach { (type, label) ->
+        val name = stringResource(label)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+          Switch(
+              checked = type !in disabledTypes,
+              onCheckedChange = { onChange(setOf(type), it) },
+              modifier =
+                  Modifier.testTag(NotificationSettingsTestTags.typeSwitch(type)).semantics {
+                    contentDescription = name
+                  })
+        }
+      }
+    }
+  }
 }
 
 @Composable

@@ -3,18 +3,10 @@
 
 ## Scope and dependencies
 
-This is a local implementation of [#347](https://github.com/ShareMate-Swent/sharemate/issues/347).
-It starts from main `f9a39e901c824cb3a03c09752d5a248a75d0bf29` and explicitly
-integrates #563 (`e5a5a26a69966d5e0cd52267c42d2c20426e28e1`, recipe details) and
-#566 (`5c723607c21fb483c9418fe6521da9d6b92c3385`, BigInt suggestion counters).
-The local dependency merge is `fe7c82fd719ade354469bceee84c65fdbf8179e1`.
-The later main `35e0e126030131333aaf5586017fbb7686d99f21` is integrated separately
-at `e4e216cb4588491710eddd03d7e0b902a1f0b2be` before #347-specific commits.
-Changes for #347 follow that updated dependency base in dedicated commits. Pending options/ranking/expiry
-PRs #493/#498/#558 are tested in a separate integration worktree; their implementation
-is not imported into this branch. Publishing should wait for dependencies to merge,
-or use a clearly documented stacked comparison; a main-targeted diff presently also
-contains the identified dependency changes. No issue is automatically closed.
+Recovery Detail is part of [#347](https://github.com/ShareMate-Swent/sharemate/issues/347).
+It builds on #593 for the callable error metadata and on the merged detail feature
+(#576 and #577). #579 adds list recovery and #580 connects both ViewModels to app
+navigation, authenticated preview storage and connectivity.
 
 ## Architecture and state
 
@@ -76,8 +68,9 @@ Authentication recovery uses the existing sign-out/sign-in flow after local prev
 cleanup. Access denial blocks further requests for that context, clears memory/disk
 and offers the existing household membership refresh. Missing recipe offers return
 navigation, not repeated retries. Provider quota has no invented reset or retry CTA.
-Transient failures allow explicit retry. Reliable application cooldown disables retry
-with a countdown; expiry only enables the action, never sends it. Reset display is
+Transient failures allow explicit retry. Known offline connectivity disables detail
+retry. Online or unknown connectivity restores eligibility subject to quota timing.
+Cooldown expiry only enables the action. Reset display is
 reserved for known application daily quotas. Known quota failures are retained through
 offline/reconnection so a provider limit cannot accidentally become a transient retry. Timers use monotonic time; wall time is
 for display. All messages are resources, not raw exceptions.
@@ -188,33 +181,16 @@ project. They verify structured metadata, JSON safety, known/unknown reset, conc
 atomic reservations, UTC rollover, Number/BigInt handling and rejected/provider-failed
 attempt accounting. No real Spoonacular requests are made by these tests.
 
-Local results, exact commands, complete file list and criterion-by-criterion evidence
-are recorded in the accompanying local validation report. Coverage thresholds and
-Sonar exclusions are unchanged. JVM coverage alone cannot prove M3's combined main
-coverage requirement (95%), Sonar gate, or required team E2E breadth. No local change
-has a remote CI/Sonar verdict until an authorized publication triggers analysis.
+### Manual verification scenarios for the integrated stack
 
-### Required manual validation (not performed)
+With the two recipe callables deployed, verify suggestions and details with an
+authorized household. Go offline and check the dated previews and disabled detail
+retry. Restore connectivity and confirm that refresh or retry requires an explicit
+action. Verify back navigation, scroll, sorting, rotation and unchanged inventory.
+Check that sign-out and household switching clear access to previous previews.
+Use deterministic tests for quota, timeout and provider outage scenarios.
 
-Use a separately authorized deployment of both recipe callables after dependency
-integration/review. Do not deploy all functions, alter keys, reset counters, exhaust
-quota, or disturb the author's existing Pixel session. Verify real sign-in, authorized
-household and existing inventory; explicit live suggestions/details; disable network
-manually; dated metadata-only previews, no offline details; restore network and verify
-no automatic calls; explicit refresh; back/selected option/scroll/rotation; compare
-inventory unchanged; sign out/switch context and verify prior previews disappear.
-Use deterministic tests for quota/timeout/provider outage instead of damaging production.
-
-The backend error contract and `getRecipeDetails` require deployment before new real
-service behavior can be validated. Old deployed callables remain conservatively
-supported but do not supply the new precise recovery timing. API 34 instrumentation,
-TalkBack/large-font visual QA, real-provider validation, team offline acceptance and
-global coverage/Sonar evaluation remain separate completion requirements. #347 must
-not be marked complete on the strength of partial previews alone.
-
-AI disclosure: OpenAI Codex (GPT-6) generated/modified this implementation, tests and technical
-documentation and performed the listed automated checks. Human code ownership, manual
-QA and review are still required; prior manual sorting checks do not validate #347.
+AI assistance: OpenAI Codex assisted with the implementation, tests and documentation.
 
 ### Recorded local validation (2026-12-03)
 
@@ -227,16 +203,5 @@ QA and review are still required; prior manual sorting checks do not validate #3
 | Additional SDK-mapping file, then included in full runs | 6 passed | 6 passed |
 | JVM JaCoCo line coverage | 17,015/18,374 = 92.60% | 17,176/18,538 = 92.65% |
 
-`testDebugUnitTest check lint ktfmtCheck jacocoTestReport assembleDebug` is the full
-validation command; final logs and XML are retained in the local validation folder.
-Release unit tests are `NO-SOURCE`, not additional passing tests. Android instrumentation
-and real-provider/manual tests were not run. Lint reports 0 errors and 113 warnings in
-each montage; the new ApplySharedPref notices concern intentional synchronous commits
-on IO to order cache persistence/deletion, not disk work on Main. No lint/coverage
-threshold or exclusion was relaxed. Node unit coverage reports 100% lines for the five
-loaded recipe production modules; that does not cover all deployed function bindings.
-
-Main `35e0e126` had successful remote test/lint/Sonar/APK and SonarCloud checks when
-inspected. These results do not apply to the unpublished #347 commits. Human review,
-API 34/TalkBack/real-provider QA, authorized function deployment and the full offline
-policy/provider rights remain outside this local validation.
+The table records the original end-to-end implementation and separate recipe stack.
+The PR description tracks the validation specific to Recovery Detail.

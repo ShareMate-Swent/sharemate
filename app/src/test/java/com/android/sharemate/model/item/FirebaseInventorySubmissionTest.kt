@@ -21,7 +21,7 @@ class FirebaseInventorySubmissionTest {
   @Test
   fun draftCannotBeEnqueuedBeforeFinalValidation() {
     val draft = InventorySubmission(ID, "owner", "home", submission.items, draft = true)
-    val result = FirebaseItemRepository(firestore).addItems(draft)
+    val result = FirebaseItemRepository(firestore, TEST_USER).addItems(draft)
     assertTrue(result is ItemWrite.Rejected)
     verifyNoInteractions(firestore)
   }
@@ -49,7 +49,7 @@ class FirebaseInventorySubmissionTest {
     `when`(markers.document(ID)).thenReturn(marker)
     `when`(firestore.batch()).thenReturn(batch)
     `when`(batch.commit()).thenReturn(task.task)
-    return FirebaseItemRepository(firestore)
+    return FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Test
@@ -73,14 +73,13 @@ class FirebaseInventorySubmissionTest {
       verify(batch)
           .set(
               refs[index],
-              Item(
+              storedItem(
                   id = submission.itemId(index),
                   name = row.name,
                   ownerId = submission.ownerId,
                   householdId = submission.householdId,
                   quantity = row.quantity,
-                  sharing = ItemSharing.SHARED,
-                  status = ItemStatus.ACTIVE))
+                  sharing = ItemSharing.SHARED))
     }
     val payload = ArgumentCaptor.forClass(Map::class.java)
     verify(batch).set(eq(marker), payload.capture())
@@ -111,9 +110,9 @@ class FirebaseInventorySubmissionTest {
     val personal =
         InventorySubmission(ID, "owner", "home", submission.items, sharing = ItemSharing.PERSONAL)
     val write = repository.addItems(personal) as ItemWrite.Queued
-    val saved = ArgumentCaptor.forClass(Item::class.java)
+    val saved = ArgumentCaptor.forClass(Map::class.java)
     refs.forEach { verify(batch).set(eq(it), saved.capture()) }
-    assertTrue(saved.allValues.all { it.sharing == ItemSharing.PERSONAL })
+    assertTrue(saved.allValues.all { it[ItemFields.SHARING] == ItemSharing.PERSONAL.name })
     verify(firestore, never()).collection(FirestoreCollections.HOUSEHOLDS)
     assertFalse(write.confirmation.isCompleted)
     task.setResult(null)

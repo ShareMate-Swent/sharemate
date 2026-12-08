@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStoreOwner
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.sync.PendingWriteTracker
+import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AuthTestTags
 import com.android.sharemate.ui.chat.ChatTestTags
@@ -16,11 +18,14 @@ import com.android.sharemate.ui.household.HouseholdGateTestTags
 import com.android.sharemate.ui.household.HouseholdGateViewModel
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class FridgeWiringTest {
@@ -36,7 +41,6 @@ class FridgeWiringTest {
     assertEquals(emptyList<String>(), firebase.observedHouseholds)
     resolve()
     compose.onNodeWithTag(C.Tag.fridge_type).assertTextEquals("Fridge type: Shared")
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled()
     assertEquals(listOf("student-home"), firebase.observedHouseholds)
     // The fridge is read for the signed-in user, so other members' personal items stay hidden.
     assertEquals(listOf("trusted-student-id"), firebase.observedUsers)
@@ -159,13 +163,36 @@ class FridgeWiringTest {
     assertEquals(emptyList<String>(), firebase.removedListeners)
   }
 
+  @Test
+  fun syncStatusStillSeesFridgePendingWritesAfterActivityRecreation() {
+    resolve(FridgeType.PRIVATE)
+    compose.activityRule.scenario.recreate()
+    // The fridge ViewModel survives the rotation with the repository of the first activity; the
+    // tracker it reports to must still be the one the new activity's monitor reads.
+    compose.runOnIdle {
+      firebase.emitItems(
+          "student-home",
+          listOf(
+              Item(
+                  id = "item-student-home",
+                  name = "Milk",
+                  ownerId = "trusted-student-id",
+                  householdId = "student-home")),
+          pendingIds = setOf("item-student-home"))
+    }
+    val tracker = (RuntimeEnvironment.getApplication() as SyncStatusHost).pendingWriteTracker
+    compose.waitUntil(5_000) { runBlocking { tracker.summary.first().hasPendingWrites } }
+    assertEquals(
+        PendingWriteTracker.Summary(hasPendingWrites = true, allFromCache = false),
+        runBlocking { tracker.summary.first() })
+  }
+
   private fun resolve(type: FridgeType = FridgeType.SHARED) {
     compose.runOnIdle { firebase.resolveInitialHousehold(type = type) }
     // Household activation finishes on IO after the Firebase task resolves.
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_add_item).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_type).fetchSemanticsNodes().size == 1
     }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled()
   }
 
   private fun emit(householdId: String, name: String) {

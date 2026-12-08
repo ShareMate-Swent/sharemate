@@ -81,7 +81,7 @@ internal class PushNotificationFormatter(private val resources: Resources) {
   companion object {
     // Payload fields mirror functions/household-notifications.js.
     const val RECIPIENT_ID = "recipientId"
-    private const val HOUSEHOLD_ID = "householdId"
+    const val HOUSEHOLD_ID = "householdId"
     private const val EVENT_ID = "eventId"
     private const val TYPE = "type"
     private const val SENDER_NAME = "senderName"

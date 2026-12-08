@@ -43,10 +43,24 @@ class RecipeDetailValidationTest {
             "ingredients" to listOf(mapOf("name" to "a".repeat(201))),
             "sections" to listOf("Sauce"),
             "sections" to listOf(mapOf("steps" to listOf("Mix"))),
-            "sections" to listOf(mapOf("steps" to listOf(mapOf("text" to "<b> </b>")))),
+            "sections" to listOf(mapOf("steps" to listOf(mapOf("text" to 12)))),
         )
     for (field in malformedFields) {
       assertThrows(RuntimeException::class.java) { decodeRecipeDetail(detailWire() + field, "12") }
+    }
+  }
+
+  @Test
+  fun blankHtmlStepsKeepReadableStepsIngredientsAndFallback() {
+    for (readable in listOf(emptyList(), listOf("Mix"))) {
+      val steps = listOf("<b> </b>") + readable
+      val wire =
+          detailWire(steps.map { mapOf("text" to it) }) + ("instructionText" to "<b>Stir</b>")
+      val recipe = decodeRecipeDetail(wire, "12")
+      assertEquals(readable, recipe.sections.single().steps.map { it.text })
+      assertEquals(detailFixture().ingredients, recipe.ingredients)
+      assertEquals("Stir", recipe.instructionText)
+      assertEquals(true, recipe.partial)
     }
   }
 }

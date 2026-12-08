@@ -43,7 +43,8 @@ class RecipeDetailViewModel(
   private var selectedId: String? = null
   private var request: Job? = null
   private var generation = 0
-  private var online: Boolean? = null
+  private val connectivity = MutableStateFlow<Boolean?>(null)
+  val online = connectivity.asStateFlow()
   private var accessLost = false
   private var recoveryFailure: RecipeFailure? = null
 
@@ -60,19 +61,19 @@ class RecipeDetailViewModel(
   }
 
   fun connectivityChanged(connected: Boolean?) {
-    if (online == connected) return
-    online = connected
+    if (online.value == connected) return
+    connectivity.value = connected
     if (connected == false && !accessLost) {
       generation++
       request?.cancel()
       request = null
       mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
     }
-    if (connected == true &&
+    if (connected != false &&
         (mutableState.value as? RecipeDetailUiState.Error)?.reason == RecipeDetailFailure.OFFLINE)
         mutableState.value =
             RecipeDetailUiState.Error(recoveryFailure ?: RecipeFailure(RecipeDetailFailure.NETWORK))
-    // Reconnection only enables an explicit retry; it never calls open/load.
+    // Leaving known-offline mode only re-enables explicit retry.
   }
 
   fun open(id: String) {
@@ -91,6 +92,7 @@ class RecipeDetailViewModel(
   }
 
   fun retry() {
+    if (online.value == false) return
     val state = mutableState.value
     if (state == RecipeDetailUiState.NotLoaded ||
         (state is RecipeDetailUiState.Error && gate.permits(state.failure)))
@@ -106,7 +108,7 @@ class RecipeDetailViewModel(
 
   private fun load(id: String) {
     if (accessLost || request?.isActive == true || retryRemainingMillis.value > 0) return
-    if (online == false) {
+    if (online.value == false) {
       mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
       return
     }

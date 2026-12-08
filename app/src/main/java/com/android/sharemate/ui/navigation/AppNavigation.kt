@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.android.sharemate.model.household.FridgeType
@@ -55,10 +56,10 @@ internal fun NavController.openDeepLink(
  * from Balances, goes back to the tab itself instead of restoring that screen.
  */
 internal fun NavController.selectTab(destination: TopLevelDestination) {
-  if (destination.isParentOf(currentDestination?.route) &&
-      popBackStack(destination.route, inclusive = false))
+  if (destination.isParentOf(currentDestination) &&
+      popBackStack(destination.start, inclusive = false))
       return
-  navigate(destination.route) {
+  navigate(destination.graph) {
     popUpTo(graph.findStartDestination().id) {
       // Retain the fridge ViewModel and its image jobs across tabs.
       saveState = true
@@ -69,17 +70,23 @@ internal fun NavController.selectTab(destination: TopLevelDestination) {
 }
 
 /**
- * Leaves Settings from its back arrow. When Settings is the only screen, as after a notification
- * opened it, the fridge opens instead of an empty screen. Ignored once Settings is closed, so a
- * double tap leaves only Settings.
+ * Leaves [screen], a route of [AppRoutes], from its back arrow: goes back to the screen below. When
+ * [screen] is the only screen, as after a notification opened it, its parent opens instead of an
+ * empty screen: its tab's own screen, or the fridge for a tab. Ignored once [screen] is closed, so
+ * a double tap leaves only [screen].
  */
-internal fun NavController.leaveSettings() {
-  if (currentDestination?.route != TopLevelDestination.SETTINGS.route) return
+internal fun NavController.leave(screen: Any) {
+  val current = currentDestination ?: return
+  if (!current.hasRoute(screen::class)) return
   if (previousBackStackEntry != null) {
     popBackStack()
-  } else {
-    navigate(TopLevelDestination.FRIDGE.route) { popUpTo(graph.id) { inclusive = true } }
+    return
   }
+  val tab = TopLevelDestination.owning(current)
+  val parent =
+      if (tab == null || current.hasRoute(tab.start::class)) TopLevelDestination.FRIDGE else tab
+  if (current.hasRoute(parent.start::class)) return
+  navigate(parent.start) { popUpTo(graph.id) { inclusive = true } }
 }
 
 /**
@@ -93,11 +100,11 @@ internal fun NavController.startAddItem(
     menu: AddItemMenuViewModel,
     transitions: ScreenTransitions,
 ) {
-  val route = currentDestination?.route
-  menu.choose(method, from = TopLevelDestination.bottomBar.firstOrNull { it.isSelected(route) })
+  val from = TopLevelDestination.bottomBar.firstOrNull { it.isSelected(currentDestination) }
+  menu.choose(method, from = from)
   if (method.opensOverCurrentTab) return
   selectTab(method.destination)
-  transitions.openUnderFlow(currentBackStackEntry, previousRoute = route)
+  transitions.openUnderFlow(currentBackStackEntry, previousTab = from)
 }
 
 /**
@@ -112,7 +119,7 @@ internal fun NavController.cancelAddItem(
     transitions: ScreenTransitions
 ): Boolean {
   val origin = menu.cancelled() ?: return false
-  if (origin.isSelected(currentDestination?.route)) return false
+  if (origin.isSelected(currentDestination)) return false
   selectTab(origin)
   transitions.openAtOnce(currentBackStackEntry)
   return true
@@ -137,29 +144,29 @@ internal class ScreenTransitions {
   }
 
   /**
-   * The route the bottom bar shows as selected while a screen opens under a flow: the previous
+   * The tab the bottom bar shows as selected while a screen opens under a flow: the previous
    * screen's, as that screen is still in front. Null otherwise.
    */
-  var heldRoute: String? by mutableStateOf(null)
+  var heldTab: TopLevelDestination? by mutableStateOf(null)
     private set
 
   /**
    * Opens [entry], the screen just navigated to, behind the previous screen, which stays in front
    * for [FLOW_COVER_MILLIS]: long enough for the dialog that [entry] opens, such as the camera, to
    * cover the switch. Without it, [entry] would show alone before its dialog appears. The bottom
-   * bar keeps [previousRoute] selected for as long, through [heldRoute] and [releaseHeldRoute].
+   * bar keeps [previousTab] selected for as long, through [heldTab] and [releaseHeldTab].
    */
-  fun openUnderFlow(entry: NavBackStackEntry?, previousRoute: String?) {
+  fun openUnderFlow(entry: NavBackStackEntry?, previousTab: TopLevelDestination?) {
     instantEntryId = entry?.id
     underFlow = true
-    heldRoute = previousRoute
+    heldTab = previousTab
   }
 
   /** Waits until the flow covers the switch, then lets the bottom bar show the open screen. */
-  suspend fun releaseHeldRoute() {
-    if (heldRoute == null) return
+  suspend fun releaseHeldTab() {
+    if (heldTab == null) return
     delay(FLOW_COVER_MILLIS.toLong())
-    heldRoute = null
+    heldTab = null
   }
 
   /** Whether opening [entry] skips the fade. */
@@ -175,7 +182,7 @@ internal class ScreenTransitions {
     if (current?.id != instantEntryId) {
       instantEntryId = null
       underFlow = false
-      heldRoute = null
+      heldTab = null
     }
   }
 
@@ -226,7 +233,5 @@ internal class ScreenTransitions {
 @Composable
 internal fun NavController.rememberFridgeEntry(): NavBackStackEntry? {
   val current by currentBackStackEntryAsState()
-  return remember(current) {
-    runCatching { getBackStackEntry(TopLevelDestination.FRIDGE.route) }.getOrNull()
-  }
+  return remember(current) { runCatching { getBackStackEntry(AppRoutes.Fridge) }.getOrNull() }
 }

@@ -4,6 +4,7 @@
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.jetbrainsKotlinAndroid)
+    alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.ktfmt)
     alias(libs.plugins.sonar)
     id("jacoco")
@@ -207,6 +208,8 @@ dependencies {
     // Integration with activities
     implementation(libs.compose.activity)
     implementation(libs.androidx.navigation.compose)
+    // Typed navigation routes (#452) are @Serializable destinations.
+    implementation(libs.kotlinx.serialization.json)
     // Integration with ViewModels
     implementation(libs.compose.viewmodel)
     implementation(libs.coil.compose)
