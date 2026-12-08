@@ -83,7 +83,7 @@ data class PurchaseReview(
           else -> null
         }
     if (error != null) return PurchasePreview(total, error = error)
-    return PurchasePreview(total, EqualSplit.shares(total, participants))
+    return PurchasePreview(total, EqualSplit.allocate(total, participants))
   }
 
   companion object {

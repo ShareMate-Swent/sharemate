@@ -154,22 +154,25 @@ class HouseholdFinanceRepositoryEmulatorTest {
   }
 
   @Test
-  fun malformedExpenseFailsTheLedgerInsteadOfHidingDebt() = runBlocking {
+  fun malformedExpenseFlagsIncompleteLedger() = runBlocking {
     val owner = FirebaseEmulator.signInAs(OWNER_ID)
     val home = households.createHousehold(HOME_NAME, owner)
     seed(home, sharesAmount = MALFORMED_SHARE_CENTS)
-    val failure = runCatching { read(home.id) { it.isSynced } }.exceptionOrNull()
-    assertTrue("Expected invalid financial data, got $failure", failure is IllegalArgumentException)
+    val snapshot = read(home.id) { it.isSynced && it.invalidRecordPaths.isNotEmpty() }
+    assertEquals(listOf("expenses/$EXPENSE_ID"), snapshot.invalidRecordPaths)
+    assertTrue(snapshot.expenses.isEmpty())
   }
 
   @Test
-  fun malformedSettlementFailsTheLedgerInsteadOfHidingDebt() = runBlocking {
+  fun malformedSettlementFlagsIncompleteLedger() = runBlocking {
     val owner = FirebaseEmulator.signInAs(OWNER_ID)
     val home = households.createHousehold(HOME_NAME, owner)
     seed(home)
     seedSettlement(home, amountCents = 0)
-    val failure = runCatching { read(home.id) { it.isSynced } }.exceptionOrNull()
-    assertTrue("Expected invalid financial data, got $failure", failure is IllegalArgumentException)
+    val snapshot = read(home.id) { it.isSynced && it.invalidRecordPaths.isNotEmpty() }
+    assertEquals(listOf("settlements/$SETTLEMENT_ID"), snapshot.invalidRecordPaths)
+    assertEquals(1, snapshot.expenses.size)
+    assertTrue(snapshot.settlements.isEmpty())
   }
 
   private suspend fun assertDeniedRead(householdId: String) {
