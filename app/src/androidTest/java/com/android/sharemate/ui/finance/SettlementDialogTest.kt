@@ -56,13 +56,12 @@ class SettlementDialogTest {
             "",
             "0",
             "-1",
-            "15.01",
+            "1000000.01",
             "1.001",
             "1,001",
             "1,000.00",
             "1.000,00",
             "1,,00",
-            "15,01",
             "0,00",
             "92233720368547758.08")) {
       compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement(input)
@@ -76,13 +75,33 @@ class SettlementDialogTest {
             "6.00" to 600L,
             "6,00" to 600L,
             "0,01" to 1L,
-            "15,00" to 1500L)) {
+            "15,00" to 1500L,
+            "1000000.00" to 100000000L,
+        )) {
       compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement(input)
       compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled().performClick()
       assertEquals(expected, amounts.last())
     }
     compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
     assertEquals(1, dismissals)
+  }
+
+  @Test
+  fun warnsOneCentOverTheDebtAndStillRecordsTheAmount() {
+    var amount: Long? = null
+    compose.setContent { MaterialTheme { SettleUpDialog(debt, "Bob", {}, { amount = it }) } }
+    val warning =
+        compose.activity.getString(
+            R.string.settlement_overpay,
+            formatFinanceAmount(1L, compose.activity.resources.configuration.locales[0]),
+        )
+    compose.onNodeWithText(warning).assertDoesNotExist()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("15.01")
+    compose.onNodeWithText(warning).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled().performClick()
+    assertEquals(1501L, amount)
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("15.00")
+    compose.onNodeWithText(warning).assertDoesNotExist()
   }
 
   @Test
@@ -96,7 +115,15 @@ class SettlementDialogTest {
                 BalanceSummary("home", mapOf("alice" to -1500L, "bob" to 1500L), listOf(debt)),
                 SettlementSubmission()))
     compose.setContent {
-      MaterialTheme { SettlementBalances(state.value, {}, { _, _ -> accepted }, { retries++ }) }
+      MaterialTheme {
+        SettlementBalances(
+            state.value,
+            {},
+            { _, _ -> accepted },
+            { retries++ },
+            onSetVoided = { _, _ -> },
+        )
+      }
     }
     compose
         .onNodeWithText(compose.activity.getString(R.string.settlement_action))

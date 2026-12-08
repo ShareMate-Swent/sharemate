@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,8 +47,18 @@ object BalancesTestTags {
   const val SUMMARY = "balances_summary"
   /** Retry action after observation failure or a server timeout. */
   const val RETRY = "balances_retry"
+  /** Amount field in the settlement dialog. */
   const val SETTLEMENT_AMOUNT = "settlement_amount"
+  /** Confirms the amount in the settlement dialog. */
   const val SETTLEMENT_CONFIRM = "settlement_confirm"
+  /** Identifies a settlement history row. */
+  const val SETTLEMENT_ROW = "settlement_row"
+  /** Opens the confirmation to void a settlement. */
+  const val SETTLEMENT_VOID = "settlement_void"
+  /** Confirms that the settlement should be voided. */
+  const val SETTLEMENT_VOID_CONFIRM = "settlement_void_confirm"
+  /** Restores a voided settlement. */
+  const val SETTLEMENT_RESTORE = "settlement_restore"
 }
 
 /**
@@ -65,6 +76,8 @@ fun BalancesScreen(
     onBack: (() -> Unit)? = null,
     feedback: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
+    settlementHistory: (LazyListScope.() -> Unit)? = null,
+    canSettleDebt: (Debt) -> Boolean = { true },
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
@@ -171,7 +184,9 @@ fun BalancesScreen(
                             memberLabel(debt.creditorId, state.currentUserId, state.memberNames),
                             formatFinanceAmount(debt.amountCents, locale)),
                     style = typography.titleMedium)
-                if (debt.debtorId == state.currentUserId && onSettle != null) {
+                if (debt.debtorId == state.currentUserId &&
+                    onSettle != null &&
+                    canSettleDebt(debt)) {
                   AppPrimaryButton(
                       text = stringResource(R.string.settlement_action),
                       onClick = { onSettle(debt) })
@@ -179,6 +194,7 @@ fun BalancesScreen(
               }
             }
           }
+          settlementHistory?.invoke(this)
         }
       }
     }
@@ -196,8 +212,13 @@ private fun BalanceMessage(message: String) {
   }
 }
 
+/** Formats the current member or a known household member for balance and payment rows. */
 @Composable
-private fun memberLabel(userId: String, currentUserId: String, names: Map<String, String>): String =
+internal fun memberLabel(
+    userId: String,
+    currentUserId: String,
+    names: Map<String, String>,
+): String =
     if (userId == currentUserId) stringResource(R.string.balances_you)
     else names[userId] ?: stringResource(R.string.balances_unknown_member)
 

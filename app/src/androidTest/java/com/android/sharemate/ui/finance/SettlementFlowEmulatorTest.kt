@@ -13,8 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
-import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.Household
@@ -23,11 +23,12 @@ import com.android.sharemate.model.profile.UserProfile
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
-import com.google.firebase.functions.FirebaseFunctions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,7 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Exercises the production dialog, ViewModel, ledger observer and trusted settlement callable. */
+/** Exercises the production dialog, ViewModel, ledger observer and direct Firestore writes. */
 @RunWith(AndroidJUnit4::class)
 class SettlementFlowEmulatorTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -59,11 +60,10 @@ class SettlementFlowEmulatorTest {
         """{"id":{"stringValue":"${home.id}"},"name":{"stringValue":"Test home"},"type":{"stringValue":"SHARED"},"createdBy":{"stringValue":"$payer"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$payer"},{"stringValue":"bob"}]}}}""")
     seed(
         "households/${home.id}/expenses/e",
-        """{"id":{"stringValue":"e"},"householdId":{"stringValue":"${home.id}"},"paidBy":{"stringValue":"bob"},"totalAmountCents":{"integerValue":"1500"},"shares":{"mapValue":{"fields":{"$payer":{"integerValue":"1500"}}}}}""")
-    val functions = FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)
-    functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
+        """{"id":{"stringValue":"e"},"householdId":{"stringValue":"${home.id}"},"paidBy":{"stringValue":"bob"},"totalAmountCents":{"integerValue":"1500"},"shares":{"mapValue":{"fields":{"$payer":{"integerValue":"1500"}}}}}""",
+    )
     val finances =
-        FirestoreHouseholdFinanceRepository(firestore, FirebaseSettlementRepository(functions))
+        FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
     val profiles =
         object : UserProfileRepository {
           override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
@@ -94,7 +94,14 @@ class SettlementFlowEmulatorTest {
         .assertExists()
     screenshot("settlement-dialog", dialog = true)
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("6.00")
-    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+    Tasks.await(firestore.disableNetwork(), SERVER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    try {
+      compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+      awaitText(compose.activity.getString(R.string.settlement_provisional))
+      compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("9.00", substring = true)
+    } finally {
+      Tasks.await(firestore.enableNetwork(), SERVER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
     try {
       compose.waitUntil(SERVER_TIMEOUT_MS) {
         compose
@@ -129,6 +136,36 @@ class SettlementFlowEmulatorTest {
         .onNodeWithText(compose.activity.getString(R.string.settlement_action))
         .assertDoesNotExist()
     screenshot("settlement-complete")
+    val list = compose.onNode(hasScrollToNodeAction())
+    val locale =
+        checkNotNull(ConfigurationCompat.getLocales(compose.activity.resources.configuration)[0])
+    val amount = formatFinanceAmount(900L, locale)
+    val void = compose.activity.getString(R.string.settlement_void_description, amount, "Bob")
+    val restore = compose.activity.getString(R.string.settlement_restore_description, amount, "Bob")
+    val voidAction = hasTestTag(BalancesTestTags.SETTLEMENT_VOID) and hasContentDescription(void)
+    val restoreAction =
+        hasTestTag(BalancesTestTags.SETTLEMENT_RESTORE) and hasContentDescription(restore)
+    list.performScrollToNode(voidAction)
+    compose
+        .onNode(voidAction and hasAnyAncestor(hasTestTag(BalancesTestTags.SETTLEMENT_ROW)))
+        .performClick()
+    compose
+        .onNode(hasText(compose.activity.getString(R.string.cancel)) and hasAnyAncestor(isDialog()))
+        .performClick()
+    list.performScrollToIndex(0)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
+    list.performScrollToNode(voidAction)
+    compose.onNode(voidAction).performClick()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_VOID_CONFIRM).performClick()
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose.onAllNodes(restoreAction).fetchSemanticsNodes().isNotEmpty()
+    }
+    list.performScrollToIndex(0)
+    awaitText("You owe Bob", substring = true)
+    list.performScrollToNode(restoreAction)
+    compose.onNode(restoreAction).performClick()
+    list.performScrollToIndex(0)
+    awaitText(compose.activity.getString(R.string.balances_empty))
   }
 
   @Test
@@ -137,11 +174,10 @@ class SettlementFlowEmulatorTest {
     val home = Household(id = "manual-debt-ui", memberIds = listOf(debtor, "inge"))
     seed(
         "households/${home.id}",
-        """{"id":{"stringValue":"${home.id}"},"name":{"stringValue":"Test home"},"type":{"stringValue":"SHARED"},"createdBy":{"stringValue":"$debtor"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$debtor"},{"stringValue":"inge"}]}}}""")
-    val functions = FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)
-    functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
+        """{"id":{"stringValue":"${home.id}"},"name":{"stringValue":"Test home"},"type":{"stringValue":"SHARED"},"createdBy":{"stringValue":"$debtor"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$debtor"},{"stringValue":"inge"}]}}}""",
+    )
     val finances =
-        FirestoreHouseholdFinanceRepository(firestore, FirebaseSettlementRepository(functions))
+        FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
     val profiles =
         object : UserProfileRepository {
           override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
@@ -278,7 +314,6 @@ class SettlementFlowEmulatorTest {
   }
 
   private companion object {
-    // The first callable invocation may need to start the emulator worker.
     const val SERVER_TIMEOUT_MS = 60_000L
   }
 }
