@@ -21,13 +21,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
+import com.android.sharemate.ui.components.AppCardSlice
 import com.android.sharemate.ui.components.AppChip
 import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.components.AppSecondaryButton
@@ -268,23 +267,9 @@ private fun LazyListScope.receiptSections(
         }
         rows.forEachIndexed { index, receipt ->
           item(key = receipt.submission.id) {
-            val shape = MaterialTheme.shapes.large
-            val zero = CornerSize(0)
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape =
-                    shape.copy(
-                        topStart = if (index == 0) shape.topStart else zero,
-                        topEnd = if (index == 0) shape.topEnd else zero,
-                        bottomStart = if (index == rows.lastIndex) shape.bottomStart else zero,
-                        bottomEnd = if (index == rows.lastIndex) shape.bottomEnd else zero),
-                modifier = Modifier.fillMaxWidth()) {
-                  Column(Modifier.padding(horizontal = Dimens.spacingM)) {
-                    if (index > 0)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ReceiptRow(receipt, locale, online) { onOpen(receipt.submission.id) }
-                  }
-                }
+            AppCardSlice(first = index == 0, last = index == rows.lastIndex) {
+              ReceiptRow(receipt, locale, online) { onOpen(receipt.submission.id) }
+            }
           }
         }
       }

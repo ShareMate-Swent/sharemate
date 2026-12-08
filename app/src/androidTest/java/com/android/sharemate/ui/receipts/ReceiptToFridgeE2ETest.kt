@@ -126,7 +126,9 @@ class ReceiptToFridgeE2ETest {
           compose.onNodeWithTag(StagingTestTags.item("0")).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Oat milk")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-          compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+          // Rows are deleted from their "Edit item" dialog.
+          compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+          compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
           compose.onNodeWithTag(StagingTestTags.ADD).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Coffee")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsNotEnabled()
