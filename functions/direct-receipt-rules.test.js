@@ -30,7 +30,7 @@ const update = (path, fields) => ({ update: { name: `${database}/documents/${pat
 const markerWrite = (id, user = owner) => update(marker(id, user), { householdId: str(home) });
 const expenseWrite = (id, payer = owner) => ({
   ...update(expense(id), {
-    id: str(id), householdId: str(home), paidBy: str(payer.localId),
+    id: str(id), householdId: str(home), authorId: str(payer.localId), paidBy: str(payer.localId),
     totalAmountCents: { integerValue: '100' },
     participants: { arrayValue: { values: [str(member.localId)] } },
   }),
