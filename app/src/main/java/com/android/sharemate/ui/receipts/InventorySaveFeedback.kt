@@ -2,7 +2,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -13,7 +17,6 @@ import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppPrimaryButton
-import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.theme.Dimens
 
 /** Stable Compose test tags for inventory save feedback and recovery actions. */
@@ -28,7 +31,9 @@ object InventorySaveTestTags {
   const val RECOVER_DEFERRED = "purchase_recover_deferred"
 }
 
-/** Shows inventory save status as a banner and offers retry or set-aside actions when available. */
+/**
+ * Shows inventory save status as a banner, then a retry button and a set-aside link when available.
+ */
 @Composable
 internal fun InventorySaveFeedback(
     state: InventorySaveState?,
@@ -36,15 +41,6 @@ internal fun InventorySaveFeedback(
     onSetAside: () -> Unit = {},
     onRetry: () -> Unit,
 ) {
-  if (state?.phase == InventorySavePhase.PENDING &&
-      state.submission?.inventoryConfirmed == true &&
-      state.submission.expenseProgress == ExpenseProgress.REJECTED) {
-    AppSecondaryButton(
-        text = stringResource(R.string.purchase_set_aside),
-        onClick = onSetAside,
-        modifier =
-            Modifier.padding(vertical = Dimens.spacingXs).testTag(InventorySaveTestTags.SET_ASIDE))
-  }
   val message =
       when {
         !sharedHousehold -> R.string.inventory_save_shared_only
@@ -80,6 +76,18 @@ internal fun InventorySaveFeedback(
         text = stringResource(R.string.household_retry),
         onClick = onRetry,
         modifier = Modifier.testTag(InventorySaveTestTags.RETRY))
+  }
+  if (state?.phase == InventorySavePhase.PENDING &&
+      state.submission?.inventoryConfirmed == true &&
+      state.submission.expenseProgress == ExpenseProgress.REJECTED) {
+    // A text link under the main action, as in the mockup.
+    TextButton(
+        onClick = onSetAside,
+        modifier = Modifier.fillMaxWidth().testTag(InventorySaveTestTags.SET_ASIDE)) {
+          Text(
+              stringResource(R.string.purchase_set_aside),
+              color = MaterialTheme.colorScheme.primary)
+        }
   }
 }
 

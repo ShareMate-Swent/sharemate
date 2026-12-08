@@ -11,7 +11,6 @@
     <string name="receipt_choose_gallery">Choose from gallery</string>
     <string name="receipt_camera_hint">Use your camera to scan the receipt</string>
     <string name="receipt_gallery_hint">Select an existing receipt photo</string>
-    <string name="receipt_save_purchase">Save purchase</string>
     <string name="receipt_continue">Continue</string>
     <string name="receipt_share_expense">Share expense</string>
 </resources>

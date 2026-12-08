@@ -621,6 +621,7 @@ open class MainActivity : ComponentActivity() {
                             financeRepository = financeRepository,
                             receiptCloudRepository = remember { createReceiptCloudRepository() },
                             profileRepository = profileRepository,
+                            profilePhotoBucket = profilePhotoBucket,
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },

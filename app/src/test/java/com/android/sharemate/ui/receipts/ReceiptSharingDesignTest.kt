@@ -2,19 +2,26 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.R
+import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.staging.PurchasePreview
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.PurchaseReviewContent
 import com.android.sharemate.ui.staging.PurchaseReviewError
+import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
+import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.ui.theme.ShareMateTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,13 +57,69 @@ class ReceiptSharingDesignTest {
       }
     }
     compose.onNodeWithText("Shared subtotal: 10.00 CHF").assertExists()
+    compose.onNodeWithTag(StagingTestTags.PAYER).assertTextContains("Alex").performClick()
     compose.onNodeWithTag(StagingTestTags.payer("a")).assertIsSelected()
-    compose.onNodeWithTag(StagingTestTags.payer("b")).performClick()
+    compose.onNodeWithTag(StagingTestTags.payer("b")).assertIsNotSelected().performClick()
     assertEquals("b", payer)
     compose.onNodeWithTag(StagingTestTags.share("b")).assertTextEquals("5.00 CHF")
     compose
         .onNodeWithTag(StagingTestTags.PURCHASE_ERROR)
         .assertTextEquals(compose.activity.getString(R.string.purchase_no_participants))
+  }
+
+  @Test
+  fun sharingStepCallsTheUserYouAndEndsWithTheirCost() {
+    val model =
+        StagingViewModel(
+            listOf(StagedItem("milk", "Milk", 1, 1000)),
+            PurchaseReview.forUser("a", mapOf("a" to "Alex", "b" to "Blair"))
+                .copy(participants = setOf("a", "b")))
+    compose.setContent {
+      ShareMateTheme {
+        StagingScreen(
+            model, onConfirm = {}, onBack = {}, onConfirmPurchase = {}, separateSharingStep = true)
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.onNodeWithTag(StagingTestTags.PAYER).assertTextContains("You")
+    compose.onNodeWithText("Alex").assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.share("b")).assertTextEquals("5.00 CHF")
+    compose
+        .onNodeWithTag(StagingTestTags.RECEIPT_TOTAL)
+        .performScrollTo()
+        .assertTextEquals("Receipt total", "10.00 CHF", includeEditableText = false)
+    compose
+        .onNodeWithTag(StagingTestTags.YOUR_COST)
+        .performScrollTo()
+        .assertTextEquals("Your cost", "5.00 CHF", includeEditableText = false)
+    // "Confirm purchase" is pinned under the page, so it shows without scrolling.
+    compose
+        .onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
+        .assertIsDisplayed()
+        .assertTextEquals("Confirm purchase")
+  }
+
+  @Test
+  fun sharingStepShowsEachMembersPhotoOrAPlaceholder() {
+    val model =
+        StagingViewModel(
+            listOf(StagedItem("milk", "Milk", 1, 1000)),
+            PurchaseReview.forUser("a", mapOf("a" to "Alex", "b" to "Blair")))
+    compose.setContent {
+      ShareMateTheme {
+        StagingScreen(
+            model,
+            onConfirm = {},
+            onBack = {},
+            onConfirmPurchase = {},
+            separateSharingStep = true,
+            memberPhotos = mapOf("b" to "https://example.org/blair.png"))
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.onNodeWithTag(StagingTestTags.avatar("b")).assertExists()
+    compose.onNodeWithTag(StagingTestTags.avatar("a")).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.avatarPlaceholder("a")).assertExists()
   }
 
   @Test

@@ -74,6 +74,8 @@ import kotlinx.coroutines.launch
  * @param expenseRepository Authenticated purchase correction and deletion boundary.
  * @param receiptCloudRepository Household receipt updates and explicit deletion markers.
  * @param sharedHousehold Whether receipts include the expense-sharing review.
+ * @param profilePhotoBucket Storage bucket of uploaded profile photos, shown next to each member in
+ *   the sharing step; null shows Google photos only.
  * @param scanReceiptRequested Whether the add button of the bottom bar asked for a receipt scan,
  *   which this screen then starts like its own scan button.
  * @param onScanReceiptRequestHandled Called once the requested scan is started.
@@ -93,6 +95,7 @@ fun ReceiptsScreen(
     onOpenBalances: () -> Unit = {},
     expenseRepository: ExpenseSubmissionRepository,
     profileRepository: UserProfileRepository? = null,
+    profilePhotoBucket: String? = null,
     barcodeScanner: BarcodeScanner? = null,
     productCatalogRepository: ProductCatalogRepository? = null,
     financeRepository: HouseholdFinanceRepository? = null,
@@ -159,12 +162,17 @@ fun ReceiptsScreen(
             key = "receipt-members_${userId}_$householdId",
             factory =
                 viewModelFactory {
-                  initializer { HouseholdMembersViewModel(profileRepository, householdId, userId) }
+                  initializer {
+                    HouseholdMembersViewModel(
+                        profileRepository, householdId, userId, profilePhotoBucket)
+                  }
                 })
       } else null
   val memberState = memberModel?.state?.collectAsStateWithLifecycle()?.value
   val members =
       memberState?.members?.associate { it.uid to (it.displayName ?: it.email ?: it.uid) }.orEmpty()
+  val memberPhotos =
+      memberState?.members?.mapNotNull { m -> m.photoUrl?.let { m.uid to it } }?.toMap().orEmpty()
   // Whether the photo shown was opened by the add button, until it is confirmed or cancelled.
   var scanFromAddButton by rememberSaveable(userId, householdId) { mutableStateOf(false) }
   // The screen stays hidden under a photo that the add button opened, until it is confirmed: the
@@ -221,6 +229,7 @@ fun ReceiptsScreen(
                                   !memberState.hasError)
               else null,
           onPurchase = null,
+          memberPhotos = memberPhotos,
           barcode = barcode,
           barcodePhoto = barcodePhoto)
     }
@@ -241,6 +250,7 @@ internal fun ReceiptHistoryFlow(
     userId: String,
     householdId: String,
     purchaseReview: PurchaseReview?,
+    memberPhotos: Map<String, String> = emptyMap(),
     balance: Long? = null,
     membersFailed: Boolean = false,
     onRetryMembers: () -> Unit = {},
@@ -488,6 +498,7 @@ internal fun ReceiptHistoryFlow(
         }
         StagingScreen(
             staging,
+            memberPhotos = memberPhotos,
             onConfirm = { items ->
               if (!receipt.submission.draft && !sharedHousehold && !savingReview) {
                 val accepted = purchaseSave?.correctPrivateReceipt(items, title) == true

@@ -46,4 +46,5 @@
     <string name="receipt_total">Receipt total</string>
     <string name="receipt_delete_item">Delete item</string>
     <string name="receipt_save_item">Save</string>
+    <string name="receipt_your_cost">Your cost</string>
 </resources>
