@@ -27,12 +27,13 @@ class ManualDebtViewModelTest {
   private val changeSubmitters = mutableListOf<String>()
   private val changeNames = mutableListOf<String>()
   private var failSave = false
+  private lateinit var queue: ManualDebtQueue
   private lateinit var model: ManualDebtViewModel
 
   @Before
   fun setup() {
     Dispatchers.setMain(dispatcher)
-    val queue =
+    queue =
         object : ManualDebtQueue {
           override fun observe(householdId: String, submitterId: String) =
               stored.also {
@@ -157,6 +158,21 @@ class ManualDebtViewModelTest {
         runCurrent()
         assertEquals(1L, queued.single().totalAmountCents)
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
+      }
+
+  @Test
+  fun routeWithoutDirectWriterStillAcceptsLegacyCreditorDebt() =
+      runTest(dispatcher) {
+        val legacy = ManualDebtViewModel(queue, null, "home", "alice") { "stable" }
+        store.put("legacy", legacy)
+        runCurrent()
+        assertTrue(legacy.submit("inge", 5000, "Inge", ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        assertEquals(
+            listOf(
+                SharedExpense("manual-debt-stable", "home", "alice", 5000, mapOf("inge" to 5000L))),
+            queued)
+        assertTrue(credits.isEmpty())
       }
 
   @Test

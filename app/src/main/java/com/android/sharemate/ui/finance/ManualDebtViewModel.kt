@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /** Coordinates manual submissions of [userId] in [householdId], in either debt direction. */
 internal class ManualDebtViewModel(
     private val queue: ManualDebtQueue,
-    private val directExpenses: DirectExpenseRepository,
+    private val directExpenses: DirectExpenseRepository?,
     private val householdId: String,
     private val userId: String,
     private val operationId: () -> String = { UUID.randomUUID().toString() },
@@ -67,7 +67,7 @@ internal class ManualDebtViewModel(
       names: String
   ): Boolean {
     val id = operationId()
-    if (direction == ManualDebtDirection.I_OWE) {
+    if (direction == ManualDebtDirection.I_OWE || directExpenses == null) {
       val expense =
           debt("$MANUAL_DEBT_ID_PREFIX$id", members, amountCents, direction) ?: return false
       return queueWrite { queue.enqueue(expense, userId, names) }

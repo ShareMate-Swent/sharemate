@@ -51,16 +51,16 @@ fun BalancesRoute(
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
   val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
   val debts =
-      if (manualDebts != null && creditorExpenses != null) {
+      manualDebts?.let { queue ->
         viewModel<ManualDebtViewModel>(
             key = "manual_debt_${userId}_${household.id}",
             factory =
                 viewModelFactory {
                   initializer {
-                    ManualDebtViewModel(manualDebts, creditorExpenses, household.id, userId)
+                    ManualDebtViewModel(queue, creditorExpenses, household.id, userId)
                   }
                 })
-      } else null
+      }
   val dialogs = rememberManualDebtDialogState()
   val photos = (state as? SettlementUiState.Ready)?.memberPhotos.orEmpty()
   // Manual debts need a known household, even an empty offline one.
