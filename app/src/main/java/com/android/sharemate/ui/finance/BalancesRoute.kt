@@ -15,9 +15,8 @@ import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.profile.UserProfileRepository
 
 /**
- * Receipts subpage for shared-household balances. The entry is hidden for private fridges. Personal
- * payment history belongs to a separate feature. The ViewModel checks access again before reading
- * expenses; a changed household type creates a fresh instance.
+ * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
+ * household access before observing the ledger.
  */
 @Composable
 fun BalancesRoute(
@@ -69,6 +68,7 @@ fun BalancesRoute(
       model::settle,
       model::retrySettlement,
       onBack,
+      onSetVoided = model::setSettlementVoided,
       manualDebtAction = manual?.let { { ManualDebtAction(it, recipients, dialogs) } },
       manualDebtList =
           manual?.let { { ManualDebtList(it, recipients, ownDebts, photos, dialogs) } })

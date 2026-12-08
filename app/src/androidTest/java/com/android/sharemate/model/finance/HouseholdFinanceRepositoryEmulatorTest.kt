@@ -33,12 +33,7 @@ class HouseholdFinanceRepositoryEmulatorTest {
   private val firestore = FirebaseEmulator.firestore
   private val households = HouseholdRepositoryFirestore(firestore)
   private val repository =
-      FirestoreHouseholdFinanceRepository(
-          firestore,
-          object : SettlementRepository {
-            override suspend fun recordSettlement(settlement: Settlement): Settlement =
-                error("Unexpected settlement write")
-          })
+      FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
 
   @Before fun setUp() = FirebaseEmulator.clear()
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircleOutline
@@ -85,6 +86,17 @@ object BalancesTestTags {
   /** Banner with the state of the last payment: pending, uncertain or declined. */
   const val SETTLEMENT_STATUS = "settlement_status"
 
+  /** Warning of the settle-up dialog when the amount is more than the debt. */
+  const val SETTLEMENT_OVERPAY = "settlement_overpay"
+  /** A row of the reimbursement history. */
+  const val SETTLEMENT_ROW = "settlement_row"
+  /** Opens the confirmation to void a reimbursement. */
+  const val SETTLEMENT_VOID = "settlement_void"
+  /** Confirms that the reimbursement should be voided. */
+  const val SETTLEMENT_VOID_CONFIRM = "settlement_void_confirm"
+  /** Restores a voided reimbursement. */
+  const val SETTLEMENT_RESTORE = "settlement_restore"
+
   /** Tag of the photo of the member [memberId], present whenever they have one. */
   fun photo(memberId: String) = "balances_member_photo_$memberId"
 
@@ -97,7 +109,9 @@ object BalancesTestTags {
  *
  * The header leads back to Receipts when [onBack] is given. A ready state shows the user's net
  * balance with [actions] under it, then who owes whom, each debt with the photo of the other
- * member, then [footer]. [feedback] shows settlement status above everything else.
+ * member, then [footer] and [settlementHistory]. A debt the user owes gets a "Settle up" button
+ * when [onSettle] is given and [canSettleDebt] accepts it. [feedback] shows settlement status above
+ * everything else.
  */
 @Composable
 fun BalancesScreen(
@@ -109,6 +123,8 @@ fun BalancesScreen(
     feedback: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    settlementHistory: (LazyListScope.() -> Unit)? = null,
+    canSettleDebt: (Debt) -> Boolean = { true },
 ) {
   val status = ShareMateTheme.statusColors
   Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -163,11 +179,12 @@ fun BalancesScreen(
                   }
               is BalancesUiState.Ready -> {
                 item { BalanceHero(state, actions) }
-                item { DebtList(state, onSettle) }
+                item { DebtList(state, onSettle, canSettleDebt) }
               }
             }
             if (state !is BalancesUiState.Ready && actions != null) item { actions() }
             if (footer != null) item { footer() }
+            settlementHistory?.invoke(this)
           }
         }
   }
@@ -226,7 +243,11 @@ private fun BalanceHero(state: BalancesUiState.Ready, actions: (@Composable () -
 
 /** "Who owes whom": a card of debt rows, or a settled message when there is no debt. */
 @Composable
-private fun DebtList(state: BalancesUiState.Ready, onSettle: ((Debt) -> Unit)?) {
+private fun DebtList(
+    state: BalancesUiState.Ready,
+    onSettle: ((Debt) -> Unit)?,
+    canSettleDebt: (Debt) -> Boolean,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     Text(
         stringResource(R.string.balances_debts),
@@ -242,7 +263,7 @@ private fun DebtList(state: BalancesUiState.Ready, onSettle: ((Debt) -> Unit)?) 
       AppCard {
         debts.forEachIndexed { index, debt ->
           if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
-          DebtRow(debt, state, onSettle)
+          DebtRow(debt, state, onSettle?.takeIf { canSettleDebt(debt) })
         }
       }
     }
@@ -368,8 +389,13 @@ private fun BalanceStatus(
       }
 }
 
+/** Formats the current member or a known household member for balance and payment rows. */
 @Composable
-private fun memberLabel(userId: String, currentUserId: String, names: Map<String, String>): String =
+internal fun memberLabel(
+    userId: String,
+    currentUserId: String,
+    names: Map<String, String>,
+): String =
     if (userId == currentUserId) stringResource(R.string.balances_you)
     else names[userId] ?: stringResource(R.string.balances_unknown_member)
 

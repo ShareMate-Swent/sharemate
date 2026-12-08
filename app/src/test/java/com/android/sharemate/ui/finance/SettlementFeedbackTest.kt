@@ -11,11 +11,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.BalanceCalculator
+import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -49,7 +52,9 @@ class SettlementFeedbackTest {
   fun cachedBalancesAndEachPaymentPhaseShowTheirBanner() {
     var state by mutableStateOf<SettlementUiState>(ready(SettlementPhase.IDLE))
     compose.setContent {
-      MaterialTheme { SettlementBalances(state, {}, { _, _ -> true }, { retries++ }) }
+      MaterialTheme {
+        SettlementBalances(state, {}, { _, _ -> true }, { retries++ }, onSetVoided = { _, _ -> })
+      }
     }
     compose.onNodeWithTag(BalancesTestTags.CACHED).assertDoesNotExist()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_STATUS).assertDoesNotExist()
@@ -75,5 +80,47 @@ class SettlementFeedbackTest {
         .onNodeWithTag(BalancesTestTags.SETTLEMENT_STATUS)
         .assertTextEquals(string(R.string.settlement_rejected))
     compose.onNodeWithText(string(R.string.household_retry)).assertDoesNotExist()
+  }
+
+  @Test
+  fun pendingWritesAndAReimbursementFailureShowTheirBanners() {
+    var state by
+        mutableStateOf<SettlementUiState>(ready(SettlementPhase.IDLE).copy(hasPendingWrites = true))
+    compose.setContent {
+      MaterialTheme {
+        SettlementBalances(state, {}, { _, _ -> true }, { retries++ }, onSetVoided = { _, _ -> })
+      }
+    }
+    compose
+        .onNodeWithTag(BalancesTestTags.CACHED)
+        .assertTextEquals(string(R.string.settlement_provisional))
+
+    compose.runOnIdle {
+      state = ready(SettlementPhase.IDLE).copy(failure = SettlementWriteFailure.ONLY_PAYER)
+    }
+    compose.onNodeWithTag(BalancesTestTags.CACHED).assertDoesNotExist()
+    compose
+        .onNodeWithTag(BalancesTestTags.SETTLEMENT_STATUS)
+        .assertTextEquals(string(R.string.settlement_only_payer))
+    compose.onNodeWithText(string(R.string.household_retry)).assertDoesNotExist()
+  }
+
+  @Test
+  fun settleUpWarnsAboutAnOverpaymentButStillAcceptsIt() {
+    var paid: Long? = null
+    compose.setContent {
+      MaterialTheme { SettleUpDialog(Debt("bob", "alice", 500), "Alice", {}) { paid = it } }
+    }
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY).assertDoesNotExist()
+
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("7.50")
+
+    compose
+        .onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY)
+        .assertTextEquals(
+            compose.activity.getString(
+                R.string.settlement_overpay, formatFinanceAmount(250, Locale.US)))
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+    assertEquals(750L, paid)
   }
 }
