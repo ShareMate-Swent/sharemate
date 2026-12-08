@@ -358,55 +358,33 @@ class FridgeScreenTest {
   }
 
   @Test
-  fun everyRefusalReasonShowsItsOwnMessageNamingTheItems() {
-    val expected =
-        mapOf(
-            RefusalReason.DELETED to R.string.fridge_refused_deleted,
-            RefusalReason.NO_LONGER_SHARED to R.string.fridge_refused_no_longer_shared,
-            RefusalReason.ALREADY_EATEN to R.string.fridge_refused_already_eaten,
-            RefusalReason.ALREADY_DISCARDED to R.string.fridge_refused_already_discarded,
-            RefusalReason.EDIT_NOT_SYNCED to R.string.fridge_edit_sync_failed,
-            RefusalReason.STATUS_NOT_SYNCED to R.string.fridge_status_sync_failed)
-    val notices = expected.keys.map { FridgeRefusalNotice(it, listOf("Milk", "Bread")) }
+  fun everyRefusalReasonShowsItsOwnMessageAndDisappearsAloneAfterItsDelay() {
+    val notices = RefusalReason.values().map { FridgeRefusalNotice(it, listOf("Milk", "Bread")) }
+    val dismissed = mutableListOf<FridgeRefusalNotice>()
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
       MaterialTheme {
         FridgeScreen(
             uiState = FridgeUiState(refusalNotices = notices, fridgeType = FridgeType.SHARED),
+            onDismissRefusalNotice = { dismissed += it },
             expiryStatuses = emptyMap(),
             onBarcodeDetected = {})
       }
     }
     composeRule.mainClock.advanceTimeBy(100)
 
-    composeRule.onAllNodesWithTag(C.Tag.fridge_refusal_notice).assertCountEquals(expected.size)
-    expected.values.forEach {
+    composeRule.onAllNodesWithTag(C.Tag.fridge_refusal_notice).assertCountEquals(notices.size)
+    notices.forEach {
       composeRule
-          .onNodeWithText(testApplication.getString(it, "Milk, Bread"), useUnmergedTree = true)
+          .onNodeWithText(
+              testApplication.getString(it.reason.messageRes, "Milk, Bread"),
+              useUnmergedTree = true)
           .assertIsDisplayed()
     }
-  }
-
-  @Test
-  fun aRefusalNoticeDisappearsAloneAfterItsDelay() {
-    val deleted = FridgeRefusalNotice(RefusalReason.DELETED, listOf("Milk"))
-    val dismissed = mutableListOf<FridgeRefusalNotice>()
-    composeRule.mainClock.autoAdvance = false
-    composeRule.setContent {
-      MaterialTheme {
-        FridgeScreen(
-            uiState =
-                FridgeUiState(refusalNotices = listOf(deleted), fridgeType = FridgeType.SHARED),
-            onDismissRefusalNotice = { dismissed += it },
-            expiryStatuses = emptyMap(),
-            onBarcodeDetected = {})
-      }
-    }
-
-    composeRule.mainClock.advanceTimeBy(7_800)
+    composeRule.mainClock.advanceTimeBy(7_700)
     composeRule.runOnIdle { assertEquals(emptyList<FridgeRefusalNotice>(), dismissed) }
     composeRule.mainClock.advanceTimeBy(200)
-    composeRule.runOnIdle { assertEquals(listOf(deleted), dismissed) }
+    composeRule.runOnIdle { assertEquals(notices, dismissed) }
   }
 
   @Test

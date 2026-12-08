@@ -70,23 +70,18 @@ class ItemRefusalReasonEmulatorTest {
   }
 
   @Test
-  fun anItemThatNeverExistedAndAnItemSharedWithTheCallerReadWithoutError() =
+  fun theServerReadSeparatesAMissingItemASharedOneAndAPersonalOneOfSomeoneElse() =
       runBlocking<Unit> {
-        val id = item(ItemSharing.SHARED)
+        val shared = item(ItemSharing.SHARED)
+        val personal = item(ItemSharing.PERSONAL)
+        assertEquals(
+            ItemServerRead.Found(ItemStatus.ACTIVE), repository.readItemFromServer(personal))
+
         FirebaseEmulator.signInAs(MEMBER_ALIAS)
 
         assertEquals(ItemServerRead.Missing, repository.readItemFromServer(NEVER_CREATED_ID))
-        assertEquals(ItemServerRead.Found(ItemStatus.ACTIVE), repository.readItemFromServer(id))
-      }
-
-  @Test
-  fun aPersonalItemOfSomeoneElseIsAccessDeniedWhileItsOwnerStillReadsIt() =
-      runBlocking<Unit> {
-        val id = item(ItemSharing.PERSONAL)
-
-        assertEquals(ItemServerRead.Found(ItemStatus.ACTIVE), repository.readItemFromServer(id))
-        FirebaseEmulator.signInAs(MEMBER_ALIAS)
-        assertEquals(ItemServerRead.AccessDenied, repository.readItemFromServer(id))
+        assertEquals(ItemServerRead.Found(ItemStatus.ACTIVE), repository.readItemFromServer(shared))
+        assertEquals(ItemServerRead.AccessDenied, repository.readItemFromServer(personal))
       }
 
   @Test

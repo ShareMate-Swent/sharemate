@@ -7,6 +7,7 @@ package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.text.TextLimits
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -42,6 +43,7 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.reset
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -391,30 +393,22 @@ class FirebaseItemRepositoryTest {
   }
 
   @Test
-  fun readItemFromServer_readsTheDocumentFromTheServerAndReportsItsStatus() =
+  fun readItemFromServer_readsTheServerAndReportsTheDocument() =
       runBlocking<Unit> {
-        for (status in ItemStatus.values()) {
-          val doc = serverDocument(exists = true, status = status.name)
+        val cases =
+            listOf(
+                (true to "ACTIVE") to ItemServerRead.Found(ItemStatus.ACTIVE),
+                (true to "EATEN") to ItemServerRead.Found(ItemStatus.EATEN),
+                (true to "DISCARDED") to ItemServerRead.Found(ItemStatus.DISCARDED),
+                (true to "ARCHIVED") to ItemServerRead.Found(null),
+                (false to null) to ItemServerRead.Missing)
 
-          assertEquals(ItemServerRead.Found(status), repository.readItemFromServer(ITEM_ID))
-          verify(doc).get(Source.SERVER)
+        for ((document, expected) in cases) {
+          val doc = serverDocument(exists = document.first, status = document.second)
+
+          assertEquals(expected, repository.readItemFromServer(ITEM_ID))
+          verify(doc, times(1)).get(Source.SERVER)
         }
-      }
-
-  @Test
-  fun readItemFromServer_keepsAnItemWithAnUnknownStatusAsFound() =
-      runBlocking<Unit> {
-        serverDocument(exists = true, status = "ARCHIVED")
-
-        assertEquals(ItemServerRead.Found(null), repository.readItemFromServer(ITEM_ID))
-      }
-
-  @Test
-  fun readItemFromServer_reportsAnAbsentDocumentAsMissing() =
-      runBlocking<Unit> {
-        serverDocument(exists = false)
-
-        assertEquals(ItemServerRead.Missing, repository.readItemFromServer(ITEM_ID))
       }
 
   @Test
@@ -422,69 +416,49 @@ class FirebaseItemRepositoryTest {
       runBlocking<Unit> {
         val denied =
             FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
-        val unavailable =
+        val offline =
             FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE)
 
-        serverFailure(denied)
+        val deniedDoc = serverFailure(denied)
         assertEquals(ItemServerRead.AccessDenied, repository.readItemFromServer(ITEM_ID))
-        serverFailure(unavailable)
-        assertEquals(ItemServerRead.Failed(unavailable), repository.readItemFromServer(ITEM_ID))
+        val offlineDoc = serverFailure(offline)
+        assertEquals(ItemServerRead.Failed(offline), repository.readItemFromServer(ITEM_ID))
+
+        // A failed read is never retried.
+        verify(deniedDoc, times(1)).get(Source.SERVER)
+        verify(offlineDoc, times(1)).get(Source.SERVER)
       }
 
   @Test
-  fun readItemFromServer_reportsAnyOtherErrorAsFailedWithoutThrowing() =
+  fun readItemFromServer_reportsAnyOtherErrorAsFailedAndLetsTheCallerCancel() =
       runBlocking<Unit> {
         val failure = IllegalArgumentException("Invalid document id")
         `when`(collection.document(ITEM_ID)).thenThrow(failure)
-
         assertEquals(ItemServerRead.Failed(failure), repository.readItemFromServer(ITEM_ID))
+
+        reset(collection)
+        stubServerRead(TaskCompletionSource<DocumentSnapshot>().task)
+        val job = launch(Dispatchers.Unconfined) { repository.readItemFromServer(ITEM_ID) }
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
       }
 
-  @Test
-  fun readItemFromServer_neverRetriesAFailedRead() =
-      runBlocking<Unit> {
-        val doc =
-            serverFailure(
-                FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE))
-
-        repository.readItemFromServer(ITEM_ID)
-
-        verify(doc, times(1)).get(Source.SERVER)
-      }
-
-  @Test
-  fun readItemFromServer_letsTheCallerCancel() {
-    val pending = TaskCompletionSource<DocumentSnapshot>()
-    val doc = mock(DocumentReference::class.java)
-    `when`(collection.document(ITEM_ID)).thenReturn(doc)
-    `when`(doc.get(Source.SERVER)).thenReturn(pending.task)
-
-    val read = runBlocking {
-      val job = launch(Dispatchers.Unconfined) { repository.readItemFromServer(ITEM_ID) }
-      job.cancel()
-      job.join()
-      job.isCancelled
-    }
-
-    assertTrue(read)
-  }
-
-  private fun serverDocument(exists: Boolean, status: String? = null): DocumentReference {
+  private fun serverDocument(exists: Boolean, status: String?): DocumentReference {
     val snapshot = mock(DocumentSnapshot::class.java)
     `when`(snapshot.exists()).thenReturn(exists)
     `when`(snapshot.get(ItemFields.STATUS)).thenReturn(status)
-    val doc = mock(DocumentReference::class.java)
-    `when`(collection.document(ITEM_ID)).thenReturn(doc)
-    `when`(doc.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
-    return doc
+    return stubServerRead(Tasks.forResult(snapshot))
   }
 
-  private fun serverFailure(failure: Exception): DocumentReference {
-    val doc = mock(DocumentReference::class.java)
-    `when`(collection.document(ITEM_ID)).thenReturn(doc)
-    `when`(doc.get(Source.SERVER)).thenReturn(Tasks.forException(failure))
-    return doc
-  }
+  private fun serverFailure(failure: Exception): DocumentReference =
+      stubServerRead(Tasks.forException(failure))
+
+  private fun stubServerRead(task: Task<DocumentSnapshot>): DocumentReference =
+      mock(DocumentReference::class.java).also {
+        `when`(collection.document(ITEM_ID)).thenReturn(it)
+        `when`(it.get(Source.SERVER)).thenReturn(task)
+      }
 
   private fun itemSnapshot(): DocumentSnapshot =
       mock(DocumentSnapshot::class.java).stubRequiredItemFields().also { doc ->

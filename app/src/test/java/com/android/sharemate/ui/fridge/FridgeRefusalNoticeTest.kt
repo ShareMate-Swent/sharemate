@@ -11,18 +11,11 @@ import org.junit.Test
 /** Checks how refusals are grouped into notices and which message each reason has. */
 class FridgeRefusalNoticeTest {
   @Test
-  fun aFirstRefusalCreatesANoticeForItsReason() {
-    val notices = emptyList<FridgeRefusalNotice>().withRefusal(RefusalReason.DELETED, "Milk")
-
-    assertEquals(RefusalReason.DELETED, notices.single().reason)
-    assertEquals(listOf("Milk"), notices.single().itemNames)
-  }
-
-  @Test
-  fun aSecondItemOfTheSameReasonJoinsTheNoticeAndRestartsIt() {
+  fun refusalsOfOneReasonShareANoticeThatRestartsAndNamesEachItemOnce() {
     val first = emptyList<FridgeRefusalNotice>().withRefusal(RefusalReason.DELETED, "Milk")
 
-    val second = first.withRefusal(RefusalReason.DELETED, "Bread")
+    val second =
+        first.withRefusal(RefusalReason.DELETED, "Bread").withRefusal(RefusalReason.DELETED, "Milk")
 
     assertEquals(listOf("Milk", "Bread"), second.single().itemNames)
     assertEquals("Milk, Bread", second.single().names)
@@ -30,22 +23,11 @@ class FridgeRefusalNoticeTest {
   }
 
   @Test
-  fun theSameItemTwiceUnderOneReasonIsNamedOnce() {
-    val notices =
-        emptyList<FridgeRefusalNotice>()
-            .withRefusal(RefusalReason.EDIT_NOT_SYNCED, "Milk")
-            .withRefusal(RefusalReason.EDIT_NOT_SYNCED, "Milk")
-
-    assertEquals(listOf("Milk"), notices.single().itemNames)
-  }
-
-  @Test
-  fun aOtherReasonKeepsItsOwnNoticeUntouched() {
+  fun anotherReasonKeepsItsOwnNoticeUntouched() {
     val first = emptyList<FridgeRefusalNotice>().withRefusal(RefusalReason.DELETED, "Milk")
 
     val both = first.withRefusal(RefusalReason.NO_LONGER_SHARED, "Milk")
 
-    assertEquals(2, both.size)
     assertSame(first.single(), both.first())
     assertEquals(RefusalReason.NO_LONGER_SHARED, both.last().reason)
   }

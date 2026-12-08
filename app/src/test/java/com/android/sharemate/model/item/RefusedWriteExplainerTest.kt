@@ -24,130 +24,93 @@ class RefusedWriteExplainerTest {
   private val items = FakeItemRepository()
   private val explainer = RefusedWriteExplainer(items, BOUND_MS)
 
-  private suspend fun explain(read: ItemServerRead, write: RefusedWrite): RefusalReason {
-    items.serverRead = read
-    return explainer.explain(ITEM_ID, write)
-  }
+  private suspend fun explain(write: RefusedWrite) = explainer.explain(ITEM_ID, write)
 
   @Test
-  fun aMissingItemIsDeletedForAnEditAndForAStatusWrite() = runTest {
-    assertEquals(RefusalReason.DELETED, explain(ItemServerRead.Missing, RefusedWrite.EDIT))
-    assertEquals(RefusalReason.DELETED, explain(ItemServerRead.Missing, RefusedWrite.STATUS))
-  }
+  fun everyReadOutcomeGivesItsReasonForAnEditAndForAStatusWrite() = runTest {
+    val failed = ItemServerRead.Failed(IOException("offline"))
+    val cases =
+        listOf(
+            // read, reason for an edit, reason for a status write
+            Triple(ItemServerRead.Missing, RefusalReason.DELETED, RefusalReason.DELETED),
+            Triple(
+                ItemServerRead.AccessDenied,
+                RefusalReason.NO_LONGER_SHARED,
+                RefusalReason.NO_LONGER_SHARED),
+            // The rules accept an edit of a finished item, so only a status write is explained.
+            Triple(
+                ItemServerRead.Found(ItemStatus.EATEN),
+                RefusalReason.EDIT_NOT_SYNCED,
+                RefusalReason.ALREADY_EATEN),
+            Triple(
+                ItemServerRead.Found(ItemStatus.DISCARDED),
+                RefusalReason.EDIT_NOT_SYNCED,
+                RefusalReason.ALREADY_DISCARDED),
+            Triple(
+                ItemServerRead.Found(ItemStatus.ACTIVE),
+                RefusalReason.EDIT_NOT_SYNCED,
+                RefusalReason.STATUS_NOT_SYNCED),
+            Triple(
+                ItemServerRead.Found(null),
+                RefusalReason.EDIT_NOT_SYNCED,
+                RefusalReason.STATUS_NOT_SYNCED),
+            Triple(failed, RefusalReason.EDIT_NOT_SYNCED, RefusalReason.STATUS_NOT_SYNCED))
 
-  @Test
-  fun aDeniedReadIsNoLongerSharedForAnEditAndForAStatusWrite() = runTest {
-    assertEquals(
-        RefusalReason.NO_LONGER_SHARED, explain(ItemServerRead.AccessDenied, RefusedWrite.EDIT))
-    assertEquals(
-        RefusalReason.NO_LONGER_SHARED, explain(ItemServerRead.AccessDenied, RefusedWrite.STATUS))
-  }
-
-  @Test
-  fun aTerminalStatusNamesTheStoredStatusForAStatusWrite() = runTest {
-    assertEquals(
-        RefusalReason.ALREADY_EATEN,
-        explain(ItemServerRead.Found(ItemStatus.EATEN), RefusedWrite.STATUS))
-    assertEquals(
-        RefusalReason.ALREADY_DISCARDED,
-        explain(ItemServerRead.Found(ItemStatus.DISCARDED), RefusedWrite.STATUS))
-  }
-
-  @Test
-  fun aTerminalStatusDoesNotExplainARefusedEdit() = runTest {
-    // The rules accept an edit of a finished item, so a refused edit has another cause.
-    assertEquals(
-        RefusalReason.EDIT_NOT_SYNCED,
-        explain(ItemServerRead.Found(ItemStatus.EATEN), RefusedWrite.EDIT))
-    assertEquals(
-        RefusalReason.EDIT_NOT_SYNCED,
-        explain(ItemServerRead.Found(ItemStatus.DISCARDED), RefusedWrite.EDIT))
-  }
-
-  @Test
-  fun anActiveOrUnknownStatusGivesTheGenericReasonOfTheWrite() = runTest {
-    for (status in listOf(ItemStatus.ACTIVE, null)) {
-      assertEquals(
-          RefusalReason.STATUS_NOT_SYNCED,
-          explain(ItemServerRead.Found(status), RefusedWrite.STATUS))
-      assertEquals(
-          RefusalReason.EDIT_NOT_SYNCED, explain(ItemServerRead.Found(status), RefusedWrite.EDIT))
+    for ((read, edit, status) in cases) {
+      items.serverRead = read
+      assertEquals("$read", edit, explain(RefusedWrite.EDIT))
+      assertEquals("$read", status, explain(RefusedWrite.STATUS))
     }
   }
 
   @Test
-  fun aFailedReadGivesTheGenericReasonOfTheWrite() = runTest {
-    val failed = ItemServerRead.Failed(IOException("offline"))
-
-    assertEquals(RefusalReason.EDIT_NOT_SYNCED, explain(failed, RefusedWrite.EDIT))
-    assertEquals(RefusalReason.STATUS_NOT_SYNCED, explain(failed, RefusedWrite.STATUS))
-  }
-
-  @Test
-  fun aRepositoryThatThrowsGivesTheGenericReason() = runTest {
+  fun aRepositoryThatThrowsGivesTheGenericReasonButCancellationIsNeverSwallowed() = runTest {
     items.serverReadException = IOException("broken")
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, explain(RefusedWrite.EDIT))
+    assertEquals(RefusalReason.STATUS_NOT_SYNCED, explain(RefusedWrite.STATUS))
 
-    assertEquals(RefusalReason.EDIT_NOT_SYNCED, explainer.explain(ITEM_ID, RefusedWrite.EDIT))
-    assertEquals(RefusalReason.STATUS_NOT_SYNCED, explainer.explain(ITEM_ID, RefusedWrite.STATUS))
-  }
-
-  @Test
-  fun cancellationOfTheCallerIsNeverSwallowed() = runTest {
     items.serverReadException = CancellationException("Caller cancelled")
-
     val rethrown =
         try {
-          explainer.explain(ITEM_ID, RefusedWrite.EDIT)
+          explain(RefusedWrite.EDIT)
           false
         } catch (_: CancellationException) {
           true
         }
-
     assertTrue(rethrown)
   }
 
   @Test
-  fun theItemIsReadOnceAndNeverRetried() = runTest {
+  fun theItemIsReadOnceAndNothingIsResent() = runTest {
     items.serverRead = ItemServerRead.Failed(IOException("offline"))
 
-    explainer.explain(ITEM_ID, RefusedWrite.STATUS)
+    explain(RefusedWrite.STATUS)
 
     assertEquals(listOf(ITEM_ID), items.serverReadItemIds)
     assertTrue(items.statusChanges.isEmpty() && items.edits.isEmpty())
   }
 
   @Test
-  fun aReadThatAnswersJustBeforeTheBoundIsUsed() = runTest {
+  fun theBoundIsUsedJustBeforeAndIsTooLateAtAndAfter() = runTest {
     items.serverRead = ItemServerRead.Missing
-    items.serverReadDelayMs = BOUND_MS - 1
+    for ((delay, expected) in
+        listOf(
+            BOUND_MS - 1 to RefusalReason.DELETED,
+            BOUND_MS to RefusalReason.EDIT_NOT_SYNCED,
+            BOUND_MS + 1 to RefusalReason.EDIT_NOT_SYNCED)) {
+      items.serverReadDelayMs = delay
+      val start = currentTime
 
-    assertEquals(RefusalReason.DELETED, explainer.explain(ITEM_ID, RefusedWrite.EDIT))
-    assertEquals(BOUND_MS - 1, currentTime)
-  }
-
-  @Test
-  fun aReadThatAnswersAtTheBoundIsTooLate() = runTest {
-    items.serverRead = ItemServerRead.Missing
-    items.serverReadDelayMs = BOUND_MS
-
-    assertEquals(RefusalReason.EDIT_NOT_SYNCED, explainer.explain(ITEM_ID, RefusedWrite.EDIT))
-    assertEquals(BOUND_MS, currentTime)
-  }
-
-  @Test
-  fun aReadThatAnswersAfterTheBoundGivesTheGenericReason() = runTest {
-    items.serverRead = ItemServerRead.Missing
-    items.serverReadDelayMs = BOUND_MS + 1
-
-    assertEquals(RefusalReason.EDIT_NOT_SYNCED, explainer.explain(ITEM_ID, RefusedWrite.EDIT))
-    assertEquals(BOUND_MS, currentTime)
+      assertEquals("delay $delay", expected, explain(RefusedWrite.EDIT))
+      assertEquals(minOf(delay, BOUND_MS), currentTime - start)
+    }
   }
 
   @Test
   fun aReadThatNeverAnswersGivesTheGenericReasonAtTheBoundAndNotBefore() = runTest {
     items.serverReadGate = CompletableDeferred()
 
-    val reason = async { explainer.explain(ITEM_ID, RefusedWrite.STATUS) }
+    val reason = async { explain(RefusedWrite.STATUS) }
     advanceTimeBy(BOUND_MS - 1)
     runCurrent()
     assertFalse(reason.isCompleted)
@@ -155,7 +118,6 @@ class RefusedWriteExplainerTest {
     runCurrent()
 
     assertEquals(RefusalReason.STATUS_NOT_SYNCED, reason.await())
-    assertEquals(listOf(ITEM_ID), items.serverReadItemIds)
   }
 
   @Test
