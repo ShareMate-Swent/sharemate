@@ -14,8 +14,10 @@ import kotlinx.coroutines.flow.update
  * screen reading Firebase. A listener opens one [Source] while it is collected and closes it when
  * it stops or fails, so a dead listener can never keep the app on "syncing".
  *
- * It only sees documents under an active listener; writes that nobody observes are covered by
- * [PendingWritesWaiter]. Safe to use from any thread.
+ * It only sees documents under an active listener. A write that nobody observes is covered by
+ * [PendingWritesWaiter] only if it is already queued when that wait is asked, at launch or at a
+ * reconnection; a write made later, while online, is not seen (policy section 9). Safe to use from
+ * any thread.
  */
 class PendingWriteTracker {
   /**
