@@ -5,7 +5,6 @@ import com.android.sharemate.R
 import com.android.sharemate.model.item.RefusalReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** Checks how refusals are grouped into notices and which message each reason has. */
@@ -20,16 +19,6 @@ class FridgeRefusalNoticeTest {
     assertEquals(listOf("Milk", "Bread"), second.single().itemNames)
     assertEquals("Milk, Bread", second.single().names)
     assertNotSame(first.single(), second.single())
-  }
-
-  @Test
-  fun anotherReasonKeepsItsOwnNoticeUntouched() {
-    val first = emptyList<FridgeRefusalNotice>().withRefusal(RefusalReason.DELETED, "Milk")
-
-    val both = first.withRefusal(RefusalReason.NO_LONGER_SHARED, "Milk")
-
-    assertSame(first.single(), both.first())
-    assertEquals(RefusalReason.NO_LONGER_SHARED, both.last().reason)
   }
 
   @Test

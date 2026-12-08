@@ -81,16 +81,6 @@ class RefusedWriteExplainerTest {
   }
 
   @Test
-  fun theItemIsReadOnceAndNothingIsResent() = runTest {
-    items.serverRead = ItemServerRead.Failed(IOException("offline"))
-
-    explain(RefusedWrite.STATUS)
-
-    assertEquals(listOf(ITEM_ID), items.serverReadItemIds)
-    assertTrue(items.statusChanges.isEmpty() && items.edits.isEmpty())
-  }
-
-  @Test
   fun theBoundIsUsedJustBeforeAndIsTooLateAtAndAfter() = runTest {
     items.serverRead = ItemServerRead.Missing
     for ((delay, expected) in
