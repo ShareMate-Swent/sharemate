@@ -384,7 +384,8 @@ fun StagingContent(
 /**
  * The receipt review step: one page that scrolls as a whole (header, progress, [previewContent],
  * the missing-price warning, the item card, the add actions and the subtotals), with Continue
- * pinned under it. Continue stays disabled while a shared item has no price.
+ * pinned under it and any confirmation error pinned just above Continue. Continue stays disabled
+ * while a shared item has no price.
  */
 @Composable
 private fun CompactReview(
@@ -453,12 +454,17 @@ private fun CompactReview(
               statusContent()
               if (totals != null) ReceiptCostSummary(totals)
               else state.totalCents?.let { PurchaseTotal(it) }
-              if (!continueToSharing) {
-                savedReceipt.confirmationError?.let {
-                  AppBanner(it, AppBannerTone.ERROR, StagingTestTags.CONFIRMATION_ERROR)
-                }
-              }
             }
+        // Outside the scrolling page, so a refusal is seen right after tapping the button.
+        if (!continueToSharing) {
+          savedReceipt.confirmationError?.let {
+            AppBanner(
+                it,
+                AppBannerTone.ERROR,
+                StagingTestTags.CONFIRMATION_ERROR,
+                Modifier.padding(top = Dimens.spacingM))
+          }
+        }
         if (!savedPurchase || continueToSharing) {
           Spacer(Modifier.height(Dimens.spacingM))
           AppPrimaryButton(
