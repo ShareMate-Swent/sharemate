@@ -785,7 +785,7 @@ class FirestoreSecurityRulesTest {
     FirebaseEmulator.seedDocument(
         FirestoreCollections.ITEMS,
         "legacy",
-        itemData(ownerId, household.id, "PERSONAL")
+        itemData(ownerId, household.id, "PERSONAL", attribution = emptyMap())
             .filterValues { it != null }
             .mapValues { checkNotNull(it.value) } +
             mapOf("name" to longName, "category" to oldCategory))
@@ -1473,19 +1473,24 @@ class FirestoreSecurityRulesTest {
   }
 
   /**
-   * An item document that satisfies hasValidItemData, with the attribution of the signed-in
-   * account; householdId may be missing or invalid.
+   * An item document that satisfies hasValidItemData, with the attribution of the signed-in account
+   * unless [attribution] says otherwise (an item saved before the fields existed, seeded with admin
+   * rights, has none); householdId may be missing or invalid.
    */
-  private fun itemData(ownerId: String, householdId: String?, sharing: String): Map<String, Any?> =
-      buildMap {
-        put("ownerId", ownerId)
-        put("name", "Apple")
-        put("quantity", 1)
-        put("status", "ACTIVE")
-        put("sharing", sharing)
-        if (householdId != null) put("householdId", householdId)
-        putAll(signedInAttribution())
-      }
+  private fun itemData(
+      ownerId: String,
+      householdId: String?,
+      sharing: String,
+      attribution: Map<String, Any> = signedInAttribution(),
+  ): Map<String, Any?> = buildMap {
+    put("ownerId", ownerId)
+    put("name", "Apple")
+    put("quantity", 1)
+    put("status", "ACTIVE")
+    put("sharing", sharing)
+    if (householdId != null) put("householdId", householdId)
+    putAll(attribution)
+  }
 
   /** A valid item whose name and category are the given pair; a null category is left out. */
   private fun itemTexts(

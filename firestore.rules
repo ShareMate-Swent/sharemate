@@ -756,9 +756,12 @@ service cloud.firestore {
     }
 
     // The automatic image lookup and the personal photo change only the image. That is not an
-    // edit, so it carries no attribution.
+    // edit, so it carries no attribution. The image must really change: an update that repeats the
+    // stored values has no affected key, and hasOnly accepts the empty set, so it must not pass
+    // as an image update (an older app repeating a status would bypass the attribution).
     function isImageOnlyUpdate(before, after) {
-      return after.diff(before).affectedKeys().hasOnly(['image']);
+      let changedKeys = after.diff(before).affectedKeys();
+      return changedKeys.hasOnly(['image']) && changedKeys.hasAny(['image']);
     }
 
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner

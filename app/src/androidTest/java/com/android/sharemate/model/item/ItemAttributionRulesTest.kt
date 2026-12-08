@@ -222,6 +222,29 @@ class ItemAttributionRulesTest {
       }
 
   @Test
+  fun anUpdateThatRepeatsTheStoredValuesNeedsTheAttribution() {
+    val id = sharedItem()
+    await(document(id).update(ItemFields.IMAGE, ItemImage(reference = PHOTO_REFERENCE)))
+    val stored = await(document(id).get(Source.SERVER)).toItemOrNull()!!
+
+    assertDenied(document(id).update(ItemFields.NAME, ITEM_NAME))
+    assertDenied(document(id).update(ItemFields.STATUS, ItemStatus.ACTIVE.name))
+    assertDenied(document(id).update(ItemFields.IMAGE, stored.image))
+    assertDenied(document(id).update(ItemFields.NAME, ITEM_NAME, ItemFields.QUANTITY, 1))
+  }
+
+  @Test
+  fun aRepeatedStatusFromAnAppWithoutTheAttributionIsRefusedOnATerminalItem() {
+    seedLegacyItem(ItemStatus.EATEN)
+
+    assertDenied(document(LEGACY_ID).update(ItemFields.STATUS, ItemStatus.EATEN.name))
+
+    val stored = await(document(LEGACY_ID).get(Source.SERVER))
+    assertFalse(stored.contains(ItemFields.LAST_EDITED_BY))
+    assertFalse(stored.contains(ItemFields.STATUS_CHANGED_AT))
+  }
+
+  @Test
   fun anImageUpdateThatAlsoChangesAnotherFieldNeedsTheAttribution() {
     val id = sharedItem()
     val withName =
@@ -334,8 +357,11 @@ class ItemAttributionRulesTest {
     return add.itemId
   }
 
-  /** An item as it was saved before the attribution existed, written with admin rights. */
-  private fun seedLegacyItem() {
+  /**
+   * An item as it was saved before the attribution existed, with [status], written with admin
+   * rights.
+   */
+  private fun seedLegacyItem(status: ItemStatus = ItemStatus.ACTIVE) {
     FirebaseEmulator.seedDocument(
         FirestoreCollections.ITEMS,
         LEGACY_ID,
@@ -344,7 +370,7 @@ class ItemAttributionRulesTest {
             ItemFields.HOUSEHOLD_ID to householdId,
             ItemFields.NAME to ITEM_NAME,
             ItemFields.QUANTITY to 1,
-            ItemFields.STATUS to ItemStatus.ACTIVE.name,
+            ItemFields.STATUS to status.name,
             ItemFields.SHARING to ItemSharing.SHARED.name))
   }
 

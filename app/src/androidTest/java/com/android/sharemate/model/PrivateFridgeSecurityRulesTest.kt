@@ -253,7 +253,7 @@ class PrivateFridgeSecurityRulesTest {
             "householdId" to fridge.id,
             "quantity" to 1,
             "status" to "ACTIVE",
-            "sharing" to sharing.name)
+            "sharing" to sharing.name) + signedInAttribution()
     Tasks.await(items.document("personal").set(data(ItemSharing.PERSONAL)))
     assertDenied(items.document("shared").set(data(ItemSharing.SHARED)))
 
