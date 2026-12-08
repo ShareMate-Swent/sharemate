@@ -185,9 +185,10 @@ fun FridgeItem(
         }
         if (expiryText != null) {
           when (expiryStatus) {
-            ExpiryStatus.EXPIRED -> AppTag(stringResource(R.string.fridge_expired), colors.expired)
+            ExpiryStatus.EXPIRED ->
+                AppTag(stringResource(R.string.fridge_expired), colors = colors.expired)
             ExpiryStatus.SOON ->
-                AppTag(stringResource(R.string.fridge_expires_soon), colors.expiringSoon)
+                AppTag(stringResource(R.string.fridge_expires_soon), colors = colors.expiringSoon)
             ExpiryStatus.NORMAL -> Unit
           }
           Text(
@@ -199,8 +200,9 @@ fun FridgeItem(
         if (showOwnership) {
           AppTag(
               sharingLabel,
-              if (ownership.sharing == ItemSharing.SHARED) colors.shared else colors.personal,
               modifier = Modifier.testTag(C.Tag.fridge_sharing_badge_prefix + item.id),
+              colors =
+                  if (ownership.sharing == ItemSharing.SHARED) colors.shared else colors.personal,
           )
         }
       }

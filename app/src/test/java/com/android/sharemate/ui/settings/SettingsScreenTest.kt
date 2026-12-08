@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,8 +30,10 @@ import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
+import com.android.sharemate.ui.navigation.NavigationTestTags
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -94,10 +97,33 @@ class SettingsScreenTest {
 
     composeTestRule
         .onNodeWithTag(SettingsTestTags.EDIT_PROFILE)
-        .assertTextEquals(text(R.string.edit_profile_title))
+        .assertContentDescriptionEquals(text(R.string.edit_profile_title))
+        .assertTouchTargetIsAtLeastTheMinimum()
         .performClick()
 
     assertEquals(1, editProfileOpens)
+  }
+
+  @Test
+  fun theMembersRowNamesWhatATapDoesForScreenReaders() {
+    showSettings()
+
+    val row = composeTestRule.onNodeWithTag(SettingsTestTags.SHOW_MEMBERS).fetchSemanticsNode()
+
+    assertEquals(text(R.string.settings_show_members), row.config[SemanticsActions.OnClick].label)
+  }
+
+  @Test
+  fun theTitleIsTheOneOfThePageAndTheProfileCardShowsTheAccount() {
+    showSettings()
+
+    composeTestRule
+        .onNodeWithTag(NavigationTestTags.PAGE_CONTENT)
+        .assertTextEquals(text(R.string.settings_title))
+    composeTestRule.onNodeWithTag(SettingsTestTags.PROFILE_NAME).assertTextEquals("Alex Morgan")
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PROFILE_EMAIL)
+        .assertTextEquals("alex.morgan@example.com")
   }
 
   @Test
