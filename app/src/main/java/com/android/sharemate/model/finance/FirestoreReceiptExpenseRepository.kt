@@ -45,7 +45,7 @@ internal class FirestoreReceiptExpenseRepository(
                   !submission.metadata.hasPendingWrites() &&
                   !record.metadata.isFromCache &&
                   !submission.metadata.isFromCache) {
-                "Receipt expense outcome is pending"
+                PENDING_EXPENSE_MESSAGE
               }
           if (record.exists() || submission.exists()) {
             if (submission.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
@@ -57,7 +57,7 @@ internal class FirestoreReceiptExpenseRepository(
               check(
                   !confirmedRecord.metadata.hasPendingWrites() &&
                       !confirmedRecord.metadata.isFromCache) {
-                    "Receipt expense outcome is pending"
+                    PENDING_EXPENSE_MESSAGE
                   }
               if (confirmedRecord.exists()) return expense
             }
@@ -72,7 +72,7 @@ internal class FirestoreReceiptExpenseRepository(
                   owner,
                   expense.totalAmountCents,
                   expense.shares.keys)
-          check(direct.shares == expense.shares) { "Receipt allocation changed during migration" }
+          check(direct.shares == expense.shares) { ALLOCATION_CHANGED_MESSAGE }
           firestore
               .batch()
               .set(reference, direct.createPayload())
@@ -120,6 +120,9 @@ internal class FirestoreReceiptExpenseRepository(
   }
 
   private companion object {
-    val receiptLocks = Array(32) { Mutex() }
+    const val RECEIPT_LOCK_COUNT = 32
+    const val PENDING_EXPENSE_MESSAGE = "Receipt expense outcome is pending"
+    const val ALLOCATION_CHANGED_MESSAGE = "Receipt allocation changed during migration"
+    val receiptLocks = Array(RECEIPT_LOCK_COUNT) { Mutex() }
   }
 }
