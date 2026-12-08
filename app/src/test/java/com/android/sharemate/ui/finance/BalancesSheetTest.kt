@@ -11,9 +11,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,7 +24,9 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.espresso.Espresso
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.Debt
+import com.android.sharemate.model.finance.EqualSplit
 import com.android.sharemate.model.finance.ManualDebtDirection
+import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,10 +50,24 @@ class BalancesSheetTest {
 
   private fun amount(cents: Long) = formatFinanceAmount(cents, Locale.US)
 
-  private fun showManualDebt() {
+  private fun showManualDebt(
+      original: SharedExpense? = null,
+      originalDirection: ManualDebtDirection = ManualDebtDirection.I_OWE,
+  ) {
     compose.setContent {
-      MaterialTheme { ManualDebtDialog(recipients, true, { dismissed++ }) { _, _, _ -> } }
+      MaterialTheme {
+        ManualDebtDialog(recipients, true, { dismissed++ }, original, originalDirection) { _, _, _
+          ->
+        }
+      }
     }
+  }
+
+  /** Checks that the review row of [memberId] shows [name] and [cents], inside that row only. */
+  private fun assertShare(memberId: String, name: String, cents: Long) {
+    val row = hasAnyAncestor(hasTestTag(ManualDebtTestTags.share(memberId)))
+    compose.onNode(row and hasText(name), useUnmergedTree = true).assertExists()
+    compose.onNode(row and hasText(amount(cents)), useUnmergedTree = true).assertExists()
   }
 
   private fun owedToMe(vararg ids: String) {
@@ -131,17 +148,52 @@ class BalancesSheetTest {
 
     compose.onNodeWithText(string(R.string.manual_debt_review)).assertIsDisplayed()
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertExists()
-    recipients.keys.forEach { id ->
-      compose.onNodeWithTag(ManualDebtTestTags.share(id), useUnmergedTree = true).assertExists()
-    }
-    compose.onNode(hasText(amount(334))).assertExists()
-    assertEquals(2, compose.onAllNodesWithText(amount(333)).fetchSemanticsNodes().size)
+    // The extra cent goes to the member EqualSplit picks, shown in that member's own row.
+    val shares = EqualSplit.shares(1000, recipients.keys)
+    assertEquals(setOf(333L, 334L), shares.values.toSet())
+    shares.forEach { (id, cents) -> assertShare(id, recipients.getValue(id), cents) }
 
     compose.onNodeWithText(string(R.string.back)).performClick()
 
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assert(hasText("10"))
     assertEquals(0, dismissed)
+  }
+
+  @Test
+  fun iOweReviewShowsOneRowWithTheFullAmount() {
+    showManualDebt()
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Ben").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+
+    compose.onNodeWithText(string(R.string.balances_you_owe, "Ben", amount(1000))).assertExists()
+    assertShare("ben", "Ben", 1000)
+    listOf("ana", "cleo").forEach {
+      compose
+          .onNodeWithTag(ManualDebtTestTags.share(it), useUnmergedTree = true)
+          .assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun editFormHasItsTitleNoDirectionPickerAndReviewsTheNewSplit() {
+    val debt =
+        SharedExpense("manual-debt-2", "home", "me", 1000, mapOf("ana" to 500L, "ben" to 500L))
+    showManualDebt(debt, ManualDebtDirection.OWED_TO_ME)
+
+    compose.onNodeWithText(string(R.string.manual_debt_edit_title)).assertIsDisplayed()
+    ManualDebtDirection.entries.forEach {
+      compose.onNodeWithTag(ManualDebtTestTags.direction(it)).assertDoesNotExist()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("cleo")).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+
+    compose.onNodeWithText(string(R.string.manual_debt_review)).assertIsDisplayed()
+    EqualSplit.shares(1000, setOf("ana", "ben", "cleo")).forEach { (id, cents) ->
+      assertShare(id, recipients.getValue(id), cents)
+    }
   }
 
   @Test
