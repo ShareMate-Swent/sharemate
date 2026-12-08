@@ -77,8 +77,8 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense =
+      submitExpense(expense, submitterId, FinanceFunctions.RECORD_EXPENSE)
 
   /**
    * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
@@ -87,13 +87,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
   internal suspend fun recordManualDebt(
       expense: SharedExpense,
       submitterId: String
-  ): SharedExpense {
-    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
-    check(callFinance(FinanceFunctions.RECORD_MANUAL_DEBT, payload) == payload) {
-      "Unexpected expense response"
-    }
-    return expense
-  }
+  ): SharedExpense = submitExpense(expense, submitterId, FinanceFunctions.RECORD_MANUAL_DEBT)
 
   /** Confirms a queued change using the same original snapshot and operation ID on every retry. */
   internal suspend fun changeManualDebt(change: ManualDebtChange) {
@@ -109,8 +103,12 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
-    val payload = expensePayload(expense)
+  private suspend fun submitExpense(
+      expense: SharedExpense,
+      submitterId: String,
+      function: String,
+  ): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
     check(callFinance(function, payload) == payload) { "Unexpected expense response" }
     return expense
   }

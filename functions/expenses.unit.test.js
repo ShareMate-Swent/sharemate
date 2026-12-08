@@ -56,6 +56,23 @@ test("a member can record another member as payer without transferring retry own
   await assert.rejects(recordExpense(db, "payer", purchase), { code: "already-exists" });
 });
 
+test("binds a queued receipt to its submitter before opening the transaction", async () => {
+  const { db, records, payload } = fixture();
+  const request = { ...payload, paidBy: "payer", submitterId: "author" };
+  const noTransaction = {};
+  await assert.rejects(recordExpense(noTransaction, "payer", request), { code: "aborted" });
+  await assert.rejects(recordExpense(noTransaction, null, request), { code: "unauthenticated" });
+  await assert.rejects(recordExpense(noTransaction, "author", { ...request, submitterId: null }),
+    { code: "invalid-argument" });
+
+  assert.equal(await recordExpense(db, "author", request), request);
+  assert.equal(await recordExpense(db, "author", request), request);
+  const saved = records.get("households/home/expenses/operation");
+  assert.equal(saved.paidBy, "payer");
+  assert.equal(Object.hasOwn(saved, "submitterId"), false);
+  assert.ok(records.has("users/author/expenseSubmissions/operation"));
+});
+
 test("receipt-backed expenses match the priced included rows", async () => {
   const { db, records, payload } = fixture();
   const receipt = {

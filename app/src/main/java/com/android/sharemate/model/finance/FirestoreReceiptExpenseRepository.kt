@@ -19,8 +19,8 @@ internal class FirestoreReceiptExpenseRepository(
     private val currentUser: () -> String?,
     private val legacy: ExpenseSubmissionRepository,
 ) : ExpenseSubmissionRepository by legacy {
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
-    val owner = checkNotNull(currentUser())
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
+    val owner = submitterId
     val lock = receiptLocks[Math.floorMod(expense.id.hashCode(), receiptLocks.size)]
     val confirmation =
         lock.withLock {
@@ -45,17 +45,26 @@ internal class FirestoreReceiptExpenseRepository(
                   !submission.metadata.hasPendingWrites() &&
                   !record.metadata.isFromCache &&
                   !submission.metadata.isFromCache) {
-                "Receipt expense outcome is pending"
+                PENDING_EXPENSE_MESSAGE
               }
           if (record.exists() || submission.exists()) {
-            if (record.exists() &&
-                submission.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
-                submission.getBoolean(FinanceFields.INVENTORY_ONLY) != true)
-                return expense
+            if (submission.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
+                submission.getBoolean(FinanceFields.INVENTORY_ONLY) != true) {
+              if (record.exists()) return expense
+              // The batch may have landed between the reads. Look up the expense after the marker.
+              val confirmedRecord = reference.get(Source.SERVER).await()
+              check(currentUser() == owner)
+              check(
+                  !confirmedRecord.metadata.hasPendingWrites() &&
+                      !confirmedRecord.metadata.isFromCache) {
+                    PENDING_EXPENSE_MESSAGE
+                  }
+              if (confirmedRecord.exists()) return expense
+            }
             throw ExpenseRejectedException(ExpenseRejectionReason.Conflict, IllegalStateException())
           }
           // Older versions allowed a journaled receipt to name another household member as payer.
-          if (expense.paidBy != owner) return legacy.recordExpense(expense)
+          if (expense.paidBy != owner) return legacy.recordExpense(expense, owner)
           val direct =
               SharedExpense.fromParticipants(
                   expense.id,
@@ -63,7 +72,7 @@ internal class FirestoreReceiptExpenseRepository(
                   owner,
                   expense.totalAmountCents,
                   expense.shares.keys)
-          check(direct.shares == expense.shares) { "Receipt allocation changed during migration" }
+          check(direct.shares == expense.shares) { ALLOCATION_CHANGED_MESSAGE }
           firestore
               .batch()
               .set(reference, direct.createPayload())
@@ -73,6 +82,7 @@ internal class FirestoreReceiptExpenseRepository(
         }
     val failure = confirmation.await().exceptionOrNull()
     if (failure != null) {
+      check(currentUser() == owner)
       // Another installation may have committed this receipt after our lookup.
       val record =
           firestore
@@ -90,6 +100,7 @@ internal class FirestoreReceiptExpenseRepository(
             } catch (_: FirebaseFirestoreException) {
               null
             }
+        check(currentUser() == owner)
         if (accepted?.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
             !accepted.metadata.hasPendingWrites() &&
             accepted.getBoolean(FinanceFields.INVENTORY_ONLY) != true)
@@ -109,6 +120,9 @@ internal class FirestoreReceiptExpenseRepository(
   }
 
   private companion object {
-    val receiptLocks = Array(32) { Mutex() }
+    const val RECEIPT_LOCK_COUNT = 32
+    const val PENDING_EXPENSE_MESSAGE = "Receipt expense outcome is pending"
+    const val ALLOCATION_CHANGED_MESSAGE = "Receipt allocation changed during migration"
+    val receiptLocks = Array(RECEIPT_LOCK_COUNT) { Mutex() }
   }
 }

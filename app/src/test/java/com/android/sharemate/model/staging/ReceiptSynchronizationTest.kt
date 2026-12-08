@@ -154,7 +154,7 @@ class ReceiptSynchronizationTest {
             expense
           }
           .`when`(expenses)
-          .recordExpense(expense)
+          .recordExpense(expense, "alice")
       assertTrue(sync.synchronize("alice", "home", id, "alice", false))
       assertEquals(latest, store.receipt)
     }
@@ -228,7 +228,7 @@ class ReceiptSynchronizationTest {
               ExpenseRejectionReason.PermissionDenied, RuntimeException())
         }
         .`when`(expenses)
-        .recordExpense(expense)
+        .recordExpense(expense, "alice")
 
     assertTrue(guardedSync.synchronize("alice", "home", id, "alice", false))
     assertEquals(original, store.receipt)
@@ -243,7 +243,7 @@ class ReceiptSynchronizationTest {
               ExpenseRejectionReason.PermissionDenied, RuntimeException())
         }
         .`when`(expenses)
-        .recordExpense(expense)
+        .recordExpense(expense, "alice")
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     assertEquals(ExpenseProgress.REJECTED, store.receipt!!.expenseProgress)
     assertTrue(store.receipt!!.inventoryConfirmed)
@@ -251,7 +251,7 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses, times(1)).recordExpense(expense)
+    verify(expenses, times(1)).recordExpense(expense, "alice")
   }
 
   @Test
@@ -261,7 +261,7 @@ class ReceiptSynchronizationTest {
         ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IllegalStateException())
     `when`(items.observeSubmission(original))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
-    doAnswer { throw refused }.`when`(expenses).recordExpense(expense)
+    doAnswer { throw refused }.`when`(expenses).recordExpense(expense, "alice")
 
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
     val rejected = store.receipt!!
@@ -271,7 +271,7 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(rejected))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses).recordExpense(expense)
+    verify(expenses).recordExpense(expense, "alice")
     verify(items).observeSubmission(original)
     verify(items).observeSubmission(rejected)
     verifyNoMoreInteractions(items)
@@ -283,13 +283,13 @@ class ReceiptSynchronizationTest {
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses).recordExpense(expense)
+    verify(expenses).recordExpense(expense, "alice")
     assertEquals(ExpenseProgress.CONFIRMED, store.receipt!!.expenseProgress)
     assertEquals(listOf(store.receipt), uploaded)
     `when`(items.observeSubmission(store.receipt!!))
         .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
     assertTrue(sync.synchronize("alice", "home", id, "alice", false))
-    verify(expenses, times(1)).recordExpense(expense)
+    verify(expenses, times(1)).recordExpense(expense, "alice")
     verifyNoMoreInteractions(expenses)
   }
 
@@ -303,7 +303,7 @@ class ReceiptSynchronizationTest {
     val order = inOrder(items, expenses)
     order.verify(items).observeSubmission(original)
     order.verify(items).addItems(original)
-    order.verify(expenses).recordExpense(expense)
+    order.verify(expenses).recordExpense(expense, "alice")
     assertEquals(ExpenseProgress.CONFIRMED, store.receipt!!.expenseProgress)
   }
 

@@ -88,7 +88,10 @@ class BarcodeFormFlowTest {
 
   @Test
   fun barcodeScanKeepsTheConfirmedItemPhoto() {
-    showForm()
+    showFormAndPhoto()
+    val firstUri = checkNotNull(photo.state.value.selection).uri
+    confirm()
+    compose.waitUntil(10_000) { photo.state.value.confirmed && !photo.state.value.busy }
     compose
         .onNodeWithText(compose.activity.getString(R.string.personal_photo_add))
         .performScrollTo()
@@ -99,7 +102,7 @@ class BarcodeFormFlowTest {
     compose.waitUntil(10_000) { photos.draft.value.file != null && !itemPhoto.state.value.visible }
     val original = checkNotNull(photos.draft.value.file)
     val originalBytes = original.readBytes()
-    compose.runOnIdle { assertTrue(scanned.isEmpty()) }
+    compose.runOnIdle { assertEquals(listOf(firstUri), scanned) }
 
     openBarcodePhoto()
     val barcodeUri = checkNotNull(photo.state.value.selection).uri
@@ -107,7 +110,7 @@ class BarcodeFormFlowTest {
     compose.waitUntil(10_000) { photo.state.value.confirmed && !photo.state.value.busy }
     compose.onNodeWithTag(C.Tag.fridge_name_input).assertTextContains("Milk — Farm")
     compose.runOnIdle {
-      assertEquals(listOf(barcodeUri), scanned)
+      assertEquals(listOf(firstUri, barcodeUri), scanned)
       assertEquals(original, photos.draft.value.file)
       assertArrayEquals(originalBytes, original.readBytes())
     }
@@ -246,19 +249,19 @@ class BarcodeFormFlowTest {
     compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
   }
 
+  /**
+   * Opens the form from the add button's barcode option, as on the fridge tab, types a draft behind
+   * the camera, then takes the barcode photo.
+   */
   private fun showFormAndPhoto() {
-    showForm()
-    openBarcodePhoto()
-  }
-
-  private fun showForm() {
-    showFridge()
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    showFridge(AddItemMethod.BARCODE)
+    compose.waitUntil(10_000) { photo.state.value.visible }
     compose.runOnIdle {
       fridge.updateName("Manual food")
       fridge.updateQuantity("3")
       fridge.updateCategory(ItemCategory.DAIRY)
     }
+    capture(photo, Color.BLACK)
   }
 
   /**

@@ -6,40 +6,31 @@ package com.android.sharemate.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,17 +38,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.ui.components.AppBackHeader
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
+import com.android.sharemate.ui.components.AppCard
+import com.android.sharemate.ui.components.AppListRow
+import com.android.sharemate.ui.components.AppSecondaryButton
+import com.android.sharemate.ui.components.AppTag
+import com.android.sharemate.ui.components.ScrollingColumn
+import com.android.sharemate.ui.components.SingleLineText
 import com.android.sharemate.ui.household.CopyInviteCodeButton
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
@@ -97,8 +97,6 @@ object SettingsTestTags {
   const val LEAVE_ERROR = "settings_leave_error"
 }
 
-private val CardShape = RoundedCornerShape(SettingsLayout.cardCornerRadius)
-
 /**
  * Settings of the signed-in user: their profile, their account and their household.
  *
@@ -133,38 +131,28 @@ fun SettingsScreen(
     onEditProfile: () -> Unit,
 ) {
   LaunchedEffect(leaveState.left) { if (leaveState.left) onLeft() }
-  Column(
-      modifier =
-          Modifier.fillMaxSize()
-              .verticalScroll(rememberScrollState())
-              .padding(horizontal = SettingsLayout.horizontalPadding),
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Spacer(Modifier.height(Dimens.spacingL))
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-      IconButton(
-          onClick = onBack,
-          modifier = Modifier.align(Alignment.CenterStart).testTag(SettingsTestTags.BACK)) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.settings_back))
-          }
-      Text(
-          text = stringResource(R.string.settings_title),
-          modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT),
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-      )
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Column(
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(
+                    horizontal = Dimens.screenHorizontalPadding,
+                    vertical = Dimens.screenVerticalPadding),
+    ) {
+      ScrollingColumn(verticalArrangement = Arrangement.spacedBy(Dimens.spacingL)) {
+        AppBackHeader(
+            title = stringResource(R.string.settings_title),
+            onBack = onBack,
+            backTestTag = SettingsTestTags.BACK,
+            backContentDescription = stringResource(R.string.settings_back),
+            titleModifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT),
+        )
+        ProfileCard(state, onEditProfile)
+        AccountCard(state, onSwitchGoogleAccount, onSignOut)
+        HouseholdSection(state, onShowMembers, onLeaveHousehold)
+        NotificationSettingsEntry(onOpenNotificationSettings)
+      }
     }
-    Spacer(Modifier.height(SettingsLayout.sectionSpacing))
-    ProfileHeader(state, onEditProfile)
-    Spacer(Modifier.height(Dimens.spacingL))
-    AccountCard(state, onSwitchGoogleAccount, onSignOut)
-    Spacer(Modifier.height(Dimens.spacingM))
-    HouseholdCard(state, onShowMembers, onLeaveHousehold)
-    Spacer(Modifier.height(Dimens.spacingM))
-    NotificationSettingsEntry(onOpenNotificationSettings)
-    Spacer(Modifier.height(Dimens.spacingL))
   }
   if (leaveState.isConfirming) {
     LeaveHouseholdDialog(
@@ -177,51 +165,63 @@ fun SettingsScreen(
 }
 
 /**
- * Photo, name and email, then the button to the Edit profile page. Without a name, the email takes
- * its place and is not repeated. The photo and the name cannot be changed here.
+ * Photo, name and email, with the round button to the Edit profile page. Without a name, the email
+ * takes its place and is not repeated. The photo and the name cannot be changed here.
  */
 @Composable
-private fun ProfileHeader(state: SettingsUiState, onEditProfile: () -> Unit) {
+private fun ProfileCard(state: SettingsUiState, onEditProfile: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
   val profileName = state.savedPseudo?.takeIf { it.isNotBlank() } ?: state.displayName
-  ProfileAvatar(
-      photoUrl = state.photoUrl,
-      size = SettingsLayout.avatarSize,
-      iconSize = SettingsLayout.avatarIconSize,
-      contentDescription = stringResource(R.string.settings_profile_photo),
-      photoTestTag = SettingsTestTags.PROFILE_PHOTO,
-      placeholderTestTag = SettingsTestTags.PROFILE_PLACEHOLDER,
-  )
-  Spacer(Modifier.height(Dimens.spacingM))
-  Text(
-      text = profileName ?: state.email.orEmpty(),
-      style = MaterialTheme.typography.headlineSmall,
-      color = MaterialTheme.colorScheme.onSurface,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.testTag(SettingsTestTags.PROFILE_NAME),
-  )
-  if (profileName != null && state.email != null) {
-    Spacer(Modifier.height(Dimens.spacingXxs))
-    Text(
-        text = state.email,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.testTag(SettingsTestTags.PROFILE_EMAIL),
-    )
-  }
-  FilledTonalButton(
-      onClick = onEditProfile,
-      colors =
-          ButtonDefaults.filledTonalButtonColors(
-              containerColor = MaterialTheme.colorScheme.primaryContainer,
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
-      modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE),
-  ) {
-    Text(stringResource(R.string.edit_profile_title))
+  AppCard {
+    Row(
+        modifier = Modifier.padding(vertical = Dimens.cardPadding),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ProfileAvatar(
+          photoUrl = state.photoUrl,
+          size = SettingsLayout.profileAvatarSize,
+          iconSize = SettingsLayout.profileAvatarIconSize,
+          contentDescription = stringResource(R.string.settings_profile_photo),
+          photoTestTag = SettingsTestTags.PROFILE_PHOTO,
+          placeholderTestTag = SettingsTestTags.PROFILE_PLACEHOLDER,
+      )
+      Column(Modifier.weight(1f)) {
+        SingleLineText(
+            text = profileName ?: state.email.orEmpty(),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurface,
+            modifier = Modifier.testTag(SettingsTestTags.PROFILE_NAME),
+        )
+        if (profileName != null && state.email != null) {
+          SingleLineText(
+              text = state.email,
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.testTag(SettingsTestTags.PROFILE_EMAIL),
+          )
+        }
+      }
+      OutlinedIconButton(
+          onClick = onEditProfile,
+          border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
+          // No fixed size: Material gives the button its own size and its minimum touch target.
+          modifier = Modifier.testTag(SettingsTestTags.EDIT_PROFILE),
+      ) {
+        Icon(
+            imageVector = Icons.Outlined.Edit,
+            contentDescription = stringResource(R.string.edit_profile_title),
+            modifier = Modifier.size(Dimens.iconSmall),
+        )
+      }
+    }
   }
 }
 
-/** How the user is signed in, with Sign out and, for Google accounts, Switch Google account. */
+/**
+ * How the user is signed in, with Sign out and, for Google accounts, Switch Google account. A
+ * failed switch shows its reason in a banner.
+ */
 @Composable
 private fun AccountCard(
     state: SettingsUiState,
@@ -231,115 +231,62 @@ private fun AccountCard(
   val colors = MaterialTheme.colorScheme
   // Accounts signed in another way are shown like email accounts, without a switch action.
   val isGoogle = state.provider == SignInProvider.GOOGLE
-  Card(
-      shape = CardShape,
-      colors = CardDefaults.cardColors(containerColor = colors.surface),
-      border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
-      modifier = Modifier.fillMaxWidth().testTag(SettingsTestTags.ACCOUNT_CARD),
-  ) {
+  AppCard(modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_CARD)) {
     Column(
-        Modifier.padding(Dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-          Row(
-              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingM),
-              verticalAlignment = Alignment.CenterVertically,
-          ) {
-            AccountIcon(if (isGoogle) Icons.Outlined.AccountCircle else Icons.Outlined.Email)
-            Column {
-              Text(
-                  text =
-                      stringResource(
-                          if (isGoogle) R.string.settings_google_account
-                          else R.string.settings_email_account),
-                  style = MaterialTheme.typography.titleMedium,
-                  color = colors.onSurface,
-                  modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_TITLE),
-              )
-              Text(
-                  text =
-                      stringResource(
-                          if (isGoogle) R.string.settings_connected
-                          else R.string.settings_signed_in_with_email),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = colors.onSurfaceVariant,
-                  modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_STATUS),
-              )
-            }
-          }
-          Text(
-              text =
-                  stringResource(
-                      if (isGoogle) R.string.settings_google_description
-                      else R.string.settings_email_description),
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.onSurfaceVariant,
-          )
-          if (isGoogle) {
-            Button(
-                onClick = onSwitchGoogleAccount,
-                enabled = !state.isSwitchingAccount,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .height(Dimens.buttonHeight)
-                        .testTag(SettingsTestTags.SWITCH_GOOGLE_ACCOUNT),
-            ) {
-              if (state.isSwitchingAccount) {
-                CircularProgressIndicator(
-                    modifier =
-                        Modifier.size(Dimens.progressSize).testTag(SettingsTestTags.SWITCH_LOADING),
-                    strokeWidth = Dimens.progressStrokeWidth,
-                )
-              } else {
-                Text(stringResource(R.string.settings_switch_google_account))
-              }
-            }
-            state.accountError?.let { AccountError(it) }
-          }
-          OutlinedButton(
-              onClick = onSignOut,
-              enabled = !state.isSwitchingAccount,
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .height(Dimens.buttonHeight)
-                      .testTag(SettingsTestTags.SIGN_OUT),
-          ) {
-            Text(stringResource(R.string.auth_sign_out))
-          }
-        }
-  }
-}
-
-/** A row that opens the notification settings sub-page. */
-@Composable
-private fun NotificationSettingsEntry(onClick: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  Card(
-      onClick = onClick,
-      shape = CardShape,
-      colors = CardDefaults.cardColors(containerColor = colors.surface),
-      border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
-      modifier = Modifier.fillMaxWidth().testTag(NotificationSettingsTestTags.OPEN_ENTRY),
-  ) {
-    Row(
-        Modifier.padding(Dimens.cardPadding),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingM),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = Dimens.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacingS),
     ) {
-      AccountIcon(Icons.Outlined.Notifications)
-      Column(Modifier.weight(1f)) {
+      Row(
+          horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
         Text(
-            text = stringResource(R.string.notification_settings_entry_title),
+            text =
+                stringResource(
+                    if (isGoogle) R.string.settings_google_account
+                    else R.string.settings_email_account),
             style = MaterialTheme.typography.titleMedium,
-            color = colors.onSurface)
-        Text(
-            text = stringResource(R.string.notification_settings_entry_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant)
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f).testTag(SettingsTestTags.ACCOUNT_TITLE),
+        )
+        AppTag(
+            text =
+                stringResource(
+                    if (isGoogle) R.string.settings_connected
+                    else R.string.settings_signed_in_with_email),
+            modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_STATUS),
+        )
       }
-      Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = null,
-          tint = colors.onSurfaceVariant)
+      Text(
+          text =
+              stringResource(
+                  if (isGoogle) R.string.settings_google_description
+                  else R.string.settings_email_description),
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurfaceVariant,
+      )
+      if (isGoogle) {
+        AppSecondaryButton(
+            text = stringResource(R.string.settings_switch_google_account),
+            onClick = onSwitchGoogleAccount,
+            loading = state.isSwitchingAccount,
+            loadingTestTag = SettingsTestTags.SWITCH_LOADING,
+            modifier = Modifier.testTag(SettingsTestTags.SWITCH_GOOGLE_ACCOUNT),
+        )
+        state.accountError?.let { error ->
+          AppBanner(
+              message = stringResource(error.messageRes()),
+              tone = AppBannerTone.ERROR,
+              testTag = SettingsTestTags.ACCOUNT_ERROR,
+          )
+        }
+      }
+      AppSecondaryButton(
+          text = stringResource(R.string.auth_sign_out),
+          onClick = onSignOut,
+          enabled = !state.isSwitchingAccount,
+          modifier = Modifier.testTag(SettingsTestTags.SIGN_OUT),
+      )
     }
   }
 }
@@ -350,144 +297,127 @@ private fun NotificationSettingsEntry(onClick: () -> Unit) {
  * invite code is not shown. Leaving a private household deletes it.
  */
 @Composable
-private fun HouseholdCard(
+private fun HouseholdSection(
     state: SettingsUiState,
     onShowMembers: () -> Unit,
     onLeaveHousehold: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
-  Card(
-      shape = CardShape,
-      colors = CardDefaults.cardColors(containerColor = colors.surface),
-      border = BorderStroke(Dimens.borderWidth, colors.outlineVariant),
-      modifier = Modifier.fillMaxWidth().testTag(SettingsTestTags.HOUSEHOLD_CARD),
-  ) {
-    Column(
-        Modifier.padding(Dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-          Text(
-              text = stringResource(R.string.settings_household),
-              style = MaterialTheme.typography.titleMedium,
-              color = colors.onSurface,
-          )
-          // The whole row is the touch target, so the member count is easy to tap.
-          Row(
-              horizontalArrangement = Arrangement.spacedBy(Dimens.spacingM),
-              verticalAlignment = Alignment.CenterVertically,
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .clip(RoundedCornerShape(SettingsLayout.cardIconBoxCornerRadius))
-                      .clickable(
-                          onClickLabel = stringResource(R.string.settings_show_members),
-                          role = Role.Button,
-                          onClick = onShowMembers)
-                      .testTag(SettingsTestTags.SHOW_MEMBERS),
-          ) {
-            AccountIcon(Icons.Outlined.Home)
-            Column(Modifier.weight(1f)) {
-              Text(
-                  text = state.householdName,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  color = colors.onSurface,
-                  modifier = Modifier.testTag(SettingsTestTags.HOUSEHOLD_NAME),
-              )
-              Text(
-                  text =
-                      pluralStringResource(
-                          R.plurals.settings_members, state.memberCount, state.memberCount),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = colors.onSurfaceVariant,
-                  modifier = Modifier.testTag(SettingsTestTags.HOUSEHOLD_MEMBERS),
-              )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-            )
-          }
-          if (state.fridgeType != FridgeType.PRIVATE) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                  text = stringResource(R.string.settings_invite_code),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = colors.onSurfaceVariant,
-                  modifier = Modifier.weight(1f),
-              )
-              Text(
-                  text = state.inviteCode,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  color = colors.onPrimaryContainer,
-                  modifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
-              )
-              Spacer(Modifier.width(Dimens.spacingXs))
+  Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+    Text(
+        text = stringResource(R.string.settings_household),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = colors.onSurface,
+        modifier = Modifier.semantics { heading() },
+    )
+    AppCard(modifier = Modifier.testTag(SettingsTestTags.HOUSEHOLD_CARD)) {
+      AppListRow(
+          title = state.householdName,
+          subtitle =
+              pluralStringResource(
+                  R.plurals.settings_members, state.memberCount, state.memberCount),
+          onClick = onShowMembers,
+          onClickLabel = stringResource(R.string.settings_show_members),
+          leading = {
+            IconTile(Icons.Outlined.Home, colors.primaryContainer, colors.onPrimaryContainer)
+          },
+          trailing = { Chevron() },
+          titleModifier = Modifier.testTag(SettingsTestTags.HOUSEHOLD_NAME),
+          subtitleModifier = Modifier.testTag(SettingsTestTags.HOUSEHOLD_MEMBERS),
+          modifier = Modifier.testTag(SettingsTestTags.SHOW_MEMBERS),
+      )
+      if (state.fridgeType != FridgeType.PRIVATE) {
+        RowDivider()
+        AppListRow(
+            title = state.inviteCode,
+            subtitle = stringResource(R.string.settings_invite_code),
+            leading = {
+              IconTile(Icons.Outlined.Key, colors.primaryContainer, colors.onPrimaryContainer)
+            },
+            trailing = {
               CopyInviteCodeButton(
                   inviteCode = state.inviteCode,
                   modifier = Modifier.testTag(SettingsTestTags.COPY_INVITE_CODE),
               )
-            }
-          }
-          OutlinedButton(
-              onClick = onLeaveHousehold,
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-              border = BorderStroke(Dimens.borderWidth, colors.error),
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .height(Dimens.buttonHeight)
-                      .testTag(SettingsTestTags.LEAVE_HOUSEHOLD),
-          ) {
-            Text(stringResource(R.string.leave_household))
-          }
-        }
+            },
+            titleModifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
+        )
+      }
+      RowDivider()
+      AppListRow(
+          title = stringResource(R.string.leave_household),
+          titleColor = colors.error,
+          onClick = onLeaveHousehold,
+          leading = {
+            IconTile(
+                Icons.AutoMirrored.Outlined.ExitToApp,
+                colors.errorContainer,
+                colors.onErrorContainer)
+          },
+          trailing = { Chevron() },
+          modifier = Modifier.testTag(SettingsTestTags.LEAVE_HOUSEHOLD),
+      )
+    }
   }
 }
 
-/** Icon in a rounded box, shown at the start of the Account and Household cards. */
+/** A row that opens the notification settings sub-page. */
 @Composable
-private fun AccountIcon(icon: ImageVector) {
+private fun NotificationSettingsEntry(onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  AppCard {
+    AppListRow(
+        title = stringResource(R.string.notification_settings_entry_title),
+        subtitle = stringResource(R.string.notification_settings_entry_description),
+        onClick = onClick,
+        leading = {
+          IconTile(
+              Icons.Outlined.Notifications, colors.tertiaryContainer, colors.onTertiaryContainer)
+        },
+        trailing = { Chevron() },
+        modifier = Modifier.testTag(NotificationSettingsTestTags.OPEN_ENTRY),
+    )
+  }
+}
+
+/** Icon in a rounded box, shown at the start of the household and notification rows. */
+@Composable
+private fun IconTile(icon: ImageVector, container: Color, content: Color) {
   Box(
       modifier =
           Modifier.size(SettingsLayout.cardIconBoxSize)
               .clip(RoundedCornerShape(SettingsLayout.cardIconBoxCornerRadius))
-              .background(MaterialTheme.colorScheme.primaryContainer),
+              .background(container),
       contentAlignment = Alignment.Center,
   ) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-    )
+    Icon(imageVector = icon, contentDescription = null, tint = content)
   }
 }
 
+/** The arrow at the end of a row that opens another screen. */
 @Composable
-private fun AccountError(error: SettingsAccountError) {
-  Row(
-      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(
-        imageVector = Icons.Filled.Error,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.error,
-        modifier = Modifier.size(Dimens.iconSmall),
-    )
-    Text(
-        text =
-            stringResource(
-                when (error) {
-                  SettingsAccountError.GOOGLE_UNAVAILABLE -> R.string.settings_switch_unavailable
-                  SettingsAccountError.NETWORK -> R.string.settings_switch_network
-                  SettingsAccountError.SWITCH_FAILED -> R.string.settings_switch_failed
-                }),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.testTag(SettingsTestTags.ACCOUNT_ERROR),
-    )
-  }
+private fun Chevron() {
+  Icon(
+      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
+
+/** The line between two rows of a card. */
+@Composable
+private fun RowDivider() {
+  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The text that explains why switching to another Google account failed. */
+private fun SettingsAccountError.messageRes(): Int =
+    when (this) {
+      SettingsAccountError.GOOGLE_UNAVAILABLE -> R.string.settings_switch_unavailable
+      SettingsAccountError.NETWORK -> R.string.settings_switch_network
+      SettingsAccountError.SWITCH_FAILED -> R.string.settings_switch_failed
+    }
 
 @Composable
 private fun LeaveHouseholdDialog(
@@ -500,6 +430,7 @@ private fun LeaveHouseholdDialog(
   val colors = MaterialTheme.colorScheme
   val leaveBlocked = state.error == LeaveHouseholdError.PRIVATE_HOUSEHOLD
   AlertDialog(
+      containerColor = colors.surface,
       modifier = Modifier.testTag(SettingsTestTags.LEAVE_DIALOG),
       onDismissRequest = { if (!state.isLeaving) onCancel() },
       title = { Text(stringResource(R.string.leave_household_title)) },
@@ -552,9 +483,13 @@ private fun LeaveHouseholdDialog(
               strokeWidth = Dimens.progressStrokeWidth,
           )
         } else if (!leaveBlocked) {
-          TextButton(
+          Button(
               onClick = onConfirm,
-              colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+              shape = MaterialTheme.shapes.medium,
+              colors =
+                  ButtonDefaults.buttonColors(
+                      containerColor = colors.errorContainer,
+                      contentColor = colors.onErrorContainer),
               modifier = Modifier.testTag(SettingsTestTags.LEAVE_CONFIRM),
           ) {
             Text(
