@@ -42,6 +42,10 @@ data class LeaveHouseholdUiState(
 /**
  * Lets the currently authenticated user leave their household after confirming. Leaving is bounded
  * by [leaveHousehold], so it always ends: success, or a failure the user can retry or cancel.
+ *
+ * @property onHouseholdLeft Called with the user id once leaving is confirmed, for example to purge
+ *   the cached photos of the household. Known limit (policy §6): if the server commits after the
+ *   bound, the failure is shown, this never runs, and the photos stay until the next sign-out.
  */
 class LeaveHouseholdViewModel(
     private val leaveHousehold: LeaveHouseholdAction,
