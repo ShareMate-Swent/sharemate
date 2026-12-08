@@ -168,26 +168,10 @@ class ManualItemCreationTest {
         .onNodeWithTag(C.Tag.fridge_name_input)
         .performScrollTo()
         .performTextInput("Milk")
+    Espresso.closeSoftKeyboard()
     composeTestRule.onNodeWithTag(C.Tag.fridge_category_input).performScrollTo().performClick()
     composeTestRule.onNodeWithTag(C.Tag.fridgeCategoryOption(ItemCategory.DAIRY)).performClick()
-    composeTestRule
-        .onNodeWithTag(C.Tag.fridge_expiration_input)
-        .performScrollTo()
-        .performTextInput("2026-02-30")
-    Espresso.closeSoftKeyboard()
-    composeTestRule.onNodeWithTag(C.Tag.fridge_save_item).assertIsEnabled().performClick()
-    composeTestRule
-        .onNodeWithTag(C.Tag.fridge_form_error)
-        .performScrollTo()
-        .assertIsDisplayed()
-        .assertTextEquals(composeTestRule.activity.getString(R.string.fridge_date_invalid))
-    composeTestRule.runOnIdle { assertTrue(repository.submissions.isEmpty()) }
-
-    composeTestRule
-        .onNodeWithTag(C.Tag.fridge_expiration_input)
-        .performScrollTo()
-        .performTextReplacement(expirationDate.toString())
-    Espresso.closeSoftKeyboard()
+    composeTestRule.pickExpirationDate(expirationDate)
     composeTestRule.onNodeWithTag(C.Tag.fridge_save_item).assertIsEnabled().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       viewModel.uiState.value.items.size == 1 && !viewModel.uiState.value.isAddItemDialogOpen
@@ -499,11 +483,6 @@ class ManualItemCreationTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("Not used in this test")
-
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Not used in this test")

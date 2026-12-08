@@ -9,7 +9,6 @@ import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -17,6 +16,7 @@ import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -61,7 +61,7 @@ class BarcodePurchaseEmulatorTest {
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
         val expenses = FirebaseExpenseSubmissionRepository(functions)
-        val items = FirebaseItemRepository(db)
+        val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
                 InstrumentationRegistry.getInstrumentation().targetContext)

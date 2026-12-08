@@ -301,11 +301,6 @@ class FridgeScreenTest {
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("Not used in this test")
 
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
-
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite {
       statusChanges += itemId to status
       inventory.value =

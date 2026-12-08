@@ -6,11 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +44,7 @@ class PurchaseRecoveryEmulatorTest {
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
         val expenses = FirebaseExpenseSubmissionRepository(functions)
-        val items = FirebaseItemRepository(db)
+        val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
                 InstrumentationRegistry.getInstrumentation().targetContext)

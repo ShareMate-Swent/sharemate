@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.item.InventorySubmission
@@ -19,6 +20,39 @@ import org.junit.Test
 import org.mockito.Mockito.*
 
 class FirebaseExpenseSubmissionRepositoryTest {
+  @Test
+  fun manualDebtDeletionRequiresAnAcknowledgementForTheSameOperation() = runTest {
+    val debts = FirebaseExpenseSubmissionRepository(functions)
+    val debt =
+        SharedExpense("manual-debt-entry", "home", "creditor", 1250, mapOf("debtor" to 1250L))
+    val deletion = ManualDebtChange("delete-debt", debt, null)
+    val payload =
+        mapOf(
+            "operationId" to deletion.operationId,
+            "original" to
+                mapOf(
+                    "id" to debt.id,
+                    "householdId" to debt.householdId,
+                    "paidBy" to debt.paidBy,
+                    "totalAmountCents" to "1250",
+                    "shares" to mapOf("debtor" to "1250")),
+            "replacement" to null)
+    `when`(functions.getHttpsCallable("changeManualDebt")).thenReturn(callable)
+    val stale =
+        HttpsCallableResult::class
+            .java
+            .getConstructor(Any::class.java)
+            .newInstance(mapOf("operationId" to "other-debt"))
+    `when`(callable.call(payload)).thenReturn(Tasks.forResult(stale))
+    assertEquals(
+        IllegalStateException::class.java,
+        runCatching { debts.changeManualDebt(deletion) }.exceptionOrNull()?.javaClass)
+    val transportFailure = IOException("Lost debt deletion response")
+    `when`(callable.call(payload)).thenReturn(Tasks.forException(transportFailure))
+    assertSame(transportFailure, runCatching { debts.changeManualDebt(deletion) }.exceptionOrNull())
+    verify(callable, times(2)).call(payload)
+  }
+
   @Test
   fun privateCorrectionSendsReceiptIdentityWithoutInventingAnExpense() = runTest {
     val receipt =
@@ -322,6 +356,24 @@ class FirebaseExpenseSubmissionRepositoryTest {
             }
         assertEquals(expected, (failure as ExpenseRejectedException).reason)
       } else assertSame(error, failure)
+    }
+  }
+
+  @Test
+  fun manualDebtSendsTheQueuingAccountAndRequiresItBackInTheAcknowledgement() = runTest {
+    `when`(functions.getHttpsCallable("recordManualDebt")).thenReturn(callable)
+    val wire = payload + ("submitterId" to "member")
+    fun answer(data: Any?) {
+      val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
+      `when`(callable.call(wire)).thenReturn(Tasks.forResult(result))
+    }
+    answer(wire)
+    assertSame(
+        expense, FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member"))
+    verify(callable).call(wire)
+    answer(payload)
+    assertThrows(IllegalStateException::class.java) {
+      runTest { FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member") }
     }
   }
 }

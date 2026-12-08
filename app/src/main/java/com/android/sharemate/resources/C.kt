@@ -39,6 +39,12 @@ object C {
     const val fridge_status_error = "fridge_status_error"
     const val fridge_category_input = "fridge_category_input"
     const val fridge_expiration_input = "fridge_expiration_input"
+
+    /** The calendar opened by the expiration field, and its buttons. */
+    const val fridge_expiration_calendar = "fridge_expiration_calendar"
+    const val fridge_expiration_confirm = "fridge_expiration_confirm"
+    const val fridge_expiration_remove = "fridge_expiration_remove"
+    const val fridge_expiration_cancel = "fridge_expiration_cancel"
     const val fridge_share_switch = "fridge_share_switch"
     const val fridge_save_item = "fridge_save_item"
     const val fridge_cancel_item = "fridge_cancel_item"

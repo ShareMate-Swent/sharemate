@@ -2,6 +2,7 @@
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
 import com.google.firebase.firestore.*
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -18,6 +19,16 @@ class FirestoreHouseholdFinanceRepository(
     private val firestore: FirebaseFirestore,
     private val settlements: SettlementRepository,
 ) : HouseholdFinanceRepository, SettlementRepository by settlements {
+  override fun observeExpenseSubmissions(householdId: String, userId: String): Flow<Set<String>> =
+      firestore
+          .collection(FirestoreCollections.USERS)
+          .document(userId)
+          .collection(FirestoreCollections.EXPENSE_SUBMISSIONS)
+          .whereEqualTo(HOUSEHOLD_ID, householdId)
+          .snapshots()
+          .map { snapshot -> snapshot.documents.map { it.id }.toSet() }
+          .distinctUntilChanged()
+
   override fun observeHouseholdFinances(householdId: String): Flow<HouseholdFinanceSnapshot> {
     require(householdId.isNotBlank() && '/' !in householdId)
     return callbackFlow {
@@ -129,6 +140,7 @@ private class FinanceSnapshotCollector(
       action()
     } catch (error: Exception) {
       failed = true
+      logger.warning("Finance ledger observation failed: ${error.javaClass.simpleName}")
       fail(error)
     }
   }

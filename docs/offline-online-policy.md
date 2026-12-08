@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Offline and online policy
 
 This document is the single source of truth for how ShareMate behaves with and without a connection. It describes the **target** policy. Every rule below must be backed by a unit test or a Firestore rules test (see section 7). What the code does not do yet is listed in section 9, "Known gaps".
@@ -35,7 +36,8 @@ The four questions of the course are answered here: who wins on the same field (
 - Two members editing different fields offline: both changes are kept. Two members editing the same field offline: the last arrival wins.
 - The edit is **atomic**. If the server refuses it (item deleted, access lost, value out of range), nothing of it is applied, the author is told, and the local values revert to what the server holds.
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
-- `lastEditedBy` and `lastEditedAt` are set by every change a user makes (form, status, sharing). The automatic image lookup is not an edit and does not set them. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
+- `lastEditedBy` and `lastEditedAt` are set by every change a user makes: creating an item (manually or from a receipt), the form, the status and the sharing. They are written in the same `create` or `update()` as the change, with the caller's uid and `serverTimestamp()`. The image-only update (the automatic lookup and the personal photo) is not an edit and does not set them, and neither does a deletion. With nobody signed in, the app sends nothing and reports the write as rejected. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
+- `lastEditedAt` and `statusChangedAt` are two fields with two purposes. `statusChangedAt` is written only by a status change, to refuse a repeated status; `lastEditedAt` is written by every user change, to say who touched the item last. A status change writes both, each checked against `request.time`.
 - After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
 - The app does not detect or announce overwrites beyond this.
 
@@ -75,6 +77,8 @@ The four questions of the course are answered here: who wins on the same field (
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
+- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. A debt recorded by its creditor becomes an ordinary expense once #587 moves it to direct writes: the creditor is the author, so it follows the rules above and works offline. Until then it goes through the same function and queue as the debtor's (section 8.2). A debt recorded by its debtor cannot be: the writer is not the payer. It is written and changed only through the Cloud Functions `recordManualDebt` and `changeManualDebt` (section 8.2). The debtor can record, correct or delete it offline: the request is queued on the device and sent when the connection returns, and the debt counts in the balances once the function has written it.
+- The new ledger shape keeps `authorId` to identify who recorded an expense separately from `paidBy`. The reader in #596 uses it, and the retained functions adapted in #585 can preserve the debtor as author of a function-written debt. For direct client writes, both fields must name the signed-in payer.
 
 ### 2.7 Chat
 
@@ -106,6 +110,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Recipes | Reads the server | "You are offline" |
 | Receipt cloud backup (receipt and photo) | Transaction and Storage upload | Runs as a background job when the connection returns; the user never waits for it |
 | Write an expense or a settlement | Until phase 2 (section 8.2) | "Needs a connection"; balances stay readable from the cache |
+| Record, correct or delete a debt you owe (manual debt) | Written by a Cloud Function, also after phase 2 (section 8.2) | Queued on the device and sent when the connection returns; the debt shows in the balances once the function confirms it, and a refusal is reported then |
 
 Everything else works offline: adding, editing, eating, discarding, sharing and deleting items; chat text messages; user settings; and reading all shared data from the cache. Data that cannot be refreshed stays readable from the cache with its last update time.
 
@@ -130,11 +135,11 @@ Everything else works offline: adding, editing, eating, discarding, sharing and 
 
 Validated on the server, never trusted from the client:
 
-- **Author ids** against `request.auth.uid` (`ownerId`, `paidBy`, `payerId`, `senderId`, `lastEditedBy`).
+- **Author ids** against `request.auth.uid` (`ownerId`, direct-expense `authorId`, settlement `payerId`, `senderId`, `lastEditedBy`). New direct expenses also require `paidBy == authorId`; a function-owned "I owe" debt may have a different payer.
 - **Timestamps** against `request.time` (`createdAt`, `lastEditedAt`, `serverTimestamp()`).
 - **Items:** quantity is an integer from 1 to 9999; a status can change only while the item is `ACTIVE`, so a terminal status never changes; every status change carries `statusChangedAt` equal to `request.time`, and that field can change only while the item is `ACTIVE`, so a repeated status is refused too; items saved before the marker existed stay valid, and an older app that sends no marker can still repeat a status, which changes nothing but its attribution; ownership and household never change; only the owner changes the sharing; every change except the automatic `image` field carries `lastEditedBy` and `lastEditedAt`; items saved before these fields existed stay valid.
-- **Ledger:** the author and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty; edit or void only by the author, and updates may touch only the allowed fields; creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation.
-- Because rules cannot sum values, correctness of shares rests on the stored data being only the total and the participants, with shares computed on read.
+- **Ledger:** the author, payer and every participant belong to the household; amounts are positive and capped (`MAX_PURCHASE_CENTS`); participants are non-empty. A new direct expense requires `authorId == paidBy == request.auth.uid`, and clients cannot write any expense whose id begins `manual-debt-`. Direct edit or void belongs only to that authenticated author and payer; updates may touch only the allowed fields. Creation is create-only, an update is never accepted as a replay, and `createdAt` is checked against `request.time` at creation. Members can still read function-owned and legacy records.
+- Because rules cannot sum values, new direct expenses store only the total and the participants, with shares computed on read. Historical function-owned `shares` records remain readable.
 
 ## 6. Failure behaviour
 
@@ -222,23 +227,36 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - The server-side check that shares sum to the total. Replaced by construction: only the total and the participants are stored, and one shared function computes the equal split.
 - The atomic update of a stored balance. Balances are not stored, they are derived from the ledger.
 
-**What the rules still enforce (section 5):** author id against `request.auth.uid`, household membership of the author and the participants, positive and capped amounts, non-empty participants, timestamps against `request.time`, edit and void by the author only.
+**What the rules still enforce (section 5):** direct expense `authorId == paidBy == request.auth.uid`, no client writes to `manual-debt-` IDs, household membership of the author and participants, positive and capped amounts, non-empty participants, timestamps against `request.time`, and direct edit and void by the author and payer only.
 
 **Residual risk:** a household member can still declare a false expense in their own name. This is the same trust level as before; the record is a declaration, not a proof of payment.
+
+**Manual debts (#606).** A debt recorded by its debtor has the creditor as `paidBy`, so the author of the write is not the payer and F1 cannot accept it.
+
+- **Decision:** the debtor keeps the Cloud Functions. `recordManualDebt` records a debt the caller owes and `changeManualDebt` corrects or deletes it. Both stay when the other finance functions are removed (#590). Today they write the strict `shares` shape (`functions/expenses.js`); #585 adapts both to the new shape (participants, author fields, `voidedAt`) along with the direct writes, and until then the balance calculator keeps reading `shares` (section 2.6).
+- **Creditor:** since #612, a creditor records a debt through `recordManualDebt` too, with the same queue, and it gets a `manual-debt-` id. Once callers move (#587), a new creditor debt is a direct write instead: an ordinary expense id, `paidBy` the writer, the debtors as participants, edited and voided like any expense, offline included. Creditor debts recorded before #587 keep their `manual-debt-` id; the #584 rules refuse client writes to them, so they keep being changed through `changeManualDebt` and need no migration.
+- **Rules (#584):** an expense whose id starts with `manual-debt-` is written only by the functions. Clients can read it, and the rules refuse any client create, update or void of it. Without this, its `paidBy` (the creditor) could edit a debt that the debtor recorded. The rule check is the id prefix, so no new field is needed.
+- **What it costs:** a debt the debtor records or changes offline stays queued on the device, out of the balances, until the connection returns and the function confirms it. If the function refuses it (for example a later payment locks the debt), the debtor only learns it then.
+- **Who may change a `manual-debt-` debt:** only the account that recorded it, creditor or debtor. `changeManualDebt` accepts the caller when they are the creditor or the single debtor of the debt and hold its submission marker (`users/{uid}/expenseSubmissions/{id}`, created in the same commit as the debt), and a correction cannot move them to the other side. Balances shows Edit and Delete only for those debts (`isManualDebtChangeableBy` and the user's submitted ids). A request without `submitterId`, from an app older than #612, is accepted only from the debtor. The rules of #584 need nothing more, since they refuse all client writes to `manual-debt-` ids.
+
+| Option | Why not chosen |
+|---|---|
+| Add an author field distinct from `paidBy` | Changes the expense shape and the rules of #584 and #585 before they are deployed, for one flow |
+| Only the creditor records a debt | Removes the debtor flow (#557) and its corrections (#568), both already delivered |
 
 ## 9. Known gaps (to align with this policy)
 
 **Items**
 
-- Items have no `lastEditedBy` or `lastEditedAt`: rules, every writer, the parser and the "Edited by" display.
+- The app writes `lastEditedBy` and `lastEditedAt` on every user write of an item, but the rules do not check them yet (the second pull request of OP-04, #536) and the screens do not show "Edited by <member>" (#537).
 - A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
 
 **Finances (phase 2)**
 
 - Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
 - The purchase journal and the `expenseSubmissions` marker must be migrated without losing purchases already pending.
-- Balances are already derived from the cache: `FirestoreHouseholdFinanceRepository` publishes cached ledgers with `isSynced` false and the screen says they are waiting for the server. They show as offline only when the cache is empty, which is intended. What remains: `FirestoreHouseholdExpenseRepository` still waits for a server-confirmed snapshot; no class in the app uses it today, so it must follow the same rule before anything does.
 - Settlements are immutable today: there is no void.
+- Creditor debts are still recorded through `recordManualDebt`. #587 must write new ones directly with an ordinary expense id, and keep `changeManualDebt` for the `manual-debt-` debts already recorded, by creditors and debtors (section 8.2).
 - The UI does not warn when a settlement exceeds the debt.
 
 **Sync status and blocked actions**

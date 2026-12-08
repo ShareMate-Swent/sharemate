@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import android.graphics.Bitmap
@@ -14,6 +15,7 @@ import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.FirestoreSettlementRepository
+import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
@@ -204,13 +206,57 @@ class SettlementFlowEmulatorTest {
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
     compose.onNodeWithText(debtLabel).assertExists()
     compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose
+        .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+        .performClick()
+    compose.onNodeWithText(compose.activity.getString(R.string.manual_debt_debtor)).assertExists()
+    // The hint is a child of the amount field, which merges its descendants.
+    compose.onNodeWithTag(ManualDebtTestTags.SPLIT_HINT, useUnmergedTree = true).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("inge")).performClick()
+    screenshot("manual-debt-owed-to-me", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNodeWithText(
+            compose.activity.getString(
+                R.string.manual_debt_owes_you, "Inge", formatFinanceAmount(5000, locale)))
+        .assertExists()
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.I_OWE)).performClick()
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
     screenshot("manual-debt-confirmation", dialog = true)
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
     awaitText(debtLabel)
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("50.00", substring = true)
-    awaitText(compose.activity.getString(R.string.manual_debt_recorded))
-    screenshot("manual-debt-balance")
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.EDIT) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.EDIT).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("9,00")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNode(hasText(debtLabel, substring = true) and hasAnyAncestor(isDialog()))
+        .assertExists()
+    screenshot("manual-debt-edit-confirmation", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    val updatedLabel =
+        compose.activity.getString(
+            R.string.balances_you_owe, "Inge", formatFinanceAmount(900, locale))
+    awaitText(updatedLabel)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("9.00", substring = true)
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.DELETE) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.DELETE).performClick()
+    compose.onNode(hasText(updatedLabel) and hasAnyAncestor(isDialog())).assertExists()
+    screenshot("manual-debt-delete-confirmation", dialog = true)
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
     compose.onNodeWithText(compose.activity.getString(R.string.settlement_action)).performClick()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
     awaitText(compose.activity.getString(R.string.balances_empty))

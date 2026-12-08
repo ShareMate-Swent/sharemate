@@ -72,6 +72,15 @@ object ExpirationDates {
   /** Text shown in the form field; the inverse of [parse]. */
   fun formatInput(date: Date?): String = date?.let { toLocalDate(it).toString() }.orEmpty()
 
+  /**
+   * The day of [input] as midnight UTC in epoch milliseconds, the form a date picker selects, or
+   * null when [input] holds no valid date.
+   */
+  fun toPickerMillis(input: String): Long? = (parse(input) as? ExpirationInput.Valid)?.date?.time
+
+  /** Form text of the UTC day containing [millis], as a date picker reports it; see [parse]. */
+  fun fromPickerMillis(millis: Long): String = formatInput(Date(millis))
+
   /** Localized text for the item card, formatted on the stored UTC day. */
   fun formatDisplay(date: Date, locale: Locale = Locale.getDefault()): String =
       DateFormat.getDateInstance(DateFormat.MEDIUM, locale)

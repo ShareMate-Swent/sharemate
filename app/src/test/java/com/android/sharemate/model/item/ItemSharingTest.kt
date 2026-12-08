@@ -3,14 +3,11 @@
 package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
-import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.util.CustomClassMapper
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -33,7 +30,7 @@ class ItemSharingTest {
     `when`(collection.document("item")).thenReturn(document)
     `when`(collection.document()).thenReturn(document)
     `when`(document.id).thenReturn("item")
-    repository = FirebaseItemRepository(firestore)
+    repository = FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Test
@@ -65,7 +62,9 @@ class ItemSharingTest {
     val original = Item("item", "Milk", "owner", "home")
     fake.emitItems(listOf(original))
     for (sharing in listOf(ItemSharing.PERSONAL, ItemSharing.SHARED)) {
-      val write = fake.setItemSharing("item", sharing) as ItemWrite.Queued
+      val write =
+          fake.updateItem("item", ItemEdit(sharing = FieldEdit.Changed(sharing)))
+              as ItemWrite.Queued
       assertTrue(write.confirmation.await().isSuccess)
       assertEquals(
           original.copy(sharing = sharing), fake.getFridgeItems("home", "owner").first().single())
@@ -90,15 +89,19 @@ class ItemSharingTest {
 
   @Test
   fun creationSubmitsSelectedSharingAndOriginalAssociations() = runBlocking {
-    `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+    `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forResult(null))
     for (sharing in ItemSharing.values()) {
       val item = Item(name = "Milk", ownerId = "owner", householdId = "home", sharing = sharing)
       assertEquals("item", (repository.addItem(item) as ItemAdd.Queued).itemId)
     }
-    val captor = ArgumentCaptor.forClass(Item::class.java)
+    val captor = ArgumentCaptor.forClass(Map::class.java)
     verify(document, times(2)).set(captor.capture())
-    assertEquals(ItemSharing.values().toList(), captor.allValues.map { it.sharing })
-    assertTrue(captor.allValues.all { it.ownerId == "owner" && it.householdId == "home" })
+    assertEquals(
+        ItemSharing.values().map { it.name }, captor.allValues.map { it[ItemFields.SHARING] })
+    assertTrue(
+        captor.allValues.all {
+          it[ItemFields.OWNER_ID] == "owner" && it[ItemFields.HOUSEHOLD_ID] == "home"
+        })
   }
 
   @Test
@@ -107,7 +110,7 @@ class ItemSharingTest {
       for (sharing in ItemSharing.values()) {
         val item =
             Item(name = "Milk", ownerId = "owner", householdId = householdId, sharing = sharing)
-        val fields = CustomClassMapper.convertToPlainJavaTypes(item) as Map<*, *>
+        val fields = newItemData(item, TEST_USER_ID)
         assertEquals(sharing.name, fields["sharing"])
         assertFalse(fields.containsKey("shared"))
         assertFalse(fields.containsKey("isShared"))
@@ -140,57 +143,6 @@ class ItemSharingTest {
       `when`(doc.get("sharing")).thenReturn(value)
       assertNull(doc.toItemOrNull())
     }
-  }
-
-  @Test
-  fun sharingUpdatesReuseServerConfirmation() = runBlocking {
-    for (sharing in ItemSharing.values()) {
-      val pending = TaskCompletionSource<Void>()
-      `when`(document.update(mapOf("sharing" to sharing.name, "shared" to FieldValue.delete())))
-          .thenReturn(pending.task)
-      val write = repository.setItemSharing("item", sharing) as ItemWrite.Queued
-      assertFalse(write.confirmation.isCompleted)
-      pending.setResult(null)
-      assertTrue(write.confirmation.await().isSuccess)
-      verify(document).update(mapOf("sharing" to sharing.name, "shared" to FieldValue.delete()))
-    }
-    verifyNoMoreInteractions(document)
-  }
-
-  @Test
-  fun unauthorizedServerConfirmationIsReported() = runBlocking {
-    val pending = TaskCompletionSource<Void>()
-    `when`(
-            document.update(
-                mapOf("sharing" to ItemSharing.PERSONAL.name, "shared" to FieldValue.delete())))
-        .thenReturn(pending.task)
-    val write = repository.setItemSharing("item", ItemSharing.PERSONAL) as ItemWrite.Queued
-    val denied = IllegalStateException("Permission denied")
-    pending.setException(denied)
-    assertSame(denied, write.confirmation.await().exceptionOrNull())
-  }
-
-  @Test
-  fun invalidIdsAndImmediateFailuresAreRejected() {
-    for (id in listOf("", " ", "items/id")) {
-      assertTrue(repository.setItemSharing(id, ItemSharing.PERSONAL) is ItemWrite.Rejected)
-    }
-    verifyNoInteractions(document)
-    val denied = IllegalStateException("Permission denied")
-    `when`(
-            document.update(
-                mapOf("sharing" to ItemSharing.PERSONAL.name, "shared" to FieldValue.delete())))
-        .thenReturn(Tasks.forException(denied))
-    assertSame(
-        denied,
-        (repository.setItemSharing("item", ItemSharing.PERSONAL) as ItemWrite.Rejected).cause)
-    `when`(
-            document.update(
-                mapOf("sharing" to ItemSharing.PERSONAL.name, "shared" to FieldValue.delete())))
-        .thenThrow(denied)
-    assertSame(
-        denied,
-        (repository.setItemSharing("item", ItemSharing.PERSONAL) as ItemWrite.Rejected).cause)
   }
 
   private fun snapshot(

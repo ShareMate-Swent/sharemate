@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { before, after, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
@@ -166,6 +167,35 @@ test("retains historical shares but revokes caller access before checking replay
   assert.equal((await expenses.doc("retry").get()).exists, true);
 });
 
+test("records a manual debt owed to the authenticated creditor", async () => {
+  await household.update({ memberIds: [author.localId, payer.localId] });
+  const stored = purchase("manual-debt-owed", {
+    paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const debt = { ...stored, submitterId: payer.localId };
+  const record = (data, user) => call(data, user, "recordManualDebt");
+  assert.equal((await record(debt, outsider)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record(debt, author)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record(stored, payer)).error?.status, "PERMISSION_DENIED");
+  assert.equal((await record({ ...debt, shares: { [payer.localId]: "1000" } }, payer)).error?.status,
+    "PERMISSION_DENIED");
+  assert.deepEqual((await record(debt, payer)).result, debt);
+  assert.deepEqual((await expenses.doc(debt.id).get()).data(), {
+    ...stored, totalAmountCents: 1000n, shares: { [author.localId]: 1000n },
+  });
+  const group = purchase("manual-debt-owed-group", {
+    paidBy: payer.localId, shares: { [author.localId]: "500", [outsider.localId]: "500" },
+    submitterId: payer.localId,
+  });
+  assert.equal((await record(group, payer)).error?.status, "PERMISSION_DENIED");
+  await household.update({ memberIds: [author.localId, payer.localId, outsider.localId] });
+  try {
+    assert.deepEqual((await record(group, payer)).result, group);
+  } finally {
+    await household.update({ memberIds: [author.localId, payer.localId] });
+  }
+});
+
 test("records one manual debt for the authenticated debtor, including concurrent replay", async () => {
   await household.update({ memberIds: [author.localId, payer.localId] });
   const debt = purchase("manual-debt-example", {
@@ -174,7 +204,6 @@ test("records one manual debt for the authenticated debtor, including concurrent
   const record = (data, user) => call(data, user, "recordManualDebt");
   assert.equal((await record(debt, null)).error?.status, "UNAUTHENTICATED");
   assert.equal((await record(debt, outsider)).error?.status, "PERMISSION_DENIED");
-  assert.equal((await record(debt, payer)).error?.status, "PERMISSION_DENIED");
   assert.equal((await record({ ...debt, paidBy: author.localId }, author)).error?.status, "PERMISSION_DENIED");
   assert.equal((await record({ ...debt, paidBy: outsider.localId }, author)).error?.status, "PERMISSION_DENIED");
   assert.equal((await record({ ...debt, householdId: "expense-other" }, author)).error?.status, "PERMISSION_DENIED");
@@ -196,4 +225,150 @@ test("records one manual debt for the authenticated debtor, including concurrent
   } finally {
     await household.update({ memberIds: [author.localId, payer.localId] });
   }
+});
+
+test("only the original current debtor can change a manual debt and retries never rewrite it", async () => {
+  const home = db.collection("households").doc("manual-debt-edit-tests");
+  await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId, outsider.localId] });
+  const original = purchase("manual-debt-edit", {
+    householdId: home.id, paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const replacement = { ...original, paidBy: outsider.localId, totalAmountCents: "800",
+    shares: { [author.localId]: "800" } };
+  const request = { operationId: "manual-edit", original, replacement };
+  const change = (data, user = author) => call(data, user, "changeManualDebt");
+  const document = home.collection("expenses").doc(original.id);
+  assert.deepEqual((await call(original, author, "recordManualDebt")).result, original);
+  const querySubmissions = (user, owner = author) => fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/users/${owner.localId}:runQuery`, {
+      method: "POST",
+      headers: { ...(user && { authorization: `Bearer ${user.idToken}` }), "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "expenseSubmissions" }],
+        where: { fieldFilter: { field: { fieldPath: "householdId" }, op: "EQUAL",
+          value: { stringValue: home.id } } } } }),
+    });
+  const own = await querySubmissions(author);
+  assert.equal(own.status, 200);
+  assert.ok((await own.json())[0].document.name.endsWith(original.id));
+  assert.equal((await querySubmissions(payer)).status, 403);
+  assert.equal((await querySubmissions(null)).status, 403);
+  assert.equal((await change(request, null)).error?.status, "UNAUTHENTICATED");
+  assert.equal((await change(request, payer)).error?.status, "INVALID_ARGUMENT");
+  const forged = { ...original, paidBy: author.localId, shares: { [payer.localId]: "1000" } };
+  assert.equal((await change({ ...request, original: forged, replacement: null }, payer)).error?.status,
+    "PERMISSION_DENIED");
+  assert.equal((await change({ ...request, replacement: { ...replacement, paidBy: "not-a-member" } }))
+    .error?.status, "PERMISSION_DENIED");
+  assert.equal((await change({ ...request, original: { ...original, householdId } })).error?.status,
+    "INVALID_ARGUMENT");
+  assert.equal((await change({ ...request, original: { ...original, householdId }, replacement: null }))
+    .error?.status, "PERMISSION_DENIED");
+
+  const results = await Promise.all([change(request), change(request)]);
+  assert.deepEqual(results.map((result) => result.result), Array(2).fill({ operationId: request.operationId }));
+  assert.equal((await document.get()).get("totalAmountCents"), 800n);
+  assert.equal((await document.get()).get("paidBy"), outsider.localId);
+  assert.equal((await change({ ...request, replacement: null })).error?.status, "ALREADY_EXISTS");
+  assert.equal((await change({ ...request, operationId: "stale" })).error?.status, "FAILED_PRECONDITION");
+  const deletion = { operationId: "manual-delete", original: replacement, replacement: null };
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.deepEqual((await change(request)).result, { operationId: request.operationId });
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.equal((await document.get()).exists, false);
+  assert.equal((await call(original, author, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
+  await home.update({ memberIds: [payer.localId, outsider.localId] });
+  assert.equal((await querySubmissions(author)).status, 403);
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.equal((await change({ ...deletion, operationId: "new-after-leaving" })).error?.status,
+    "PERMISSION_DENIED");
+});
+
+test("the creditor who recorded an owed-to-me debt can change it until a later payment", async () => {
+  const home = db.collection("households").doc("manual-debt-creditor-edit-tests");
+  await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId, outsider.localId] });
+  const original = purchase("manual-debt-owed-to-me-edit", {
+    householdId: home.id, paidBy: author.localId, totalAmountCents: "5000",
+    shares: { [payer.localId]: "5000" },
+  });
+  const recorded = await call({ ...original, submitterId: author.localId }, author, "recordManualDebt");
+  assert.equal(recorded.error, undefined);
+  const replacement = { ...original, totalAmountCents: "501",
+    shares: { [payer.localId]: "251", [outsider.localId]: "250" } };
+  const change = (data, user = author) => call(data, user, "changeManualDebt");
+  const request = { operationId: "creditor-edit", original, replacement };
+  const document = home.collection("expenses").doc(original.id);
+
+  // The debtor did not record it, and the creditor cannot turn it into a debt they owe.
+  assert.equal((await change({ ...request, operationId: "debtor-delete", replacement: null }, payer))
+    .error?.status, "PERMISSION_DENIED");
+  const flipped = { ...original, paidBy: payer.localId, shares: { [author.localId]: "5000" } };
+  assert.equal((await change({ ...request, replacement: flipped })).error?.status, "INVALID_ARGUMENT");
+  const stranger = { ...replacement, shares: { "not-a-member": "501" } };
+  assert.equal((await change({ ...request, replacement: stranger })).error?.status, "PERMISSION_DENIED");
+
+  assert.deepEqual((await change(request)).result, { operationId: request.operationId });
+  assert.equal((await document.get()).get("totalAmountCents"), 501n);
+  assert.deepEqual(Object.keys((await document.get()).get("shares")).sort(),
+    [outsider.localId, payer.localId].sort());
+
+  const payment = { id: "creditor-edit-payment", householdId: home.id, payerId: payer.localId,
+    recipientId: author.localId, amountCents: "251" };
+  assert.deepEqual((await call(payment, payer, "recordSettlement")).result, payment);
+  const deletion = { operationId: "creditor-delete", original: replacement, replacement: null };
+  assert.equal((await change(deletion)).error?.status, "FAILED_PRECONDITION");
+  assert.equal((await document.get()).exists, true);
+});
+
+test("a deleted manual debt ID stays reserved and an old marker never authorizes a new entry", async () => {
+  const home = db.collection("households").doc("manual-debt-reuse-tests");
+  await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId, outsider.localId] });
+  const original = purchase("manual-debt-reused", {
+    householdId: home.id, paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const change = (data, user = author) => call(data, user, "changeManualDebt");
+  const document = home.collection("expenses").doc(original.id);
+  const tombstone = home.collection("manualDebtDeletions").doc(original.id);
+  assert.deepEqual((await call(original, author, "recordManualDebt")).result, original);
+  const stored = (await document.get()).data();
+  const deletion = { operationId: "reuse-delete", original, replacement: null };
+  assert.deepEqual((await change(deletion)).result, { operationId: deletion.operationId });
+  assert.equal((await tombstone.get()).get("deletedBy"), author.localId);
+
+  // No member can record a new debt under the deleted ID, even one without a marker for it.
+  const reused = { ...original, paidBy: outsider.localId, shares: { [payer.localId]: "1000" } };
+  assert.equal((await call(reused, payer, "recordManualDebt")).error?.status, "ALREADY_EXISTS");
+  assert.equal((await document.get()).exists, false);
+
+  // An ID deleted before tombstones existed can hold a newer entry; the old marker must not match it.
+  await tombstone.delete();
+  await document.set(stored);
+  assert.equal((await change({ ...deletion, operationId: "stale-marker" })).error?.status,
+    "PERMISSION_DENIED");
+  assert.equal((await document.get()).exists, true);
+});
+
+test("manual debts can change after older payments and freeze after later payments", async () => {
+  const home = db.collection("households").doc("manual-debt-payment-tests");
+  await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId] });
+  const create = (id) => purchase(id, {
+    householdId: home.id, paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  const first = create("manual-debt-before-payment");
+  const later = create("manual-debt-after-payment");
+  const payment = { id: "payment", householdId: home.id, payerId: author.localId,
+    recipientId: payer.localId, amountCents: "1000" };
+  assert.deepEqual((await call(first, author, "recordManualDebt")).result, first);
+  assert.deepEqual((await call(payment, author, "recordSettlement")).result, payment);
+  assert.deepEqual((await call(later, author, "recordManualDebt")).result, later);
+  const remove = (original) => call({ operationId: original.id, original, replacement: null },
+    author, "changeManualDebt");
+  assert.equal((await remove(first)).error?.status, "FAILED_PRECONDITION");
+  const latest = home.collection("financeMetadata").doc("latestSettlement");
+  assert.ok((await latest.get()).get("recordedAt"));
+  await latest.delete(); // Simulate a payment from before the timestamp was tracked.
+  assert.equal((await remove(first)).error?.status, "FAILED_PRECONDITION");
+  assert.ok((await latest.get()).get("recordedAt"));
+  assert.deepEqual((await remove(later)).result, { operationId: later.id });
+  assert.equal((await home.collection("expenses").get()).size, 1);
+  assert.equal((await home.collection("settlements").get()).size, 1);
 });

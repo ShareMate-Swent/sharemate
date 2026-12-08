@@ -44,7 +44,7 @@ internal fun PurchaseReviewContent(
             selected = review.paidBy == uid,
             onClick = { onPayer(uid) },
             enabled = enabled,
-            modifier = Modifier.testTag("staging_payer_$uid"),
+            modifier = Modifier.testTag(StagingTestTags.payer(uid)),
         )
         Text(name.ifBlank { uid }, color = MaterialTheme.colorScheme.onSurface)
       }
@@ -93,7 +93,7 @@ internal fun PurchaseReviewContent(
       Text(
           stringResource(message),
           color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.testTag("staging_purchase_error"),
+          modifier = Modifier.testTag(StagingTestTags.PURCHASE_ERROR),
       )
     }
   }
