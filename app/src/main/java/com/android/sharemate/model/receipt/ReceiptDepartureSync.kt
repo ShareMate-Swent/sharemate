@@ -38,8 +38,11 @@ class ReceiptDepartureSync(
         create(
             com.android.sharemate.model.staging.AndroidInventorySubmissionStore(context),
             items,
-            com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository(
-                com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west6")),
+            com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository.forReceipts(
+                com.google.firebase.firestore.FirebaseFirestore.getInstance(),
+                com.google.firebase.auth.FirebaseAuth.getInstance(),
+                com.google.firebase.functions.FirebaseFunctions.getInstance(
+                    com.android.sharemate.model.finance.FinanceCallablePolicy.REGION)),
             FirebaseReceiptCloudRepository(context)::upload)
 
     internal fun create(

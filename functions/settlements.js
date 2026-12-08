@@ -1,13 +1,15 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { HttpsError } = require("firebase-functions/v2/https");
-const { FieldValue } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
   EXPENSES, SETTLEMENTS, LAST_SETTLEMENT_ID, LATEST_SETTLEMENT, RECORDED_AT, MAX_CENTS, isId } = require("./finance-common");
 const INVALID_SETTLEMENT_CODE = "invalid-argument";
 const INVALID_SETTLEMENT_MESSAGE = "Invalid settlement.";
 const settlementFields = ["id", "householdId", "payerId", "recipientId", "amountCents"];
-const expenseFields = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
+const expenseFields = ["id", "householdId", "paidBy", "totalAmountCents"];
+const legacyExpenseFields = [...expenseFields, "shares"];
+const directExpenseFields = [...expenseFields, "authorId", "participants", "createdAt"];
 
 function hasFields(value, fields) {
   return value && typeof value === "object" && !Array.isArray(value) &&
@@ -31,21 +33,44 @@ function add(nets, userId, delta) {
   nets.set(userId, (nets.get(userId) ?? 0n) + delta);
 }
 
+function expenseShares(expense) {
+  if (hasFields(expense, legacyExpenseFields)) {
+    requireLedger(expense.shares && Object.getPrototypeOf(expense.shares) === Object.prototype);
+    const shares = Object.entries(expense.shares);
+    let remaining = expense.totalAmountCents;
+    for (const [userId, share] of shares) {
+      requireLedger(isId(userId) && typeof share === "bigint" && share >= 0n);
+      remaining -= share;
+    }
+    requireLedger(remaining === 0n);
+    return shares;
+  }
+
+  const { authorId, participants, paidBy, createdAt, totalAmountCents } = expense;
+  requireLedger(hasFields(expense, directExpenseFields) && isId(authorId) &&
+    createdAt instanceof Timestamp && Array.isArray(participants) && participants.length > 0 &&
+    participants.every(isId) && new Set(participants).size === participants.length &&
+    (authorId === paidBy || (participants.length === 1 && participants[0] === authorId)));
+  // Match EqualSplit: distribute remainder cents in ascending user-ID order.
+  const count = BigInt(participants.length);
+  const base = totalAmountCents / count;
+  const remainder = totalAmountCents % count;
+  return [...participants].sort().map((userId, index) =>
+    [userId, base + (BigInt(index) < remainder ? 1n : 0n)]);
+}
+
 function applyExpense(nets, document, householdId) {
-  const expense = document.data();
-  requireLedger(hasFields(expense, expenseFields) && expense.id === document.id &&
+  const { voidedAt, ...expense } = document.data();
+  requireLedger(expense.id === document.id &&
     expense.householdId === householdId && isId(expense.paidBy) &&
     typeof expense.totalAmountCents === "bigint" && expense.totalAmountCents > 0n &&
-    expense.shares && Object.getPrototypeOf(expense.shares) === Object.prototype);
-  const total = expense.totalAmountCents;
-  let remaining = total;
-  for (const [userId, share] of Object.entries(expense.shares)) {
-    requireLedger(isId(userId) && typeof share === "bigint" && share >= 0n);
-    remaining -= share;
+    (voidedAt == null || voidedAt instanceof Timestamp));
+  const shares = expenseShares(expense);
+  if (voidedAt != null) return;
+  for (const [userId, share] of shares) {
     add(nets, userId, -share);
   }
-  requireLedger(remaining === 0n);
-  add(nets, expense.paidBy, total);
+  add(nets, expense.paidBy, expense.totalAmountCents);
 }
 
 // Match debtor and creditor intervals in the same lexical order as BalanceCalculator.
