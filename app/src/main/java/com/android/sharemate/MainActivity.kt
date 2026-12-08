@@ -79,6 +79,8 @@ import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.OpenFoodFactsProductCatalogRepository
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.profile.FirebaseProfilePhotoRepository
@@ -344,7 +346,9 @@ open class MainActivity : ComponentActivity() {
     createPrivateHouseholdDeletionRepository()
   }
   private val expenseRepository by lazy {
-    FirebaseExpenseSubmissionRepository(
+    FirebaseExpenseSubmissionRepository.forReceipts(
+        FirebaseFirestore.getInstance(),
+        FirebaseAuth.getInstance(),
         FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION))
   }
 
@@ -890,6 +894,8 @@ open class MainActivity : ComponentActivity() {
                 initializer {
                   FridgeViewModel(
                       itemRepository = itemRepository,
+                      refusalExplainer =
+                          RefusedWriteExplainer(itemRepository, REFUSAL_READ_TIMEOUT_MS),
                       userId = session.uid,
                       householdId = household.id,
                       fridgeType = household.type,

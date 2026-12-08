@@ -393,7 +393,7 @@ internal fun ReceiptHistoryFlow(
                             else
                                 purchaseReview?.let { review ->
                                   review.copy(
-                                      paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
+                                      fixedPayer = true,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
                         StagingViewModel(

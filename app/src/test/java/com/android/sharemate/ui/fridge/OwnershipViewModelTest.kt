@@ -77,6 +77,7 @@ class OwnershipViewModelTest {
   ): FridgeViewModel =
       FridgeViewModel(
               items,
+              RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
               "alice",
               household,
               FoodImageSelector(

@@ -93,6 +93,13 @@ interface ItemRepository {
    * idempotent delete.
    */
   fun deleteItemQueued(itemId: String): ItemWrite
+
+  /**
+   * Reads the item once from the server, never from the cache, to explain a refused write. It
+   * reports every failure as [ItemServerRead.Failed] instead of throwing, and it does not retry.
+   * The caller bounds its duration.
+   */
+  suspend fun readItemFromServer(itemId: String): ItemServerRead
 }
 
 /**

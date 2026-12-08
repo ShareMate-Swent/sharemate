@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -186,7 +185,7 @@ class StagingScreenTest {
                 Button(
                     onClick = { scans++ },
                     modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD)) {
-                      Text(stringResource(R.string.purchase_barcode_scanner))
+                      Text("Barcode Scanner")
                     }
               })
         }
@@ -209,7 +208,7 @@ class StagingScreenTest {
         .assertIsDisplayed()
         .performClick()
     // Bread has no price yet: Continue is pinned and visible, but waits for it.
-    composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed().assertIsNotEnabled()
     composeTestRule
         .onNodeWithTag(StagingTestTags.MISSING_PRICES)
         .performScrollTo()

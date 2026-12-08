@@ -4,6 +4,9 @@ package com.android.sharemate.ui.components
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +110,51 @@ class CommonComponentsTest {
   fun tagShowsItsText() {
     show { AppTag("In 2 days", colors = ShareMateTheme.statusColors.expiringSoon) }
     compose.onNodeWithText("In 2 days").assertIsDisplayed()
+  }
+
+  @Test
+  fun cardSliceDrawsADividerOnlyBelowTheFirstSlice() {
+    show {
+      AppCardSlice(first = true, last = false, modifier = Modifier.testTag("top")) { Text("A") }
+      AppCardSlice(first = false, last = false, modifier = Modifier.testTag("middle")) { Text("B") }
+      AppCardSlice(first = false, last = true, modifier = Modifier.testTag("bottom")) { Text("C") }
+    }
+    fun dividersIn(slice: String) =
+        compose
+            .onAllNodes(
+                hasTestTag(AppCardSliceTestTags.DIVIDER) and hasAnyAncestor(hasTestTag(slice)),
+                useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .size
+    assertEquals(0, dividersIn("top"))
+    assertEquals(1, dividersIn("middle"))
+    assertEquals(1, dividersIn("bottom"))
+  }
+
+  @Test
+  fun aSingleCardSliceHasNoDivider() {
+    show { AppCardSlice(first = true, last = true) { Text("Only") } }
+    compose.onNodeWithText("Only").assertIsDisplayed()
+    compose
+        .onAllNodesWithTag(AppCardSliceTestTags.DIVIDER, useUnmergedTree = true)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun cardSliceShapeKeepsOnlyTheCornersOfItsEnds() {
+    val card = RoundedCornerShape(16.dp)
+    val square = CornerSize(0)
+    fun corners(shape: CornerBasedShape) =
+        listOf(shape.topStart, shape.topEnd, shape.bottomStart, shape.bottomEnd)
+
+    assertEquals(corners(card), corners(appCardSliceShape(card, first = true, last = true)))
+    assertEquals(
+        listOf(card.topStart, card.topEnd, square, square),
+        corners(appCardSliceShape(card, first = true, last = false)))
+    assertEquals(List(4) { square }, corners(appCardSliceShape(card, first = false, last = false)))
+    assertEquals(
+        listOf(square, square, card.bottomStart, card.bottomEnd),
+        corners(appCardSliceShape(card, first = false, last = true)))
   }
 
   @Test

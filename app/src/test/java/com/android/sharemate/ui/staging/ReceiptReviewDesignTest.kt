@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -212,5 +213,33 @@ class ReceiptReviewDesignTest {
     compose
         .onNodeWithTag(StagingTestTags.CONFIRMATION_ERROR)
         .assertTextEquals("Could not save changes")
+  }
+
+  @Test
+  fun aRefusedCorrectionStaysVisibleAboveTheButtonOnALongReview() {
+    val items = (1..30).map { StagedItem("item$it", "Item $it", 1, 100) }
+    compose.setContent {
+      ShareMateTheme {
+        StagingContent(
+            state = StagingUiState(items = items),
+            onItemClick = {},
+            onDeleteItem = {},
+            onConfirm = {},
+            onBack = {},
+            compactReview = true,
+            savedReceipt = SavedReceiptState(confirmationError = "Could not save changes"))
+      }
+    }
+    // Shown without scrolling: pinned outside the scrolling page, right above the button.
+    compose.onNodeWithTag(StagingTestTags.CONFIRMATION_ERROR).assertIsDisplayed()
+    compose
+        .onNode(
+            hasTestTag(StagingTestTags.CONFIRMATION_ERROR) and
+                hasAnyAncestor(hasTestTag(StagingTestTags.CONTENT)))
+        .assertDoesNotExist()
+    val banner =
+        compose.onNodeWithTag(StagingTestTags.CONFIRMATION_ERROR).getUnclippedBoundsInRoot()
+    val button = compose.onNodeWithTag(StagingTestTags.CONFIRM).getUnclippedBoundsInRoot()
+    assertTrue(banner.bottom <= button.top)
   }
 }

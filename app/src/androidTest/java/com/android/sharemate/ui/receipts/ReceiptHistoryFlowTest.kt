@@ -561,7 +561,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
-    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    compose
+        .onNodeWithTag(StagingTestTags.payer(fixture.owner))
+        .assertIsNotEnabled()
+        .assertIsSelected()
     val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
     participant.assertIsOff()
     val validation = compose.activity.getString(R.string.purchase_no_participants)
@@ -1224,6 +1227,8 @@ class ReceiptHistoryFlowTest {
   }
 
   private object UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 
