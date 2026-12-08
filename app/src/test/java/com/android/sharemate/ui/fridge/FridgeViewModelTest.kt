@@ -1284,7 +1284,7 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun olderRejectionNeverOverwritesNewerEditAndJoinsItsNotice() = runTest {
+  fun olderRejectionNeverOverwritesNewerEditAndIsNamedOnceInTheNotice() = runTest {
     repository.emitItems(listOf(milk))
     val first = CompletableDeferred<Result<Unit>>()
     val second = CompletableDeferred<Result<Unit>>()
@@ -1303,9 +1303,10 @@ class FridgeViewModelTest {
     first.completeExceptionally(IOException("Older rejection"))
     runCurrent()
     assertEquals("Edit 1", vm.uiState.value.items.single().name)
-    assertEquals(listOf("Edit 1", "Edit 0"), vm.uiState.value.refusalNotices.single().itemNames)
+    // The same item, refused twice for the same reason, is named once.
+    assertEquals(listOf("Edit 1"), vm.uiState.value.refusalNotices.single().itemNames)
     vm.dismissRefusalNotice(newer)
-    assertEquals(listOf("Edit 1", "Edit 0"), vm.uiState.value.refusalNotices.single().itemNames)
+    assertEquals(listOf("Edit 1"), vm.uiState.value.refusalNotices.single().itemNames)
   }
 
   @Test

@@ -359,7 +359,11 @@ class FridgeScreenTest {
 
   @Test
   fun everyRefusalReasonShowsItsOwnMessageAndDisappearsAloneAfterItsDelay() {
-    val notices = RefusalReason.values().map { FridgeRefusalNotice(it, listOf("Milk", "Bread")) }
+    val notices =
+        RefusalReason.values().map {
+          FridgeRefusalNotice(
+              it, listOf(RefusedItem("milk", "Milk"), RefusedItem("bread", "Bread")))
+        }
     val dismissed = mutableListOf<FridgeRefusalNotice>()
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
@@ -389,7 +393,8 @@ class FridgeScreenTest {
 
   @Test
   fun editAndCreationRefusalsAreShownTogetherAndDismissedIndependently() {
-    val edit = FridgeRefusalNotice(RefusalReason.EDIT_NOT_SYNCED, listOf("Cheese"))
+    val edit =
+        FridgeRefusalNotice(RefusalReason.EDIT_NOT_SYNCED, listOf(RefusedItem("cheese", "Cheese")))
     val creation = FridgeCreationSyncError("Bread, Eggs")
     val dismissedEdits = mutableListOf<FridgeRefusalNotice>()
     val dismissedCreations = mutableListOf<FridgeCreationSyncError>()

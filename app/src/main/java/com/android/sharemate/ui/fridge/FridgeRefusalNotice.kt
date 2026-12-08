@@ -9,29 +9,45 @@ import com.android.sharemate.model.item.RefusalReason
 internal const val ITEM_NAME_SEPARATOR = ", "
 
 /**
- * What the server refused for the items of one [reason], in one notice. A refusal of an item that
- * is already named is not repeated, and refusals for other reasons have their own notices, so
- * refusals that arrive together never replace each other.
+ * An item named in a refusal notice. The [id] tells two items of the same [name] apart.
+ *
+ * @property id The id of the item whose write was refused.
+ * @property name The name shown to the user.
+ */
+class RefusedItem(val id: String, val name: String)
+
+/**
+ * What the server refused for the items of one [reason], in one notice. An item is named once per
+ * notice, however many of its writes were refused, and two items with the same name are both named.
+ * Refusals for other reasons have their own notices, so refusals that arrive together never replace
+ * each other.
  *
  * @property reason Why the writes were refused.
- * @property itemNames The names of the items refused for that reason, without repeats.
+ * @property items The items refused for that reason, one entry per item id.
  */
-class FridgeRefusalNotice(val reason: RefusalReason, val itemNames: List<String>) {
+class FridgeRefusalNotice(val reason: RefusalReason, val items: List<RefusedItem>) {
+  /** The names of [items], in the order of the refusals. */
+  val itemNames: List<String>
+    get() = items.map { it.name }
+
   /** The names joined for the message. */
   val names: String
     get() = itemNames.joinToString(ITEM_NAME_SEPARATOR)
 }
 
 /**
- * Returns these notices with [name] added under [reason]. The notice of that reason is replaced by
- * a new one, so its display delay restarts; the others are kept.
+ * Returns these notices with the item [itemId], shown as [name], added under [reason]. The notice
+ * of that reason is replaced by a new one, so its display delay restarts; the others are kept.
  */
 internal fun List<FridgeRefusalNotice>.withRefusal(
     reason: RefusalReason,
+    itemId: String,
     name: String
 ): List<FridgeRefusalNotice> {
-  val names = (firstOrNull { it.reason == reason }?.itemNames.orEmpty() + name).distinct()
-  return filterNot { it.reason == reason } + FridgeRefusalNotice(reason, names)
+  val items =
+      (firstOrNull { it.reason == reason }?.items.orEmpty() + RefusedItem(itemId, name))
+          .distinctBy { it.id }
+  return filterNot { it.reason == reason } + FridgeRefusalNotice(reason, items)
 }
 
 /** The message of [RefusalReason]; its one argument is the item names. */

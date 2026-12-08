@@ -1154,7 +1154,7 @@ class FridgeViewModel(
       val reason = refusalExplainer.explain(itemId, write)
       if (isStillCurrent()) {
         mutableUiState.update {
-          it.copy(refusalNotices = it.refusalNotices.withRefusal(reason, name))
+          it.copy(refusalNotices = it.refusalNotices.withRefusal(reason, itemId, name))
         }
       }
     }
