@@ -36,6 +36,11 @@ test("real membership, reservation concurrency and client denial use emulator-on
   const now = () => Number(first.lastAcceptedAt) + 2000;
   const concurrent = await Promise.allSettled(Array.from({ length: 6 }, () => reserveRecipeDetail(db, account.uid, now)));
   assert.equal(concurrent.filter(r => r.status === "fulfilled").length, 1);
+  for (const result of concurrent.filter(r => r.status === "rejected")) {
+    assert.equal(result.reason.details.reason, "cooldown");
+    assert.equal(typeof result.reason.details.retryAfterMillis, "number");
+    assert.doesNotThrow(() => JSON.stringify(result.reason.details));
+  }
   assert.equal(Number((await budgets[0].get()).data().count), new Date(now()).toISOString().slice(0,10) === first.day ? 2 : 1);
   // The REST client cannot read or write the Admin-only budget collection under existing rules.
   const path = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${budgets[0].path}`;

@@ -95,6 +95,13 @@ internal class ManualDebtDialogState(
   /** ID of the debt waiting for the delete confirmation, if any. */
   var deleting by mutableStateOf(deleting)
 
+  /** Closes every dialog, so none reopens by itself when the manual debts are shown again. */
+  fun closeAll() {
+    opened = false
+    editing = null
+    deleting = null
+  }
+
   companion object {
     /** Saves the three fields as a list. */
     val Saver =
@@ -169,6 +176,7 @@ internal fun ManualDebtList(
   if (ownDebts.isEmpty()) return
   val enabled = model.canWrite()
   val locale = LocalConfiguration.current.locales[0]
+  val former = stringResource(R.string.manual_debt_former_member)
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     Text(
         stringResource(R.string.manual_debt_own),
@@ -182,7 +190,9 @@ internal fun ManualDebtList(
       ownDebts.forEachIndexed { index, debt ->
         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
         val direction = model.directionOf(debt)
-        val counterpart = debt.membersFor(direction).sorted().first()
+        // The photo is of the first name in the title, which lists the names in order.
+        val counterpart =
+            debt.membersFor(direction).minWith(compareBy({ recipients[it] ?: former }, { it }))
         AppListRow(
             title = counterpartyNames(debt, direction, recipients),
             subtitle = debtDescription(debt, direction, recipients, locale),

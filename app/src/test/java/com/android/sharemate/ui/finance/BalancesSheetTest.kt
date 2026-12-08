@@ -57,7 +57,7 @@ class BalancesSheetTest {
   }
 
   @Test
-  fun settleUpSheetRecordsAValidAmountAndCancelDismisses() {
+  fun settleUpSheetRejectsAnInvalidAmountWarnsAboutAnOverpaymentAndCancelDismisses() {
     compose.setContent {
       MaterialTheme {
         SettleUpDialog(Debt("me", "ana", 1200), "Ana", { dismissed++ }) { paid = it }
@@ -66,9 +66,14 @@ class BalancesSheetTest {
 
     compose.onNodeWithText(string(R.string.settlement_with, "Ana")).assertIsDisplayed()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_RECORD_ONLY).assertExists()
-    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("12.01")
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("0")
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsNotEnabled()
+    // Paying more than the debt is allowed, with a warning in the sheet.
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("12.01")
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY).assertExists()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("5,50")
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY).assertDoesNotExist()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled().performClick()
     compose.onNodeWithText(string(R.string.cancel)).performClick()
 

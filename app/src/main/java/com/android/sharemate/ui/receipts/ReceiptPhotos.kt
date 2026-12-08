@@ -6,15 +6,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -30,22 +37,30 @@ internal val receiptPhotoLabels =
         receiptProgress = true,
     )
 
-private val ReviewPhotoHeight = 160.dp
-
-/** Shows a tappable receipt preview when a photo URI is available. */
+/**
+ * Shows a receipt icon button that opens the photo full screen, only when a photo URI is available.
+ * A long press shows a "View receipt" tooltip, so sighted users know what the icon does.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReceiptReviewPhoto(uri: String?, onExpand: (String) -> Unit) {
+internal fun ReceiptPhotoButton(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
       ?.let {
-        AsyncImage(
-            model = it,
-            contentDescription = stringResource(R.string.receipt_photo_preview),
-            modifier =
-                Modifier.fillMaxWidth()
-                    .height(ReviewPhotoHeight)
-                    .clickable { onExpand(it) }
-                    .testTag(ReceiptHistoryTestTags.PHOTO_PREVIEW),
-        )
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(stringResource(R.string.receipt_view_receipt)) } },
+            state = rememberTooltipState(),
+        ) {
+          IconButton(
+              onClick = { onExpand(it) },
+              modifier = Modifier.testTag(ReceiptHistoryTestTags.VIEW_PHOTO),
+          ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ReceiptLong,
+                contentDescription = stringResource(R.string.receipt_view_receipt_description),
+            )
+          }
+        }
       }
 }
 

@@ -6,16 +6,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
@@ -562,46 +563,34 @@ internal fun ReceiptHistoryFlow(
                   }
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
+            onScanBarcode =
+                if (barcode != null && barcodePhoto != null) {
+                  {
+                    barcode.startScan()
+                    barcodePhoto.reset()
+                    barcodePhoto.open()
+                  }
+                } else null,
             itemActions = {
-              if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
-                Button(
-                    enabled =
-                        reviewEditable &&
-                            stagingState.draft == null &&
-                            barcodePhotoState?.busy != true,
-                    modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                    onClick = {
-                      barcode.startScan()
-                      barcodePhoto.reset()
-                      barcodePhoto.open()
-                    }) {
-                      Text(stringResource(R.string.purchase_barcode_add))
-                    }
-                barcodeError?.let {
-                  Text(
-                      stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-                }
-              }
+              if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
             },
             previewContent = {
-              Column {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = {
-                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
-                    },
-                    label = { Text(stringResource(R.string.receipt_title_label)) },
-                    placeholder = { Text(stringResource(R.string.receipt_title_example)) },
-                    singleLine = true,
-                    readOnly =
-                        baseChanged || savingReview || purchaseState?.correctionPending == true,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(bottom = Dimens.spacingS)
-                            .testTag(ReceiptHistoryTestTags.TITLE))
-                ReceiptReviewPhoto(receipt.details?.photoUri) { expandedPhotoUri = it }
-              }
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.spacingS)) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = {
+                          titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                        },
+                        label = { Text(stringResource(R.string.receipt_title_label)) },
+                        placeholder = { Text(stringResource(R.string.receipt_title_example)) },
+                        singleLine = true,
+                        readOnly =
+                            baseChanged || savingReview || purchaseState?.correctionPending == true,
+                        modifier = Modifier.weight(1f).testTag(ReceiptHistoryTestTags.TITLE))
+                    ReceiptPhotoButton(receipt.details?.photoUri) { expandedPhotoUri = it }
+                  }
             },
             statusContent = {
               if (baseChanged && !submittedHere) {
@@ -787,7 +776,9 @@ object ReceiptHistoryTestTags {
   const val TITLE = "receipt_title"
   /** Household synchronization failure, displayed once above the receipt list. */
   const val SYNC_ERROR = "receipt_sync_error"
-  const val PHOTO_PREVIEW = "receipt_photo_preview"
+  /** Button that opens the retained receipt photo full screen; shown only when a photo exists. */
+  const val VIEW_PHOTO = "receipt_view_photo"
+  /** Full-screen viewer of the retained receipt photo; tapping it or going back closes it. */
   const val PHOTO_EXPANDED = "receipt_photo_expanded"
 }
 
@@ -796,6 +787,12 @@ internal const val RECEIPTS_ROUTE = "receipts"
 object PurchaseBarcodeTestTags {
   const val START = "purchase_barcode_start"
   const val ADD = "purchase_barcode_add"
+}
+
+/** Last barcode error, if any, shown right under the "Add item" button. */
+@Composable
+internal fun BarcodeErrorText(error: PurchaseBarcodeError?) {
+  error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
 }
 
 internal fun PurchaseBarcodeError?.messageResource(): Int =

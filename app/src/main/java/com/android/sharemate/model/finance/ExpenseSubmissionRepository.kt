@@ -12,16 +12,17 @@ interface ExpenseSubmissionRepository {
     error("Receipt corrections unavailable")
   }
   /**
-   * Records an immutable expense under the authenticated submitter. Return means server commit,
-   * including an identical replay. Persist the original payload and ID before invoking; this
-   * operation does not enqueue offline. Keep queued/pending UI state in the caller until confirmed.
-   * [ExpenseRejectedException] means this attempt was conclusively refused; an earlier attempt may
-   * already have committed. Other failures (including cancellation or a lost/malformed response)
-   * have uncertain outcomes: reconcile or retry the original payload, never mint a replacement ID.
-   * Caller, payer and participants must belong to the shared household on creation. Retry ownership
-   * remains with the authenticated submitter; selecting another payer does not transfer it.
+   * Records an immutable expense for the account that queued it, [submitterId]. Return means server
+   * commit, including an identical replay. Persist the original payload and ID before invoking;
+   * this operation does not enqueue offline. Keep queued/pending UI state in the caller until
+   * confirmed. [ExpenseRejectedException] means this attempt was conclusively refused; an earlier
+   * attempt may already have committed. Other failures (including cancellation or a lost/malformed
+   * response) have uncertain outcomes: reconcile or retry the original payload, never mint a
+   * replacement ID. Caller, payer and participants must belong to the shared household on creation.
+   * Retry ownership remains with the authenticated submitter; selecting another payer does not
+   * transfer it. A session mismatch stays retryable by [submitterId].
    */
-  suspend fun recordExpense(expense: SharedExpense): SharedExpense
+  suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense
 }
 
 /** Definite rejection of this attempt, not proof that an earlier attempt did not commit. */

@@ -117,7 +117,8 @@ class BarcodePurchaseEmulatorTest {
               }
             }
         val confirmed = save.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("barcode-purchase-bob")
         val inventory = items.getFridgeItems(home.id, bob).first { it.size == 2 }
@@ -125,8 +126,7 @@ class BarcodePurchaseEmulatorTest {
             setOf(confirmed.itemId(0), confirmed.itemId(1)), inventory.map { it.id }.toSet())
         assertEquals(setOf("Edited milk", "Catalog milk"), inventory.map { it.name }.toSet())
         assertEquals(2, inventory.single { it.name == "Edited milk" }.quantity)
-        val ledger =
-            FirestoreHouseholdFinanceRepository(db, FirebaseSettlementRepository(functions))
+        val ledger = FirestoreHouseholdFinanceRepository(db, FirestoreSettlementRepository(db))
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()

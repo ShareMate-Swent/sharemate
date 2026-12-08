@@ -197,6 +197,38 @@ class BalancesScreenTest {
   }
 
   @Test
+  fun settleUpIsHiddenOnADebtThatCannotBeSettled() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    compose.setContent {
+      MaterialTheme {
+        BalancesScreen(state, {}, onSettle = { settled += it }, canSettleDebt = { false })
+      }
+    }
+
+    compose.onNodeWithText("Alice").assertExists()
+    compose.onNodeWithTag(BalancesTestTags.SETTLE).assertDoesNotExist()
+  }
+
+  @Test
+  fun settlementHistoryFollowsTheFooter() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    compose.setContent {
+      MaterialTheme {
+        BalancesScreen(
+            state,
+            {},
+            footer = { Text("Manual-debts slot") },
+            settlementHistory = { item { Text("History slot") } })
+      }
+    }
+
+    compose.onNodeWithTag(BalancesTestTags.LIST).performScrollToNode(hasText("History slot"))
+    val footer = compose.onNodeWithText("Manual-debts slot").fetchSemanticsNode().boundsInRoot
+    val history = compose.onNodeWithText("History slot").fetchSemanticsNode().boundsInRoot
+    assertTrue(history.top >= footer.bottom)
+  }
+
+  @Test
   fun actionsAndFooterStayAvailableWhenOffline() {
     state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
     showWithSlots()
