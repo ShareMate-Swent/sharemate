@@ -69,11 +69,11 @@ class FirestoreDirectExpenseRepositoryTest {
         listOf(
             Triple(
                 active,
-                ExpenseChange.Edit(200, setOf(PAYER_ID, OTHER_MEMBER_ID)),
+                ExpenseChange.Edit(totalCents = 200),
                 mapOf(FinanceFields.TOTAL_AMOUNT_CENTS to 200L)),
             Triple(
                 active,
-                ExpenseChange.Edit(TOTAL_CENTS, setOf(PAYER_ID)),
+                ExpenseChange.Edit(participants = setOf(PAYER_ID)),
                 mapOf(FinanceFields.PARTICIPANTS to listOf(PAYER_ID))),
             Triple(
                 active,

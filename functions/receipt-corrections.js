@@ -133,7 +133,7 @@ async function correctReceipt(db, uid, request) {
       const updatesAllocation = Boolean(expense) !== Boolean(originalExpense) ||
         (expense && originalExpense && !sameExpense(expense, originalExpense));
       if (directLedger && updatesAllocation &&
-          (uid !== ledger.authorId || uid !== ledger.paidBy || ledger.voidedAt || (expense && expense.paidBy !== ledger.paidBy)))
+          (uid !== ledger.paidBy || ledger.voidedAt || (expense && expense.paidBy !== ledger.paidBy)))
         throw new HttpsError("permission-denied", "Only the payer can change an active expense.");
       const currentAllocation = ledger && originalExpense && sameReceiptExpense(ledger, originalExpense);
       const receiptOnly = directLedger && !updatesAllocation && matchesSavedAllocation(backup, originalExpense);
@@ -195,8 +195,8 @@ async function correctReceipt(db, uid, request) {
       let replacementExpense = expense;
       if (expense && directLedger && updatesAllocation) {
         const { id, householdId, paidBy, totalAmountCents } = expense;
-        replacementExpense = { id, householdId, paidBy, authorId: ledger.authorId, totalAmountCents,
-          participants: Object.keys(expense.shares).sort(), createdAt: ledger.createdAt,
+        replacementExpense = { id, householdId, paidBy, totalAmountCents,
+          authorId: ledger.authorId, participants: Object.keys(expense.shares).sort(), createdAt: ledger.createdAt,
           ...(ledger.voidedAt && { voidedAt: ledger.voidedAt }) };
         if (!sameReceiptExpense(replacementExpense, expense))
           throw new HttpsError("invalid-argument", "Invalid participant allocation.");

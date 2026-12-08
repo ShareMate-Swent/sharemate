@@ -14,8 +14,9 @@ interface ExpenseChangesRepository {
 
 /** A payer's correction to a participant-based expense. */
 sealed interface ExpenseChange {
-  /** Replaces the amount and equal-split participants of an active expense. */
-  data class Edit(val totalCents: Long, val participants: Set<String>) : ExpenseChange
+  /** Updates only the supplied fields. A null field leaves the ledger value untouched. */
+  data class Edit(val totalCents: Long? = null, val participants: Set<String>? = null) :
+      ExpenseChange
 
   /** Excludes an active expense from balances, or restores a voided expense. */
   data class SetVoided(val voided: Boolean) : ExpenseChange

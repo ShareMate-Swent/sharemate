@@ -44,12 +44,13 @@ class FirestoreDirectExpenseRepository(private val firestore: FirebaseFirestore)
     require(expense.canChangeExpense(expense.paidBy))
     return when (this) {
       is ExpenseChange.Edit -> {
-        require(expense.voidedAt == null && totalCents <= FinanceAmounts.MAX_EXPENSE_CENTS)
-        EqualSplit.allocate(totalCents, participants)
+        val amount = totalCents ?: expense.totalAmountCents
+        require(expense.voidedAt == null && amount <= FinanceAmounts.MAX_EXPENSE_CENTS)
+        EqualSplit.allocate(amount, participants ?: checkNotNull(expense.participants))
         buildMap {
-          if (totalCents != expense.totalAmountCents)
+          if (totalCents != null && totalCents != expense.totalAmountCents)
               put(FinanceFields.TOTAL_AMOUNT_CENTS, totalCents)
-          if (participants != expense.participants?.toSet())
+          if (participants != null && participants != expense.participants?.toSet())
               put(FinanceFields.PARTICIPANTS, participants.sorted())
           require(isNotEmpty())
         }

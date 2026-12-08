@@ -156,9 +156,6 @@ class FakeItemRepository : ItemRepository {
     }
   }
 
-  override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-      change(itemId) { it.copy(sharing = sharing) }
-
   override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite {
     statusChanges += itemId to status
     statusException?.let { throw it }

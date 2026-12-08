@@ -115,20 +115,23 @@ private fun ExpenseEditDialog(
 ) {
   val expense = entry.record
   val original = expense.participants.orEmpty().toSet()
-  var amount by
-      rememberSaveable(expense.id) {
-        mutableStateOf(
-            BigDecimal.valueOf(expense.totalAmountCents, FinanceAmounts.DECIMAL_SCALE)
-                .toPlainString())
-      }
-  var participants by remember(expense.id) { mutableStateOf(original) }
+  var amountInput by rememberSaveable(expense.id) { mutableStateOf<String?>(null) }
+  var participantSelection by
+      rememberSaveable(expense.id) { mutableStateOf<ArrayList<String>?>(null) }
+  val amount =
+      amountInput
+          ?: BigDecimal.valueOf(expense.totalAmountCents, FinanceAmounts.DECIMAL_SCALE)
+              .toPlainString()
+  val participants = participantSelection?.toSet() ?: original
   val cents = FinanceAmounts.parseCents(amount.replace(',', '.'))
+  val changedAmount = cents?.takeUnless { it == expense.totalAmountCents }
+  val changedParticipants = participants.takeUnless { it == original }
   val valid =
       cents != null &&
           cents <= FinanceAmounts.MAX_EXPENSE_CENTS &&
           participants.isNotEmpty() &&
-          (participants == original || entry.memberNames.keys.containsAll(participants)) &&
-          (cents != expense.totalAmountCents || participants != original)
+          (changedParticipants == null || entry.memberNames.keys.containsAll(participants)) &&
+          (changedAmount != null || changedParticipants != null)
   AlertDialog(
       onDismissRequest = onDismiss,
       title = { Text(stringResource(R.string.expense_edit)) },
@@ -136,7 +139,7 @@ private fun ExpenseEditDialog(
         Column(Modifier.verticalScroll(rememberScrollState())) {
           OutlinedTextField(
               value = amount,
-              onValueChange = { amount = it },
+              onValueChange = { amountInput = it },
               singleLine = true,
               label = { Text(stringResource(R.string.settlement_amount)) },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -149,7 +152,9 @@ private fun ExpenseEditDialog(
                         value = checked,
                         role = Role.Checkbox,
                         onValueChange = { selected ->
-                          participants = if (selected) participants + id else participants - id
+                          val updated = if (selected) participants + id else participants - id
+                          participantSelection =
+                              updated.takeUnless { it == original }?.let(::ArrayList)
                         }),
                 verticalAlignment = Alignment.CenterVertically) {
                   Checkbox(checked = checked, onCheckedChange = null)
@@ -161,7 +166,7 @@ private fun ExpenseEditDialog(
       confirmButton = {
         TextButton(
             enabled = valid,
-            onClick = { cents?.let { onConfirm(ExpenseChange.Edit(it, participants)) } }) {
+            onClick = { onConfirm(ExpenseChange.Edit(changedAmount, changedParticipants)) }) {
               Text(stringResource(R.string.expense_save))
             }
       },

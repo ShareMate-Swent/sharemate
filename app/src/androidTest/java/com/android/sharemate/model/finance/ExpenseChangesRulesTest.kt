@@ -88,6 +88,7 @@ class ExpenseChangesRulesTest {
           }
       assertTrue(rejected.await().isFailure)
       assertEquals(original, db.document(path).get(Source.SERVER).await().toLedgerExpense(home.id))
+      val member = joinMember(home.inviteCode)
       val other = FirebaseEmulator.secondClientAs("expense-member-${UUID.randomUUID()}")
       try {
         val member = checkNotNull(FirebaseAuth.getInstance(other.app).currentUser).uid
@@ -105,6 +106,11 @@ class ExpenseChangesRulesTest {
           SharedExpense.fromParticipants(
               "manual-debt-${UUID.randomUUID()}", home.id, payer, 100, listOf(payer))
       assertTrue(repository.queueNewExpense(reserved).confirmation.await().isFailure)
+
+      val forgedPayer =
+          SharedExpense.fromParticipants(
+              UUID.randomUUID().toString(), home.id, member, 100, listOf(payer), authorId = payer)
+      assertTrue(repository.queueNewExpense(forgedPayer).confirmation.await().isFailure)
     }
   }
 

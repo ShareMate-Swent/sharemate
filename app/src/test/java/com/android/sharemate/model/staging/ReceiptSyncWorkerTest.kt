@@ -153,7 +153,13 @@ class ReceiptSyncWorkerTest {
                     .build()
                     .doWork())
             verify(db).runTransaction<Any?>(any())
-            ReceiptSyncWorker.enqueue(context, receipt)
+            `when`(user.uid).thenReturn("another-account")
+            AndroidInventorySubmissionStore(
+                    context,
+                    dispatcher = Dispatchers.Unconfined,
+                    scheduleSync = true,
+                    viewerId = "owner")
+                .save(receipt)
             `when`(auth.currentUser).thenReturn(null)
             ReceiptSyncWorker.enqueue(context, receipt, delete = true, replace = false)
             val requests = org.mockito.ArgumentCaptor.forClass(OneTimeWorkRequest::class.java)
@@ -162,6 +168,7 @@ class ReceiptSyncWorkerTest {
                     eq("receipt-sync-owner-$id"),
                     eq(ExistingWorkPolicy.REPLACE),
                     requests.capture())
+            assertEquals("owner", requests.value.workSpec.input.getString("actor"))
             verify(manager)
                 .enqueueUniqueWork(
                     eq("receipt-sync-owner-$id"), eq(ExistingWorkPolicy.KEEP), requests.capture())

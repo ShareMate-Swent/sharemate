@@ -6,6 +6,7 @@ package com.android.sharemate.model.item
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -23,7 +24,7 @@ class FirebaseItemRepositoryFirestoreTest {
   @Before
   fun setUp() {
     FirebaseEmulator.clear()
-    repository = FirebaseItemRepository(firestore)
+    repository = emulatorItemRepository(firestore)
   }
 
   @After

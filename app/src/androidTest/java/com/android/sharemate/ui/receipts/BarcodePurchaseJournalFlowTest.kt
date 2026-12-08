@@ -206,9 +206,6 @@ class BarcodePurchaseJournalFlowTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("unexpected write")
 
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("unexpected write")
-
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("unexpected write")
 

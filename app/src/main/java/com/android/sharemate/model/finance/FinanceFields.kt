@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 /** Shared wire names for ledger documents and financial callable payloads. */
@@ -23,11 +24,12 @@ internal object FinanceFields {
   const val ORIGINAL = "original"
   const val REPLACEMENT = "replacement"
   const val CREDITOR_NAME = "creditorName"
+  /** Account that queued a manual debt; the callable requires it to be the caller. */
+  const val SUBMITTER_ID = "submitterId"
 }
 
 internal object FinanceFunctions {
   const val RECORD_EXPENSE = "recordExpense"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
   const val CHANGE_MANUAL_DEBT = "changeManualDebt"
-  const val RECORD_SETTLEMENT = "recordSettlement"
 }

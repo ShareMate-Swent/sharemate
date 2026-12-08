@@ -16,6 +16,7 @@ import com.android.sharemate.model.staging.*
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -54,7 +55,7 @@ class PrivateReceiptHistoryFlowTest {
             home,
             listOf(StagedItem("milk", "Milk", 1, 200)),
             sharing = ItemSharing.PERSONAL)
-    val items = FirebaseItemRepository(db)
+    val items = emulatorItemRepository(db)
     val photo = java.io.File(compose.activity.filesDir, "private-backup-$id.jpg")
     androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         .context
@@ -88,8 +89,10 @@ class PrivateReceiptHistoryFlowTest {
             sharedHousehold = false,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("Private receipt must not create a shared expense")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("Private receipt must not create a shared expense")
                 },
             receiptCloudRepository =
                 com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository(
@@ -144,8 +147,10 @@ class PrivateReceiptHistoryFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-              error("Private receipt has no shared expense")
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense = error("Private receipt has no shared expense")
 
           override suspend fun correctReceipt(correction: ReceiptCorrection) {
             corrections += correction
@@ -232,9 +237,6 @@ class PrivateReceiptHistoryFlowTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("No item update expected")
-
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("No sharing update expected")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("No status update expected")

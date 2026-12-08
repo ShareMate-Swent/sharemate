@@ -8,6 +8,7 @@ import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.storage.FirebaseStorage
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -38,8 +39,7 @@ class ReceiptLifecycleEmulatorTest {
             lifecycle::evict,
             lifecycle::activate,
             beforeLeave = { viewer, household ->
-              ReceiptDepartureSync.create(
-                      context, com.android.sharemate.model.item.FirebaseItemRepository(db))
+              ReceiptDepartureSync.create(context, emulatorItemRepository(db))
                   .prepare(viewer, household)
             })
     val home = households.createHousehold("Receipt lifecycle", owner)

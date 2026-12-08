@@ -257,6 +257,30 @@ class FirestoreHouseholdFinanceRepositoryTest {
   }
 
   @Test
+  fun emitsPendingSettlementIdsEvenWhenOnlyTheDocumentMetadataChanges() = runTest {
+    val received = mutableListOf<HouseholdFinanceSnapshot>()
+    val job = launch { repository.observeHouseholdFinances("home").collect { received += it } }
+    runCurrent()
+    membership.onEvent(parentSnapshot(), null)
+    queries.getValue("expenses").onEvent(snapshot(), null)
+    val document = document()
+    val pending = metadata(pending = true)
+    `when`(document.metadata).thenReturn(pending)
+    queries.getValue("settlements").onEvent(snapshot(listOf(document), pending = true), null)
+    sync.run()
+    runCurrent()
+    assertEquals(setOf(payment.id), received.single().pendingSettlementIds)
+    assertTrue(received.single().hasPendingWrites)
+    queries.getValue("settlements").onEvent(snapshot(listOf(document)), null)
+    sync.run()
+    runCurrent()
+    assertEquals(listOf(payment), received.last().settlements)
+    assertTrue(received.last().pendingSettlementIds.isEmpty())
+    assertFalse(received.last().hasPendingWrites)
+    job.cancelAndJoin()
+  }
+
+  @Test
   fun pendingTimestampExpenseProducesProvisionalBalances() = runTest {
     val received = mutableListOf<HouseholdFinanceSnapshot>()
     val job = launch { repository.observeHouseholdFinances("home").collect { received += it } }

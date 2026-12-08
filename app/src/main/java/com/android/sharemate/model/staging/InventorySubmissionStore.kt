@@ -189,7 +189,8 @@ class AndroidInventorySubmissionStore(
       replace: Boolean = true
   ) =
       lifecycle.write(receipt.householdId) {
-        ReceiptSyncWorker.enqueue(applicationContext, receipt, delete, replace)
+        ReceiptSyncWorker.enqueue(
+            applicationContext, receipt, delete, replace, actor = viewerId ?: receipt.ownerId)
       }
 
   override fun forViewer(viewerId: String): InventorySubmissionStore =

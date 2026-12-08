@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import android.content.Context
@@ -28,16 +29,42 @@ private const val MAX_CREDITOR_LABEL_LENGTH = 200
 internal const val REPLACEMENT_CREDITOR_ID = "replacementCreditorId"
 internal const val REPLACEMENT_AMOUNT_CENTS = "replacementAmountCents"
 
-private fun queueName(householdId: String, debtorId: String) =
-    "manual-debt:${householdId.length}:$householdId:$debtorId"
+/** Work input key naming the account that queued the debt; absent in work queued by older apps. */
+internal const val MANUAL_DEBT_SUBMITTER_KEY = "submittedBy"
+
+/** Work input keys of the debtors' ids and their cents, in the same order. */
+internal const val MANUAL_DEBT_DEBTORS_KEY = "debtorIds"
+internal const val MANUAL_DEBT_DEBTOR_CENTS_KEY = "debtorCents"
+
+/**
+ * Work input keys of a replacement's debtors and cents; absent when the submitter is its debtor.
+ */
+internal const val REPLACEMENT_DEBTORS_KEY = "replacementDebtorIds"
+internal const val REPLACEMENT_DEBTOR_CENTS_KEY = "replacementDebtorCents"
+
+/**
+ * True when [expense] is a manual debt that [submitterId] may record: positive shares that add up
+ * to the total, no share for the creditor, and either the creditor submits it or its only debtor.
+ */
+internal fun isValidManualDebt(expense: SharedExpense, submitterId: String): Boolean {
+  val shares = expense.shares
+  return shares.isNotEmpty() &&
+      expense.paidBy !in shares &&
+      shares.values.all { it > 0 } &&
+      shares.values.sum() == expense.totalAmountCents &&
+      (submitterId == expense.paidBy || shares.keys == setOf(submitterId))
+}
+
+private fun queueName(householdId: String, submitterId: String) =
+    "manual-debt:${householdId.length}:$householdId:$submitterId"
 
 /** Stores the immutable payload in WorkManager before attempting the authenticated upload. */
 class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
   private val workManager = WorkManager.getInstance(context.applicationContext)
 
-  override fun observe(householdId: String, debtorId: String): Flow<ManualDebtStatus> =
+  override fun observe(householdId: String, submitterId: String): Flow<ManualDebtStatus> =
       workManager
-          .getWorkInfosForUniqueWorkFlow(queueName(householdId, debtorId))
+          .getWorkInfosForUniqueWorkFlow(queueName(householdId, submitterId))
           .map { work ->
             // KEEP retains unfinished work and replaces it only after that work finishes.
             when (work.singleOrNull()?.state) {
@@ -51,19 +78,32 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
           }
           .distinctUntilChanged()
 
-  override suspend fun enqueue(expense: SharedExpense, creditorName: String) =
-      enqueueWork(expense, creditorName, null)
+  override suspend fun enqueue(
+      expense: SharedExpense,
+      submitterId: String,
+      counterpartyName: String
+  ) {
+    require(isValidManualDebt(expense, submitterId))
+    enqueueWork(expense, submitterId, counterpartyName, null)
+  }
 
-  override suspend fun enqueueChange(change: ManualDebtChange, creditorName: String) =
-      enqueueWork(change.original, creditorName, change)
+  override suspend fun enqueueChange(
+      change: ManualDebtChange,
+      submitterId: String,
+      counterpartyName: String
+  ) {
+    require(change.isValidFor(submitterId))
+    enqueueWork(change.original, submitterId, counterpartyName, change)
+  }
 
   private suspend fun enqueueWork(
       expense: SharedExpense,
-      creditorName: String,
+      submitterId: String,
+      counterpartyName: String,
       change: ManualDebtChange?,
   ) {
-    val (debtor, amount) = expense.shares.entries.single()
-    require(debtor != expense.paidBy && amount == expense.totalAmountCents)
+    val debtors = expense.shares.keys.toList()
+    val replacementShares = change?.replacement?.shares?.entries?.toList()
     val work =
         OneTimeWorkRequestBuilder<ManualDebtWorker>()
             .setConstraints(
@@ -73,15 +113,22 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
                     ID to expense.id,
                     HOUSEHOLD_ID to expense.householdId,
                     PAID_BY to expense.paidBy,
-                    PAYER_ID to debtor,
-                    TOTAL_AMOUNT_CENTS to amount,
-                    CREDITOR_NAME to creditorName.take(MAX_CREDITOR_LABEL_LENGTH),
+                    TOTAL_AMOUNT_CENTS to expense.totalAmountCents,
+                    MANUAL_DEBT_DEBTORS_KEY to debtors.toTypedArray(),
+                    MANUAL_DEBT_DEBTOR_CENTS_KEY to
+                        debtors.map(expense.shares::getValue).toLongArray(),
+                    MANUAL_DEBT_SUBMITTER_KEY to submitterId,
+                    CREDITOR_NAME to counterpartyName.take(MAX_CREDITOR_LABEL_LENGTH),
                     OPERATION_ID to change?.operationId,
                     REPLACEMENT_CREDITOR_ID to change?.replacement?.paidBy,
-                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents))
+                    REPLACEMENT_AMOUNT_CENTS to change?.replacement?.totalAmountCents,
+                    REPLACEMENT_DEBTORS_KEY to replacementShares?.map { it.key }?.toTypedArray(),
+                    REPLACEMENT_DEBTOR_CENTS_KEY to
+                        replacementShares?.map { it.value }?.toLongArray()))
             .build()
     workManager
-        .enqueueUniqueWork(queueName(expense.householdId, debtor), ExistingWorkPolicy.KEEP, work)
+        .enqueueUniqueWork(
+            queueName(expense.householdId, submitterId), ExistingWorkPolicy.KEEP, work)
         .await()
     check(workManager.getWorkInfoByIdFlow(work.id).first() != null) {
       "Another manual debt is already pending"
@@ -97,7 +144,7 @@ internal constructor(
     private val currentUserId: () -> String?,
     private val change: suspend (ManualDebtChange) -> Unit = {},
     private val feedback: ManualDebtFeedback? = null,
-    private val record: suspend (SharedExpense) -> Unit,
+    private val record: suspend (SharedExpense, String) -> Unit,
 ) : CoroutineWorker(context, params) {
   private enum class SyncResult {
     CONFIRMED,
@@ -116,35 +163,49 @@ internal constructor(
       { FirebaseAuth.getInstance().currentUser?.uid },
       { change -> expenseSubmitter().changeManualDebt(change) },
       ManualDebtFeedback(context),
-      { expense -> expenseSubmitter().recordManualDebt(expense) })
+      { expense, submitter -> expenseSubmitter().recordManualDebt(expense, submitter) })
 
   override suspend fun doWork(): Result {
     val id = inputData.getString(ID) ?: return Result.failure()
     val household = inputData.getString(HOUSEHOLD_ID) ?: return Result.failure()
     val creditor = inputData.getString(PAID_BY) ?: return Result.failure()
-    val debtor = inputData.getString(PAYER_ID) ?: return Result.failure()
     val amount = inputData.getLong(TOTAL_AMOUNT_CENTS, 0)
-    if (amount <= 0 || debtor == creditor) return Result.failure()
-    val expense = SharedExpense(id, household, creditor, amount, mapOf(debtor to amount))
+    val shares =
+        storedShares(MANUAL_DEBT_DEBTORS_KEY, MANUAL_DEBT_DEBTOR_CENTS_KEY) {
+          inputData.getString(PAYER_ID)?.let { mapOf(it to amount) }
+        } ?: return Result.failure()
+    // Work queued before either side could record a debt was always queued by its only debtor.
+    val submitter =
+        inputData.getString(MANUAL_DEBT_SUBMITTER_KEY)
+            ?: shares.keys.singleOrNull()
+            ?: return Result.failure()
+    // SharedExpense rejects a corrupt payload (such as a non-positive total) by throwing.
+    val expense = runCatching { SharedExpense(id, household, creditor, amount, shares) }.getOrNull()
+    if (expense == null || !isValidManualDebt(expense, submitter)) return Result.failure()
     val operationId = inputData.getString(OPERATION_ID)
     val replacement =
         (inputData.getString(REPLACEMENT_CREDITOR_ID)
                 ?: inputData.getString(FinanceFields.RECIPIENT_ID))
-            ?.let {
+            ?.let { replacementCreditor ->
               val cents =
                   inputData.getLong(REPLACEMENT_AMOUNT_CENTS, inputData.getLong(AMOUNT_CENTS, 0))
-              if (cents <= 0 || it.isBlank() || it == debtor) return Result.failure()
-              SharedExpense(id, household, it, cents, mapOf(debtor to cents))
+              // Without stored debtors, the submitter is the replacement's only debtor.
+              val debtors =
+                  storedShares(REPLACEMENT_DEBTORS_KEY, REPLACEMENT_DEBTOR_CENTS_KEY) {
+                    mapOf(submitter to cents)
+                  } ?: return Result.failure()
+              runCatching { SharedExpense(id, household, replacementCreditor, cents, debtors) }
+                  .getOrNull() ?: return Result.failure()
             }
+    val pending = operationId?.let { ManualDebtChange(it, expense, replacement) }
+    // The submitter changes only a debt they can change, and stays on the same side of it.
+    if (pending != null && !pending.isValidFor(submitter)) return Result.failure()
     val result =
-        sync(debtor) {
-          if (operationId == null) record(expense)
-          else change(ManualDebtChange(operationId, expense, replacement))
-        }
+        sync(submitter) { if (pending == null) record(expense, submitter) else change(pending) }
     if (result != SyncResult.RETRY) {
       feedback?.publish(
           this.id,
-          debtor,
+          submitter,
           inputData.getString(CREDITOR_NAME)?.takeUnless { it == (replacement ?: expense).paidBy },
           replacement?.totalAmountCents ?: amount,
           succeeded = result == SyncResult.CONFIRMED,
@@ -158,8 +219,26 @@ internal constructor(
     }
   }
 
-  private suspend fun sync(debtor: String, upload: suspend () -> Unit): SyncResult {
-    if (currentUserId() != debtor) return retryOrFail()
+  /**
+   * Debtor shares from the arrays stored under [debtorsKey] and [centsKey], or [legacy] when work
+   * queued by an older app stored neither.
+   */
+  private fun storedShares(
+      debtorsKey: String,
+      centsKey: String,
+      legacy: () -> Map<String, Long>?
+  ): Map<String, Long>? {
+    val debtors = inputData.getStringArray(debtorsKey)
+    val cents = inputData.getLongArray(centsKey)
+    if (debtors == null && cents == null) return legacy()
+    if (debtors == null || cents == null || debtors.size != cents.size) return null
+    if (debtors.toSet().size != debtors.size) return null
+    return debtors.zip(cents.toList()).toMap()
+  }
+
+  private suspend fun sync(submitter: String, upload: suspend () -> Unit): SyncResult {
+    // The token is fetched after this check, so the callable also requires the caller to match.
+    if (currentUserId() != submitter) return retryOrFail()
     return try {
       withTimeout(UPLOAD_TIMEOUT_MS) { upload() }
       SyncResult.CONFIRMED
@@ -168,7 +247,7 @@ internal constructor(
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (rejected: ExpenseRejectedException) {
-      if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != debtor)
+      if (rejected.reason == ExpenseRejectionReason.Unauthenticated || currentUserId() != submitter)
           retryOrFail()
       else if (rejected.reason == ExpenseRejectionReason.FailedPrecondition) SyncResult.CONFLICT
       else SyncResult.FAILED

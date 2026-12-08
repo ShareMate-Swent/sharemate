@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.finance.FinanceFields.HOUSEHOLD_ID
@@ -6,6 +7,7 @@ import com.android.sharemate.model.finance.FinanceFields.ID
 import com.android.sharemate.model.finance.FinanceFields.PAID_BY
 import com.android.sharemate.model.finance.FinanceFields.RECEIPT
 import com.android.sharemate.model.finance.FinanceFields.SHARES
+import com.android.sharemate.model.finance.FinanceFields.SUBMITTER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as RowFields
@@ -75,12 +77,17 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense =
+      submitExpense(expense, submitterId, FinanceFunctions.RECORD_EXPENSE)
 
-  /** Sends a queued manual debt using the server's authenticated-debtor checks. */
-  internal suspend fun recordManualDebt(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_MANUAL_DEBT)
+  /**
+   * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
+   * caller is still [submitterId], since the auth token is read after the worker's account check.
+   */
+  internal suspend fun recordManualDebt(
+      expense: SharedExpense,
+      submitterId: String
+  ): SharedExpense = submitExpense(expense, submitterId, FinanceFunctions.RECORD_MANUAL_DEBT)
 
   /** Confirms a queued change using the same original snapshot and operation ID on every retry. */
   internal suspend fun changeManualDebt(change: ManualDebtChange) {
@@ -96,8 +103,12 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
-    val payload = expensePayload(expense)
+  private suspend fun submitExpense(
+      expense: SharedExpense,
+      submitterId: String,
+      function: String,
+  ): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
     check(callFinance(function, payload) == payload) { "Unexpected expense response" }
     return expense
   }

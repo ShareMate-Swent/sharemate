@@ -78,6 +78,19 @@ class ReceiptBalanceViewModelTest {
               emptyList())
       runCurrent()
       assertEquals(-51L, model.balance.value)
+      ledger.value =
+          HouseholdFinanceSnapshot(
+              "home", emptyList(), emptyList(), invalidRecordPaths = listOf("expenses/malformed"))
+      runCurrent()
+      assertNull(model.balance.value)
+      ledger.value =
+          HouseholdFinanceSnapshot(
+              "home",
+              emptyList(),
+              emptyList(),
+              invalidRecordPaths = listOf("settlements/malformed"))
+      runCurrent()
+      assertNull(model.balance.value)
       ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList())
       runCurrent()
       assertEquals(0L, model.balance.value)

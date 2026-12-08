@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.runtime.*
@@ -8,19 +9,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.android.sharemate.model.auth.AuthRepository
-import com.android.sharemate.model.finance.ExpenseChangesRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.profile.UserProfileRepository
 
-/** Navigation path owned by the Receipts tab. */
-internal const val BALANCES_ROUTE = "receipts/balances"
-
 /**
- * Receipts subpage for shared-household balances. The entry is hidden for private fridges. Personal
- * payment history belongs to a separate feature. The ViewModel checks access again before reading
- * expenses; a changed household type creates a fresh instance.
+ * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
+ * household access before observing the ledger.
  */
 @Composable
 fun BalancesRoute(
@@ -32,7 +28,7 @@ fun BalancesRoute(
     profiles: UserProfileRepository,
     onBack: () -> Unit,
     manualDebts: ManualDebtQueue? = null,
-    expenseChanges: ExpenseChangesRepository? = null,
+    expenseChanges: ExpenseChangesViewModel? = null,
 ) {
   val model: SettlementViewModel =
       viewModel(
@@ -70,6 +66,8 @@ fun BalancesRoute(
       model::settle,
       model::retrySettlement,
       onBack,
+      onSetVoided = model::setSettlementVoided,
+      expenseChangeRejected = expenses.any { it.feedback == ExpenseFeedback.REJECTED },
       expenseControls =
           if (state is SettlementUiState.Ready && expenses.isNotEmpty()) {
             { ExpenseControls(expenses, model::changeExpense) }

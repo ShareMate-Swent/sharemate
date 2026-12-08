@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import com.android.sharemate.model.item.InventorySubmission
@@ -200,7 +201,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     }
     val unsupported =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense) = expense
+          override suspend fun recordExpense(expense: SharedExpense, submitterId: String) = expense
         }
     assertThrows(IllegalStateException::class.java) {
       runTest { unsupported.deleteReceipt("home", id) }
@@ -293,26 +294,34 @@ class FirebaseExpenseSubmissionRepositoryTest {
     `when`(functions.getHttpsCallable("recordExpense")).thenReturn(callable)
   }
 
+  private val receiptPayload = payload + ("submitterId" to "member")
+
   private fun respond(data: Any?) {
     val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
-    `when`(callable.call(payload)).thenReturn(Tasks.forResult(result))
+    `when`(callable.call(receiptPayload)).thenReturn(Tasks.forResult(result))
   }
 
   @Test
   fun retriesPreserveIdentityAndExactAmounts() = runTest {
-    respond(payload)
-    assertSame(expense, repository.recordExpense(expense))
-    assertSame(expense, repository.recordExpense(expense))
-    verify(callable, times(2)).call(payload)
+    respond(receiptPayload)
+    assertSame(expense, repository.recordExpense(expense, "member"))
+    assertSame(expense, repository.recordExpense(expense, "member"))
+    verify(callable, times(2)).call(receiptPayload)
     assertEquals("europe-west6", FirebaseExpenseSubmissionRepository.REGION)
   }
 
   @Test
   fun malformedAcknowledgementsRemainUncertain() {
-    for (response in listOf(null, "ok", payload - "shares", payload + ("paidBy" to "other"))) {
+    for (response in
+        listOf(
+            null,
+            "ok",
+            receiptPayload - "shares",
+            receiptPayload + ("paidBy" to "other"),
+            payload)) {
       respond(response)
       assertThrows(IllegalStateException::class.java) {
-        runTest { repository.recordExpense(expense) }
+        runTest { repository.recordExpense(expense, "member") }
       }
     }
   }
@@ -320,8 +329,9 @@ class FirebaseExpenseSubmissionRepositoryTest {
   @Test
   fun transportFailureAndCancellationRemainUncertain() {
     for (error in listOf(IOException("Lost response"), CancellationException("Cancelled"))) {
-      `when`(callable.call(payload)).thenReturn(Tasks.forException(error))
-      val failure = assertThrows(error.javaClass) { runTest { repository.recordExpense(expense) } }
+      `when`(callable.call(receiptPayload)).thenReturn(Tasks.forException(error))
+      val failure =
+          assertThrows(error.javaClass) { runTest { repository.recordExpense(expense, "member") } }
       assertSame(error, failure)
     }
   }
@@ -339,9 +349,11 @@ class FirebaseExpenseSubmissionRepositoryTest {
     for (code in FirebaseFunctionsException.Code.values()) {
       val error = mock(FirebaseFunctionsException::class.java)
       `when`(error.code).thenReturn(code)
-      `when`(callable.call(payload)).thenReturn(Tasks.forException(error))
+      `when`(callable.call(receiptPayload)).thenReturn(Tasks.forException(error))
       val failure =
-          assertThrows(Exception::class.java) { runTest { repository.recordExpense(expense) } }
+          assertThrows(Exception::class.java) {
+            runTest { repository.recordExpense(expense, "member") }
+          }
       if (code.name in rejected) {
         assertEquals(ExpenseRejectedException::class.java, failure.javaClass)
         assertSame(error, failure.cause)
@@ -355,6 +367,24 @@ class FirebaseExpenseSubmissionRepositoryTest {
             }
         assertEquals(expected, (failure as ExpenseRejectedException).reason)
       } else assertSame(error, failure)
+    }
+  }
+
+  @Test
+  fun manualDebtSendsTheQueuingAccountAndRequiresItBackInTheAcknowledgement() = runTest {
+    `when`(functions.getHttpsCallable("recordManualDebt")).thenReturn(callable)
+    val wire = payload + ("submitterId" to "member")
+    fun answer(data: Any?) {
+      val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
+      `when`(callable.call(wire)).thenReturn(Tasks.forResult(result))
+    }
+    answer(wire)
+    assertSame(
+        expense, FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member"))
+    verify(callable).call(wire)
+    answer(payload)
+    assertThrows(IllegalStateException::class.java) {
+      runTest { FirebaseExpenseSubmissionRepository(functions).recordManualDebt(expense, "member") }
     }
   }
 }

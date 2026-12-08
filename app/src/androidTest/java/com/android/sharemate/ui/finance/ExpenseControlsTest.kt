@@ -49,6 +49,26 @@ class ExpenseControlsTest {
   }
 
   @Test
+  fun amountOnlyEditOmitsParticipantsChangedOnAnotherDevice() {
+    var record by mutableStateOf(active)
+    val requests = mutableListOf<ExpenseChange>()
+    compose.setContent {
+      MaterialTheme {
+        ExpenseControls(listOf(ManagedExpense(record, members, null))) { _, change ->
+          requests += change
+          true
+        }
+      }
+    }
+    label(R.string.expenses_manage).performClick()
+    label(R.string.expense_edit).performClick()
+    compose.onNode(hasSetTextAction()).performTextReplacement("2.25")
+    compose.runOnIdle { record = expense(participants = listOf("bob")) }
+    label(R.string.expense_save).assertIsEnabled().performClick()
+    assertEquals(listOf(ExpenseChange.Edit(totalCents = 225)), requests)
+  }
+
+  @Test
   fun voidAndRestoreFollowTheLedgerAndAnnouncePendingAndRejectedChanges() {
     var entry by mutableStateOf(ManagedExpense(active, members, null))
     val requests = mutableListOf<Pair<SharedExpense, ExpenseChange>>()
@@ -80,13 +100,16 @@ class ExpenseControlsTest {
 
   private fun label(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource))
 
-  private fun expense(voidedAt: Instant? = null) =
+  private fun expense(
+      voidedAt: Instant? = null,
+      participants: List<String> = listOf("alice", "bob"),
+  ) =
       SharedExpense.fromParticipants(
           "receipt",
           "home",
           "alice",
           100,
-          listOf("alice", "bob"),
+          participants,
           createdAt = Instant.EPOCH,
           voidedAt = voidedAt)
 }

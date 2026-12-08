@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
+import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
 import kotlinx.coroutines.flow.first
 
@@ -11,6 +12,7 @@ internal class ReceiptSynchronization(
     private val store: InventorySubmissionStore,
     private val items: ItemRepository,
     private val expenses: ExpenseSubmissionRepository,
+    private val isSessionCurrent: () -> Boolean = { true },
     private val upload: suspend (InventorySubmission) -> Unit,
 ) {
   /** False means the inventory has not yet been acknowledged and the job should retry. */
@@ -52,15 +54,8 @@ internal class ReceiptSynchronization(
       return true
     }
     if (receipt.expenseProgress == ExpenseProgress.REJECTED) return true
-    if (receipt.expenseProgress != ExpenseProgress.CONFIRMED) {
-      try {
-        expenses.recordExpense(expense)
-      } catch (rejected: ExpenseRejectedException) {
-        store.recordExpenseRejection(owner, home, id, expense)
-        throw rejected
-      }
-      store.acknowledgeExpense(owner, home, id, expense)
-    }
+    if (receipt.expenseProgress != ExpenseProgress.CONFIRMED && !recordExpense(receipt, expense))
+        return true
     store.loadById(owner, home, id)?.let { upload(it) }
     return true
   }
@@ -81,5 +76,19 @@ internal class ReceiptSynchronization(
     val original = correction.original
     if (isOwner)
         store.loadById(original.ownerId, original.householdId, original.id)?.let { upload(it) }
+  }
+
+  /** False when recording stops after a refusal or a session change. */
+  private suspend fun recordExpense(receipt: InventorySubmission, expense: SharedExpense): Boolean {
+    if (!isSessionCurrent()) return false
+    try {
+      expenses.recordExpense(expense, receipt.ownerId)
+    } catch (_: ExpenseRejectedException) {
+      if (isSessionCurrent())
+          store.recordExpenseRejection(receipt.ownerId, receipt.householdId, receipt.id, expense)
+      return false
+    }
+    store.acknowledgeExpense(receipt.ownerId, receipt.householdId, receipt.id, expense)
+    return true
   }
 }

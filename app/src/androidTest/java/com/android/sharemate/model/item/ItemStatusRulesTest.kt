@@ -9,6 +9,7 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.incident.IncidentPhotoReference
 import com.android.sharemate.model.incident.IncidentPhotoRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -66,7 +67,7 @@ private object NoIncidentPhotos : IncidentPhotoRepository {
 @RunWith(AndroidJUnit4::class)
 class ItemStatusRulesTest {
   private val firestore = FirebaseEmulator.firestore
-  private val repository = FirebaseItemRepository(firestore)
+  private val repository = emulatorItemRepository(firestore)
   private lateinit var ownerId: String
   private lateinit var memberId: String
   private lateinit var householdId: String
@@ -329,7 +330,7 @@ class ItemStatusRulesTest {
    */
   private suspend fun markAsWinner(id: String, status: ItemStatus): Timestamp? =
       FirebaseEmulator.secondClientAs(OWNER_ALIAS).use { owner ->
-        confirm(FirebaseItemRepository(owner.firestore).setItemStatus(id, status))
+        confirm(emulatorItemRepository(owner.firestore).setItemStatus(id, status))
         await(
                 owner.firestore
                     .collection(FirestoreCollections.ITEMS)
