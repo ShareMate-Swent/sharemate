@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.android.sharemate.ui.theme.Dimens
@@ -37,6 +39,29 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
   }
 }
 
+/** Test tags of [AppCardSlice]. */
+object AppCardSliceTestTags {
+  /** The divider at the top of every slice but the first. */
+  const val DIVIDER = "appCardSliceDivider"
+}
+
+/**
+ * The shape of an [AppCardSlice]: [shape]'s top corners when [first], its bottom corners when
+ * [last], and square corners elsewhere.
+ */
+internal fun appCardSliceShape(
+    shape: CornerBasedShape,
+    first: Boolean,
+    last: Boolean
+): CornerBasedShape {
+  val square = CornerSize(0)
+  return shape.copy(
+      topStart = if (first) shape.topStart else square,
+      topEnd = if (first) shape.topEnd else square,
+      bottomStart = if (last) shape.bottomStart else square,
+      bottomEnd = if (last) shape.bottomEnd else square)
+}
+
 /**
  * One piece of an [AppCard] whose rows are separate items of a lazy list, so a long card still
  * composes lazily. The first slice has the card's top corners, the last one its bottom corners, and
@@ -54,20 +79,16 @@ fun AppCardSlice(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-  val shape = MaterialTheme.shapes.large
-  val square = CornerSize(0)
   Surface(
-      shape =
-          shape.copy(
-              topStart = if (first) shape.topStart else square,
-              topEnd = if (first) shape.topEnd else square,
-              bottomStart = if (last) shape.bottomStart else square,
-              bottomEnd = if (last) shape.bottomEnd else square),
+      shape = appCardSliceShape(MaterialTheme.shapes.large, first, last),
       color = MaterialTheme.colorScheme.surface,
       modifier = modifier.fillMaxWidth(),
   ) {
     Column(Modifier.padding(horizontal = Dimens.spacingM)) {
-      if (!first) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      if (!first)
+          HorizontalDivider(
+              color = MaterialTheme.colorScheme.outlineVariant,
+              modifier = Modifier.testTag(AppCardSliceTestTags.DIVIDER))
       content()
     }
   }

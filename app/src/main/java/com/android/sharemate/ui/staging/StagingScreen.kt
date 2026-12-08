@@ -805,7 +805,7 @@ private fun CompactItemRow(
                         style = MaterialTheme.typography.bodySmall)
                     AppTag(
                         stringResource(R.string.staging_no_price),
-                        colors = ShareMateTheme.statusColors.expired)
+                        colors = ShareMateTheme.statusColors.error)
                   }
           else
               Text(
