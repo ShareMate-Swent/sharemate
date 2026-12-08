@@ -289,7 +289,6 @@
     <string name="balances_error">Could not load balances. Please try again.</string>
     <string name="balances_you">You</string>
     <string name="balances_member">Member %1$s</string>
-    <string name="balances_debt">%1$s owes %2$s %3$s</string>
     <string name="balances_you_owe">You owe %1$s %2$s</string>
     <string name="balances_positive_amount">+%1$s</string>
 
@@ -342,10 +341,18 @@
     <string name="profile_photo_skip">Skip</string>
     <string name="profile_photo_upload_failed">Your photo could not be uploaded. Your account is ready, so you can retry or skip.</string>
     <string name="balances_back">Back to receipts</string>
+    <string name="balances_hero_owed">You are owed</string>
+    <string name="balances_hero_owe">You owe</string>
+    <string name="balances_hero_settled">All settled up</string>
+    <string name="balances_row_you_owe">You owe %1$s</string>
+    <string name="balances_row_owes_you">Owes you</string>
+    <string name="balances_row_between">%1$s owes %2$s</string>
+    <string name="balances_row_between_subtitle">Between housemates</string>
     <string name="balances_unknown_member">Household member</string>
     <string name="balances_invalid_data">Some expense or settlement records could not be read. Balances and settlement actions are unavailable until the data is fixed.</string>
     <string name="balances_offline">Still waiting for the server. Check your connection. Balances will appear when available.</string>
     <string name="settlement_action">Settle up</string>
+    <string name="settlement_with">Settle up with %1$s</string>
     <string name="settlement_recipient">You owe %1$s %2$s.</string>
     <string name="settlement_record_only">Record a payment you have already made. No money is transferred here.</string>
     <string name="settlement_amount">Amount (CHF)</string>
