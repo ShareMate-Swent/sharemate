@@ -679,8 +679,9 @@ class SettlementViewModelTest {
   }
 
   @Test
-  fun lateUncertainWriteRetainsItsOwnIdWhileAnotherPaymentIsBeingQueued() = runTest {
-    val vm = create()
+  fun deferredRetryRetainsItsIdAcrossRecreationWhileAnotherPaymentIsBeingQueued() = runTest {
+    val saved = SavedStateHandle()
+    val vm = create(saved)
     advanceUntilIdle()
     assertTrue(vm.settle(debt(vm), 600))
     advanceUntilIdle()
@@ -696,14 +697,23 @@ class SettlementViewModelTest {
     firstAnswer.completeExceptionally(java.io.IOException("uncertain"))
     advanceUntilIdle()
     assertEquals(second, ready(vm).submission.operation)
+    val key = "settlement_home_alice"
+    val recreatedState = SavedStateHandle(mapOf(key to saved.get<ArrayList<String>>(key)))
+    store.clear()
+    val recreated = create(recreatedState)
+    advanceUntilIdle()
+    assertEquals(second, ready(recreated).submission.operation)
     ledger.value = snapshot(second)
     advanceUntilIdle()
-    assertEquals(SettlementPhase.FAILED, ready(vm).submission.phase)
-    assertEquals(first, ready(vm).submission.operation)
+    assertEquals(SettlementPhase.FAILED, ready(recreated).submission.phase)
+    assertEquals(first, ready(recreated).submission.operation)
     answer = CompletableDeferred()
-    vm.retrySettlement()
+    recreated.retrySettlement()
     advanceUntilIdle()
     assertEquals(listOf(first), retries)
+    answer.complete(first)
+    advanceUntilIdle()
+    assertNull(recreatedState.get<ArrayList<String>>(key))
   }
 
   @Test
@@ -746,6 +756,7 @@ class SettlementViewModelTest {
     assertEquals(SettlementWriteFailure.ONLY_PAYER, ready(vm).failure)
     vm.setSettlementVoided(voided, false)
     advanceUntilIdle()
+    assertNull(ready(vm).failure)
     ledger.value = snapshot(received, voided.copy(voidedAt = null))
     advanceUntilIdle()
     assertEquals(1000L, remaining(vm))

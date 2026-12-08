@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.finance
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,8 +11,6 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import java.util.UUID
-import java.util.logging.Level
-import java.util.logging.Logger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -93,16 +92,18 @@ class SettlementViewModel(
   )
 
   private val edits = MutableStateFlow(Edits())
-  private val deferredRetries = ArrayDeque<Settlement>()
   private val savedKey = "settlement_${householdId}_${userId}"
-  private val restored =
-      savedState.get<ArrayList<String>>(savedKey)?.let {
-        Settlement(it[0], householdId, userId, it[1], it[2].toLong())
-      }
+  private val deferredRetries =
+      ArrayDeque(
+          savedState.get<ArrayList<String>>(savedKey).orEmpty().chunked(SAVED_PAYMENT_FIELDS).map {
+              (id, recipient, cents) ->
+            Settlement(id, householdId, userId, recipient, cents.toLong())
+          })
   private val submission =
       MutableStateFlow(
-          if (restored == null) SettlementSubmission()
-          else SettlementSubmission(SettlementPhase.FAILED, restored))
+          deferredRetries.removeFirstOrNull()?.let {
+            SettlementSubmission(SettlementPhase.FAILED, it)
+          } ?: SettlementSubmission())
   private val ledger = MutableStateFlow<Ledger?>(null)
 
   /**
@@ -151,7 +152,7 @@ class SettlementViewModel(
                   } catch (cancelled: CancellationException) {
                     throw cancelled
                   } catch (error: Exception) {
-                    logger.log(Level.WARNING, "Could not calculate settlement balances", error)
+                    Log.w(TAG, "Could not calculate settlement balances", error)
                     return@combine SettlementUiState.Error
                   }
               renderedLedger = records
@@ -204,8 +205,7 @@ class SettlementViewModel(
                         ?.onStart { emit(emptyMap()) }
                         ?.catch { failure ->
                           if (failure is CancellationException) throw failure
-                          logger.log(
-                              Level.WARNING, "Could not load settlement member names", failure)
+                          Log.w(TAG, "Could not load settlement member names", failure)
                           emit(emptyMap())
                         } ?: flowOf(emptyMap())
                 val submittedIds =
@@ -242,7 +242,7 @@ class SettlementViewModel(
                   if (failure is IllegalArgumentException) SettlementUiState.InvalidData
                   else SettlementUiState.Error
               resetWriteObservation()
-              logger.log(Level.WARNING, "Could not observe settlement balances", failure)
+              Log.w(TAG, "Could not observe settlement balances", failure)
             } finally {
               waiting.cancel()
             }
@@ -251,12 +251,15 @@ class SettlementViewModel(
   }
 
   private fun observeWrites(snapshot: HouseholdFinanceSnapshot) {
-    deferredRetries.removeAll { payment ->
-      snapshot.settlements.any { it.matchesOperation(payment) }
-    }
+    val removedDeferred =
+        deferredRetries.removeAll { payment ->
+          snapshot.settlements.any { it.matchesOperation(payment) }
+        }
     val payment = submission.value.operation
     if (payment != null && snapshot.settlements.any { it.matchesOperation(payment) }) {
       finishSubmission()
+    } else if (removedDeferred) {
+      saveRetries()
     }
     val current = edits.value
     val finished =
@@ -278,7 +281,6 @@ class SettlementViewModel(
         !FinanceAmounts.isValidSettlementAmount(amountCents))
         return false
     val payment = Settlement(operationId(), householdId, userId, debt.creditorId, amountCents)
-    remember(payment)
     send(payment, retry = false)
     return true
   }
@@ -303,14 +305,15 @@ class SettlementViewModel(
         current.id in edits.value.pending)
         return
     val request = VoidRequest(voided)
-    edits.value = Edits(edits.value.pending + (current.id to request))
+    edits.value =
+        edits.value.copy(pending = edits.value.pending + (current.id to request), failure = null)
     viewModelScope.launch(writeLifetime) {
       try {
         finances.setSettlementVoided(current, voided)
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        logger.log(Level.WARNING, "Could not change settlement void status", error)
+        Log.w(TAG, "Could not change settlement void status", error)
         val failure =
             if (voided) SettlementWriteFailure.VOID_REJECTED
             else SettlementWriteFailure.RESTORE_REJECTED
@@ -324,20 +327,22 @@ class SettlementViewModel(
     }
   }
 
-  private fun remember(payment: Settlement) {
-    savedState[savedKey] =
-        arrayListOf(payment.id, payment.recipientId, payment.amountCents.toString())
+  private fun saveRetries() {
+    val payments = listOfNotNull(submission.value.operation) + deferredRetries
+    if (payments.isEmpty()) {
+      savedState.remove<ArrayList<String>>(savedKey)
+    } else {
+      savedState[savedKey] =
+          ArrayList(payments.flatMap { listOf(it.id, it.recipientId, it.amountCents.toString()) })
+    }
   }
 
   private fun finishSubmission(phase: SettlementPhase = SettlementPhase.IDLE) {
     val next = deferredRetries.removeFirstOrNull()
-    if (next == null) {
-      savedState.remove<ArrayList<String>>(savedKey)
-      submission.value = SettlementSubmission(phase)
-    } else {
-      remember(next)
-      submission.value = SettlementSubmission(SettlementPhase.FAILED, next)
-    }
+    submission.value =
+        if (next == null) SettlementSubmission(phase)
+        else SettlementSubmission(SettlementPhase.FAILED, next)
+    saveRetries()
   }
 
   private fun keepForRetry(payment: Settlement) {
@@ -348,16 +353,17 @@ class SettlementViewModel(
         return
     val active = submission.value.operation
     if (active == null || active == payment) {
-      remember(payment)
       submission.value = SettlementSubmission(SettlementPhase.FAILED, payment)
     } else {
       deferredRetries.addLast(payment)
     }
+    saveRetries()
   }
 
   private fun send(payment: Settlement, retry: Boolean) {
     edits.value = edits.value.copy(failure = null)
     submission.value = SettlementSubmission(SettlementPhase.SUBMITTING, payment)
+    saveRetries()
     viewModelScope.launch(writeLifetime) {
       try {
         val acknowledged =
@@ -375,11 +381,11 @@ class SettlementViewModel(
         }
         throw cancelled
       } catch (error: SettlementRejectedException) {
-        logger.log(Level.WARNING, "Settlement creation refused", error)
+        Log.w(TAG, "Settlement creation refused", error)
         if (submission.value.operation == payment) finishSubmission(SettlementPhase.REJECTED)
         else edits.value = edits.value.copy(failure = SettlementWriteFailure.CREATION_REJECTED)
       } catch (error: Exception) {
-        logger.log(Level.WARNING, "Settlement creation could not be confirmed", error)
+        Log.w(TAG, "Settlement creation could not be confirmed", error)
         keepForRetry(payment)
       }
     }
@@ -402,6 +408,7 @@ class SettlementViewModel(
     /** Time before a missing server result is presented as offline while observation continues. */
     internal const val INITIAL_LOAD_TIMEOUT_MS = 10_000L
 
-    private val logger = Logger.getLogger(SettlementViewModel::class.java.name)
+    private const val TAG = "SettlementViewModel"
+    private const val SAVED_PAYMENT_FIELDS = 3
   }
 }

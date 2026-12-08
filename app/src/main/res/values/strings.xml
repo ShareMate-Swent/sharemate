@@ -362,6 +362,7 @@
     <string name="settlement_row_pending">Pending sync</string>
     <string name="settlement_voided">Voided</string>
     <string name="settlement_void">Void payment</string>
+    <string name="settlement_void_confirmation">The payment of %1$s to %2$s will be excluded from the balance. You can restore it from the history.</string>
     <string name="settlement_void_description">Void the payment of %1$s to %2$s</string>
     <string name="settlement_restore">Restore payment</string>
     <string name="settlement_restore_description">Restore the payment of %1$s to %2$s</string>

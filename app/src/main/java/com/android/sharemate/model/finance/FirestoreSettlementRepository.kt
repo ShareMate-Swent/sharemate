@@ -10,6 +10,7 @@ import com.android.sharemate.model.finance.FinanceFields.PAYER_ID
 import com.android.sharemate.model.finance.FinanceFields.RECIPIENT_ID
 import com.android.sharemate.model.finance.FinanceFields.VOIDED_AT
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -37,6 +38,9 @@ class FirestoreSettlementRepository(private val firestore: FirebaseFirestore) :
 
   override suspend fun retrySettlement(settlement: Settlement): Settlement {
     val reference = document(settlement)
+    val cached = cachedRecord(reference)
+    if (cached?.metadata?.hasPendingWrites() == true && matchesExisting(cached, settlement))
+        return settlement
     if (isAlreadyRecorded(reference, settlement)) return settlement
     return try {
       recordSettlement(settlement)
@@ -65,16 +69,23 @@ class FirestoreSettlementRepository(private val firestore: FirebaseFirestore) :
       reference: DocumentReference,
       settlement: Settlement,
   ): Boolean = mapRefusal {
-    // A local cache miss cannot establish that an earlier write did not commit.
-    val snapshot = reference.get(Source.SERVER).await()
-    if (snapshot.exists()) {
-      if (!snapshot.toLedgerSettlement(settlement.householdId).matchesOperation(settlement))
-          throw SettlementRejectedException()
-      true
-    } else {
-      check(!snapshot.metadata.hasPendingWrites()) { "Settlement still has a pending write" }
-      false
-    }
+    // A cache miss cannot establish absence. SERVER also includes any pending local creation.
+    matchesExisting(reference.get(Source.SERVER).await(), settlement)
+  }
+
+  private suspend fun cachedRecord(reference: DocumentReference): DocumentSnapshot? =
+      try {
+        reference.get(Source.CACHE).await()
+      } catch (error: FirebaseFirestoreException) {
+        if (error.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw error
+        null
+      }
+
+  private fun matchesExisting(snapshot: DocumentSnapshot, settlement: Settlement): Boolean {
+    if (!snapshot.exists()) return false
+    if (!snapshot.toLedgerSettlement(settlement.householdId).matchesOperation(settlement))
+        throw SettlementRejectedException()
+    return true
   }
 
   private fun document(settlement: Settlement): DocumentReference {

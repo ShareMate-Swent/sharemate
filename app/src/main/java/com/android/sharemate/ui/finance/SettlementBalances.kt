@@ -155,7 +155,7 @@ private fun LazyListScope.settlementHistory(
     val amount = formatFinanceAmount(settlement.amountCents, locale)
     val isVoided = settlement.voidedAt != null
     val payment = stringResource(R.string.settlement_history_payment, payer, amount, recipient)
-    AppCard {
+    AppCard(modifier = Modifier.testTag(BalancesTestTags.SETTLEMENT_ROW)) {
       Column(
           Modifier.padding(vertical = Dimens.cardPadding),
           verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs),
@@ -171,18 +171,48 @@ private fun LazyListScope.settlementHistory(
           Text(stringResource(R.string.settlement_row_pending))
         }
         if (settlement.payerId == state.currentUserId) {
+          var confirmVoid by rememberSaveable(isVoided) { mutableStateOf(false) }
           val description =
               if (isVoided) R.string.settlement_restore_description
               else R.string.settlement_void_description
           val label = stringResource(description, amount, recipient)
           TextButton(
-              onClick = { onSetVoided(settlement, !isVoided) },
+              onClick = { if (isVoided) onSetVoided(settlement, false) else confirmVoid = true },
               enabled = settlement.id !in state.changingSettlementIds,
-              modifier = Modifier.semantics { contentDescription = label },
+              modifier =
+                  Modifier.testTag(
+                          if (isVoided) BalancesTestTags.SETTLEMENT_RESTORE
+                          else BalancesTestTags.SETTLEMENT_VOID)
+                      .semantics { contentDescription = label },
           ) {
             Text(
                 stringResource(
                     if (isVoided) R.string.settlement_restore else R.string.settlement_void))
+          }
+          if (confirmVoid) {
+            AlertDialog(
+                onDismissRequest = { confirmVoid = false },
+                title = { Text(stringResource(R.string.settlement_void)) },
+                text = {
+                  Text(stringResource(R.string.settlement_void_confirmation, amount, recipient))
+                },
+                confirmButton = {
+                  TextButton(
+                      onClick = {
+                        confirmVoid = false
+                        onSetVoided(settlement, true)
+                      },
+                      modifier = Modifier.testTag(BalancesTestTags.SETTLEMENT_VOID_CONFIRM),
+                  ) {
+                    Text(stringResource(R.string.settlement_void))
+                  }
+                },
+                dismissButton = {
+                  TextButton(onClick = { confirmVoid = false }) {
+                    Text(stringResource(R.string.cancel))
+                  }
+                },
+            )
           }
         }
       }

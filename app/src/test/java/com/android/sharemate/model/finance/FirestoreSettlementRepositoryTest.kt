@@ -25,6 +25,12 @@ class FirestoreSettlementRepositoryTest {
       )
   private val writeFields = fields + ("createdAt" to FieldValue.serverTimestamp())
 
+  init {
+    val cacheMiss =
+        FirebaseFirestoreException("cache miss", FirebaseFirestoreException.Code.UNAVAILABLE)
+    `when`(document.get(Source.CACHE)).thenReturn(Tasks.forException(cacheMiss))
+  }
+
   @Test
   fun createsWithServerTimeAndExactCentAmountsIncludingTheMaximum() = runTest {
     for (amount in listOf(1L, FinanceAmounts.MAX_EXPENSE_CENTS)) {
@@ -63,17 +69,26 @@ class FirestoreSettlementRepositoryTest {
   }
 
   @Test
-  fun retryWritesOnlyAfterAnAuthoritativeMissWithNoPendingWrite() = runTest {
-    val queued = snapshot(false, true)
-    val absent = snapshot(false, false)
-    `when`(document.get(Source.SERVER)).thenReturn(Tasks.forResult(queued), Tasks.forResult(absent))
-    `when`(document.set(writeFields)).thenReturn(Tasks.forResult(null))
-    assertTrue(
-        runCatching { repository.retrySettlement(payment) }.exceptionOrNull()
-            is IllegalStateException)
-    verify(document, never()).set(any())
+  fun retryWithAPendingCachedCreationDoesNotRequireTheServer() = runTest {
+    val queued = snapshot(pending = true)
+    `when`(document.get(Source.CACHE)).thenReturn(Tasks.forResult(queued))
     assertEquals(payment, repository.retrySettlement(payment))
-    verify(document).set(writeFields)
+    verify(document, never()).get(Source.SERVER)
+    verify(document, never()).set(any())
+  }
+
+  @Test
+  fun retryWritesOnlyAfterTheServerConfirmsAbsence() = runTest {
+    val cached = snapshot()
+    val absent = snapshot(exists = false)
+    `when`(document.get(Source.CACHE)).thenReturn(Tasks.forResult(cached))
+    `when`(document.get(Source.SERVER)).thenReturn(Tasks.forResult(absent))
+    `when`(document.set(writeFields)).thenReturn(Tasks.forResult(null))
+    assertEquals(payment, repository.retrySettlement(payment))
+    val order = inOrder(document)
+    order.verify(document).get(Source.CACHE)
+    order.verify(document).get(Source.SERVER)
+    order.verify(document).set(writeFields)
   }
 
   @Test

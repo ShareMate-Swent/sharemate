@@ -51,6 +51,14 @@ object BalancesTestTags {
   const val SETTLEMENT_AMOUNT = "settlement_amount"
   /** Confirms the amount in the settlement dialog. */
   const val SETTLEMENT_CONFIRM = "settlement_confirm"
+  /** Identifies a settlement history row. */
+  const val SETTLEMENT_ROW = "settlement_row"
+  /** Opens the confirmation to void a settlement. */
+  const val SETTLEMENT_VOID = "settlement_void"
+  /** Confirms that the settlement should be voided. */
+  const val SETTLEMENT_VOID_CONFIRM = "settlement_void_confirm"
+  /** Restores a voided settlement. */
+  const val SETTLEMENT_RESTORE = "settlement_restore"
 }
 
 /**

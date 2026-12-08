@@ -142,15 +142,28 @@ class SettlementFlowEmulatorTest {
     val amount = formatFinanceAmount(900L, locale)
     val void = compose.activity.getString(R.string.settlement_void_description, amount, "Bob")
     val restore = compose.activity.getString(R.string.settlement_restore_description, amount, "Bob")
-    list.performScrollToNode(hasContentDescription(void))
-    compose.onNodeWithContentDescription(void).performClick()
+    val voidAction = hasTestTag(BalancesTestTags.SETTLEMENT_VOID) and hasContentDescription(void)
+    val restoreAction =
+        hasTestTag(BalancesTestTags.SETTLEMENT_RESTORE) and hasContentDescription(restore)
+    list.performScrollToNode(voidAction)
+    compose
+        .onNode(voidAction and hasAnyAncestor(hasTestTag(BalancesTestTags.SETTLEMENT_ROW)))
+        .performClick()
+    compose
+        .onNode(hasText(compose.activity.getString(R.string.cancel)) and hasAnyAncestor(isDialog()))
+        .performClick()
+    list.performScrollToIndex(0)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
+    list.performScrollToNode(voidAction)
+    compose.onNode(voidAction).performClick()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_VOID_CONFIRM).performClick()
     compose.waitUntil(SERVER_TIMEOUT_MS) {
-      compose.onAllNodesWithContentDescription(restore).fetchSemanticsNodes().isNotEmpty()
+      compose.onAllNodes(restoreAction).fetchSemanticsNodes().isNotEmpty()
     }
     list.performScrollToIndex(0)
     awaitText("You owe Bob", substring = true)
-    list.performScrollToNode(hasContentDescription(restore))
-    compose.onNodeWithContentDescription(restore).performClick()
+    list.performScrollToNode(restoreAction)
+    compose.onNode(restoreAction).performClick()
     list.performScrollToIndex(0)
     awaitText(compose.activity.getString(R.string.balances_empty))
   }
