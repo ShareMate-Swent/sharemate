@@ -105,12 +105,12 @@ class FirestoreReceiptExpenseRepositoryTest {
 
   @Test
   fun migrationRejectsAnExpenseWhoseOriginalAllocationWouldChange() = runTest {
-    val differentShares =
+    val unevenExpense =
         SharedExpense("receipt", "home", "alice", 101, mapOf("alice" to 101L, "bob" to 0L))
 
-    val rejected = runCatching { repository.recordExpense(differentShares) }.exceptionOrNull()
+    val result = runCatching { repository.recordExpense(unevenExpense, "alice") }
 
-    assertEquals("Receipt allocation changed during migration", rejected?.message)
+    assertEquals("Receipt allocation changed during migration", result.exceptionOrNull()?.message)
     verify(firestore, never()).batch()
   }
 
