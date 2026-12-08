@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.SavedStateHandle
@@ -8,6 +9,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepository
+import com.android.sharemate.model.profile.UserProfile
 import com.android.sharemate.model.profile.UserProfileRepository
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -44,8 +46,32 @@ sealed interface SettlementUiState {
       val submission: SettlementSubmission,
       val memberNames: Map<String, String> = emptyMap(),
       val isSynced: Boolean = true,
+      val memberPhotos: Map<String, String> = emptyMap(),
   ) : SettlementUiState
 }
+
+/**
+ * The names and profile photo URLs of the household members, by user ID. A member without a name or
+ * a photo has no entry in that map.
+ */
+private data class MemberProfiles(
+    val names: Map<String, String> = emptyMap(),
+    val photos: Map<String, String> = emptyMap(),
+)
+
+/** Keeps the non-blank names and photo URLs of [this] profiles. */
+private fun List<UserProfile>.toMemberProfiles() =
+    MemberProfiles(
+        names =
+            mapNotNull { member ->
+                  member.displayName?.trim()?.takeIf { it.isNotEmpty() }?.let { member.uid to it }
+                }
+                .toMap(),
+        photos =
+            mapNotNull { member ->
+                  member.photoUrl?.takeIf { it.isNotBlank() }?.let { member.uid to it }
+                }
+                .toMap())
 
 /**
  * One account/household per navigation entry. The settlement dialog consumes this state. All writes
@@ -67,7 +93,8 @@ class SettlementViewModel(
       val snapshot: HouseholdFinanceSnapshot,
       val members: List<String>,
       val names: Map<String, String>,
-      val submittedIds: Set<String>
+      val submittedIds: Set<String>,
+      val photos: Map<String, String> = emptyMap(),
   )
 
   private val savedKey = "settlement_${householdId}_${userId}"
@@ -146,7 +173,7 @@ class SettlementViewModel(
                       }
                   renderedLedger = records
                   SettlementUiState.Ready(
-                      userId, summary, payment, records.names, snapshot.isSynced)
+                      userId, summary, payment, records.names, snapshot.isSynced, records.photos)
                 }
           }
     }
@@ -171,24 +198,15 @@ class SettlementViewModel(
               if (home == null || home.type != FridgeType.SHARED || userId !in home.memberIds) {
                 availability.value = SettlementUiState.Unavailable
               } else {
-                val names =
+                val people =
                     profiles
                         ?.observeMembers(householdId)
-                        ?.map { members ->
-                          members
-                              .mapNotNull { member ->
-                                member.displayName
-                                    ?.trim()
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { member.uid to it }
-                              }
-                              .toMap()
-                        }
-                        ?.onStart { emit(emptyMap()) }
+                        ?.map { it.toMemberProfiles() }
+                        ?.onStart { emit(MemberProfiles()) }
                         ?.catch { failure ->
                           if (failure is CancellationException) throw failure
-                          emit(emptyMap())
-                        } ?: flowOf(emptyMap())
+                          emit(MemberProfiles())
+                        } ?: flowOf(MemberProfiles())
                 val submittedIds =
                     finances
                         .observeExpenseSubmissions(householdId, userId)
@@ -196,9 +214,11 @@ class SettlementViewModel(
                         .catch { emit(emptySet()) }
                 combine(
                         finances.observeHouseholdFinances(householdId),
-                        names,
+                        people,
                         submittedIds,
-                        { snapshot, labels, ids -> Ledger(snapshot, home.memberIds, labels, ids) })
+                        { snapshot, members, ids ->
+                          Ledger(snapshot, home.memberIds, members.names, ids, members.photos)
+                        })
                     .collect { records ->
                       val snapshot = records.snapshot
                       require(snapshot.householdId == householdId)

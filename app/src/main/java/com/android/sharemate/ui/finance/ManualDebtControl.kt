@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,10 @@ import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.ManualDebtOutcome
 import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.SharedExpense
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
+import com.android.sharemate.ui.components.AppCard
+import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
 import java.math.BigDecimal
@@ -46,6 +51,9 @@ internal object ManualDebtTestTags {
 
   const val SPLIT_HINT = "manual_debt_split_hint"
 
+  /** Banner with the local queue status of the last debt: saving, queued or failed. */
+  const val STATUS = "manual_debt_status"
+
   /** Tag of the checkbox row of the member [memberId] in the "owes me" list. */
   fun debtor(memberId: String) = "manual_debt_debtor_$memberId"
 
@@ -54,30 +62,59 @@ internal object ManualDebtTestTags {
 }
 
 /**
- * Shows manual-debt actions and local queue status for this household. [ownDebts] are the manual
- * debts the user entered, as a debtor or as the creditor, which they may still edit or delete.
+ * Which manual-debt dialog is open: the add form, the edit form of the debt with the ID [editing]
+ * or the delete confirmation of [deleting]. Shared by [ManualDebtAction], [ManualDebtList] and
+ * [ManualDebtDialogs], which the Balances screen places apart, and saved across recreation.
+ */
+@Stable
+internal class ManualDebtDialogState(
+    opened: Boolean = false,
+    editing: String? = null,
+    deleting: String? = null,
+) {
+  /** Whether the form that adds a debt is open. */
+  var opened by mutableStateOf(opened)
+  /** ID of the debt being edited, if any. */
+  var editing by mutableStateOf(editing)
+  /** ID of the debt waiting for the delete confirmation, if any. */
+  var deleting by mutableStateOf(deleting)
+
+  companion object {
+    /** Saves the three fields as a list. */
+    val Saver =
+        listSaver<ManualDebtDialogState, Any?>(
+            save = { listOf(it.opened, it.editing, it.deleting) },
+            restore = {
+              ManualDebtDialogState(it[0] as Boolean, it[1] as String?, it[2] as String?)
+            })
+  }
+}
+
+/** Remembers a [ManualDebtDialogState] across recreation, with every dialog closed at first. */
+@Composable
+internal fun rememberManualDebtDialogState(): ManualDebtDialogState =
+    rememberSaveable(saver = ManualDebtDialogState.Saver) { ManualDebtDialogState() }
+
+/** Whether a debt can be saved now: the queue is known and no request is being saved or queued. */
+@Composable
+private fun ManualDebtViewModel.canWrite(): Boolean {
+  val status by state.collectAsStateWithLifecycle()
+  return status != null && status != ManualDebtStatus.PENDING && status != ManualDebtStatus.SAVING
+}
+
+/**
+ * The local queue status of the last debt as a banner, and the button that opens the add form when
+ * the household has other members ([recipients]).
  */
 @Composable
-internal fun ManualDebtControl(
+internal fun ManualDebtAction(
     model: ManualDebtViewModel,
     recipients: Map<String, String>,
-    ownDebts: List<SharedExpense>,
+    dialogs: ManualDebtDialogState,
 ) {
   val status by model.state.collectAsStateWithLifecycle()
-  var opened by rememberSaveable { mutableStateOf(false) }
-  var editing by rememberSaveable { mutableStateOf<String?>(null) }
-  var deleting by rememberSaveable { mutableStateOf<String?>(null) }
-  val locale = LocalConfiguration.current.locales[0]
-  val enabled =
-      status != null && status != ManualDebtStatus.PENDING && status != ManualDebtStatus.SAVING
+  val enabled = model.canWrite()
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-    if (recipients.isNotEmpty()) {
-      AppPrimaryButton(
-          text = stringResource(R.string.manual_debt_add),
-          onClick = { opened = true },
-          modifier = Modifier.testTag(ManualDebtTestTags.OPEN),
-          enabled = enabled)
-    }
     val feedback =
         when (status) {
           ManualDebtStatus.SAVING -> R.string.manual_debt_saving
@@ -86,28 +123,66 @@ internal fun ManualDebtControl(
           else -> null
         }
     if (feedback != null) {
-      Text(
+      AppBanner(
           stringResource(feedback),
-          color =
-              if (status == ManualDebtStatus.FAILED) MaterialTheme.colorScheme.error
-              else MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodyMedium)
+          if (status == ManualDebtStatus.FAILED) AppBannerTone.ERROR else AppBannerTone.INFO,
+          ManualDebtTestTags.STATUS)
     }
-    if (ownDebts.isNotEmpty()) {
-      Text(stringResource(R.string.manual_debt_own), style = MaterialTheme.typography.titleMedium)
-      Text(stringResource(R.string.manual_debt_correction_policy))
-      ownDebts.forEach { debt ->
-        Text(debtDescription(debt, model.directionOf(debt), recipients, locale))
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+    if (recipients.isNotEmpty()) {
+      AppPrimaryButton(
+          text = stringResource(R.string.manual_debt_add),
+          onClick = { dialogs.opened = true },
+          modifier = Modifier.testTag(ManualDebtTestTags.OPEN),
+          enabled = enabled)
+    }
+  }
+}
+
+/**
+ * "Manual debts you entered": [ownDebts], the manual debts the user entered as a debtor or as the
+ * creditor, each with the photo of the other member and buttons to edit or delete it.
+ */
+@Composable
+internal fun ManualDebtList(
+    model: ManualDebtViewModel,
+    recipients: Map<String, String>,
+    ownDebts: List<SharedExpense>,
+    photos: Map<String, String>,
+    dialogs: ManualDebtDialogState,
+) {
+  if (ownDebts.isEmpty()) return
+  val enabled = model.canWrite()
+  val locale = LocalConfiguration.current.locales[0]
+  Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+    Text(
+        stringResource(R.string.manual_debt_own),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleMedium)
+    Text(
+        stringResource(R.string.manual_debt_correction_policy),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall)
+    AppCard {
+      ownDebts.forEachIndexed { index, debt ->
+        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
+        val direction = model.directionOf(debt)
+        val counterpart = debt.membersFor(direction).sorted().first()
+        AppListRow(
+            title = counterpartyNames(debt, direction, recipients),
+            subtitle = debtDescription(debt, direction, recipients, locale),
+            leading = { MemberAvatar(counterpart, photos[counterpart]) })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           TextButton(
               enabled = enabled && recipients.isNotEmpty(),
-              onClick = { editing = debt.id },
+              onClick = { dialogs.editing = debt.id },
               modifier = Modifier.testTag(ManualDebtTestTags.EDIT)) {
                 Text(stringResource(R.string.manual_debt_edit))
               }
           TextButton(
               enabled = enabled,
-              onClick = { deleting = debt.id },
+              onClick = { dialogs.deleting = debt.id },
+              colors =
+                  ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
               modifier = Modifier.testTag(ManualDebtTestTags.DELETE)) {
                 Text(stringResource(R.string.manual_debt_delete))
               }
@@ -115,44 +190,79 @@ internal fun ManualDebtControl(
       }
     }
   }
-  if (opened && recipients.isNotEmpty()) {
-    ManualDebtDialog(recipients, enabled, { opened = false }) { members, amount, direction ->
-      if (model.submit(members, amount, direction, memberNames(members, recipients))) opened = false
+}
+
+/**
+ * The dialog that [dialogs] has open: the add form, the edit form of one of [ownDebts], or the
+ * delete confirmation. [photos] are shown next to the members to choose from.
+ */
+@Composable
+internal fun ManualDebtDialogs(
+    model: ManualDebtViewModel,
+    recipients: Map<String, String>,
+    ownDebts: List<SharedExpense>,
+    photos: Map<String, String>,
+    dialogs: ManualDebtDialogState,
+) {
+  val enabled = model.canWrite()
+  val locale = LocalConfiguration.current.locales[0]
+  if (dialogs.opened && recipients.isNotEmpty()) {
+    ManualDebtDialog(recipients, enabled, { dialogs.opened = false }, photos = photos) {
+        members,
+        amount,
+        direction ->
+      if (model.submit(members, amount, direction, memberNames(members, recipients)))
+          dialogs.opened = false
     }
   }
   ownDebts
-      .firstOrNull { it.id == editing }
+      .firstOrNull { it.id == dialogs.editing }
       ?.let { debt ->
         key(debt) {
           ManualDebtDialog(
-              recipients, enabled, { editing = null }, debt, model.directionOf(debt)) {
-                  members,
-                  amount,
-                  _ ->
+              recipients,
+              enabled,
+              { dialogs.editing = null },
+              debt,
+              model.directionOf(debt),
+              photos) { members, amount, _ ->
                 if (model.correct(debt, members, amount, memberNames(members, recipients)))
-                    editing = null
+                    dialogs.editing = null
               }
         }
       }
   ownDebts
-      .firstOrNull { it.id == deleting }
+      .firstOrNull { it.id == dialogs.deleting }
       ?.let { debt ->
         val direction = model.directionOf(debt)
         val names = counterpartyNames(debt, direction, recipients)
         AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.manual_debt_delete_title)) },
-            text = { Text(debtDescription(debt, direction, recipients, locale)) },
+            onDismissRequest = { dialogs.deleting = null },
+            title = {
+              Text(
+                  stringResource(R.string.manual_debt_delete_title),
+                  style = MaterialTheme.typography.headlineSmall)
+            },
+            text = {
+              Text(
+                  debtDescription(debt, direction, recipients, locale),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
             confirmButton = {
               TextButton(
                   enabled = enabled,
-                  onClick = { if (model.delete(debt, names)) deleting = null },
+                  onClick = { if (model.delete(debt, names)) dialogs.deleting = null },
+                  colors =
+                      ButtonDefaults.textButtonColors(
+                          contentColor = MaterialTheme.colorScheme.error),
                   modifier = Modifier.testTag(ManualDebtTestTags.CONFIRM)) {
                     Text(stringResource(R.string.manual_debt_delete))
                   }
             },
             dismissButton = {
-              TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) }
+              TextButton(onClick = { dialogs.deleting = null }) {
+                Text(stringResource(R.string.cancel))
+              }
             })
       }
 }
@@ -198,7 +308,7 @@ private fun debtDescription(
  * members it showed; if one of them leaves [recipients], the form reopens instead of saving a
  * different split. [original] edits that debt, on the user's [originalDirection]: it seeds the
  * form, fixes the direction and is shown beside the correction. [enabled] gates saving and
- * [onDismiss] closes the form.
+ * [onDismiss] closes the form. [photos] are shown next to the members to choose from.
  */
 @Composable
 internal fun ManualDebtDialog(
@@ -207,6 +317,7 @@ internal fun ManualDebtDialog(
     onDismiss: () -> Unit,
     original: SharedExpense? = null,
     originalDirection: ManualDebtDirection = ManualDebtDirection.I_OWE,
+    photos: Map<String, String> = emptyMap(),
     onConfirm: (Set<String>, Long, ManualDebtDirection) -> Unit,
 ) {
   val originalMembers = original?.membersFor(originalDirection)
@@ -294,9 +405,9 @@ internal fun ManualDebtDialog(
               if (original == null) ManualDebtDirectionPicker(direction) { direction = it }
               when (direction) {
                 ManualDebtDirection.I_OWE ->
-                    CreditorDropdown(recipients, recipientId) { recipientId = it }
+                    CreditorDropdown(recipients, photos, recipientId) { recipientId = it }
                 ManualDebtDirection.OWED_TO_ME ->
-                    DebtorChecklist(recipients, debtorIds.toSet()) { id, checked ->
+                    DebtorChecklist(recipients, photos, debtorIds.toSet()) { id, checked ->
                       debtorIds = if (checked) debtorIds + id else debtorIds - id
                     }
               }
@@ -341,11 +452,15 @@ internal fun ManualDebtDialog(
       dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
-/** Single choice of the member the user owes, from [recipients]; [onSelect] gets the chosen ID. */
+/**
+ * Single choice of the member the user owes, from [recipients], each with their photo from
+ * [photos]; [onSelect] gets the chosen ID.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreditorDropdown(
     recipients: Map<String, String>,
+    photos: Map<String, String>,
     selectedId: String?,
     onSelect: (String) -> Unit
 ) {
@@ -365,6 +480,7 @@ private fun CreditorDropdown(
           .forEach { (id, name) ->
             DropdownMenuItem(
                 text = { Text(name) },
+                leadingIcon = { SmallMemberAvatar(id, photos[id]) },
                 onClick = {
                   onSelect(id)
                   expanded = false
@@ -374,10 +490,14 @@ private fun CreditorDropdown(
   }
 }
 
-/** Checkboxes for every member of [recipients]; [onToggle] gets the member ID and its new state. */
+/**
+ * Checkboxes for every member of [recipients], each with their photo from [photos]; [onToggle] gets
+ * the member ID and its new state.
+ */
 @Composable
 private fun DebtorChecklist(
     recipients: Map<String, String>,
+    photos: Map<String, String>,
     selectedIds: Set<String>,
     onToggle: (String, Boolean) -> Unit
 ) {
@@ -401,11 +521,18 @@ private fun DebtorChecklist(
                       .minimumInteractiveComponentSize()
                       .testTag(ManualDebtTestTags.debtor(id))) {
                 Checkbox(checked = checked, onCheckedChange = null)
-                Text(name)
+                SmallMemberAvatar(id, photos[id])
+                Text(name, style = MaterialTheme.typography.bodyLarge)
               }
         }
   }
 }
+
+/** The photo of the member [memberId] at the small size used next to a name in a dialog. */
+@Composable
+private fun SmallMemberAvatar(memberId: String, photoUrl: String?) =
+    MemberAvatar(
+        memberId, photoUrl, BalancesLayout.smallAvatarSize, BalancesLayout.smallAvatarIconSize)
 
 /** Saves the reviewed members, kept read-only in state, as a bundle-friendly list. */
 private val ReviewedMembersSaver =
