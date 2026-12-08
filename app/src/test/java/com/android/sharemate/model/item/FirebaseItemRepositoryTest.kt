@@ -101,7 +101,7 @@ class FirebaseItemRepositoryTest {
     firestore = mock(FirebaseFirestore::class.java)
     collection = mock(CollectionReference::class.java)
     `when`(firestore.collection(FirestoreCollections.ITEMS)).thenReturn(collection)
-    repository = FirebaseItemRepository(firestore)
+    repository = FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Suppress("UNCHECKED_CAST")
@@ -301,7 +301,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+        `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forResult(null))
 
         val result =
             repository.addItem(
@@ -309,15 +309,15 @@ class FirebaseItemRepositoryTest {
 
         assertEquals("generated-id", (result as ItemAdd.Queued).itemId)
 
-        val captor = ArgumentCaptor.forClass(Item::class.java)
-        verify(document).set(captor.capture())
-
-        val savedItem = captor.value
-        assertEquals("generated-id", savedItem.id)
-        assertEquals("Banana", savedItem.name)
-        assertEquals("user-1", savedItem.ownerId)
-        assertEquals("house-1", savedItem.householdId)
-        assertEquals(ItemSharing.PERSONAL, savedItem.sharing)
+        verify(document)
+            .set(
+                storedItem(
+                    id = "generated-id",
+                    name = "Banana",
+                    ownerId = "user-1",
+                    householdId = "house-1",
+                    quantity = 1,
+                    sharing = ItemSharing.PERSONAL))
       }
 
   @Test
@@ -326,7 +326,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenThrow(RuntimeException("Firestore error"))
+        `when`(document.set(any(Map::class.java))).thenThrow(RuntimeException("Firestore error"))
 
         val result =
             repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
@@ -339,7 +339,7 @@ class FirebaseItemRepositoryTest {
     `when`(collection.document()).thenReturn(document)
     `when`(document.id).thenReturn("generated-id")
     val source = TaskCompletionSource<Void>()
-    `when`(document.set(any(Item::class.java))).thenReturn(source.task)
+    `when`(document.set(any(Map::class.java))).thenReturn(source.task)
 
     val add =
         repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
@@ -357,7 +357,7 @@ class FirebaseItemRepositoryTest {
     val document = mock(DocumentReference::class.java)
     `when`(collection.document()).thenThrow(refusal).thenReturn(document)
     `when`(document.id).thenReturn("generated-id")
-    `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forException(refusal))
+    `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forException(refusal))
     val item = Item(name = "Apple", ownerId = "user-1", householdId = "house-1")
 
     assertSame(refusal, (repository.addItem(item) as ItemAdd.Rejected).cause)
@@ -480,7 +480,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+        `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forResult(null))
         val name = "n".repeat(TextLimits.ITEM_NAME)
 
         val id =

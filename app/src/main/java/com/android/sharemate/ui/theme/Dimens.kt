@@ -31,6 +31,9 @@ object Dimens {
   val focusedBorderWidth = 2.dp
   val buttonHeight = 48.dp
 
+  /** Smallest touch target Material recommends for a tappable control, checked by the tests. */
+  val minTouchTarget = 48.dp
+
   // Icons and progress indicators.
   val iconSmall = 18.dp
   val progressSize = 20.dp

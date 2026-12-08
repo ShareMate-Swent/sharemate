@@ -485,7 +485,10 @@ class FridgeScreenTest {
         .onNodeWithText(testApplication.getString(R.string.fridge_sort))
         .assertIsDisplayed()
         .assertIsNotEnabled()
-    composeRule.onNodeWithTag(C.Tag.fridge_add_item).assertIsNotEnabled()
+    // Items are added from the bottom bar "+", not from the fridge screen (#635).
+    composeRule
+        .onNodeWithText(testApplication.getString(R.string.fridge_add_item))
+        .assertDoesNotExist()
   }
 
   @Test
@@ -732,47 +735,42 @@ class FridgeScreenTest {
   }
 
   @Test
-  fun compactAddControlStaysInPlaceAndPreservesSavingState() {
+  fun compactControlsStayInPlaceWithoutAddButton() {
     val fridgeType = mutableStateOf(FridgeType.PRIVATE)
-    val isSaving = mutableStateOf(false)
     val sortOrder = mutableStateOf(FridgeSortOrder.NAME)
     val sharedHouseholdName = "The roommates of a very long household"
-    var requests = 0
     composeRule.setContent {
       ShareMateTheme {
         FridgeScreen(
             modifier = androidx.compose.ui.Modifier.width(210.dp),
-            uiState = FridgeUiState(isSaving = isSaving.value, fridgeType = fridgeType.value),
+            uiState = FridgeUiState(fridgeType = fridgeType.value),
             householdName =
                 if (fridgeType.value == FridgeType.SHARED) sharedHouseholdName else "Home",
             sortOrder = sortOrder.value,
             owners = listOf(OwnerOption("owner-1", "Alice")),
             onSortOrderChange = { sortOrder.value = it },
             onOwnerFilterChange = {},
-            onAddItem = { requests++ },
             expiryStatuses = emptyMap(),
             onBarcodeDetected = {})
       }
     }
-    val add = composeRule.onNodeWithTag(C.Tag.fridge_add_item)
-    val privateBounds = add.assertIsDisplayed().getUnclippedBoundsInRoot()
+    val sort =
+        composeRule.onNodeWithText(
+            testApplication.getString(
+                R.string.fridge_sort_selected,
+                testApplication.getString(R.string.fridge_sort_name)))
+    val privateTop = sort.assertIsDisplayed().getUnclippedBoundsInRoot().top
     composeRule.runOnIdle { fridgeType.value = FridgeType.SHARED }
-    assertEquals(privateBounds, add.getUnclippedBoundsInRoot())
     composeRule.onNodeWithTag(C.Tag.fridge_type).assertTextEquals("Shared · $sharedHouseholdName")
+    assertEquals(privateTop, sort.getUnclippedBoundsInRoot().top)
     val owners = composeRule.onNodeWithContentDescription("All owners").assertIsDisplayed()
-    assertEquals(privateBounds.top, owners.getUnclippedBoundsInRoot().top)
+    assertEquals(privateTop, owners.getUnclippedBoundsInRoot().top)
     openSort(R.string.fridge_sort_name)
     composeRule.onNodeWithText("Expiry date").performClick()
-    assertEquals(privateBounds.top, owners.getUnclippedBoundsInRoot().top)
-    assertEquals(privateBounds, add.getUnclippedBoundsInRoot())
-
-    add.assertIsEnabled().performClick()
-    assertEquals(1, requests)
-    composeRule.runOnIdle { isSaving.value = true }
-    add.assertIsNotEnabled()
-    composeRule.runOnIdle { isSaving.value = false }
-    add.assertIsEnabled().performClick()
-    assertEquals(2, requests)
+    assertEquals(privateTop, owners.getUnclippedBoundsInRoot().top)
+    composeRule
+        .onNodeWithText(testApplication.getString(R.string.fridge_add_item))
+        .assertDoesNotExist()
   }
 
   @Test
@@ -915,11 +913,6 @@ class FridgeScreenTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("Not used in this test")
-
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Not used in this test")

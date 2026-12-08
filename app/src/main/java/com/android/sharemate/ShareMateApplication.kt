@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.app.Application
@@ -15,6 +16,7 @@ import com.android.sharemate.notifications.LocalNotificationPreferencesRepositor
 import com.android.sharemate.notifications.NotificationPreferencesRepository
 import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
+import com.android.sharemate.ui.receipts.ExpenseRecordings
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,9 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   internal val foregroundChat = ForegroundChat()
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  /** Expense recordings that outlive the receipt screen that started them (issue #627). */
+  internal val expenseRecordings by lazy { ExpenseRecordings(processScope) }
 
   override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }
 

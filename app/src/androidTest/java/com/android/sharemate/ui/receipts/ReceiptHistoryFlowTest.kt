@@ -46,6 +46,10 @@ import com.android.sharemate.utils.FirebaseEmulator
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -59,6 +63,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+/** How long the fake expense call takes: longer than leaving the receipt screen. */
+private const val SLOW_RECORDING_MS = 300L
 
 @RunWith(AndroidJUnit4::class)
 class ReceiptHistoryFlowTest {
@@ -121,7 +128,7 @@ class ReceiptHistoryFlowTest {
         .onAllNodesWithText(compose.activity.getString(R.string.receipt_sync_failed))
         .assertCountEquals(1)
     historyCard(secondId, 2).performClick()
-    compose.onAllNodesWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW)[0].performClick()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).assertIsDisplayed()
     saveScreenshot("receipt-photo-large.png", ReceiptHistoryTestTags.PHOTO_EXPANDED)
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).performClick()
@@ -193,6 +200,12 @@ class ReceiptHistoryFlowTest {
           override fun observeHouseholdFinances(householdId: String) = ledger
 
           override suspend fun recordSettlement(settlement: Settlement): Settlement =
+              error("No settlement expected")
+
+          override suspend fun retrySettlement(settlement: Settlement) =
+              error("No settlement expected")
+
+          override suspend fun setSettlementVoided(settlement: Settlement, voided: Boolean) =
               error("No settlement expected")
         }
     compose.setContent {
@@ -626,9 +639,10 @@ class ReceiptHistoryFlowTest {
                       com.android.sharemate.model.product.ProductLookupResult.Found(
                           com.android.sharemate.model.product.ProductDetails(
                               barcode, "Barcode oats", null))
-                })
+                },
+        )
     fixture.open()
-    compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).assertDoesNotExist()
     compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
     compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().performClick()
     assertEquals(0, scans)
@@ -794,9 +808,8 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
-    // The list opens as soon as the inventory is queued; the expense is stored as UNKNOWN, then
-    // recorded and stored as CONFIRMED after the history shows, so wait for that last write.
-    // Leaving the screen can still cancel a slow recording: see issue #627.
+    // The list opens as soon as the inventory is queued; the slow recording outlives the screen
+    // and stores the expense as CONFIRMED after the history shows, so wait for that last write.
     compose.waitUntil(10_000) { fixture.retained().expenseProgress == ExpenseProgress.CONFIRMED }
     assertEquals(1, fixture.recorded)
   }
@@ -1048,6 +1061,8 @@ class ReceiptHistoryFlowTest {
       receiptCloud: ReceiptCloudRepository = UnusedReceiptCloud,
       restoration: StateRestorationTester? = null,
   ) {
+    /** One per fixture, like the app's process-wide recordings, so tests never share one. */
+    val recordings = ExpenseRecordings(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     val owner = UUID.randomUUID().toString()
     val viewer = if (asPeer) UUID.randomUUID().toString() else owner
     val home = UUID.randomUUID().toString()
@@ -1097,6 +1112,8 @@ class ReceiptHistoryFlowTest {
           object : ExpenseSubmissionRepository {
             override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
               recorded++
+              // Slower than leaving the screen, like a real Cloud Function call (issue #627).
+              delay(SLOW_RECORDING_MS)
               return expense
             }
 
@@ -1135,7 +1152,8 @@ class ReceiptHistoryFlowTest {
               productCatalogRepository = catalog,
               expenseRepository = expenses,
               receiptCloudRepository = receiptCloud,
-              profileRepository = profiles.takeIf { purchaseServices })
+              profileRepository = profiles.takeIf { purchaseServices },
+              expenseRecordings = recordings)
         }
       }
       if (restoration == null) compose.setContent(content) else restoration.setContent(content)
@@ -1210,9 +1228,6 @@ class ReceiptHistoryFlowTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("No item update expected")
-
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("No sharing update expected")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("No status update expected")
