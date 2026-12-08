@@ -14,7 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
-private const val MAX_RECIPE_TEXT_LENGTH = 200
+internal const val MAX_RECIPE_TEXT_LENGTH = 200
+internal const val RECIPE_RESULT_LIMIT = 10
+internal const val MAX_RECIPE_URL_LENGTH = 2048
 private const val USED_INGREDIENTS = "usedIngredients"
 private const val INGREDIENT_NAME = "name"
 
@@ -99,7 +101,7 @@ internal constructor(
   private fun decode(response: Any?): List<RecipeSuggestion> {
     val rows =
         (response as? Map<*, *>)?.get("recipes") as? List<*> ?: error("Invalid recipe response")
-    require(rows.size <= 10)
+    require(rows.size <= RECIPE_RESULT_LIMIT)
     val recipes =
         rows.map { value ->
           val row = value as? Map<*, *> ?: error("Invalid recipe")
@@ -112,7 +114,7 @@ internal constructor(
                   title.length <= MAX_RECIPE_TEXT_LENGTH)
           val image =
               row["imageUrl"]?.let {
-                require(it is String && it.length <= 2048)
+                require(it is String && it.length <= MAX_RECIPE_URL_LENGTH)
                 require(URI(it).scheme == "https" && !URI(it).host.isNullOrBlank())
                 it
               }
