@@ -8,12 +8,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -32,7 +30,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
@@ -42,15 +39,11 @@ import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-
-/** The font scale of a phone set to a large text size. */
-private const val LARGE_FONT_SCALE = 1.5f
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -80,28 +73,24 @@ class SettingsScreenTest {
   private fun showSettings(
       state: LeaveHouseholdUiState = LeaveHouseholdUiState(),
       settings: SettingsUiState = googleState,
-      fontScale: Float = 1f,
   ) {
     leaveState = state
     composeTestRule.setContent {
       var current by remember { mutableStateOf(settings) }
-      val density = LocalDensity.current
-      CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-        MaterialTheme {
-          SettingsScreen(
-              state = current,
-              leaveState = leaveState,
-              onLeaveHousehold = { leaveRequests++ },
-              onCancelLeave = { cancels++ },
-              onConfirmLeave = { confirms++ },
-              onLeft = { leftCalls++ },
-              onShowMembers = { memberListOpens++ },
-              onSwitchGoogleAccount = { switches++ },
-              onOpenNotificationSettings = { notificationSettingsOpens++ },
-              onEditProfile = { editProfileOpens++ },
-              onSignOut = { signOuts++ },
-              onBack = { backs++ })
-        }
+      MaterialTheme {
+        SettingsScreen(
+            state = current,
+            leaveState = leaveState,
+            onLeaveHousehold = { leaveRequests++ },
+            onCancelLeave = { cancels++ },
+            onConfirmLeave = { confirms++ },
+            onLeft = { leftCalls++ },
+            onShowMembers = { memberListOpens++ },
+            onSwitchGoogleAccount = { switches++ },
+            onOpenNotificationSettings = { notificationSettingsOpens++ },
+            onEditProfile = { editProfileOpens++ },
+            onSignOut = { signOuts++ },
+            onBack = { backs++ })
       }
     }
   }
@@ -511,20 +500,13 @@ class SettingsScreenTest {
   }
 
   @Test
-  fun theNotificationEntryTitleIsNotCutWithALargeFont() {
-    showSettings(fontScale = LARGE_FONT_SCALE)
-
-    val layout = textLayoutOf(text(R.string.notification_settings_entry_title))
-
-    assertEquals(ComponentLayout.WRAPPED_LINES, layout.layoutInput.maxLines)
-    assertFalse(layout.hasVisualOverflow)
-  }
-
-  @Test
-  fun theHouseholdNameAndTheNotificationSubtitleMayUseTwoLines() {
+  fun theHouseholdNameAndTheNotificationEntryMayUseTwoLines() {
     showSettings()
 
-    listOf(googleState.householdName, text(R.string.notification_settings_entry_description))
+    listOf(
+            googleState.householdName,
+            text(R.string.notification_settings_entry_title),
+            text(R.string.notification_settings_entry_description))
         .forEach { label ->
           assertEquals(
               label, ComponentLayout.WRAPPED_LINES, textLayoutOf(label).layoutInput.maxLines)

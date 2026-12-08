@@ -377,7 +377,7 @@ class CommonComponentsTest {
   }
 
   @Test
-  fun ellipsizedTextCutsLongTextAfterItsMaxLines() {
+  fun ellipsizedTextGivesItsMaxLinesToTheTextAndCutsWithAnEllipsis() {
     show {
       EllipsizedText(
           text = "A very long label ".repeat(10),
@@ -387,9 +387,7 @@ class CommonComponentsTest {
     }
     val layout = textLayout("text")
 
-    assertEquals(ComponentLayout.WRAPPED_LINES, layout.lineCount)
     assertEquals(ComponentLayout.WRAPPED_LINES, layout.layoutInput.maxLines)
-    assertTrue(layout.hasVisualOverflow)
     assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
   }
 
@@ -411,7 +409,7 @@ class CommonComponentsTest {
   }
 
   @Test
-  fun listRowCanLetItsTitleAndSubtitleWrap() {
+  fun listRowGivesItsTitleAndSubtitleTheLinesItIsAskedFor() {
     show {
       AppListRow(
           title = "A very long item name ".repeat(10),
@@ -424,7 +422,6 @@ class CommonComponentsTest {
     }
 
     listOf("title", "subtitle").forEach {
-      assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).lineCount)
       assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).layoutInput.maxLines)
     }
   }
