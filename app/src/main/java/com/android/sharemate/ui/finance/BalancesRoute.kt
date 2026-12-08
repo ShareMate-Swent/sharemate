@@ -61,6 +61,13 @@ fun BalancesRoute(
                   }
                 })
       } else null
+  val dialogs = rememberManualDebtDialogState()
+  val photos = (state as? SettlementUiState.Ready)?.memberPhotos.orEmpty()
+  // Manual debts need a known household, even an empty offline one.
+  val manual =
+      debts?.takeIf { state is SettlementUiState.Ready || state is SettlementUiState.Offline }
+  // The dialogs outlive the hidden manual debts: close them, or Retry would reopen them.
+  LaunchedEffect(manual == null) { if (manual == null) dialogs.closeAll() }
   SettlementBalances(
       state,
       model::retryLoading,
@@ -68,9 +75,8 @@ fun BalancesRoute(
       model::retrySettlement,
       onBack,
       onSetVoided = model::setSettlementVoided,
-      manualDebt =
-          if (debts != null &&
-              (state is SettlementUiState.Ready || state is SettlementUiState.Offline)) {
-            { ManualDebtControl(debts, recipients, ownDebts) }
-          } else null)
+      manualDebtAction = manual?.let { { ManualDebtAction(it, recipients, dialogs) } },
+      manualDebtList =
+          manual?.let { { ManualDebtList(it, recipients, ownDebts, photos, dialogs) } })
+  if (manual != null) ManualDebtDialogs(manual, recipients, ownDebts, photos, dialogs)
 }

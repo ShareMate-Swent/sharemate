@@ -5,13 +5,11 @@ package com.android.sharemate.ui.receipts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -269,27 +267,22 @@ internal fun ReceiptHistoryFlow(
   }
   NavHost(nav, startDestination = RECEIPTS_ROUTE) {
     composable(RECEIPTS_ROUTE) {
-      Column(Modifier.fillMaxSize()) {
-        if (syncFailed)
-            Text(
-                stringResource(R.string.receipt_sync_failed),
-                Modifier.testTag(ReceiptHistoryTestTags.SYNC_ERROR))
-        ReceiptDashboard(
-            receipts = receipts,
-            showBalances = showBalances,
-            balance = balance,
-            error = editFailed,
-            onScan = {
-              photo.reset()
-              photo.open()
-            },
-            onBalances = onOpenBalances,
-            onRetry = history::reload,
-            onOpen = { nav.navigate("receipt/$it") },
-            onPurchase = onPurchase,
-            online = online,
-        )
-      }
+      ReceiptDashboard(
+          receipts = receipts,
+          showBalances = showBalances,
+          balance = balance,
+          error = editFailed,
+          onScan = {
+            photo.reset()
+            photo.open()
+          },
+          onBalances = onOpenBalances,
+          onRetry = history::reload,
+          onOpen = { nav.navigate("receipt/$it") },
+          onPurchase = onPurchase,
+          online = online,
+          syncFailed = syncFailed,
+      )
     }
     composable("receipt/{id}?fresh={fresh}") { entry ->
       val id = entry.arguments?.getString("id")
@@ -564,27 +557,16 @@ internal fun ReceiptHistoryFlow(
                   }
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
+            onScanBarcode =
+                if (barcode != null && barcodePhoto != null) {
+                  {
+                    barcode.startScan()
+                    barcodePhoto.reset()
+                    barcodePhoto.open()
+                  }
+                } else null,
             itemActions = {
-              if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
-                Button(
-                    enabled =
-                        reviewEditable &&
-                            stagingState.draft == null &&
-                            barcodePhotoState?.busy != true,
-                    modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                    onClick = {
-                      barcode.startScan()
-                      barcodePhoto.reset()
-                      barcodePhoto.open()
-                    }) {
-                      Text(stringResource(R.string.purchase_barcode_add))
-                    }
-                barcodeError?.let {
-                  Text(
-                      stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-                }
-              }
+              if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
             },
             previewContent = {
               Row(
@@ -799,6 +781,12 @@ internal const val RECEIPTS_ROUTE = "receipts"
 object PurchaseBarcodeTestTags {
   const val START = "purchase_barcode_start"
   const val ADD = "purchase_barcode_add"
+}
+
+/** Last barcode error, if any, shown right under the "Add item" button. */
+@Composable
+internal fun BarcodeErrorText(error: PurchaseBarcodeError?) {
+  error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
 }
 
 internal fun PurchaseBarcodeError?.messageResource(): Int =

@@ -17,6 +17,8 @@ import com.android.sharemate.model.image.FoodImageSelection
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemImage
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.item.toItemOrNull
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -78,6 +80,7 @@ class FridgeImageFirestoreTest {
         withContext(Dispatchers.Main) {
           FridgeViewModel(
                   repository,
+                  RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
                   owner,
                   householdId,
                   selector,

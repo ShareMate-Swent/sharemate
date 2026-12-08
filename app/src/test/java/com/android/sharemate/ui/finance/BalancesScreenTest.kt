@@ -1,19 +1,26 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.BalanceCalculator
+import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
@@ -32,9 +39,39 @@ class BalancesScreenTest {
   private var state by mutableStateOf<BalancesUiState>(BalancesUiState.Loading)
   private var retries = 0
 
+  private val settled = mutableListOf<Debt>()
+
   private fun show() {
     compose.setContent { MaterialTheme { BalancesScreen(state, { retries++ }) } }
   }
+
+  private fun showWithSlots() {
+    compose.setContent {
+      MaterialTheme {
+        BalancesScreen(
+            state,
+            { retries++ },
+            onSettle = { settled += it },
+            actions = { Text("Add-debt slot") },
+            footer = { Text("Manual-debts slot") })
+      }
+    }
+  }
+
+  private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+  /** Alice paid 30.00, split between Bob and Carol: both owe Alice 15.00. */
+  private val aliceIsOwedByBobAndCarol =
+      BalanceCalculator.calculate(
+          HouseholdFinanceSnapshot(
+              "home",
+              listOf(
+                  SharedExpense(
+                      "e", "home", "alice", 3000, mapOf("bob" to 1500L, "carol" to 1500L))),
+              emptyList()),
+          listOf("alice", "bob", "carol"))
+
+  private val names = mapOf("alice" to "Alice", "bob" to "Bob", "carol" to "Carol")
 
   @Test
   fun loadingErrorRetryAndUnavailableNeverShowAnOldSummary() {
@@ -69,10 +106,11 @@ class BalancesScreenTest {
     compose.onNodeWithText("You owe Alice", substring = true).assertIsDisplayed()
     compose.runOnIdle { state = BalancesUiState.Ready("alice", summary, mapOf("bob" to "Bob")) }
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("+", substring = true)
-    compose.onNodeWithText("Bob owes You", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Bob").assertIsDisplayed()
+    compose.onNodeWithText(string(R.string.balances_row_owes_you)).assertIsDisplayed()
     compose.runOnIdle { state = BalancesUiState.Error }
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertDoesNotExist()
-    compose.onNodeWithText("Bob owes You", substring = true).assertDoesNotExist()
+    compose.onNodeWithText("Bob").assertDoesNotExist()
   }
 
   @Test
@@ -108,6 +146,99 @@ class BalancesScreenTest {
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertDoesNotExist()
     compose.runOnIdle { state = BalancesUiState.InvalidData }
     compose.onNodeWithTag(BalancesTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  fun heroLabelFollowsTheSignOfTheOwnBalanceAndShowsItsAbsoluteAmount() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    show()
+    compose.onNodeWithText(string(R.string.balances_hero_owe)).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("15.00", substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assert(!hasText("-", substring = true))
+    compose.runOnIdle { state = BalancesUiState.Ready("alice", aliceIsOwedByBobAndCarol, names) }
+    compose.onNodeWithText(string(R.string.balances_hero_owed)).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("+", substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("30.00", substring = true)
+    compose.runOnIdle {
+      state =
+          BalancesUiState.Ready(
+              "alice",
+              BalanceCalculator.calculate(
+                  HouseholdFinanceSnapshot("home", emptyList(), emptyList()), listOf("alice")))
+    }
+    compose.onNodeWithText(string(R.string.balances_hero_settled)).assertIsDisplayed()
+  }
+
+  @Test
+  fun debtBetweenOtherMembersNamesBothAndShowsTheDebtorsPhotoOrPlaceholder() {
+    state =
+        BalancesUiState.Ready(
+            "bob", aliceIsOwedByBobAndCarol, names, mapOf("alice" to "https://photos/alice.jpg"))
+    show()
+    // Bob's own debt shows Alice, the creditor, with her photo.
+    compose.onNodeWithText(string(R.string.balances_row_you_owe, "Alice")).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.photo("alice")).assertExists()
+    // Carol's debt to Alice is between two other members: Carol has no photo.
+    compose.onNodeWithText(string(R.string.balances_row_between, "Carol", "Alice")).assertExists()
+    compose.onNodeWithText(string(R.string.balances_row_between_subtitle)).assertExists()
+    compose.onNodeWithTag(BalancesTestTags.placeholder("carol")).assertExists()
+    compose.onNodeWithTag(BalancesTestTags.photo("carol")).assertDoesNotExist()
+  }
+
+  @Test
+  fun settleUpIsOfferedOnlyOnTheDebtTheUserOwes() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    showWithSlots()
+    assertEquals(1, compose.onAllNodesWithTag(BalancesTestTags.SETTLE).fetchSemanticsNodes().size)
+    compose.onNodeWithTag(BalancesTestTags.SETTLE).performClick()
+    assertEquals(listOf(Debt("bob", "alice", 1500)), settled)
+    compose.runOnIdle { state = BalancesUiState.Ready("alice", aliceIsOwedByBobAndCarol, names) }
+    compose.onNodeWithTag(BalancesTestTags.SETTLE).assertDoesNotExist()
+  }
+
+  @Test
+  fun settleUpIsHiddenOnADebtThatCannotBeSettled() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    compose.setContent {
+      MaterialTheme {
+        BalancesScreen(state, {}, onSettle = { settled += it }, canSettleDebt = { false })
+      }
+    }
+
+    compose.onNodeWithText("Alice").assertExists()
+    compose.onNodeWithTag(BalancesTestTags.SETTLE).assertDoesNotExist()
+  }
+
+  @Test
+  fun settlementHistoryFollowsTheFooter() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    compose.setContent {
+      MaterialTheme {
+        BalancesScreen(
+            state,
+            {},
+            footer = { Text("Manual-debts slot") },
+            settlementHistory = { item { Text("History slot") } })
+      }
+    }
+
+    compose.onNodeWithTag(BalancesTestTags.LIST).performScrollToNode(hasText("History slot"))
+    val footer = compose.onNodeWithText("Manual-debts slot").fetchSemanticsNode().boundsInRoot
+    val history = compose.onNodeWithText("History slot").fetchSemanticsNode().boundsInRoot
+    assertTrue(history.top >= footer.bottom)
+  }
+
+  @Test
+  fun actionsAndFooterStayAvailableWhenOffline() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    showWithSlots()
+    compose.onNodeWithText("Add-debt slot").assertExists()
+    compose.onNodeWithTag(BalancesTestTags.LIST).performScrollToNode(hasText("Manual-debts slot"))
+    compose.onNodeWithText("Manual-debts slot").assertIsDisplayed()
+    compose.runOnIdle { state = BalancesUiState.Offline }
+    compose.onNodeWithText("Add-debt slot").assertExists()
+    compose.onNodeWithText("Manual-debts slot").assertExists()
+    compose.onNodeWithText(string(R.string.balances_offline)).assertExists()
   }
 
   @Test

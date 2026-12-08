@@ -1,8 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -23,6 +25,8 @@ import com.android.sharemate.R
 import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.Settlement
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
@@ -30,7 +34,11 @@ import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
 
-/** Settlement presentation; persistence and payment guards belong to the ViewModel. */
+/**
+ * Settlement presentation; persistence and payment guards belong to the ViewModel.
+ * [manualDebtAction] is shown under the net balance, [manualDebtList] after the debts, then the
+ * reimbursement history, whose payments the payer can void or restore with [onSetVoided].
+ */
 @Composable
 internal fun SettlementBalances(
     state: SettlementUiState,
@@ -39,7 +47,8 @@ internal fun SettlementBalances(
     onRetrySettlement: () -> Unit,
     onBack: (() -> Unit)? = null,
     onSetVoided: (Settlement, Boolean) -> Unit,
-    manualDebt: (@Composable () -> Unit)? = null,
+    manualDebtAction: (@Composable () -> Unit)? = null,
+    manualDebtList: (@Composable () -> Unit)? = null,
 ) {
   var recipient by rememberSaveable { mutableStateOf<String?>(null) }
   val ready = state as? SettlementUiState.Ready
@@ -53,7 +62,8 @@ internal fun SettlementBalances(
         SettlementUiState.Offline -> BalancesUiState.Offline
         SettlementUiState.InvalidData -> BalancesUiState.InvalidData
         is SettlementUiState.Ready ->
-            BalancesUiState.Ready(state.currentUserId, state.summary, state.memberNames)
+            BalancesUiState.Ready(
+                state.currentUserId, state.summary, state.memberNames, state.memberPhotos)
       }
   val syncMessage =
       when {
@@ -69,44 +79,26 @@ internal fun SettlementBalances(
         SettlementPhase.AWAITING_CONFIRMATION -> R.string.settlement_pending
         else -> ready?.failure?.message
       }
+  val failed =
+      phase == SettlementPhase.REJECTED || phase == SettlementPhase.FAILED || ready?.failure != null
   BalancesScreen(
       balances,
       onRetry,
       onSettle = if (canSettle) ({ recipient = it.creditorId }) else null,
       onBack = onBack,
-      actions = manualDebt,
+      actions = manualDebtAction,
+      footer = manualDebtList,
       canSettleDebt = { it.creditorId in ready?.recipientIds.orEmpty() },
       settlementHistory = ready?.let { { settlementHistory(it, onSetVoided) } },
       feedback =
           if (syncMessage != null || feedbackMessage != null) {
             {
-              AppCard {
-                Column(
-                    modifier = Modifier.padding(vertical = Dimens.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.spacingS),
-                ) {
-                  if (syncMessage != null) {
-                    Text(stringResource(syncMessage), style = MaterialTheme.typography.bodyLarge)
-                  }
-                  if (feedbackMessage != null) {
-                    Text(
-                        stringResource(feedbackMessage),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color =
-                            if (phase == SettlementPhase.REJECTED || ready?.failure != null)
-                                MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                  }
-                  if (phase == SettlementPhase.FAILED) {
-                    AppPrimaryButton(
-                        text = stringResource(R.string.household_retry),
-                        onClick = onRetrySettlement,
-                    )
-                  }
-                }
-              }
+              SettlementFeedback(
+                  syncMessage,
+                  feedbackMessage,
+                  failed,
+                  phase == SettlementPhase.FAILED,
+                  onRetrySettlement)
             }
           } else null)
   val debt =
@@ -123,6 +115,36 @@ internal fun SettlementBalances(
         onConfirm = { amount -> if (onSettle(debt, amount)) recipient = null })
   } else {
     LaunchedEffect(debt, canSettle) { recipient = null }
+  }
+}
+
+/**
+ * Banners above the balances: [syncMessage] while the balances wait for the server, then the state
+ * of the last payment or reimbursement change ([message]), red when it [failed]. A retry button
+ * follows when the payment could not be confirmed ([canRetry]).
+ */
+@Composable
+private fun SettlementFeedback(
+    syncMessage: Int?,
+    message: Int?,
+    failed: Boolean,
+    canRetry: Boolean,
+    onRetrySettlement: () -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+    if (syncMessage != null) {
+      AppBanner(stringResource(syncMessage), AppBannerTone.WARNING, BalancesTestTags.CACHED)
+    }
+    if (message != null) {
+      AppBanner(
+          stringResource(message),
+          if (failed) AppBannerTone.ERROR else AppBannerTone.INFO,
+          BalancesTestTags.SETTLEMENT_STATUS,
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (canRetry) {
+      AppPrimaryButton(text = stringResource(R.string.household_retry), onClick = onRetrySettlement)
+    }
   }
 }
 
@@ -220,7 +242,10 @@ private fun LazyListScope.settlementHistory(
   }
 }
 
-/** Confirms exact cents and warns accessibly about paying more than the displayed debt. */
+/**
+ * Confirms the recipient and exact cents of a payment, and warns accessibly when it is more than
+ * the displayed debt.
+ */
 @Composable
 internal fun SettleUpDialog(
     debt: Debt,
@@ -240,19 +265,27 @@ internal fun SettleUpDialog(
   val locale = LocalConfiguration.current.locales[0]
   AlertDialog(
       onDismissRequest = onDismiss,
-      title = { Text(stringResource(R.string.settlement_action)) },
+      title = {
+        Text(
+            stringResource(R.string.settlement_with, recipient),
+            style = MaterialTheme.typography.headlineSmall)
+      },
       text = {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
           Text(
               stringResource(
                   R.string.settlement_recipient,
                   recipient,
-                  formatFinanceAmount(debt.amountCents, locale)))
-          Text(stringResource(R.string.settlement_record_only))
+                  formatFinanceAmount(debt.amountCents, locale)),
+              color = MaterialTheme.colorScheme.onSurfaceVariant)
+          AppBanner(
+              stringResource(R.string.settlement_record_only),
+              AppBannerTone.INFO,
+              BalancesTestTags.SETTLEMENT_RECORD_ONLY)
           OutlinedTextField(
               value = input,
               onValueChange = { input = it },
-              modifier = Modifier.testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
+              modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
               singleLine = true,
               label = { Text(stringResource(R.string.settlement_amount)) },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -262,17 +295,15 @@ internal fun SettleUpDialog(
                     if (cents == null)
                         stringResource(
                             R.string.settlement_invalid,
-                            formatFinanceAmount(FinanceAmounts.MAX_EXPENSE_CENTS, locale),
-                        )
+                            formatFinanceAmount(FinanceAmounts.MAX_EXPENSE_CENTS, locale))
                     else stringResource(R.string.settlement_input_hint))
-              },
-          )
+              })
           if (excess != null) {
-            Text(
+            AppBanner(
                 stringResource(R.string.settlement_overpay, formatFinanceAmount(excess, locale)),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+                AppBannerTone.WARNING,
+                BalancesTestTags.SETTLEMENT_OVERPAY,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite })
           }
         }
       },

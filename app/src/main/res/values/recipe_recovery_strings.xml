@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<resources>
+<string name="recipes_sign_in">Sign in again</string>
+<string name="recipes_check_household">Check household access</string>
+<string name="recipes_network_failure">The request could not reach the service. Check your connection and try again.</string>
+<string name="recipes_timeout">The request took too long. You can try again.</string>
+<string name="recipes_auth_failure">Sign in again to request recipes.</string>
+<string name="recipes_access_failure">You no longer have access to this household.</string>
+<string name="recipes_invalid_request">This request could not be accepted. Check your available ingredients.</string>
+<string name="recipes_service_failure">The recipe service is temporarily unavailable.</string>
+<string name="recipes_malformed_failure">The recipe response could not be read. You can try again.</string>
+<string name="recipes_cooldown">Please wait before requesting recipes again.</string>
+<string name="recipes_daily_quota">Your daily recipe allowance has been reached.</string>
+<string name="recipes_project_quota">The shared daily recipe allowance has been reached.</string>
+<string name="recipes_provider_quota">The recipe provider is limiting requests. Its recovery time is not known.</string>
+<string name="recipes_unknown_quota">The recipe request limit has been reached. Immediate retry may not help.</string>
+<string name="recipes_not_configured">The recipe service is not available yet.</string>
+<string name="recipes_wait">Retry available in %1$d s.</string>
+<string name="recipes_known_reset">Daily allowance resets at %1$s.</string>
+<string name="recipes_details_online_only">Recipe ingredients and instructions require a connection. They are not stored for offline use.</string>
+<string name="recipes_details_not_loaded">Recipe details have not been loaded.</string>
+<string name="recipes_load_details">Load recipe details</string>
+</resources>
