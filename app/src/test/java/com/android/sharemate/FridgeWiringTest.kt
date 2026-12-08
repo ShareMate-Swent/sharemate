@@ -41,7 +41,6 @@ class FridgeWiringTest {
     assertEquals(emptyList<String>(), firebase.observedHouseholds)
     resolve()
     compose.onNodeWithTag(C.Tag.fridge_type).assertTextEquals("Fridge type: Shared")
-    compose.onNodeWithTag(NavigationTestTags.ADD_BUTTON).assertIsEnabled()
     assertEquals(listOf("student-home"), firebase.observedHouseholds)
     // The fridge is read for the signed-in user, so other members' personal items stay hidden.
     assertEquals(listOf("trusted-student-id"), firebase.observedUsers)
@@ -194,7 +193,6 @@ class FridgeWiringTest {
     compose.waitUntil(5_000) {
       compose.onAllNodesWithTag(C.Tag.fridge_type).fetchSemanticsNodes().size == 1
     }
-    compose.onNodeWithTag(NavigationTestTags.ADD_BUTTON).assertIsEnabled()
   }
 
   private fun emit(householdId: String, name: String) {

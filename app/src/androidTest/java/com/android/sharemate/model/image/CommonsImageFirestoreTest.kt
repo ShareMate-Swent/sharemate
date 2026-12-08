@@ -25,6 +25,7 @@ import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.utils.FirebaseEmulator
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CompletableDeferred
@@ -141,7 +142,7 @@ class CommonsImageFirestoreTest {
     try {
       withTimeout(10_000) { vm.uiState.first { !it.isLoading } }
       withContext(Dispatchers.Main) {
-        vm.openAddItemDialog()
+        vm.openAddItemDialog(AddItemMethod.MANUAL)
         vm.updateName("tacos")
         vm.updateQuantity("3")
         vm.updateCategory(ItemCategory.OTHER)

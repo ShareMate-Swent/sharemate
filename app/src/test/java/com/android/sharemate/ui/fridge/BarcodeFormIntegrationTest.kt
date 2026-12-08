@@ -71,7 +71,7 @@ class BarcodeFormIntegrationTest {
             pseudoRepository = testPseudoRepository(),
         )
     owner.put("fridge", vm)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.BARCODE)
     vm.updateName("Manual food")
     vm.updateCategory(ItemCategory.DAIRY)
     vm.updateQuantity("3")
@@ -230,7 +230,7 @@ class BarcodeFormIntegrationTest {
     val operation = launch { vm.confirmBarcodeImage("file:///old") }
     runCurrent()
     vm.dismissAddItemDialog()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.BARCODE)
     vm.updateName("New draft")
     pending.complete(found("Old result", "Old brand"))
     runCurrent()

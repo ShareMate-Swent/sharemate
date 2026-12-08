@@ -22,6 +22,7 @@ import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.utils.FirebaseEmulator
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.storage.FirebaseStorage
@@ -427,7 +428,7 @@ class PersonalPhotoStorageEmulatorTest {
     try {
       val creator = fridge(owner)
       withContext(Dispatchers.Main) {
-        creator.openAddItemDialog()
+        creator.openAddItemDialog(AddItemMethod.MANUAL)
         creator.updateName("Gallery food")
         // Personal items are invisible to other members, so share it for the second user.
         creator.updateSharing(ItemSharing.SHARED)

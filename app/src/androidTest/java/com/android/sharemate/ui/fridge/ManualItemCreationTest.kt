@@ -126,7 +126,7 @@ class ManualItemCreationTest {
       composeTestRule.onNodeWithTag(C.Tag.fridge_image).assertIsDisplayed()
       composeTestRule.onNodeWithTag(C.Tag.fridge_image_placeholder).assertDoesNotExist()
       // Recomposition and another form must not restart lookup for an existing card.
-      composeTestRule.runOnIdle { viewModel.openAddItemDialog() }
+      composeTestRule.runOnIdle { viewModel.openAddItemDialog(AddItemMethod.MANUAL) }
       composeTestRule
           .onNodeWithTag(C.Tag.fridge_cancel_item)
           .assertIsDisplayed()
