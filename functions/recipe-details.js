@@ -1,5 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
-const { HttpsError } = require("firebase-functions/v2/https");
+const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
 const { isId } = require("./finance-common");
 const { reserveRecipeDetail } = require("./recipe-detail-budget");
 const MAX_TEXT = 10000;
@@ -19,7 +19,7 @@ function recipeId(value) {
 /** Required identity/title are strict; unusable optional rows are skipped with visible partial state. */
 function mapDetails(row, id) {
   if (!row || row.id !== Number(id) || !text(row.title, 200))
-    throw new HttpsError("data-loss", "Invalid recipe details.");
+    throw recipeError("malformed");
   let partial = false;
   function rows(value, limit) {
     if (value == null) return [];
@@ -50,43 +50,43 @@ function mapDetails(row, id) {
 }
 /** Fixed host, one information request, no optional nutrition/wine/taste charges. */
 async function getRecipeDetails(db, uid, data, key, transport = fetch, timeoutMillis = 8000) {
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  if (!uid) throw recipeError("authentication");
   if (!data || Object.keys(data).sort().join() !== "householdId,recipeId" || !isId(data.householdId) || !recipeId(data.recipeId))
-    throw new HttpsError("invalid-argument", "Invalid recipe detail request.");
+    throw recipeError("invalid_request");
   let home;
   try { home = (await db.collection("households").doc(data.householdId).get()).data(); }
-  catch (_) { throw new HttpsError("internal", "Unable to verify household access."); }
+  catch (_) { throw recipeError("service", {}, "internal"); }
   if (!Array.isArray(home?.memberIds) || !home.memberIds.includes(uid))
-    throw new HttpsError("permission-denied", "Household membership required.");
+    throw recipeError("access");
   let apiKey;
-  try { apiKey = key(); } catch (_) { throw new HttpsError("failed-precondition", "Recipe service is not configured."); }
-  if (typeof apiKey !== "string" || !apiKey.trim()) throw new HttpsError("failed-precondition", "Recipe service is not configured.");
+  try { apiKey = key(); } catch (_) { throw recipeError("configuration"); }
+  if (typeof apiKey !== "string" || !apiKey.trim()) throw recipeError("configuration");
   const url = new URL(`https://api.spoonacular.com/recipes/${data.recipeId}/information`);
   url.searchParams.set("includeNutrition", "false");
   url.searchParams.set("addWinePairing", "false");
   url.searchParams.set("addTasteData", "false");
-  await reserveRecipeDetail(db, uid);
+  const eligibleAt = await reserveRecipeDetail(db, uid);
   const controller = new AbortController();
   let timer;
   try {
     return await Promise.race([
       (async () => {
         const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: controller.signal, redirect: "error" });
-        if (response.status === 404) throw new HttpsError("not-found", "Recipe unavailable.");
-        if ([402, 429].includes(response.status)) throw new HttpsError("resource-exhausted", "Recipe service allowance unavailable.");
-        if (!response.ok) throw new HttpsError("unavailable", "Recipe service unavailable.");
+        if (response.status === 404) throw recipeError("not_found");
+        if ([402, 429].includes(response.status)) throw recipeError("provider_quota");
+        if (!response.ok) throw recipeError("service");
         const body = await response.text();
-        if (body.length > 1000000) throw new HttpsError("data-loss", "Invalid recipe details.");
+        if (body.length > 1000000) throw recipeError("malformed");
         let row;
-        try { row = JSON.parse(body); } catch (_) { throw new HttpsError("data-loss", "Invalid recipe details."); }
+        try { row = JSON.parse(body); } catch (_) { throw recipeError("malformed"); }
         return mapDetails(row, data.recipeId);
       })(),
       new Promise((_, reject) => { timer = setTimeout(() => { controller.abort();
-        reject(new HttpsError("deadline-exceeded", "Recipe detail request timed out.")); }, timeoutMillis); }),
+        reject(recipeError("timeout")); }, timeoutMillis); }),
     ]);
   } catch (error) {
-    if (error instanceof HttpsError) throw error;
-    throw new HttpsError("unavailable", "Recipe service unavailable.");
+    const safe = safeRecipeError(error);
+    throw withRecipeCooldown(safe, eligibleAt);
   } finally { clearTimeout(timer); }
 }
 module.exports = { getRecipeDetails, mapDetails, recipeId, httpsUrl };

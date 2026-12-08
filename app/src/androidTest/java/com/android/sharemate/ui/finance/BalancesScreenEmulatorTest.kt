@@ -68,6 +68,17 @@ class BalancesScreenEmulatorTest {
   }
 
   @Test
+  fun incompleteLedgerHidesBalancesAndSettlementAndCapturesMessage() {
+    compose.setContent { ShareMateTheme { BalancesScreen(BalancesUiState.InvalidData, {}) } }
+    compose
+        .onNodeWithText("Some expense or settlement records could not be read", substring = true)
+        .assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertDoesNotExist()
+    compose.onNodeWithText("Settle up", ignoreCase = true).assertDoesNotExist()
+    screenshot("balances-incomplete")
+  }
+
+  @Test
   fun receiptsEntryIsHiddenForPrivateFridgesAndShownForSharedFridges() {
     val store =
         object : com.android.sharemate.model.image.TemporaryPhotoStore {

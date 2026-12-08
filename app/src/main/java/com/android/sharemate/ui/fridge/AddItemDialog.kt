@@ -187,7 +187,6 @@ fun AddItemDialog(
                   enabled = inputEnabled,
                   isError = uiState.formError == FridgeFormError.INVALID_EXPIRATION_DATE,
                   modifier = Modifier.fillMaxWidth())
-              ExpiryScan(enabled = inputEnabled, onDateConfirmed = onExpirationDateChange)
               if (uiState.fridgeType == FridgeType.SHARED && uiState.editingItemId == null) {
                 // The whole row is the toggle, so assistive technologies announce the label with
                 // it.

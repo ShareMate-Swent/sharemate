@@ -7,7 +7,6 @@ package com.android.sharemate.ui.fridge
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -43,6 +42,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import java.util.Date
@@ -67,7 +67,7 @@ class FridgeScreenTest {
   @Test
   fun compactToolbarCreatesAnItemAndShowsItsQuantityInTheList() {
     showScreen(emptyList())
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     compose.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("2")
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
@@ -205,8 +205,10 @@ class FridgeScreenTest {
     openSort(R.string.fridge_sort_expiration_date)
     compose.onNodeWithText(compose.activity.getString(R.string.fridge_sort_name)).performClick()
     compose.runOnIdle { assertEquals(FridgeSortOrder.NAME, viewModel.sortOrder.value) }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled().performClick()
-    compose.onNodeWithTag(C.Tag.fridge_add_dialog).assertIsDisplayed()
+    // Items are added from the bottom bar "+", not from the fridge screen (#635).
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_add_item))
+        .assertDoesNotExist()
   }
 
   private fun showScreen(items: List<Item> = inventory) {

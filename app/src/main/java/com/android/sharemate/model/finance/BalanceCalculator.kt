@@ -3,7 +3,7 @@ package com.android.sharemate.model.finance
 
 import java.math.BigInteger
 
-/** Calculates ledger balances from explicit shares and recorded reimbursements. */
+/** Calculates ledger balances from legacy shares or the shared participant split. */
 object BalanceCalculator {
   /**
    * Positive nets are credit and negative nets are amounts owed, in CHF cents. Includes current
@@ -27,13 +27,18 @@ object BalanceCalculator {
     val nets = sortedMapOf<String, BigInteger>()
     currentMemberIds.forEach { nets[it] = BigInteger.ZERO }
     snapshot.expenses.forEach { expense ->
+      if (expense.voidedAt != null) return@forEach
+      val shares =
+          expense.participants?.let { EqualSplit.allocate(expense.totalAmountCents, it) }
+              ?: expense.shares
       nets[expense.paidBy] =
           (nets[expense.paidBy] ?: BigInteger.ZERO) + BigInteger.valueOf(expense.totalAmountCents)
-      expense.shares.forEach { (userId, share) ->
+      shares.forEach { (userId, share) ->
         nets[userId] = (nets[userId] ?: BigInteger.ZERO) - BigInteger.valueOf(share)
       }
     }
     snapshot.settlements.forEach { settlement ->
+      if (settlement.voidedAt != null) return@forEach
       val amount = BigInteger.valueOf(settlement.amountCents)
       nets[settlement.payerId] = (nets[settlement.payerId] ?: BigInteger.ZERO) + amount
       nets[settlement.recipientId] = (nets[settlement.recipientId] ?: BigInteger.ZERO) - amount
@@ -60,7 +65,7 @@ object BalanceCalculator {
         credit = creditors.getOrNull(creditorIndex)?.second ?: BigInteger.ZERO
       }
     }
-    return BalanceSummary(snapshot.householdId, netCents, debts)
+    return BalanceSummary(snapshot.householdId, netCents, debts, snapshot.invalidRecordPaths)
   }
 
   private fun exactCents(amount: BigInteger): Long {

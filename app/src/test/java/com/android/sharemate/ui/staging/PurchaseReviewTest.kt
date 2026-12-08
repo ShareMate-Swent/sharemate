@@ -137,6 +137,8 @@ class PurchaseReviewTest {
   fun centsSmallerThanParticipantCountRemainExact() {
     val review = PurchaseReview(members, "a", setOf("c", "a", "b"), currentUserId = "a")
     assertEquals(mapOf("a" to 1L, "b" to 0L, "c" to 0L), review.preview(listOf(item(1))).shares)
+    assertEquals(
+        mapOf("a" to 334L, "b" to 334L, "c" to 333L), review.preview(listOf(item(1001))).shares)
   }
 
   @Test
