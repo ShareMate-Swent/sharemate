@@ -524,7 +524,7 @@ service cloud.firestore {
 
       function chatSenderName() {
         let profilePath = documentPath('profiles', request.auth.uid);
-        let name = exists(profilePath) ? get(profilePath).data.get('displayName', '') : '';
+        let name = exists(profilePath) ? get(profilePath).data.get('displayName', null) : null;
         return name is string && name.matches('[\\s\\S]*\\S[\\s\\S]*')
             && !name.matches('[\\s\\S]*@[\\s\\S]*') ? name : 'Member';
       }
