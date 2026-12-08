@@ -405,6 +405,7 @@ class PurchaseSaveViewModelTest {
     expenses.result.complete(Unit)
     runCurrent()
     assertEquals(listOf(legacy), expenses.calls)
+    assertEquals(listOf("alice"), expenses.submitters)
     assertEquals("alice", store.saved?.ownerId)
     assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
     assertTrue(inventory.calls.isEmpty())
@@ -1249,11 +1250,13 @@ class PurchaseSaveViewModelTest {
 
     var mismatch = false
     val calls = mutableListOf<SharedExpense>()
+    val submitters = mutableListOf<String>()
     val result = CompletableDeferred<Unit>()
     var failure: Exception? = null
 
-    override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+    override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
       calls += expense
+      submitters += submitterId
       failure?.let { throw it }
       result.await()
       return if (mismatch)

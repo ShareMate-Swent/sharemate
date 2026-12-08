@@ -19,8 +19,8 @@ internal class FirestoreReceiptExpenseRepository(
     private val currentUser: () -> String?,
     private val legacy: ExpenseSubmissionRepository,
 ) : ExpenseSubmissionRepository by legacy {
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
-    val owner = checkNotNull(currentUser())
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
+    val owner = submitterId
     val lock = receiptLocks[Math.floorMod(expense.id.hashCode(), receiptLocks.size)]
     val confirmation =
         lock.withLock {
@@ -55,7 +55,7 @@ internal class FirestoreReceiptExpenseRepository(
             throw ExpenseRejectedException(ExpenseRejectionReason.Conflict, IllegalStateException())
           }
           // Older versions allowed a journaled receipt to name another household member as payer.
-          if (expense.paidBy != owner) return legacy.recordExpense(expense)
+          if (expense.paidBy != owner) return legacy.recordExpense(expense, owner)
           val direct =
               SharedExpense.fromParticipants(
                   expense.id,
@@ -73,6 +73,7 @@ internal class FirestoreReceiptExpenseRepository(
         }
     val failure = confirmation.await().exceptionOrNull()
     if (failure != null) {
+      check(currentUser() == owner)
       // Another installation may have committed this receipt after our lookup.
       val record =
           firestore
@@ -90,6 +91,7 @@ internal class FirestoreReceiptExpenseRepository(
             } catch (_: FirebaseFirestoreException) {
               null
             }
+        check(currentUser() == owner)
         if (accepted?.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
             !accepted.metadata.hasPendingWrites() &&
             accepted.getBoolean(FinanceFields.INVENTORY_ONLY) != true)

@@ -208,6 +208,9 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 
 ### 8.2 Expenses and settlements (F1)
 
+Follow the [finance rollout runbook](finance-rollout.md) for deployment, the
+cutoff, and callable retirement.
+
 **Decision: direct client writes (F1).** Expenses and settlements are written by the client straight into Firestore, like items and chat. The SDK queues the write offline and replays it when the connection returns. The Cloud Functions `recordExpense` and `recordSettlement` stop being the only writers and are removed once nothing uses them.
 
 **Sequencing.** F1 is delivered after the item, chat, sync-status and cache work (phase 1). Until it is delivered, expenses and settlements are written online only through the Cloud Functions, and balances are already derived from the cache. The functions stay until every caller has moved.

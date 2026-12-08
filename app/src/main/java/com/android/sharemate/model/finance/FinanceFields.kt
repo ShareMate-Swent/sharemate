@@ -32,5 +32,4 @@ internal object FinanceFunctions {
   const val RECORD_EXPENSE = "recordExpense"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
   const val CHANGE_MANUAL_DEBT = "changeManualDebt"
-  const val RECORD_SETTLEMENT = "recordSettlement"
 }

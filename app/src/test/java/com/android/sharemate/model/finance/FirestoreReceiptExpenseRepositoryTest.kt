@@ -34,7 +34,7 @@ class FirestoreReceiptExpenseRepositoryTest {
   fun missingRecordsAreSavedTogetherUnderTheOriginalId() = runTest {
     stubBatch()
 
-    assertEquals(expense, repository.recordExpense(expense))
+    assertEquals(expense, repository.recordExpense(expense, "alice"))
 
     val ordered = inOrder(record, marker, batch)
     ordered.verify(record).get(Source.DEFAULT)
@@ -50,7 +50,7 @@ class FirestoreReceiptExpenseRepositoryTest {
     read(record, snapshot(exists = true))
     read(marker, snapshot(exists = true, householdId = expense.householdId))
 
-    assertEquals(expense, repository.recordExpense(expense))
+    assertEquals(expense, repository.recordExpense(expense, "alice"))
 
     verify(firestore, never()).batch()
     verifyNoInteractions(legacy)
@@ -95,11 +95,11 @@ class FirestoreReceiptExpenseRepositoryTest {
   fun queuedReceiptWithAnotherPayerUsesTheLegacySubmission() = runTest {
     val queued =
         SharedExpense.fromParticipants("receipt", "home", "bob", 101, listOf("alice", "bob"))
-    `when`(legacy.recordExpense(queued)).thenReturn(queued)
+    `when`(legacy.recordExpense(queued, "alice")).thenReturn(queued)
 
-    assertEquals(queued, repository.recordExpense(queued))
+    assertEquals(queued, repository.recordExpense(queued, "alice"))
 
-    verify(legacy).recordExpense(queued)
+    verify(legacy).recordExpense(queued, "alice")
     verify(firestore, never()).batch()
   }
 
@@ -118,6 +118,8 @@ class FirestoreReceiptExpenseRepositoryTest {
   fun signedOutOrSwitchedAccountCannotWriteTheReceipt() = runTest {
     owner = null
     assertTrue(failure() is IllegalStateException)
+    owner = "bob"
+    assertTrue(failure() is IllegalStateException)
     verifyNoInteractions(firestore)
 
     owner = "alice"
@@ -134,11 +136,35 @@ class FirestoreReceiptExpenseRepositoryTest {
     stubBatch(Code.PERMISSION_DENIED)
     read(marker, snapshot(exists = true, householdId = expense.householdId), Source.SERVER)
 
-    assertEquals(expense, repository.recordExpense(expense))
+    assertEquals(expense, repository.recordExpense(expense, "alice"))
 
     verify(batch).commit()
     verify(marker).get(Source.SERVER)
     verifyNoInteractions(legacy)
+  }
+
+  @Test
+  fun deniedCommitAfterAccountSwitchStaysRetryableBySubmitter() = runTest {
+    stubBatch()
+    `when`(batch.commit()).thenAnswer {
+      owner = "bob"
+      Tasks.forException<Void>(error(Code.PERMISSION_DENIED))
+    }
+
+    assertTrue(failure() is IllegalStateException)
+    verify(marker, never()).get(Source.SERVER)
+  }
+
+  @Test
+  fun accountSwitchDuringServerMarkerReadStaysRetryableBySubmitter() = runTest {
+    stubBatch(Code.PERMISSION_DENIED)
+    `when`(marker.get(Source.SERVER)).thenAnswer {
+      owner = "bob"
+      Tasks.forException<DocumentSnapshot>(error(Code.PERMISSION_DENIED))
+    }
+
+    assertTrue(failure() is IllegalStateException)
+    verify(marker).get(Source.SERVER)
   }
 
   @Test
@@ -180,7 +206,7 @@ class FirestoreReceiptExpenseRepositoryTest {
   }
 
   private suspend fun failure(): Throwable? =
-      runCatching { repository.recordExpense(expense) }.exceptionOrNull()
+      runCatching { repository.recordExpense(expense, "alice") }.exceptionOrNull()
 
   private suspend fun assertRejected(reason: ExpenseRejectionReason) {
     val rejected = failure()

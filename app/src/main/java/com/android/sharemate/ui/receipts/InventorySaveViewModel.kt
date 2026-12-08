@@ -465,7 +465,9 @@ class InventorySaveViewModel(
       // Persist inventory confirmation and uncertainty before crossing the remote boundary.
       store.save(retained)
       if (generation != token || !isExpenseSessionCurrent()) return retained
-      check(expenses.recordExpense(checkNotNull(retained.expense)) == retained.expense)
+      check(
+          expenses.recordExpense(checkNotNull(retained.expense), retained.ownerId) ==
+              retained.expense)
       retained = retained.withProgress(true, ExpenseProgress.CONFIRMED)
       store.save(retained)
       retained

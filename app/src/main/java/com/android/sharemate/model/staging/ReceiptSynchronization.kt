@@ -82,7 +82,7 @@ internal class ReceiptSynchronization(
   private suspend fun recordExpense(receipt: InventorySubmission, expense: SharedExpense): Boolean {
     if (!isSessionCurrent()) return false
     try {
-      expenses.recordExpense(expense)
+      expenses.recordExpense(expense, receipt.ownerId)
     } catch (_: ExpenseRejectedException) {
       if (isSessionCurrent())
           store.recordExpenseRejection(receipt.ownerId, receipt.householdId, receipt.id, expense)
