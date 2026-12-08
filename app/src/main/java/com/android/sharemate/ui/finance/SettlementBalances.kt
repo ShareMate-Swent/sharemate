@@ -243,8 +243,8 @@ private fun LazyListScope.settlementHistory(
 }
 
 /**
- * Confirms the recipient and exact cents of a payment, and warns accessibly when it is more than
- * the displayed debt.
+ * A bottom sheet that confirms the recipient and exact cents of a payment, and warns accessibly
+ * when it is more than the displayed debt.
  */
 @Composable
 internal fun SettleUpDialog(
@@ -263,57 +263,47 @@ internal fun SettleUpDialog(
           ?.takeIf(FinanceAmounts::isValidSettlementAmount)
   val excess = cents?.takeIf { it > debt.amountCents }?.minus(debt.amountCents)
   val locale = LocalConfiguration.current.locales[0]
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = {
+  BalancesSheet(
+      title = stringResource(R.string.settlement_with, recipient),
+      onDismiss = onDismiss,
+      secondaryLabel = stringResource(R.string.cancel),
+      onSecondary = onDismiss,
+      primaryLabel = stringResource(R.string.settlement_confirm),
+      primaryEnabled = cents != null,
+      primaryTestTag = BalancesTestTags.SETTLEMENT_CONFIRM,
+      onPrimary = { cents?.let(onConfirm) }) {
         Text(
-            stringResource(R.string.settlement_with, recipient),
-            style = MaterialTheme.typography.headlineSmall)
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-          Text(
-              stringResource(
-                  R.string.settlement_recipient,
-                  recipient,
-                  formatFinanceAmount(debt.amountCents, locale)),
-              color = MaterialTheme.colorScheme.onSurfaceVariant)
+            stringResource(
+                R.string.settlement_recipient,
+                recipient,
+                formatFinanceAmount(debt.amountCents, locale)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
+            singleLine = true,
+            label = { Text(stringResource(R.string.settlement_amount)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = cents == null,
+            supportingText = {
+              Text(
+                  if (cents == null)
+                      stringResource(
+                          R.string.settlement_invalid,
+                          formatFinanceAmount(FinanceAmounts.MAX_EXPENSE_CENTS, locale))
+                  else stringResource(R.string.settlement_input_hint))
+            })
+        if (excess != null) {
           AppBanner(
-              stringResource(R.string.settlement_record_only),
-              AppBannerTone.INFO,
-              BalancesTestTags.SETTLEMENT_RECORD_ONLY)
-          OutlinedTextField(
-              value = input,
-              onValueChange = { input = it },
-              modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
-              singleLine = true,
-              label = { Text(stringResource(R.string.settlement_amount)) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              isError = cents == null,
-              supportingText = {
-                Text(
-                    if (cents == null)
-                        stringResource(
-                            R.string.settlement_invalid,
-                            formatFinanceAmount(FinanceAmounts.MAX_EXPENSE_CENTS, locale))
-                    else stringResource(R.string.settlement_input_hint))
-              })
-          if (excess != null) {
-            AppBanner(
-                stringResource(R.string.settlement_overpay, formatFinanceAmount(excess, locale)),
-                AppBannerTone.WARNING,
-                BalancesTestTags.SETTLEMENT_OVERPAY,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-          }
+              stringResource(R.string.settlement_overpay, formatFinanceAmount(excess, locale)),
+              AppBannerTone.WARNING,
+              BalancesTestTags.SETTLEMENT_OVERPAY,
+              Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-      },
-      confirmButton = {
-        TextButton(
-            onClick = { cents?.let(onConfirm) },
-            enabled = cents != null,
-            modifier = Modifier.testTag(BalancesTestTags.SETTLEMENT_CONFIRM)) {
-              Text(stringResource(R.string.settlement_confirm))
-            }
-      },
-      dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+        AppBanner(
+            stringResource(R.string.settlement_record_only),
+            AppBannerTone.INFO,
+            BalancesTestTags.SETTLEMENT_RECORD_ONLY)
+      }
 }
