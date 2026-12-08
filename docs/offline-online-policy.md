@@ -1,3 +1,4 @@
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <!-- Co-authored-by: Claude <noreply@anthropic.com> -->
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Offline and online policy
@@ -107,7 +108,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Incident message (photo and description) | The photo goes to Storage, and the message is posted only once the photo is confirmed uploaded | Disabled with an explanation. By decision, incident messages are not made available offline |
 | Image lookup for an item | External web service and a server transaction | Automatic and best effort: the item is saved without an image. Where the user starts a search: "Needs a connection" |
 | Product lookup by barcode | External web service | "Needs a connection"; the product can still be entered by hand |
-| Recipes | Reads the server | "You are offline" |
+| Recipes | Live suggestions and details require the callable/provider | Offline feedback. Dated metadata-only previews are planned in [#347](https://github.com/ShareMate-Swent/sharemate/issues/347) and require list and navigation wiring (#579 and #580). |
 | Receipt cloud backup (receipt and photo) | Transaction and Storage upload | Runs as a background job when the connection returns; the user never waits for it |
 | Write an expense or a settlement | Until phase 2 (section 8.2) | "Needs a connection"; balances stay readable from the cache |
 | Record, correct or delete a debt you owe (manual debt) | Written by a Cloud Function, also after phase 2 (section 8.2) | Queued on the device and sent when the connection returns; the debt shows in the balances once the function confirms it, and a refusal is reported then |

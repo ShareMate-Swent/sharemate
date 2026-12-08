@@ -25,8 +25,10 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.ui.TextLengthCounter
+import com.android.sharemate.ui.receipts.PurchaseBarcodeTestTags
 import com.android.sharemate.ui.theme.Dimens
 
+/** Stable Compose test tags for [StagedItemEditDialog]. */
 object StagedItemEditTestTags {
   const val DIALOG = "staged_item_edit_dialog"
   const val NAME = "staged_item_edit_name"
@@ -36,11 +38,15 @@ object StagedItemEditTestTags {
   const val SAVE = "staged_item_edit_save"
   const val CANCEL = "staged_item_edit_cancel"
   const val COST_SHARING = "staged_item_edit_cost_sharing"
+  /** Scans a product barcode instead of typing the new item; same tag as before it moved here. */
+  const val SCAN_BARCODE = PurchaseBarcodeTestTags.ADD
 }
 
 /**
  * Dialog to add or edit the name, quantity and price of a staged item. It only shows [draft] and
  * reports what the user does; the ViewModel validates the values when [onSave] is called.
+ *
+ * When [onScanBarcode] is set, a button at the top of the form scans a product barcode instead.
  */
 @Composable
 fun StagedItemEditDialog(
@@ -51,6 +57,7 @@ fun StagedItemEditDialog(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onCostSharingChange: ((Boolean) -> Unit)? = null,
+    onScanBarcode: (() -> Unit)? = null,
 ) {
   AlertDialog(
       containerColor = MaterialTheme.colorScheme.surface,
@@ -67,6 +74,13 @@ fun StagedItemEditDialog(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingS),
         ) {
+          onScanBarcode?.let {
+            Button(
+                onClick = it,
+                modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.SCAN_BARCODE)) {
+                  Text(stringResource(R.string.purchase_barcode_scanner))
+                }
+          }
           OutlinedTextField(
               value = draft.name,
               onValueChange = onNameChange,
