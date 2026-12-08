@@ -63,7 +63,7 @@ The four questions of the course are answered here: who wins on the same field (
 - **Deletion wins.** A write to an item that no longer exists is refused by the server. The author is told "This item was deleted", and the local copy disappears.
 - Deleting a missing item is a harmless no-op, so deleting twice is safe.
 - **Made personal while edited.** If the owner changes a shared item to personal while another member edits it offline, that edit is refused (permission denied). The author sees "This item is no longer shared with you", and the item disappears from their list, as for a deletion.
-- **Explaining a refusal.** Every refusal by the rules reaches the app as the same permission-denied error, whether the item was deleted, made personal or, for a status write, already marked. After a refused item write (edit, status change or sharing change), the app reads the item from the server once. A missing item gives "This item was deleted", and a denied read gives "This item is no longer shared with you". If that read fails (for example the connection dropped again), or none of these cases applies, the app shows the generic message of that write. The read is never retried.
+- **Explaining a refusal.** Every refusal by the rules reaches the app as the same permission-denied error, whether the item was deleted, made personal or, for a status write, already marked. After a refused item write (edit, status change or sharing change), the app reads the item from the server once. A missing item gives "This item was deleted", and a denied read gives "This item is no longer shared with you". If that read fails (for example the connection dropped again), does not answer within 5 seconds, or none of these cases applies, the app shows the generic message of that write. The read is never retried, and the revert of the local value never waits for it. Every message names the item. Refusals that arrive together share one notice per reason, so a later refusal never replaces an earlier one. A refused creation is not explained this way: it keeps its own notice, because an item that was never created would wrongly read as deleted.
 - Item deletion is final: there is no trash.
 
 ### 2.6 Expenses and settlements: an append-only ledger
@@ -155,7 +155,7 @@ Validated on the server, never trusted from the client:
 | Deleted while edited | Deletion wins; the editor is notified |
 | Eaten and discarded at the same time (different values) | The first to reach the server wins; the later write is refused and its author notified |
 | Eaten by two members (same value) | The first to reach the server wins. The second write is refused through the marker, its author sees "already marked as eaten", and the attribution stays with the winner. One chat message is left, posted by the winner (section 2.4) |
-| The read that explains a refused item write fails | The generic message of that write is shown; the read is not retried |
+| The read that explains a refused item write fails or does not answer within 5 seconds | The generic message of that write is shown; the read is not retried |
 | Item write from an app older than the attribution (no `lastEditedBy`, `lastEditedAt`) | Refused by the rules like any refusal: *rejected*, the generic message of that write, no retry. The app must be updated |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
 | Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
@@ -173,7 +173,7 @@ Each line becomes at least one test, including boundary values. Conflict tests r
 - Quantity, edit form: the absolute value is written; boundary values 0, 1, 9999 and 10000 (0 and 10000 refused).
 - Status: `ACTIVE` to `EATEN` and `ACTIVE` to `DISCARDED` are allowed, each with a `statusChangedAt` equal to the server time; `EATEN` to `DISCARDED`, `DISCARDED` to `EATEN`, a terminal status back to `ACTIVE`, and the same status written again with a new marker are refused; a status change without a marker is accepted from `ACTIVE` when it carries the attribution, and a repeated status without a marker is accepted: the status stays the same and the attribution moves to that writer; a marker that is not the server time is refused; editing another field never changes the status or the marker.
 - Status conflict: two clients write terminal statuses, different or the same; the first to arrive wins, and the other is refused, reverts to the winner's value and sees "already marked"; the attribution stays with the winner.
-- Refusal reason: after a refused item write (edit, status change or sharing change) the app reads the item from the server; a missing item and a denied read each give their own message (deleted, no longer shared), a terminal status gives "already marked" for a status write, and a failed read gives the generic message of that write without a retry.
+- Refusal reason: after a refused item write (edit, status change or sharing change) the app reads the item from the server; a missing item and a denied read each give their own message (deleted, no longer shared), a terminal status gives "already marked" for a status write, and a failed read, or one that has not answered after 5 seconds (boundary: 4.999 s is used, 5 s is too late), gives the generic message of that write without a retry. A refused creation reads nothing.
 - Chat activity: it is posted only after a confirmed status write, so only the winner posts; its id does not depend on the sender, so an older app that repeats a status still leaves one message: the post is skipped when the message already exists; refused by the rules and not retried when both post at the same time; kept for a later attempt when the existence check fails for a transient reason.
 - A write on a deleted item reports "deleted"; deleting twice is safe; an item is never recreated by an edit.
 - An item made personal while another member edits it: the edit is refused and the item disappears from that member's list.
@@ -256,7 +256,6 @@ cutoff, and callable retirement.
 **Items**
 
 - The screens do not show "Edited by <member>" yet (#537).
-- A refused item write (edit, status change or sharing change) shows one generic message of its own (for example `fridge_edit_sync_failed`, `fridge_status_sync_failed`). The app must read the item from the server after the refusal to name the reason (section 2.5).
 
 **Finances (phase 2)**
 
@@ -269,5 +268,5 @@ cutoff, and callable retirement.
 **Sync status and blocked actions**
 
 - A write made while online on a document that no listener observes does not show the syncing banner while it is pending (for example the push token); it is seen only if it is queued at launch or at a reconnection. See #655.
-- The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`). The messages that name the reason in section 2.5 (deleted, no longer shared) do not exist in the string resources.
+- The state *rejected* has no common display: a refused write is reported by a generic message of its own feature (for example `fridge_status_failed`).
 - The actions of section 3 were never checked offline. Their messages exist only in part, and mostly as failures shown after an attempt (for example `settings_pseudo_save_failed`, `recipes_offline`); no action is disabled in advance yet. The shared `SyncStatusMonitor` state is available for it.

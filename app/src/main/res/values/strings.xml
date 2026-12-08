@@ -67,6 +67,10 @@
     <string name="personal_photo_offline">Adding a photo needs a connection. You can add the item without one.</string>
     <string name="fridge_add_sync_failed">%1$s could not be added and was removed. Check your access to this fridge and try again.</string>
     <string name="fridge_edit_sync_failed">An edit to %1$s could not synchronize. Check its current values and try again.</string>
+    <string name="fridge_refused_deleted">%1$s was not changed: this item was deleted.</string>
+    <string name="fridge_refused_no_longer_shared">%1$s was not changed: this item is no longer shared with you.</string>
+    <string name="fridge_refused_already_eaten">%1$s was not changed: this item was already marked as eaten.</string>
+    <string name="fridge_refused_already_discarded">%1$s was not changed: this item was already marked as discarded.</string>
     <string name="fridge_item_category_optional">Category (optional)</string>
     <string name="fridge_item_expiration_optional">Expiration date (optional)</string>
     <string name="fridge_expiration_not_set">Not set</string>

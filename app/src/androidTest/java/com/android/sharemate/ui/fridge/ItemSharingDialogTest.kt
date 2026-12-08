@@ -17,6 +17,8 @@ import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.item.newItemData
 import com.android.sharemate.model.user.ExpirationChange
 import com.android.sharemate.model.user.ExpirationPreferences
@@ -147,6 +149,7 @@ class ItemSharingDialogTest {
       vm =
           FridgeViewModel(
               repository,
+              RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
               owner,
               home.id,
               FoodImageSelector(images),

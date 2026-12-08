@@ -15,6 +15,8 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -405,6 +407,7 @@ class PersonalPhotoStorageEmulatorTest {
         withContext(Dispatchers.Main) {
           FridgeViewModel(
                   emulatorItemRepository(firestore),
+                  RefusedWriteExplainer(emulatorItemRepository(firestore), REFUSAL_READ_TIMEOUT_MS),
                   user,
                   home.id,
                   FoodImageSelector(
