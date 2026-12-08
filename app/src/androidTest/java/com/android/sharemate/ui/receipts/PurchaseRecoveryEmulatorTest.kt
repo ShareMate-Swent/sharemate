@@ -81,7 +81,8 @@ class PurchaseRecoveryEmulatorTest {
             recovered.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
         assertEquals(pending.id, confirmed.id)
         assertEquals(reviewed.items, confirmed.items)
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("purchase-bob")
         val inventory =
@@ -90,7 +91,7 @@ class PurchaseRecoveryEmulatorTest {
         assertEquals("Edited milk", inventory[confirmed.itemId(0)]?.name)
         assertEquals(2, inventory[confirmed.itemId(0)]?.quantity)
         assertEquals("Excluded item", inventory[confirmed.itemId(1)]?.name)
-        val settlements = FirebaseSettlementRepository(functions)
+        val settlements = FirestoreSettlementRepository(db)
         val ledger = FirestoreHouseholdFinanceRepository(db, settlements)
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {

@@ -57,6 +57,23 @@ test("a member can record another member as payer without transferring retry own
   await assert.rejects(recordExpense(db, "payer", purchase), { code: "already-exists" });
 });
 
+test("binds a queued receipt to its submitter before opening the transaction", async () => {
+  const { db, records, payload } = fixture();
+  const request = { ...payload, paidBy: "payer", submitterId: "author" };
+  const noTransaction = {};
+  await assert.rejects(recordExpense(noTransaction, "payer", request), { code: "aborted" });
+  await assert.rejects(recordExpense(noTransaction, null, request), { code: "unauthenticated" });
+  await assert.rejects(recordExpense(noTransaction, "author", { ...request, submitterId: null }),
+    { code: "invalid-argument" });
+
+  assert.equal(await recordExpense(db, "author", request), request);
+  assert.equal(await recordExpense(db, "author", request), request);
+  const saved = records.get("households/home/expenses/operation");
+  assert.equal(saved.paidBy, "payer");
+  assert.equal(Object.hasOwn(saved, "submitterId"), false);
+  assert.ok(records.has("users/author/expenseSubmissions/operation"));
+});
+
 test("receipt-backed expenses match the priced included rows", async () => {
   const { db, records, payload } = fixture();
   const receipt = {
@@ -248,13 +265,19 @@ test("manual debt uses the authenticated debtor and preserves the ledger on repl
 
 test("receipt recovery preserves the original payer and never reapplies inventory", async () => {
   const { db, records, payload } = fixture();
-  const request = { pendingExpense: { ...payload, paidBy: "payer" } };
+  const request = { pendingExpense: { ...payload, paidBy: "payer", submitterId: "author" } };
   const inventoryPath = "users/author/inventorySubmissions/operation";
   const expensePath = "households/home/expenses/operation";
 
   await assert.rejects(correctReceipt(db, "author", request), { code: "failed-precondition" });
-  await assert.rejects(correctReceipt(db, "outsider", request), { code: "permission-denied" });
+  await assert.rejects(correctReceipt(db, "payer", request), { code: "aborted" });
+  await assert.rejects(correctReceipt(db, "outsider", {
+    pendingExpense: { ...request.pendingExpense, submitterId: "outsider" },
+  }), { code: "permission-denied" });
   await assert.rejects(correctReceipt(db, "author", { pendingExpense: payload }), { code: "invalid-argument" });
+  await assert.rejects(correctReceipt(db, "author", {
+    pendingExpense: { ...payload, submitterId: "author" },
+  }), { code: "invalid-argument" });
   assert.equal(records.has(expensePath), false);
 
   const inventory = {
@@ -267,7 +290,7 @@ test("receipt recovery preserves the original payer and never reapplies inventor
 
   assert.equal(await correctReceipt(db, "author", request), request.pendingExpense);
   assert.deepEqual(records.get(expensePath), {
-    ...request.pendingExpense, totalAmountCents: 1000n, shares: { author: 500n, payer: 500n },
+    ...payload, paidBy: "payer", totalAmountCents: 1000n, shares: { author: 500n, payer: 500n },
   });
   assert.equal(records.get(inventoryPath), inventory);
 

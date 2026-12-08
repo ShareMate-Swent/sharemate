@@ -1,25 +1,18 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
-/** Authoritative write boundary for reimbursements. */
+/** Write boundary for reimbursing another member of a shared household. */
 interface SettlementRepository {
-  /**
-   * Records a reimbursement once, using [Settlement.id] as its idempotency key within its
-   * household. Repeating the same key and payload returns the original record without another
-   * ledger entry; reusing a key with different fields must fail without modifying the original.
-   * Concurrent retries must have the same guarantee. Callers must retain the ID and payload before
-   * submission and reuse them after an uncertain outcome, including process recreation and
-   * cancellation.
-   *
-   * Return only after authoritative server acknowledgement or reconciliation proves the record
-   * committed; local queuing alone is not success. Write errors throw, and cancellation propagates.
-   * Either may leave the outcome uncertain, so retry with the same identity rather than a new ID. A
-   * successful write must appear exactly once in subsequent committed ledger observations.
-   *
-   * Implementations must atomically persist the record and any derived ledger updates, validate
-   * current household membership and payment constraints on a trusted backend, and authorize the
-   * payer from authenticated identity. Never trust caller-supplied IDs as proof of authorization.
-   * This contract does not initiate a bank transfer or permit writing another user's payment.
-   */
+  /** Queues a create-only reimbursement with a fresh client-generated ID and awaits acceptance. */
   suspend fun recordSettlement(settlement: Settlement): Settlement
+
+  /**
+   * Reconciles an uncertain creation by ID. Creates again only if the server confirms that the
+   * document is missing and there is no pending write. An existing record counts as handed off even
+   * while queued or after its payer voided it.
+   */
+  suspend fun retrySettlement(settlement: Settlement): Settlement
+
+  /** Changes only the void marker on an existing reimbursement, subject to payer authorization. */
+  suspend fun setSettlementVoided(settlement: Settlement, voided: Boolean)
 }

@@ -292,10 +292,10 @@ test("receipt revisions advance once and reject stale revisions even when conten
   }
 });
 
-test('correction of a direct receipt preserves ledger shape, time and payer', async () => {
+test('correction of a direct receipt preserves ledger shape, time, payer and author', async () => {
   const { db, records, request } = fixture();
   const path = 'households/home/expenses/receipt';
-  const { shares, ...original } = records.get(path);
+  const { shares, ...original } = { ...records.get(path), authorId: 'alice' };
   const createdAt = new Date('2026-12-01T00:00:00Z');
   records.set(path, { ...original, participants: Object.keys(shares), createdAt });
   const baseline = structuredClone(records);

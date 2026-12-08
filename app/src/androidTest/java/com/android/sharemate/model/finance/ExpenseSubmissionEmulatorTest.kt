@@ -56,8 +56,8 @@ class ExpenseSubmissionEmulatorTest {
               expense = expense)
       val inventory = FirebaseItemRepository(firestore).addItems(receipt) as ItemWrite.Queued
       inventory.confirmation.await().getOrThrow()
-      assertEquals(expense, repository.recordExpense(expense))
-      assertEquals(expense, repository.recordExpense(expense))
+      assertEquals(expense, repository.recordExpense(expense, owner))
+      assertEquals(expense, repository.recordExpense(expense, owner))
       val ledger =
           firestore
               .document("households/${expense.householdId}/expenses/${expense.id}")

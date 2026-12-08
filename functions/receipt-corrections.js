@@ -199,7 +199,7 @@ async function correctReceipt(db, uid, request) {
       if (expense && directLedger && updatesAllocation) {
         const { id, householdId, paidBy, totalAmountCents } = expense;
         replacementExpense = { id, householdId, paidBy, totalAmountCents,
-          participants: Object.keys(expense.shares).sort(), createdAt: ledger.createdAt,
+          authorId: ledger.authorId, participants: Object.keys(expense.shares).sort(), createdAt: ledger.createdAt,
           ...(ledger.voidedAt && { voidedAt: ledger.voidedAt }) };
         if (!sameReceiptExpense(replacementExpense, expense))
           throw new HttpsError("invalid-argument", "Invalid participant allocation.");

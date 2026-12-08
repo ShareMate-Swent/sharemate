@@ -14,6 +14,6 @@ internal object UnusedReceiptCloud : ReceiptCloudRepository {
 }
 
 internal object UnusedReceiptExpenses : ExpenseSubmissionRepository {
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense =
       error("Unexpected expense write")
 }

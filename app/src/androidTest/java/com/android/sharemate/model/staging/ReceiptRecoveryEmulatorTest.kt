@@ -101,7 +101,7 @@ class ReceiptRecoveryEmulatorTest {
           .await()
       val repository =
           FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
-      assertEquals(expense, repository.recordExpense(expense))
+      assertEquals(expense, repository.recordExpense(expense, owner))
       val ledger =
           db.document("households/${home.id}/expenses/${expense.id}").get(Source.SERVER).await()
       assertEquals(mapOf(owner to 100L), ledger.get("shares"))
@@ -121,7 +121,7 @@ class ReceiptRecoveryEmulatorTest {
           FirebaseExpenseSubmissionRepository.forReceipts(
               db, FirebaseEmulator.auth, receiptFunctions())
       try {
-        repository.recordExpense(expense)
+        repository.recordExpense(expense, owner)
         fail("Receipt expense was accepted without committed inventory")
       } catch (_: ExpenseRejectedException) {
         assertFalse(

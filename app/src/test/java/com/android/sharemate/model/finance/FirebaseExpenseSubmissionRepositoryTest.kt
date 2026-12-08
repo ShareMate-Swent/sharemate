@@ -201,7 +201,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     }
     val unsupported =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense) = expense
+          override suspend fun recordExpense(expense: SharedExpense, submitterId: String) = expense
         }
     assertThrows(IllegalStateException::class.java) {
       runTest { unsupported.deleteReceipt("home", id) }
@@ -290,11 +290,12 @@ class FirebaseExpenseSubmissionRepositoryTest {
           "shares" to mapOf("member" to Long.MAX_VALUE.toString(), "payer" to "0"),
       )
 
-  private val recoveryRequest = mapOf("pendingExpense" to payload)
-
   init {
     `when`(functions.getHttpsCallable("correctReceipt")).thenReturn(callable)
   }
+
+  private val receiptPayload = payload + ("submitterId" to "member")
+  private val recoveryRequest = mapOf("pendingExpense" to receiptPayload)
 
   private fun respond(data: Any?) {
     val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
@@ -303,19 +304,25 @@ class FirebaseExpenseSubmissionRepositoryTest {
 
   @Test
   fun retriesPreserveIdentityAndExactAmounts() = runTest {
-    respond(payload)
-    assertSame(expense, repository.recordExpense(expense))
-    assertSame(expense, repository.recordExpense(expense))
+    respond(receiptPayload)
+    assertSame(expense, repository.recordExpense(expense, "member"))
+    assertSame(expense, repository.recordExpense(expense, "member"))
     verify(callable, times(2)).call(recoveryRequest)
     assertEquals("europe-west6", FirebaseExpenseSubmissionRepository.REGION)
   }
 
   @Test
   fun malformedAcknowledgementsRemainUncertain() {
-    for (response in listOf(null, "ok", payload - "shares", payload + ("paidBy" to "other"))) {
+    for (response in
+        listOf(
+            null,
+            "ok",
+            receiptPayload - "shares",
+            receiptPayload + ("paidBy" to "other"),
+            payload)) {
       respond(response)
       assertThrows(IllegalStateException::class.java) {
-        runTest { repository.recordExpense(expense) }
+        runTest { repository.recordExpense(expense, "member") }
       }
     }
   }
@@ -324,7 +331,8 @@ class FirebaseExpenseSubmissionRepositoryTest {
   fun transportFailureAndCancellationRemainUncertain() {
     for (error in listOf(IOException("Lost response"), CancellationException("Cancelled"))) {
       `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
-      val failure = assertThrows(error.javaClass) { runTest { repository.recordExpense(expense) } }
+      val failure =
+          assertThrows(error.javaClass) { runTest { repository.recordExpense(expense, "member") } }
       assertSame(error, failure)
     }
   }
@@ -344,7 +352,9 @@ class FirebaseExpenseSubmissionRepositoryTest {
       `when`(error.code).thenReturn(code)
       `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
       val failure =
-          assertThrows(Exception::class.java) { runTest { repository.recordExpense(expense) } }
+          assertThrows(Exception::class.java) {
+            runTest { repository.recordExpense(expense, "member") }
+          }
       if (code.name in rejected) {
         assertEquals(ExpenseRejectedException::class.java, failure.javaClass)
         assertSame(error, failure.cause)
