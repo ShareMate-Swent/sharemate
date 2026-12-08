@@ -60,6 +60,10 @@ class RecipeDetailViewModel(
     }
   }
 
+  /**
+   * Applies connectivity for this detail. False cancels the active request and blocks retry. True
+   * or null (unknown) permits explicit retry subject to the retry gate. Never fetches.
+   */
   fun connectivityChanged(connected: Boolean?) {
     if (online.value == connected) return
     connectivity.value = connected
@@ -73,7 +77,6 @@ class RecipeDetailViewModel(
         (mutableState.value as? RecipeDetailUiState.Error)?.reason == RecipeDetailFailure.OFFLINE)
         mutableState.value =
             RecipeDetailUiState.Error(recoveryFailure ?: RecipeFailure(RecipeDetailFailure.NETWORK))
-    // Leaving known-offline mode only re-enables explicit retry.
   }
 
   fun open(id: String) {

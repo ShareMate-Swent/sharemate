@@ -12,9 +12,8 @@ import kotlinx.coroutines.flow.*
 
 /**
  * Publishes ledger snapshots after all affected Firestore listeners have fired. Cached or pending
- * data is provisional ([HouseholdFinanceSnapshot.isSynced] is false). Expenses and settlements must
- * remain read-only through this Firestore instance, including deletions; callable writes cannot
- * introduce optimistic local query changes.
+ * data is provisional ([HouseholdFinanceSnapshot.isSynced] is false). Direct writes reach these
+ * same listeners before the server responds.
  */
 class FirestoreHouseholdFinanceRepository(
     private val firestore: FirebaseFirestore,
@@ -104,7 +103,18 @@ private class FinanceSnapshotCollector(
                 currentParent.metadata.isServerConfirmed() &&
                     currentExpenses.metadata.isServerConfirmed() &&
                     currentPayments.metadata.isServerConfirmed(),
-            invalidRecordPaths = invalid))
+            invalidRecordPaths = invalid,
+            pendingSettlementIds =
+                if (currentPayments.metadata.hasPendingWrites()) {
+                  currentPayments.documents
+                      .filter { it.metadata.hasPendingWrites() }
+                      .map { it.id }
+                      .toSet()
+                } else emptySet(),
+            hasPendingWrites =
+                currentExpenses.metadata.hasPendingWrites() ||
+                    currentPayments.metadata.hasPendingWrites(),
+        ))
   }
 
   private fun <T> parseRecords(

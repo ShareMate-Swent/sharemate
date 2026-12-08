@@ -237,6 +237,12 @@ object RecipeDetailTags {
   const val ERROR = "recipe_detail_error"
   /** Retry only the failed detail. */
   const val RETRY = "recipe_detail_retry"
+  /** Wait time before an explicit retry. */
+  const val RETRY_WAIT = "recipe_retry_wait"
+  /** Recovery action for an expired or absent session. */
+  const val RECOVER_AUTH = "recipe_recover_auth"
+  /** Recovery action for lost household access. */
+  const val RECOVER_ACCESS = "recipe_recover_access"
   /** Scrollable successful content. */
   const val CONTENT = "recipe_detail_content"
   /** Provider recipe title. */

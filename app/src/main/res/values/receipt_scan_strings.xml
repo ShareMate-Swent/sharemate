@@ -1,5 +1,6 @@
 <resources>
     <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+    <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
     <string name="scan_receipt">Scan a receipt</string>
     <string name="receipt_scan_purchase">Scan purchase receipt</string>
     <string name="receipt_photo_choose">Take a clear photo of the entire receipt or choose one from your gallery.</string>
@@ -11,6 +12,7 @@
     <string name="receipt_status_saved">Saved</string>
     <string name="receipt_review_items">Review items</string>
     <string name="receipt_view_receipt">View receipt</string>
+    <string name="receipt_view_receipt_description">Open the receipt photo full screen</string>
     <string name="receipt_edit_failed">Could not save receipt changes. Try again.</string>
     <string name="receipt_sync_failed">Receipt updates are unavailable.</string>
 </resources>

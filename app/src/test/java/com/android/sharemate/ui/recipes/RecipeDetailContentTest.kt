@@ -254,8 +254,8 @@ class RecipeDetailContentTest {
       compose.onNodeWithTag(RecipeDetailTags.ERROR).assertIsDisplayed()
       val action =
           when (reason) {
-            RecipeFailureReason.AUTHENTICATION -> "recipe_recover_auth"
-            RecipeFailureReason.ACCESS -> "recipe_recover_access"
+            RecipeFailureReason.AUTHENTICATION -> RecipeDetailTags.RECOVER_AUTH
+            RecipeFailureReason.ACCESS -> RecipeDetailTags.RECOVER_ACCESS
             else -> RecipeDetailTags.RETRY
           }
       if (reason == RecipeFailureReason.AUTHENTICATION ||

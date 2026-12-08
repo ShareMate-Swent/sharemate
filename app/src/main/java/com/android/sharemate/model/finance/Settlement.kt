@@ -22,6 +22,14 @@ data class Settlement(
     /** Non-null while this reimbursement is voided. */
     val voidedAt: Instant? = null,
 ) {
+  /** Compares the original payment independently of server timestamps and later voiding. */
+  internal fun matchesOperation(other: Settlement): Boolean =
+      id == other.id &&
+          householdId == other.householdId &&
+          payerId == other.payerId &&
+          recipientId == other.recipientId &&
+          amountCents == other.amountCents
+
   init {
     require(id.isNotBlank()) { "Settlement ID must not be blank" }
     require(householdId.isNotBlank()) { "Household ID must not be blank" }

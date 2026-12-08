@@ -46,16 +46,18 @@ internal fun RecipeFailureContent(
     if (remainingMillis > 0)
         Text(
             stringResource(R.string.recipes_wait, (remainingMillis + 999) / 1000),
-            Modifier.testTag("recipe_retry_wait"))
+            Modifier.testTag(RecipeDetailTags.RETRY_WAIT))
     when (error.reason) {
       RecipeFailureReason.AUTHENTICATION ->
-          TextButton(onClick = onSignIn, modifier = Modifier.testTag("recipe_recover_auth")) {
-            Text(stringResource(R.string.recipes_sign_in))
-          }
+          TextButton(
+              onClick = onSignIn, modifier = Modifier.testTag(RecipeDetailTags.RECOVER_AUTH)) {
+                Text(stringResource(R.string.recipes_sign_in))
+              }
       RecipeFailureReason.ACCESS ->
-          TextButton(onClick = onAccess, modifier = Modifier.testTag("recipe_recover_access")) {
-            Text(stringResource(R.string.recipes_check_household))
-          }
+          TextButton(
+              onClick = onAccess, modifier = Modifier.testTag(RecipeDetailTags.RECOVER_ACCESS)) {
+                Text(stringResource(R.string.recipes_check_household))
+              }
       else ->
           if (error.offersRetry)
               TextButton(
