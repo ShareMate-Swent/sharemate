@@ -106,7 +106,10 @@ class InventorySaveFlowTest {
     val recorded = CompletableDeferred<SharedExpense>()
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense {
             recorded.complete(expense)
             return expense
           }
@@ -181,8 +184,10 @@ class InventorySaveFlowTest {
             true,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("No submission")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("No submission")
                 },
             profileRepository = repository,
             receiptCloudRepository = UnusedReceiptCloud)
@@ -245,8 +250,10 @@ class InventorySaveFlowTest {
             true,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("No submission")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("No submission")
                 },
             profileRepository = profiles,
             receiptCloudRepository = UnusedReceiptCloud)
@@ -360,7 +367,7 @@ class InventorySaveFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense) =
+          override suspend fun recordExpense(expense: SharedExpense, submitterId: String) =
               error("No submission expected")
         }
     val submission =
@@ -406,8 +413,10 @@ class InventorySaveFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-              error("No purchase expected")
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense = error("No purchase expected")
         }
     compose.setContent {
       MaterialTheme {
@@ -737,7 +746,9 @@ class InventorySaveFlowTest {
       compose.onNodeWithTag(StagedItemEditTestTags.QUANTITY).performTextReplacement("3")
       compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("7.20")
       compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-      compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+      // Rows are deleted from their "Edit item" dialog.
+      compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+      compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
 
       val addButton =
           compose

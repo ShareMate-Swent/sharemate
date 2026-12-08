@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -47,26 +49,31 @@ internal val receiptPhotoLabels =
 private val ReviewPhotoSize = 48.dp
 
 /**
- * A white strip with the receipt thumbnail, "View receipt" and a hint, when a photo URI is
- * available. Tapping it expands the photo.
+ * A white strip with the receipt thumbnail, "View receipt" and "Tap to expand the photo", only when
+ * a photo URI is available. Tapping it opens the photo full screen.
  */
 @Composable
-internal fun ReceiptReviewPhoto(uri: String?, onExpand: (String) -> Unit) {
+internal fun ReceiptPhotoButton(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
       ?.let {
         val colors = MaterialTheme.colorScheme
+        val description = stringResource(R.string.receipt_view_receipt_description)
         Surface(
             onClick = { onExpand(it) },
             shape = MaterialTheme.shapes.large,
             color = colors.surface,
-            modifier = Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.PHOTO_PREVIEW)) {
+            modifier =
+                Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.VIEW_PHOTO).semantics(
+                    mergeDescendants = true) {
+                      contentDescription = description
+                    }) {
               Row(
                   Modifier.padding(Dimens.spacingS),
                   horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
                   verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
                         model = it,
-                        contentDescription = stringResource(R.string.receipt_photo_preview),
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier =
                             Modifier.size(ReviewPhotoSize)

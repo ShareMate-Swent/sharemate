@@ -138,26 +138,28 @@ fun ReceiptProgress(completed: Int) {
       }
 }
 
+/** Page header: the back button when [onBack] is set, the title on the left, then [actions]. */
 @Composable
-/** Centers secondary-page titles independently of back navigation and trailing actions. */
 fun ReceiptHeader(
     title: String,
     onBack: (() -> Unit)? = null,
     backTag: String = ReceiptDashboardTestTags.BACK,
     actions: @Composable (() -> Unit)? = null,
 ) {
-  Box(
+  Row(
       Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget),
-      contentAlignment = Alignment.Center) {
-        if (onBack != null) AppBackButton(onBack, backTag, Modifier.align(Alignment.CenterStart))
+      horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
+      verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) AppBackButton(onBack, backTag)
         Text(
             title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier =
-                if (onBack == null)
-                    Modifier.align(Alignment.CenterStart).testTag(NavigationTestTags.PAGE_CONTENT)
-                else Modifier)
-        actions?.let { content -> Box(Modifier.align(Alignment.CenterEnd)) { content() } }
+                Modifier.weight(1f)
+                    .then(
+                        if (onBack == null) Modifier.testTag(NavigationTestTags.PAGE_CONTENT)
+                        else Modifier))
+        actions?.invoke()
       }
 }

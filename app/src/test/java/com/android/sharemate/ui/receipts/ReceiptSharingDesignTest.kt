@@ -74,13 +74,13 @@ class ReceiptSharingDesignTest {
     var expanded: String? = null
     compose.setContent {
       ShareMateTheme {
-        ReceiptReviewPhoto("content://receipt.jpg") { expanded = it }
-        ReceiptReviewPhoto(" ") { expanded = "blank" }
+        ReceiptPhotoButton("content://receipt.jpg") { expanded = it }
+        ReceiptPhotoButton(" ") { expanded = "blank" }
       }
     }
     compose.onNodeWithText("View receipt").assertExists()
     compose.onNodeWithText("Tap to expand the photo").assertExists()
-    compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).performClick()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     assertEquals("content://receipt.jpg", expanded)
   }
 

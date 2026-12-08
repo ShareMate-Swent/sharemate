@@ -39,5 +39,11 @@
     <string name="receipt_cost_shared">Shared</string>
     <string name="receipt_cost_personal">Personal</string>
     <string name="receipt_photo_expand_hint">Tap to expand the photo</string>
-    <string name="receipt_scan_hint">We split it between the house for you</string>
+    <string name="receipt_scan_hint">We split it with your household for you</string>
+    <string name="receipt_scan_barcode">Scan barcode</string>
+    <string name="receipt_shared_subtotal">Shared subtotal</string>
+    <string name="receipt_personal_subtotal">Personal subtotal</string>
+    <string name="receipt_total">Receipt total</string>
+    <string name="receipt_delete_item">Delete item</string>
+    <string name="receipt_save_item">Save</string>
 </resources>
