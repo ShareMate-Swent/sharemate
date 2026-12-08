@@ -45,23 +45,17 @@ data class RecipeDetail(
     val partial: Boolean,
 )
 
-enum class RecipeDetailFailure(val retryable: Boolean = false) {
-  AUTHENTICATION,
-  ACCESS,
-  INVALID_ID,
-  NOT_FOUND,
-  QUOTA,
-  CONFIGURATION,
-  OFFLINE(true),
-  SERVICE(true),
-  TIMEOUT(true),
-  MALFORMED(true),
-}
+typealias RecipeDetailFailure = RecipeFailureReason
 
 sealed interface RecipeDetailResult {
   data class Success(val recipe: RecipeDetail) : RecipeDetailResult
 
-  data class Failure(val reason: RecipeDetailFailure) : RecipeDetailResult
+  data class Failure(val failure: RecipeFailure) : RecipeDetailResult {
+    constructor(reason: RecipeDetailFailure) : this(RecipeFailure(reason))
+
+    val reason: RecipeDetailFailure
+      get() = failure.reason
+  }
 }
 /**
  * One household-bound repository. Only the selected detail is requested; never suggestions or

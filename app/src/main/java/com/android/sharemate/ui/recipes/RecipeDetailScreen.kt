@@ -36,7 +36,6 @@ import coil.ImageLoader
 import coil.imageLoader
 import com.android.sharemate.R
 import com.android.sharemate.model.recipes.RecipeDetail
-import com.android.sharemate.model.recipes.RecipeDetailFailure
 import com.android.sharemate.model.recipes.RecipeDetailIngredient
 import com.android.sharemate.model.recipes.isRecipeDetailId
 import com.android.sharemate.model.recipes.recipeHttpsUrl
@@ -73,9 +72,23 @@ internal fun openRecipeSource(context: Context, url: String): Boolean {
 
 /** Observes detail state for this destination and returns via [onBack]. */
 @Composable
-fun RecipeDetailScreen(viewModel: RecipeDetailViewModel, onBack: () -> Unit) {
+fun RecipeDetailScreen(
+    viewModel: RecipeDetailViewModel,
+    onBack: () -> Unit,
+    onSignIn: () -> Unit = onBack,
+    onAccess: () -> Unit = onBack,
+) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
-  RecipeDetailContent(state, onBack, viewModel::retry)
+  val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
+  val online by viewModel.online.collectAsStateWithLifecycle()
+  RecipeDetailContent(
+      state,
+      onBack,
+      viewModel::retry,
+      remainingMillis = remaining,
+      retryEnabled = online != false,
+      onSignIn = onSignIn,
+      onAccess = onAccess)
 }
 
 /** Scrollable text-only provider content; missing data never receives invented defaults. */
@@ -86,6 +99,10 @@ internal fun RecipeDetailContent(
     onRetry: () -> Unit,
     onSource: ((String) -> Boolean)? = null,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
+    remainingMillis: Long = 0,
+    retryEnabled: Boolean = true,
+    onSignIn: () -> Unit = onBack,
+    onAccess: () -> Unit = onBack,
 ) {
   Column(Modifier.fillMaxSize().padding(horizontal = Dimens.screenHorizontalPadding)) {
     TextButton(onClick = onBack, modifier = Modifier.testTag(RecipeDetailTags.BACK)) {
@@ -97,23 +114,30 @@ internal fun RecipeDetailContent(
               Modifier.testTag(RecipeDetailTags.LOADING).semantics {
                 liveRegion = LiveRegionMode.Polite
               })
-      is RecipeDetailUiState.Error -> DetailError(state.reason, onRetry)
+      RecipeDetailUiState.NotLoaded -> {
+        Text(stringResource(R.string.recipes_details_not_loaded))
+        TextButton(
+            onClick = onRetry,
+            enabled = retryEnabled,
+            modifier = Modifier.testTag(RecipeDetailTags.RETRY)) {
+              Text(stringResource(R.string.recipes_load_details))
+            }
+      }
+      is RecipeDetailUiState.Error ->
+          RecipeFailureContent(
+              state.failure,
+              remainingMillis,
+              onRetry,
+              onSignIn,
+              onAccess,
+              RecipeDetailTags.ERROR,
+              RecipeDetailTags.RETRY,
+              detail = true,
+              retryEnabled = retryEnabled)
       is RecipeDetailUiState.Success ->
           DetailBody(state.recipe, onSource, imageLoader, Modifier.weight(1f))
     }
   }
-}
-
-@Composable
-private fun DetailError(reason: RecipeDetailFailure, onRetry: () -> Unit) {
-  Text(
-      stringResource(detailErrorResource(reason)),
-      modifier =
-          Modifier.testTag(RecipeDetailTags.ERROR).semantics { liveRegion = LiveRegionMode.Polite })
-  if (reason.retryable)
-      TextButton(onClick = onRetry, modifier = Modifier.testTag(RecipeDetailTags.RETRY)) {
-        Text(stringResource(R.string.recipe_detail_retry))
-      }
 }
 
 @Composable
@@ -203,19 +227,6 @@ private fun SourceAction(recipe: RecipeDetail, onSource: ((String) -> Boolean)?)
           modifier = Modifier.testTag(RecipeDetailTags.SOURCE_ERROR))
 }
 
-private fun detailErrorResource(reason: RecipeDetailFailure): Int =
-    when (reason) {
-      RecipeDetailFailure.AUTHENTICATION -> R.string.recipe_detail_authentication
-      RecipeDetailFailure.ACCESS -> R.string.recipe_detail_access
-      RecipeDetailFailure.INVALID_ID,
-      RecipeDetailFailure.NOT_FOUND -> R.string.recipe_detail_unavailable
-      RecipeDetailFailure.OFFLINE -> R.string.recipe_detail_offline
-      RecipeDetailFailure.QUOTA -> R.string.recipe_detail_quota
-      RecipeDetailFailure.CONFIGURATION -> R.string.recipe_detail_configuration
-      RecipeDetailFailure.MALFORMED -> R.string.recipe_detail_malformed
-      RecipeDetailFailure.SERVICE,
-      RecipeDetailFailure.TIMEOUT -> R.string.recipe_detail_service
-    }
 /** Stable identifiers for detail content and user recovery actions. */
 object RecipeDetailTags {
   /** Navigate to the preserved suggestions. */
@@ -226,6 +237,12 @@ object RecipeDetailTags {
   const val ERROR = "recipe_detail_error"
   /** Retry only the failed detail. */
   const val RETRY = "recipe_detail_retry"
+  /** Wait time before an explicit retry. */
+  const val RETRY_WAIT = "recipe_retry_wait"
+  /** Recovery action for an expired or absent session. */
+  const val RECOVER_AUTH = "recipe_recover_auth"
+  /** Recovery action for lost household access. */
+  const val RECOVER_ACCESS = "recipe_recover_access"
   /** Scrollable successful content. */
   const val CONTENT = "recipe_detail_content"
   /** Provider recipe title. */
