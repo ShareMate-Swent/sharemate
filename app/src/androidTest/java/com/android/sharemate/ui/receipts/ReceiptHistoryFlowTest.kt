@@ -1008,7 +1008,13 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("receipt_history_list").performScrollToIndex(0)
     compose.waitUntil(10_000) {
       compose
-          .onAllNodes(hasTestTag("receipt_filter_0") and hasText(count.toString()))
+          .onAllNodes(
+              hasTestTag("receipt_filter_0") and
+                  hasText(
+                      compose.activity.getString(
+                          R.string.receipt_filter_count,
+                          compose.activity.getString(R.string.receipt_filter_all),
+                          count)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
