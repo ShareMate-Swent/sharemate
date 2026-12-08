@@ -80,7 +80,8 @@ class PurchaseRecoveryEmulatorTest {
             recovered.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
         assertEquals(pending.id, confirmed.id)
         assertEquals(reviewed.items, confirmed.items)
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("purchase-bob")
         val inventory =

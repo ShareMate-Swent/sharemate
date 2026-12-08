@@ -83,7 +83,8 @@ class ReceiptHistoryViewModelTest {
     val expenses =
         object : com.android.sharemate.model.finance.ExpenseSubmissionRepository {
           override suspend fun recordExpense(
-              expense: com.android.sharemate.model.finance.SharedExpense
+              expense: com.android.sharemate.model.finance.SharedExpense,
+              submitterId: String
           ) = expense
 
           override suspend fun deleteReceipt(householdId: String, id: String) {

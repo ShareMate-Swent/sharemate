@@ -118,6 +118,32 @@ class RecipeDetailContentTest {
   }
 
   @Test
+  fun offlineRetryIsDisabledUntilConnectivityIsUnknown() {
+    var requests = 0
+    val vm =
+        RecipeDetailViewModel(
+            repository = {
+              requests++
+              RecipeDetailResult.Failure(RecipeDetailFailure.OFFLINE)
+            })
+    compose.setContent { MaterialTheme { RecipeDetailScreen(vm, onBack = {}) } }
+    compose.runOnIdle {
+      vm.connectivityChanged(false)
+      vm.open("12")
+    }
+    compose.onNodeWithTag(RecipeDetailTags.ERROR).assertIsDisplayed()
+    compose.onNodeWithTag(RecipeDetailTags.RETRY).assertIsNotEnabled()
+    compose.runOnIdle {
+      vm.retry()
+      vm.connectivityChanged(null)
+    }
+    val retry = compose.onNodeWithTag(RecipeDetailTags.RETRY).assertIsEnabled()
+    compose.runOnIdle { assertEquals(0, requests) }
+    retry.performClick()
+    compose.runOnIdle { assertEquals(1, requests) }
+  }
+
+  @Test
   fun sourceValidationRejectsUnsupportedSchemesAndMissingBrowserSafely() {
     val context = mock(Context::class.java)
     for (url in
@@ -217,5 +243,31 @@ class RecipeDetailContentTest {
     } finally {
       loader.shutdown()
     }
+  }
+
+  @Test
+  fun recoveryActionsRespectEveryReasonAndKnownResetWithoutProviderMessages() {
+    render()
+    for (reason in RecipeFailureReason.entries) {
+      val failure = RecipeFailure(reason, 1000, 123456)
+      compose.runOnIdle { state.value = RecipeDetailUiState.Error(failure) }
+      compose.onNodeWithTag(RecipeDetailTags.ERROR).assertIsDisplayed()
+      val action =
+          when (reason) {
+            RecipeFailureReason.AUTHENTICATION -> RecipeDetailTags.RECOVER_AUTH
+            RecipeFailureReason.ACCESS -> RecipeDetailTags.RECOVER_ACCESS
+            else -> RecipeDetailTags.RETRY
+          }
+      if (reason == RecipeFailureReason.AUTHENTICATION ||
+          reason == RecipeFailureReason.ACCESS ||
+          failure.offersRetry) {
+        val before = backs + retries
+        compose.onNodeWithTag(action).performClick()
+        assertEquals(before + 1, backs + retries)
+      } else compose.onNodeWithTag(action).assertDoesNotExist()
+    }
+    compose.runOnIdle { state.value = RecipeDetailUiState.NotLoaded }
+    compose.onNodeWithTag(RecipeDetailTags.RETRY).performClick()
+    assertTrue(retries > 0)
   }
 }
