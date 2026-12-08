@@ -383,6 +383,8 @@ internal fun ManualDebtDialog(
     if (reviewed != null && reviewedMembers == null) reviewed = null
   }
   val review = reviewedMembers?.takeIf { it.isNotEmpty() && cents != null && cents >= it.size }
+  // In the review, system Back returns to the form with its values instead of closing it.
+  val backToForm = { reviewed = null }
   // One sheet holds both steps, so going to the review and back never closes it.
   BalancesSheet(
       title =
@@ -406,7 +408,8 @@ internal fun ManualDebtDialog(
       onPrimary = {
         if (review != null && cents != null) onConfirm(review, cents, direction)
         else reviewed = members.toList()
-      }) {
+      },
+      onStepBack = backToForm.takeIf { review != null }) {
         if (review != null && cents != null) {
           val names = review.map(recipients::getValue).sorted().joinToString()
           val updated =

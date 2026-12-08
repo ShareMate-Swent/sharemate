@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
@@ -17,6 +18,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.test.espresso.Espresso
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.ManualDebtDirection
@@ -138,6 +142,48 @@ class BalancesSheetTest {
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assert(hasText("10"))
     assertEquals(0, dismissed)
+  }
+
+  @Test
+  fun systemBackInTheReviewReturnsToTheFilledForm() {
+    showManualDebt()
+    owedToMe("ana", "ben")
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertExists()
+
+    Espresso.pressBackUnconditionally()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertIsDisplayed().assert(hasText("10"))
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("ana")).assertIsOn()
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("ben")).assertIsOn()
+    assertEquals(0, dismissed)
+  }
+
+  @Test
+  fun swipingTheReviewDownKeepsItOpen() {
+    showManualDebt()
+    owedToMe("ana")
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).performTouchInput { swipeDown() }
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertIsDisplayed()
+    assertEquals(0, dismissed)
+  }
+
+  @Test
+  fun systemBackInTheFormStillClosesIt() {
+    showManualDebt()
+
+    Espresso.pressBackUnconditionally()
+    compose.waitForIdle()
+
+    assertEquals(1, dismissed)
   }
 
   @Test
