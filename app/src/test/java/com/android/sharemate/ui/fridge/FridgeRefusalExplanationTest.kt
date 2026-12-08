@@ -18,6 +18,7 @@ import com.android.sharemate.model.item.RefusalReason
 import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -232,7 +233,7 @@ class FridgeRefusalExplanationTest {
     val confirmation = CompletableDeferred<Result<Unit>>()
     repository.addConfirmation = confirmation
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Eggs")
     vm.saveItem()
     runCurrent()
