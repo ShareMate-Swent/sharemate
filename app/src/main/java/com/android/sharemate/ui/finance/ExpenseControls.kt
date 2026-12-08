@@ -116,8 +116,7 @@ private fun ExpenseEditDialog(
   val expense = entry.record
   val original = expense.participants.orEmpty().toSet()
   var amountInput by rememberSaveable(expense.id) { mutableStateOf<String?>(null) }
-  var participantSelection by
-      rememberSaveable(expense.id) { mutableStateOf<ArrayList<String>?>(null) }
+  var participantSelection by rememberSaveable(expense.id) { mutableStateOf<List<String>?>(null) }
   val amount =
       amountInput
           ?: BigDecimal.valueOf(expense.totalAmountCents, FinanceAmounts.DECIMAL_SCALE)
@@ -153,8 +152,7 @@ private fun ExpenseEditDialog(
                         role = Role.Checkbox,
                         onValueChange = { selected ->
                           val updated = if (selected) participants + id else participants - id
-                          participantSelection =
-                              updated.takeUnless { it == original }?.let(::ArrayList)
+                          participantSelection = updated.takeUnless { it == original }?.toList()
                         }),
                 verticalAlignment = Alignment.CenterVertically) {
                   Checkbox(checked = checked, onCheckedChange = null)
