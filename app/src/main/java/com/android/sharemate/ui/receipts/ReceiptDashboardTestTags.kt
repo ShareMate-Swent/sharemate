@@ -13,8 +13,9 @@ object ReceiptDashboardTestTags {
   const val BACK = "receipt_back"
   /** Card that starts a receipt scan. */
   const val SCAN = "receipt_scan"
-  /** Banner shown when a receipt change could not be saved, and its retry action. */
+  /** Banner shown when a receipt change could not be saved. */
   const val EDIT_ERROR = "receipt_edit_error"
+  /** Retries the failed receipt change. */
   const val RETRY = "receipt_retry"
   /** Selects the all, saved or drafts filter chip by index. */
   fun filter(index: Int) = "receipt_filter_$index"

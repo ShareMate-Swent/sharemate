@@ -377,8 +377,12 @@ class ReceiptDashboardTest {
   }
 
   @Test
+  @Config(qualifiers = "en-rUS")
   fun rowsShowTheItemCountAndDateUnderTheirMonthAndTheBarcodeLinkIsOptional() {
-    val receipt = receipt(0).let { it.copy(details = it.details?.copy(title = "migros")) }
+    val receipt =
+        receipt(0).let {
+          it.copy(details = it.details?.copy(title = "migros", scannedAtMillis = DECEMBER_8_2026))
+        }
     val purchase = mutableStateOf<(() -> Unit)?>(null)
     var purchases = 0
     compose.setContent {
@@ -386,21 +390,93 @@ class ReceiptDashboardTest {
         ReceiptDashboard(listOf(receipt), false, false, {}, {}, {}, {}, purchase.value)
       }
     }
-    val time = java.util.Date(receipt.details!!.scannedAtMillis)
-    val locale = compose.activity.resources.configuration.locales[0]
-    compose
-        .onNodeWithText(java.text.SimpleDateFormat("LLLL yyyy", locale).format(time))
-        .assertIsDisplayed()
-    compose
-        .onNodeWithText(
-            "1 product · " +
-                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
-                    .format(time))
-        .assertIsDisplayed()
+    compose.onNodeWithText("December 2026").assertIsDisplayed()
+    compose.onNodeWithText("1 product · Dec 8, 2026").assertIsDisplayed()
     compose.onNodeWithText("M").assertIsDisplayed()
     compose.onNodeWithText("Start barcode purchase").assertDoesNotExist()
     compose.runOnIdle { purchase.value = { purchases++ } }
     compose.onNodeWithText("Start barcode purchase").performClick()
     assertEquals(1, purchases)
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR")
+  fun monthTitlesStartWithACapitalLetterInEveryLocale() {
+    val receipt =
+        receipt(0).let { it.copy(details = it.details?.copy(scannedAtMillis = DECEMBER_8_2026)) }
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(listOf(receipt), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    // French writes month names in lowercase; the section title still starts with a capital.
+    compose.onNodeWithText("Décembre 2026").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w360dp-h640dp")
+  // Real font metrics: the default graphics mode measures text far narrower than a phone does.
+  @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+  fun filterChipsKeepTheirCountsAtTwiceTheFontSize() {
+    val receipts = List(12) { receipt(it, draft = true) } + List(12) { receipt(it, draft = false) }
+    compose.setContent {
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      androidx.compose.runtime.CompositionLocalProvider(
+          androidx.compose.ui.platform.LocalDensity provides
+              androidx.compose.ui.unit.Density(density.density, fontScale = 2f)) {
+            ShareMateTheme(darkTheme = false) {
+              ReceiptDashboard(receipts, false, false, {}, {}, {}, {}, null)
+            }
+          }
+    }
+    listOf("All · 24", "Saved · 12", "Draft · 12").forEach { label ->
+      val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+      compose
+          .onNodeWithText(label, useUnmergedTree = true)
+          .assertIsDisplayed()
+          .performSemanticsAction(
+              androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {
+                it(layouts)
+              }
+      org.junit.Assert.assertTrue(
+          "$label is cut: ${layouts.map { it.size }}",
+          layouts.isNotEmpty() &&
+              layouts.all { !it.isLineEllipsized(it.lineCount - 1) && !it.didOverflowHeight })
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun scanHintPromisesASplitOnlyWhenTheHouseholdSharesExpenses() {
+    val balances = mutableStateOf(false)
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), balances.value, false, {}, {}, {}, {}, null)
+      }
+    }
+    compose.onNodeWithText("We split it with your household for you").assertDoesNotExist()
+    compose.runOnIdle { balances.value = true }
+    compose.onNodeWithText("We split it with your household for you").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun syncErrorStaysVisibleWhileTheListScrolls() {
+    val receipts = List(30) { receipt(it) }
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(receipts, false, false, {}, {}, {}, {}, null, syncFailed = true)
+      }
+    }
+    compose
+        .onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST)
+        .performScrollToNode(hasTestTag(ReceiptDashboardTestTags.VIEW_MORE))
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SCAN).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.SYNC_ERROR).assertIsDisplayed()
+  }
+
+  private companion object {
+    /** Noon UTC, so the date is December 8 in every time zone the tests may run in. */
+    const val DECEMBER_8_2026 = 1796731200000L
   }
 }
