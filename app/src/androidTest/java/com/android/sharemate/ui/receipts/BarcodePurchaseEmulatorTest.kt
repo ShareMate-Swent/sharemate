@@ -117,7 +117,8 @@ class BarcodePurchaseEmulatorTest {
               }
             }
         val confirmed = save.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("barcode-purchase-bob")
         val inventory = items.getFridgeItems(home.id, bob).first { it.size == 2 }

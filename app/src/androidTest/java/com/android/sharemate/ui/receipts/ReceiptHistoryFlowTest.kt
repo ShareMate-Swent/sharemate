@@ -1110,7 +1110,10 @@ class ReceiptHistoryFlowTest {
           }
       val expenses =
           object : ExpenseSubmissionRepository {
-            override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+            override suspend fun recordExpense(
+                expense: SharedExpense,
+                submitterId: String
+            ): SharedExpense {
               recorded++
               // Slower than leaving the screen, like a real Cloud Function call (issue #627).
               delay(SLOW_RECORDING_MS)
