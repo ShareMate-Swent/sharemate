@@ -82,12 +82,12 @@ test("sparse and out-of-order indexes and duplicate names keep their input order
   ]);
 });
 
-test("the automatic limit at normalized lengths 3, 4, 7 and 8", async () => {
+test("the automatic limit at normalized lengths 4, 5, 7 and 8", async () => {
   const normalizer = createIngredientNormalizer({
     lexicon: [entry("test-food", "rice", "bbbbbb", "dddddd", "abcdefg", "hijklmno")],
   });
   assert.deepEqual(await normalizer.normalizeBatch(items(
-    "ric", "rrce", "bbbbbaa", "ddddddaa", "dddddadaa", "ddddddaaaa", "xbcdefg", "xijklmno",
+    "rrce", "riice", "bbbbbaa", "ddddddaa", "dddddadaa", "ddddddaaaa", "xbcdefg", "xijklmno",
   )), [
     unknown(0), resolved(1, "test-food", "rice"), unknown(2),
     resolved(3, "test-food", "rice"), unknown(4), unknown(5),
@@ -101,6 +101,12 @@ test("short fuzzy matches require the same initial after exact lookup", async ()
   )), [
     unknown(0), unknown(1), unknown(2), resolved(3, "apple"), resolved(4, "apple"),
     resolved(5, "potato"), resolved(6, "whole-milk", "whole milk"), resolved(7, "milk"),
+  ]);
+});
+
+test("mole stays unresolved next to an exact apple alias and longer typos", async () => {
+  assert.deepEqual(await normalizeBatch(items("mole", "mele", "aples", "pomes")), [
+    unknown(0), resolved(1, "apple"), resolved(2, "apple"), resolved(3, "apple"),
   ]);
 });
 

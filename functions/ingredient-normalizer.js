@@ -114,7 +114,7 @@ function resolveName(index, name, aliases) {
   const exact = aliases.get(normalized);
   if (exact?.length > 1) return { decision: { index, status: "ambiguous" } };
   if (exact) return isQueryName(exact[0].searchName) ? { decision: resolved(index, exact[0]) } : unknown;
-  if (normalized.length < 4) return unknown;
+  if (normalized.length < 5) return unknown;
 
   const automaticLimit = normalized.length < MIN_LONG_NAME_LENGTH ? 1 : 2;
   const proposalLimit = normalized.length < 12 ? automaticLimit : automaticLimit + 1;
