@@ -143,6 +143,22 @@ sonar {
         property("sonar.organization", "sharemate-swent")
         property("sonar.host.url", "https://sonarcloud.io")
 
+        // Add the Functions files to the Android sources already discovered by Gradle.
+        val (functionsTests, functionsSources) =
+            rootProject.fileTree("functions") {
+                include("**/*.js")
+                exclude("node_modules/**")
+            }.files.partition { it.name.endsWith(".test.js") }
+        property("sonar.projectBaseDir", rootProject.projectDir)
+        property(
+            "sonar.sources",
+            (properties["sonar.sources"] as? Collection<*>).orEmpty() + functionsSources
+        )
+        property(
+            "sonar.tests",
+            (properties["sonar.tests"] as? Collection<*>).orEmpty() + functionsTests
+        )
+
         // Résultats des tests unitaires
         property(
             "sonar.junit.reportPaths",

@@ -18,10 +18,9 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout the revision being measured
+      - name: Checkout the same revision as the Sonar scan
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -31,11 +30,14 @@ jobs:
 
       - name: Test and measure ingredient normalization
         shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           report_dir="$RUNNER_TEMP/ingredient-normalizer-coverage"
           mkdir -p "$report_dir"
           {
-            echo "Revision $(git rev-parse HEAD)"
+            echo "PR or branch head $HEAD_SHA"
+            echo "Analyzed revision $(git rev-parse HEAD)"
             node --version
             node --test --experimental-test-coverage \
               --test-coverage-include='functions/ingredient-{normalizer,lexicon}.js' \
@@ -54,6 +56,7 @@ jobs:
 
   checks:
     name: Tests, lint, formatting and SonarCloud
+    needs: ingredient-normalizer-coverage
     runs-on: ubuntu-latest
     # A cold runner can spend extra time on setup and builds before the emulator step.
     timeout-minutes: 60
@@ -173,11 +176,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Download ingredient coverage for SonarCloud
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/download-artifact@v4
+        with:
+          name: ingredient-normalizer-coverage
+          path: ${{ runner.temp }}/ingredient-normalizer-coverage
+
       - name: Analyze with SonarCloud
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./gradlew :app:sonar --no-daemon --stacktrace
+        run: >-
+          ./gradlew :app:sonar --no-daemon --stacktrace
+          "-Dsonar.javascript.lcov.reportPaths=$RUNNER_TEMP/ingredient-normalizer-coverage/lcov.info"
 
   publish-release:
     name: Publish APK release
