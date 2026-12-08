@@ -62,6 +62,8 @@ fun BalancesRoute(
   // Manual debts need a known household, even an empty offline one.
   val manual =
       debts?.takeIf { state is SettlementUiState.Ready || state is SettlementUiState.Offline }
+  // The dialogs outlive the hidden manual debts: close them, or Retry would reopen them.
+  LaunchedEffect(manual == null) { if (manual == null) dialogs.closeAll() }
   SettlementBalances(
       state,
       model::retryLoading,

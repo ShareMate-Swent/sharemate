@@ -69,13 +69,17 @@ class ManualDebtSectionsTest {
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
-  private fun show(dialogs: ManualDebtDialogState, ownDebts: List<SharedExpense>) {
+  private fun show(
+      dialogs: ManualDebtDialogState,
+      ownDebts: List<SharedExpense>,
+      recipients: Map<String, String> = this.recipients,
+      photos: Map<String, String> = mapOf("bob" to "https://photos/bob.jpg"),
+  ) {
     compose.setContent {
       MaterialTheme {
         Column {
           ManualDebtAction(model, recipients, dialogs)
-          ManualDebtList(
-              model, recipients, ownDebts, mapOf("bob" to "https://photos/bob.jpg"), dialogs)
+          ManualDebtList(model, recipients, ownDebts, photos, dialogs)
           ManualDebtDialogs(model, recipients, ownDebts, emptyMap(), dialogs)
         }
       }
@@ -142,5 +146,32 @@ class ManualDebtSectionsTest {
     assertEquals(true, restored.opened)
     assertEquals("edited", restored.editing)
     assertEquals("deleted", restored.deleting)
+  }
+
+  @Test
+  fun aDebtWithSeveralDebtorsShowsThePhotoOfTheFirstNameInItsTitle() {
+    // The user IDs sort the other way round from the names: "a-zoe" before "z-ann".
+    val debt =
+        SharedExpense("split", "home", "alice", 1000, mapOf("z-ann" to 500L, "a-zoe" to 500L))
+    show(
+        ManualDebtDialogState(),
+        listOf(debt),
+        recipients = mapOf("z-ann" to "Ann", "a-zoe" to "Zoe"),
+        photos = mapOf("z-ann" to "https://photos/ann.jpg", "a-zoe" to "https://photos/zoe.jpg"))
+
+    compose.onNodeWithText("Ann, Zoe").assertExists()
+    compose.onNodeWithTag(BalancesTestTags.photo("z-ann")).assertExists()
+    compose.onNodeWithTag(BalancesTestTags.photo("a-zoe")).assertDoesNotExist()
+  }
+
+  @Test
+  fun closeAllClosesEveryDialog() {
+    val dialogs = ManualDebtDialogState(opened = true, editing = "one", deleting = "two")
+
+    dialogs.closeAll()
+
+    assertEquals(false, dialogs.opened)
+    assertNull(dialogs.editing)
+    assertNull(dialogs.deleting)
   }
 }
