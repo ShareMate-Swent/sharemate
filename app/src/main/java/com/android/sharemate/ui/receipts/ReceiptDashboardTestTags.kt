@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 /** Stable semantics shared by the dashboard, exit dialog and their tests. */
@@ -10,7 +11,12 @@ object ReceiptDashboardTestTags {
   const val SAVE_DRAFT = "receipt_save_draft"
   const val DISCARD = "receipt_discard"
   const val BACK = "receipt_back"
-  /** Selects the all, saved or draft summary by index. */
+  /** Card that starts a receipt scan. */
+  const val SCAN = "receipt_scan"
+  /** Banner shown when a receipt change could not be saved, and its retry action. */
+  const val EDIT_ERROR = "receipt_edit_error"
+  const val RETRY = "receipt_retry"
+  /** Selects the all, saved or drafts filter chip by index. */
   fun filter(index: Int) = "receipt_filter_$index"
   /** Opens the retained receipt with this identity. */
   fun card(id: String) = "receipt_card_$id"

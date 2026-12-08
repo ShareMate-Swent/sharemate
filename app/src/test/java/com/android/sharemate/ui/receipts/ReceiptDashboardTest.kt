@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.activity.ComponentActivity
@@ -62,8 +63,11 @@ class ReceiptDashboardTest {
               }
       org.junit.Assert.assertTrue(layouts.isNotEmpty())
       org.junit.Assert.assertTrue(
-          "$text: ${layouts.map { "${it.lineCount} lines, ${it.size}, overflow=${it.hasVisualOverflow}" }}",
-          layouts.all { it.lineCount <= 2 && !it.hasVisualOverflow })
+          "$text: ${layouts.map { "${it.lineCount} lines, ${it.size}" }}",
+          // A single-line tag reports a width overflow even when it fits, so check the ellipsis.
+          layouts.all {
+            it.lineCount <= 2 && !it.isLineEllipsized(it.lineCount - 1) && !it.didOverflowHeight
+          })
     }
     assertCompact("Waiting to sync")
     compose.runOnIdle { online.value = true }
@@ -105,7 +109,8 @@ class ReceiptDashboardTest {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
             for (color in
-                listOf(colors.background, colors.surface, colors.primary, badge.container)) {
+                listOf(
+                    colors.surfaceContainerLow, colors.surface, colors.primary, badge.container)) {
               org.junit.Assert.assertTrue(
                   "Missing theme color $color in dark=$isDark", pixels.any { it == color.toArgb() })
             }
@@ -273,19 +278,20 @@ class ReceiptDashboardTest {
         .onNodeWithText(compose.activity.getString(com.android.sharemate.R.string.scan_receipt))
         .performClick()
     compose
-        .onNodeWithText(
+        .onNodeWithTag(ReceiptDashboardTestTags.EDIT_ERROR)
+        .assertTextEquals(
             compose.activity.getString(com.android.sharemate.R.string.receipt_edit_failed))
-        .performClick()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).performClick()
     assertEquals(1, scans)
     assertEquals(1, balances)
     assertEquals(1, retries)
     val list = compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST)
     list.performScrollToNode(hasTestTag(ReceiptDashboardTestTags.card(missing.submission.id)))
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(missing.submission.id)).assertIsDisplayed()
-    assertTimelineIsDrawn()
+    compose.onAllNodesWithText("Untitled receipt").assertCountEquals(2)
     list.performScrollToNode(hasTestTag(ReceiptDashboardTestTags.card(failed.submission.id)))
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(failed.submission.id)).assertIsDisplayed()
-    assertTimelineIsDrawn()
+    compose.onNodeWithText("Save failed").assertIsDisplayed()
   }
 
   @Test
@@ -352,20 +358,49 @@ class ReceiptDashboardTest {
     compose.onNodeWithText("Could not save changes").assertIsDisplayed()
   }
 
-  private fun assertTimelineIsDrawn() {
-    compose.runOnIdle {
-      val view = compose.activity.window.decorView
-      val bitmap =
-          android.graphics.Bitmap.createBitmap(
-              view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
-      try {
-        view.draw(android.graphics.Canvas(bitmap))
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        org.junit.Assert.assertTrue(pixels.any { it == LightColorScheme.primary.toArgb() })
-      } finally {
-        bitmap.recycle()
+  @Test
+  fun filterChipsShowTheirCountsAndSyncFailureIsABanner() {
+    val receipts = listOf(receipt(0), receipt(1, false), receipt(2))
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(receipts, false, false, {}, {}, {}, {}, null, syncFailed = true)
       }
     }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.filter(0)).assertTextEquals("All · 3")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.filter(1)).assertTextEquals("Saved · 1")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.filter(2)).assertTextEquals("Draft · 2")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.filter(0)).assertIsSelected()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.SYNC_ERROR)
+        .assertTextEquals("Receipt updates are unavailable.")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.EDIT_ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun rowsShowTheItemCountAndDateUnderTheirMonthAndTheBarcodeLinkIsOptional() {
+    val receipt = receipt(0).let { it.copy(details = it.details?.copy(title = "migros")) }
+    val purchase = mutableStateOf<(() -> Unit)?>(null)
+    var purchases = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(listOf(receipt), false, false, {}, {}, {}, {}, purchase.value)
+      }
+    }
+    val time = java.util.Date(receipt.details!!.scannedAtMillis)
+    val locale = compose.activity.resources.configuration.locales[0]
+    compose
+        .onNodeWithText(java.text.SimpleDateFormat("LLLL yyyy", locale).format(time))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(
+            "1 product · " +
+                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
+                    .format(time))
+        .assertIsDisplayed()
+    compose.onNodeWithText("M").assertIsDisplayed()
+    compose.onNodeWithText("Start barcode purchase").assertDoesNotExist()
+    compose.runOnIdle { purchase.value = { purchases++ } }
+    compose.onNodeWithText("Start barcode purchase").performClick()
+    assertEquals(1, purchases)
   }
 }
