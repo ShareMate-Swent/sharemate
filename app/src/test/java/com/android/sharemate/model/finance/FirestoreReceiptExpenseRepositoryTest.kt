@@ -57,7 +57,35 @@ class FirestoreReceiptExpenseRepositoryTest {
   }
 
   @Test
+  fun expenseCommittedBetweenLookupsCompletesRecoveryWithoutRewriting() = runTest {
+    `when`(marker.get(Source.DEFAULT)).thenAnswer {
+      read(record, snapshot(exists = true), Source.SERVER)
+      Tasks.forResult(snapshot(exists = true, householdId = expense.householdId))
+    }
+
+    assertEquals(expense, repository.recordExpense(expense, "alice"))
+
+    val ordered = inOrder(record, marker)
+    ordered.verify(record).get(Source.DEFAULT)
+    ordered.verify(marker).get(Source.DEFAULT)
+    ordered.verify(record).get(Source.SERVER)
+    verify(firestore, never()).batch()
+    verifyNoInteractions(legacy)
+  }
+
+  @Test
+  fun pendingExpenseOnServerRereadKeepsRecoveryRetryable() = runTest {
+    read(marker, snapshot(exists = true, householdId = expense.householdId))
+    read(record, snapshot(exists = true, pending = true), Source.SERVER)
+
+    assertEquals("Receipt expense outcome is pending", failure()?.message)
+    verify(firestore, never()).batch()
+    verifyNoInteractions(legacy)
+  }
+
+  @Test
   fun inconsistentOrInventoryOnlyRecordsCannotBeOverwritten() = runTest {
+    read(record, snapshot(), Source.SERVER)
     val cases =
         listOf(
             snapshot(exists = true) to snapshot(),

@@ -48,10 +48,19 @@ internal class FirestoreReceiptExpenseRepository(
                 "Receipt expense outcome is pending"
               }
           if (record.exists() || submission.exists()) {
-            if (record.exists() &&
-                submission.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
-                submission.getBoolean(FinanceFields.INVENTORY_ONLY) != true)
-                return expense
+            if (submission.getString(FinanceFields.HOUSEHOLD_ID) == expense.householdId &&
+                submission.getBoolean(FinanceFields.INVENTORY_ONLY) != true) {
+              if (record.exists()) return expense
+              // The batch may have landed between the reads. Look up the expense after the marker.
+              val confirmedRecord = reference.get(Source.SERVER).await()
+              check(currentUser() == owner)
+              check(
+                  !confirmedRecord.metadata.hasPendingWrites() &&
+                      !confirmedRecord.metadata.isFromCache) {
+                    "Receipt expense outcome is pending"
+                  }
+              if (confirmedRecord.exists()) return expense
+            }
             throw ExpenseRejectedException(ExpenseRejectionReason.Conflict, IllegalStateException())
           }
           // Older versions allowed a journaled receipt to name another household member as payer.
