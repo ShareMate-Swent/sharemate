@@ -12,6 +12,46 @@ permissions:
   contents: read
 
 jobs:
+  ingredient-normalizer-coverage:
+    name: Ingredient normalizer coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout the revision being measured
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Test and measure ingredient normalization
+        shell: bash
+        run: |
+          report_dir="$RUNNER_TEMP/ingredient-normalizer-coverage"
+          mkdir -p "$report_dir"
+          {
+            echo "Revision $(git rev-parse HEAD)"
+            node --version
+            node --test --experimental-test-coverage \
+              --test-coverage-include='functions/ingredient-{normalizer,lexicon}.js' \
+              --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \
+              --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=lcov --test-reporter-destination="$report_dir/lcov.info" \
+              functions/ingredient-normalizer.unit.test.js
+          } | tee "$report_dir/summary.txt"
+
+      - name: Upload ingredient coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ingredient-normalizer-coverage
+          path: ${{ runner.temp }}/ingredient-normalizer-coverage/
+          if-no-files-found: error
+
   checks:
     name: Tests, lint, formatting and SonarCloud
     runs-on: ubuntu-latest
