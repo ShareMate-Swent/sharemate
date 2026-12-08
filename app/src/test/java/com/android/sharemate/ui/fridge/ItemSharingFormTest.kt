@@ -67,6 +67,7 @@ class ItemSharingFormTest {
         }
     return FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             "owner",
             household,
             FoodImageSelector(images),
@@ -279,7 +280,7 @@ class ItemSharingFormTest {
     vm.updateSharing(ItemSharing.PERSONAL)
     repository.editConfirmation!!.complete(Result.failure(IllegalStateException("Denied")))
     runCurrent()
-    assertNotNull(vm.uiState.value.editSyncError)
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, vm.uiState.value.refusalNotices.single().reason)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
   }

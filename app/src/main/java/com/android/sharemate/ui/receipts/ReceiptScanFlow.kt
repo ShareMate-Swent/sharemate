@@ -304,24 +304,18 @@ internal fun ReceiptScanFlow(
                   }
                 }
               },
+          onScanBarcode =
+              if (barcode != null && barcodePhoto != null) {
+                {
+                  barcode.startScan()
+                  barcodePhoto.reset()
+                  barcodePhoto.open()
+                }
+              } else null,
+          itemActions = {
+            if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
+          },
           statusContent = {
-            if (barcode != null && barcodePhoto != null) {
-              Text(stringResource(R.string.purchase_barcode_price_hint))
-              Button(
-                  enabled =
-                      editable && stagingState.draft == null && barcodePhotoState?.busy != true,
-                  modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                  onClick = {
-                    barcode.startScan()
-                    barcodePhoto.reset()
-                    barcodePhoto.open()
-                  }) {
-                    Text(stringResource(R.string.purchase_barcode_add))
-                  }
-              barcodeError?.let {
-                Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-              }
-            }
             saveState?.submission?.expense?.let { expense ->
               val names =
                   (expense.shares.keys + expense.paidBy).associateWith {

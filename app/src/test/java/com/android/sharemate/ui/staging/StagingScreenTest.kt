@@ -186,11 +186,10 @@ class StagingScreenTest {
                 Box(Modifier.fillMaxWidth().height(160.dp))
               },
               itemActions = {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
                 Button(
                     onClick = { scans++ },
                     modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD)) {
-                      Text(stringResource(R.string.purchase_barcode_add))
+                      Text(stringResource(R.string.purchase_barcode_scanner))
                     }
               })
         }

@@ -123,7 +123,7 @@ class RecipeDetailRepositoryTest {
         mapOf(
             FirebaseFunctionsException.Code.UNAUTHENTICATED to RecipeDetailFailure.AUTHENTICATION,
             FirebaseFunctionsException.Code.PERMISSION_DENIED to RecipeDetailFailure.ACCESS,
-            FirebaseFunctionsException.Code.INVALID_ARGUMENT to RecipeDetailFailure.INVALID_ID,
+            FirebaseFunctionsException.Code.INVALID_ARGUMENT to RecipeDetailFailure.INVALID_REQUEST,
             FirebaseFunctionsException.Code.NOT_FOUND to RecipeDetailFailure.NOT_FOUND,
             FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED to RecipeDetailFailure.QUOTA,
             FirebaseFunctionsException.Code.DATA_LOSS to RecipeDetailFailure.MALFORMED,
@@ -139,10 +139,10 @@ class RecipeDetailRepositoryTest {
           FirebaseRecipeDetailRepository { throw failure }.getDetails("12"))
     }
     assertEquals(
-        RecipeDetailResult.Failure(RecipeDetailFailure.OFFLINE),
+        RecipeDetailResult.Failure(RecipeDetailFailure.NETWORK),
         FirebaseRecipeDetailRepository { throw IOException("secret") }.getDetails("12"))
     assertEquals(
-        RecipeDetailResult.Failure(RecipeDetailFailure.SERVICE),
+        RecipeDetailResult.Failure(RecipeDetailFailure.UNKNOWN),
         FirebaseRecipeDetailRepository { error("Unexpected failure") }.getDetails("12"))
   }
 

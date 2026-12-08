@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.activity.ComponentActivity
@@ -13,6 +14,9 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
+import com.android.sharemate.model.finance.ManualDebtChange
+import com.android.sharemate.model.finance.ManualDebtQueue
+import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.household.FridgeType
@@ -20,9 +24,11 @@ import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
 import com.android.sharemate.model.profile.InMemoryUserProfileRepository
+import com.android.sharemate.model.profile.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +59,8 @@ class BalancesRouteTest {
       }
   private val observed = mutableListOf<String>()
   private val records = MutableStateFlow<List<SharedExpense>>(emptyList())
+  /** While set, observing the finances fails, like a lost connection. */
+  private var observeFailure: Exception? = null
   private val expenses =
       object : HouseholdFinanceRepository {
         override suspend fun recordSettlement(settlement: Settlement) = error("unused")
@@ -64,6 +72,7 @@ class BalancesRouteTest {
 
         override fun observeHouseholdFinances(householdId: String) =
             (if (householdId == "home") records else flowOf(emptyList()))
+                .onEach { observeFailure?.let { throw it } }
                 .also { observed += householdId }
                 .map { HouseholdFinanceSnapshot(householdId, it, emptyList()) }
       }
@@ -143,5 +152,59 @@ class BalancesRouteTest {
     compose.onNodeWithText("You owe Household member", substring = true).assertDoesNotExist()
     assertEquals(listOf("home", "new-home"), requests)
     assertEquals(requests, observed)
+  }
+
+  @Test
+  fun anOpenManualDebtDialogDoesNotReopenAfterAnErrorAndRetry() {
+    val profiles = InMemoryUserProfileRepository()
+    profiles.profiles.value = mapOf("alice" to UserProfile("alice", "Alice"))
+    profiles.memberIds.value = mapOf("home" to listOf("alice", "bob"))
+    val queue =
+        object : ManualDebtQueue {
+          override fun observe(householdId: String, submitterId: String) =
+              flowOf(ManualDebtStatus.IDLE)
+
+          override suspend fun enqueue(
+              expense: SharedExpense,
+              submitterId: String,
+              counterpartyName: String
+          ) = Unit
+
+          override suspend fun enqueueChange(
+              change: ManualDebtChange,
+              submitterId: String,
+              counterpartyName: String
+          ) = Unit
+        }
+    compose.setContent {
+      MaterialTheme {
+        BalancesRoute(
+            expenses, households, auth, household, "bob", profiles, {}, manualDebts = queue)
+      }
+    }
+    compose.waitUntil(5000) {
+      compose.onAllNodesWithTag(ManualDebtTestTags.OPEN).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertExists()
+
+    // The observation fails while the form is open: the screen shows the error and Retry.
+    observeFailure = IllegalStateException("offline")
+    compose.runOnIdle {
+      records.value = listOf(SharedExpense("one", "home", "alice", 1500, mapOf("bob" to 1500L)))
+    }
+    compose.waitUntil(5000) {
+      compose.onAllNodesWithTag(BalancesTestTags.RETRY).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertDoesNotExist()
+
+    observeFailure = null
+    compose.onNodeWithTag(BalancesTestTags.RETRY).performClick()
+    compose.waitUntil(5000) {
+      compose.onAllNodesWithTag(BalancesTestTags.SUMMARY).fetchSemanticsNodes().isNotEmpty()
+    }
+    // Back to the balances, the form stays closed until the user opens it again.
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertDoesNotExist()
   }
 }

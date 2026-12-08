@@ -154,15 +154,19 @@ class InventorySubmissionEmulatorTest {
     val raw = firestore.batch()
     raw.set(
         item(invalid, 0),
-        Item(id = invalid.itemId(0), name = "Valid", ownerId = owner, householdId = home.id))
+        newItemData(
+            Item(id = invalid.itemId(0), name = "Valid", ownerId = owner, householdId = home.id),
+            owner))
     raw.set(
         item(invalid, 1),
-        Item(
-            id = invalid.itemId(1),
-            name = "Invalid",
-            ownerId = owner,
-            householdId = home.id,
-            quantity = 0))
+        newItemData(
+            Item(
+                id = invalid.itemId(1),
+                name = "Invalid",
+                ownerId = owner,
+                householdId = home.id,
+                quantity = 0),
+            owner))
     raw.set(marker(invalid), data(invalid))
     assertDenied { raw.commit().await() }
     assertFalse(item(invalid, 0).get(Source.SERVER).await().exists())
