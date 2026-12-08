@@ -17,6 +17,8 @@ object ReceiptDashboardTestTags {
   const val EDIT_ERROR = "receipt_edit_error"
   /** Retries the failed receipt change. */
   const val RETRY = "receipt_retry"
+  /** The icon and message shown when the selected filter has no receipts. */
+  const val EMPTY = "receipt_empty"
   /** Selects the all, saved or drafts filter chip by index. */
   fun filter(index: Int) = "receipt_filter_$index"
   /** Opens the retained receipt with this identity. */

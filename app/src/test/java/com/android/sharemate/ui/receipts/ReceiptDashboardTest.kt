@@ -475,6 +475,30 @@ class ReceiptDashboardTest {
     compose.onNodeWithTag(ReceiptHistoryTestTags.SYNC_ERROR).assertIsDisplayed()
   }
 
+  @Test
+  @Config(qualifiers = "en-rUS-w360dp-h640dp")
+  fun emptyFilterMessageIsCenteredInTheSpaceUnderTheChips() {
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(listOf(receipt(0, draft = false)), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.filter(2)).performClick()
+
+    val chips = compose.onNodeWithTag(ReceiptDashboardTestTags.filter(2)).getBoundsInRoot()
+    val list = compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST).getBoundsInRoot()
+    val empty = compose.onNodeWithTag(ReceiptDashboardTestTags.EMPTY).getBoundsInRoot()
+    val gap = com.android.sharemate.ui.theme.Dimens.spacingM
+    val freeTop = chips.bottom + gap
+    val freeBottom = list.bottom - com.android.sharemate.ui.theme.Dimens.screenVerticalPadding
+    val middle = (freeTop + freeBottom) / 2
+    val center = (empty.top + empty.bottom) / 2
+    org.junit.Assert.assertTrue(
+        "empty state centered at $center, free space centered at $middle",
+        // A few dp of slack: the chips' touch area reaches a little below their visible bounds.
+        (center - middle).value in -4f..4f)
+  }
+
   private companion object {
     /** Noon UTC, so the date is December 8 in every time zone the tests may run in. */
     const val DECEMBER_8_2026 = 1796731200000L

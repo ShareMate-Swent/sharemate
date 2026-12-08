@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,13 +34,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -140,8 +146,10 @@ internal fun ReceiptDashboard(
               top = Dimens.spacingM,
               end = Dimens.screenHorizontalPadding))
     }
+    val listState = rememberLazyListState()
     LazyColumn(
         Modifier.fillMaxWidth().weight(1f).testTag(ReceiptDashboardTestTags.HISTORY_LIST),
+        state = listState,
         contentPadding =
             PaddingValues(
                 start = Dimens.screenHorizontalPadding,
@@ -184,7 +192,20 @@ internal fun ReceiptDashboard(
                   }
                 }
           }
-          if (filtered.isEmpty()) spaced { EmptyReceipts(stringResource(filter.empty)) }
+          if (filtered.isEmpty())
+              item(key = EMPTY_ITEM_KEY) {
+                // Fills the space left under the chips, so the message sits in its middle.
+                val free by remember {
+                  derivedStateOf { listState.heightBelowItem(EMPTY_ITEM_KEY) }
+                }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = with(LocalDensity.current) { free.toDp() })
+                        .padding(top = Dimens.spacingM),
+                    contentAlignment = Alignment.Center) {
+                      EmptyReceipts(stringResource(filter.empty))
+                    }
+              }
           receiptSections(filtered.take(limit), locale, online, onOpen)
           if (limit < filtered.size)
               spaced {
@@ -195,6 +216,19 @@ internal fun ReceiptDashboard(
               }
         }
   }
+}
+
+/** Key of the item that shows the message of an empty filter. */
+private const val EMPTY_ITEM_KEY = "empty"
+
+/**
+ * The height from the top of the visible item with this [key] to the end of the list's content
+ * area, in pixels; 0 while it is not laid out.
+ */
+private fun LazyListState.heightBelowItem(key: Any): Int {
+  val info = layoutInfo
+  val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return 0
+  return (info.viewportEndOffset - info.afterContentPadding - item.offset).coerceAtLeast(0)
 }
 
 /** Month and year, ordered and spelled as the locale writes them, for the month titles. */
@@ -419,7 +453,9 @@ private fun BalanceEntry(balance: Long?, onBalances: () -> Unit) {
 private fun EmptyReceipts(message: String) {
   val colors = MaterialTheme.colorScheme
   Column(
-      Modifier.fillMaxWidth().padding(vertical = Dimens.spacingL),
+      Modifier.fillMaxWidth()
+          .padding(vertical = Dimens.spacingL)
+          .testTag(ReceiptDashboardTestTags.EMPTY),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
         Box(
