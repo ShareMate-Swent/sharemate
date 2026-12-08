@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 
-/** Only server-confirmed ledger revisions are presented as a balance. */
+/** Only complete, server-confirmed ledger revisions are presented as a balance. */
 class ReceiptBalanceViewModel(
     repository: HouseholdFinanceRepository,
     householdId: String,
@@ -25,7 +25,7 @@ class ReceiptBalanceViewModel(
       repository
           .observeHouseholdFinances(householdId)
           .map { snapshot ->
-            if (snapshot.isSynced)
+            if (snapshot.isSynced && snapshot.invalidRecordPaths.isEmpty())
                 BalanceCalculator.calculate(snapshot, listOf(userId)).netBalancesCents[userId]
             else null
           }

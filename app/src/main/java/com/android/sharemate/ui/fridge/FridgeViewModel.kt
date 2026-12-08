@@ -658,10 +658,10 @@ class FridgeViewModel(
   /**
    * Opens the add-item form, unless another form or action is in progress.
    *
-   * @param fromAddButton The option of the add button of the bottom bar that opens the form, or
-   *   null for the fridge's own button. [AddItemMethod.BARCODE] opens the barcode photo right away.
+   * @param fromAddButton The option of the add button of the bottom bar that opens the form, the
+   *   only way to add an item. [AddItemMethod.BARCODE] opens the barcode photo right away.
    */
-  fun openAddItemDialog(fromAddButton: AddItemMethod? = null) {
+  fun openAddItemDialog(fromAddButton: AddItemMethod) {
     if (uiState.value.isSaving ||
         uiState.value.isAddItemDialogOpen ||
         uiState.value.pendingRemovalItem != null ||

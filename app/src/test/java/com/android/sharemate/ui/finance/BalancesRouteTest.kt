@@ -57,6 +57,11 @@ class BalancesRouteTest {
       object : HouseholdFinanceRepository {
         override suspend fun recordSettlement(settlement: Settlement) = error("unused")
 
+        override suspend fun retrySettlement(settlement: Settlement) = error("unused")
+
+        override suspend fun setSettlementVoided(settlement: Settlement, voided: Boolean) =
+            error("unused")
+
         override fun observeHouseholdFinances(householdId: String) =
             (if (householdId == "home") records else flowOf(emptyList()))
                 .also { observed += householdId }

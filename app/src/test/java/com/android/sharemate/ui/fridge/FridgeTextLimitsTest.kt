@@ -24,6 +24,7 @@ import com.android.sharemate.model.product.ProductLookupResult
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -83,7 +84,7 @@ class FridgeTextLimitsTest {
 
   @Test
   fun pastedNameIsCutToTheLimit() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName(SCRIPT.repeat(SCRIPT_REPEATS))
     assertEquals(TextLimits.ITEM_NAME, vm.uiState.value.itemName.length)
     assertEquals(
@@ -93,7 +94,7 @@ class FridgeTextLimitsTest {
   @Test
   fun nameAtTheLimitIsKeptAndSaved() = runTest {
     val name = "a".repeat(TextLimits.ITEM_NAME)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName(name)
     assertEquals(name, vm.uiState.value.itemName)
     vm.saveItem()
@@ -103,21 +104,21 @@ class FridgeTextLimitsTest {
 
   @Test
   fun nameJustOverTheLimitLosesOnlyTheExtraCodePoint() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("a".repeat(TextLimits.ITEM_NAME + 1))
     assertEquals("a".repeat(TextLimits.ITEM_NAME), vm.uiState.value.itemName)
   }
 
   @Test
   fun emojiAreCountedAsOneCharacterAndNeverSplit() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("🍎".repeat(TextLimits.ITEM_NAME + 10))
     assertEquals("🍎".repeat(TextLimits.ITEM_NAME), vm.uiState.value.itemName)
   }
 
   @Test
   fun typingAfterAnErrorClearsItEvenWhenTheTextIsCut() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.saveItem()
     assertEquals(FridgeFormError.NAME_REQUIRED, vm.uiState.value.formError)
     vm.updateName(SCRIPT.repeat(SCRIPT_REPEATS))
@@ -127,7 +128,7 @@ class FridgeTextLimitsTest {
   @Test
   fun scannedProductNameIsCutToTheLimit() = runTest {
     product = ProductDetails(product.barcode, "p".repeat(TextLimits.ITEM_NAME * 2), "Farm")
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.confirmBarcodeImage("file:///photo")
     assertEquals("p".repeat(TextLimits.ITEM_NAME), vm.uiState.value.itemName)
     assertNull(vm.uiState.value.barcodeLookupError)
@@ -135,7 +136,7 @@ class FridgeTextLimitsTest {
 
   @Test
   fun scannedProductNameWithinTheLimitIsUnchanged() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.confirmBarcodeImage("file:///photo")
     assertEquals("Milk — Farm", vm.uiState.value.itemName)
   }
@@ -182,7 +183,7 @@ class FridgeTextLimitsTest {
   @Test
   fun pastedQuantityIsCutAndRefusedWithoutOverflowing() = runTest {
     val pi = "3141592653589793238462643383279502884197169399375105820974944592307816406286"
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.updateQuantity(pi)
     assertEquals(pi.take(ItemQuantity.MAX_INPUT_LENGTH), vm.uiState.value.itemQuantity)
@@ -194,7 +195,7 @@ class FridgeTextLimitsTest {
 
   @Test
   fun quantityCanBeCorrectedAfterAnInvalidPaste() = runTest {
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.updateQuantity("9".repeat(40))
     vm.saveItem()
@@ -213,7 +214,7 @@ class FridgeTextLimitsTest {
   fun quantityBoundsAreInclusive() = runTest {
     for ((input, expected) in
         listOf("1" to 1, "9999" to ItemQuantity.MAX, "10000" to null, "0" to null)) {
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName("Milk")
       vm.updateQuantity(input)
       vm.saveItem()

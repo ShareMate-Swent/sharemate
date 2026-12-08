@@ -41,7 +41,6 @@ class FridgeWiringTest {
     assertEquals(emptyList<String>(), firebase.observedHouseholds)
     resolve()
     compose.onNodeWithTag(C.Tag.fridge_type).assertTextEquals("Fridge type: Shared")
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled()
     assertEquals(listOf("student-home"), firebase.observedHouseholds)
     // The fridge is read for the signed-in user, so other members' personal items stay hidden.
     assertEquals(listOf("trusted-student-id"), firebase.observedUsers)
@@ -192,9 +191,8 @@ class FridgeWiringTest {
     compose.runOnIdle { firebase.resolveInitialHousehold(type = type) }
     // Household activation finishes on IO after the Firebase task resolves.
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_add_item).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_type).fetchSemanticsNodes().size == 1
     }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled()
   }
 
   private fun emit(householdId: String, name: String) {
