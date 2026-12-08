@@ -1222,9 +1222,6 @@ class ReceiptHistoryFlowTest {
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("No item update expected")
 
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("No sharing update expected")
-
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("No status update expected")
 

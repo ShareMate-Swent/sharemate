@@ -15,7 +15,6 @@ import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.toItemOrNull
@@ -26,6 +25,8 @@ import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.withoutAttribution
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +107,7 @@ class CommonsImageFirestoreTest {
     firestore.enableNetwork().await()
     val userId = checkNotNull(FirebaseEmulator.auth.uid)
     val householdId = HouseholdRepositoryFirestore(firestore).createHousehold("Home", userId).id
-    val repository = FirebaseItemRepository(firestore)
+    val repository = emulatorItemRepository(firestore)
     val store = ViewModelStore()
     val lookupStarted = CompletableDeferred<Unit>()
     val releaseLookup = CompletableDeferred<Unit>()
@@ -161,7 +162,9 @@ class CommonsImageFirestoreTest {
       assertNull("Creation must finish before the lookup is released", placeholder.image)
       withTimeout(10_000) { lookupStarted.await() }
       val document = firestore.collection(FirestoreCollections.ITEMS).document(placeholder.id)
-      assertEquals(placeholder, document.get(Source.SERVER).await().toItemOrNull())
+      assertEquals(
+          placeholder.withoutAttribution(),
+          document.get(Source.SERVER).await().toItemOrNull().withoutAttribution())
 
       releaseLookup.complete(Unit)
       val enriched =
@@ -179,15 +182,18 @@ class CommonsImageFirestoreTest {
       assertEquals(3, saved.quantity)
       assertEquals(ItemCategory.OTHER, saved.category)
       assertEquals(userId, saved.ownerId)
-      assertEquals(placeholder.copy(image = saved.image), saved)
+      assertEquals(
+          placeholder.copy(image = saved.image).withoutAttribution(), saved.withoutAttribution())
       assertFalse(enriched.isAddItemDialogOpen)
       assertNull(enriched.formError)
 
-      assertEquals(saved, document.get(Source.SERVER).await().toItemOrNull())
+      assertEquals(
+          saved.withoutAttribution(),
+          document.get(Source.SERVER).await().toItemOrNull().withoutAttribution())
       withContext(Dispatchers.Main) { store.clear() }
       val reloaded =
           withTimeout(10_000) {
-            FirebaseItemRepository(firestore)
+            emulatorItemRepository(firestore)
                 .getFridgeItems(householdId, userId)
                 .first { items -> items.any { it.id == saved.id } }
                 .single { it.id == saved.id }

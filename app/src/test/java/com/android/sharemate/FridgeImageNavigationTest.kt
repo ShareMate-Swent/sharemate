@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import androidx.activity.ComponentActivity
@@ -15,7 +16,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
@@ -31,7 +31,9 @@ import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.navigation.TopLevelDestination
+import com.android.sharemate.ui.navigation.testAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
@@ -117,7 +119,7 @@ class FridgeImageNavigationTest {
 
   private fun navigate(destination: TopLevelDestination) =
       compose.runOnIdle {
-        controller.navigate(destination.route) {
+        controller.navigate(destination.graph) {
           popUpTo(controller.graph.findStartDestination().id) { saveState = true }
           launchSingleTop = true
           restoreState = true
@@ -142,38 +144,34 @@ class FridgeImageNavigationTest {
       if (signedIn.value) {
         controller = rememberNavController()
         DisposableEffect(controller) { onDispose { clearFridgeNavigation(controller) } }
-        NavHost(controller, startDestination = TopLevelDestination.FRIDGE.route) {
-          composable(TopLevelDestination.FRIDGE.route) { entry ->
-            fridge =
-                viewModel(
-                    viewModelStoreOwner = entry,
-                    factory =
-                        viewModelFactory {
-                          initializer {
-                            FridgeViewModel(
-                                repository,
-                                "owner",
-                                "home",
-                                selector,
-                                BarcodeScanner { BarcodeScanResult.NotFound },
-                                testProductCatalogRepository(),
-                                expirationPreferences =
-                                    ExpirationPreferencesProvider(
-                                        FakeExpirationPreferencesRepository()),
-                                fridgeType = FridgeType.SHARED,
-                                memberNameRepository = testMemberNameRepository(),
-                                currentUserDisplayName = null,
-                                pseudoRepository = testPseudoRepository(),
-                            )
-                          }
-                        })
-            Text(stringResource(R.string.fridge_title))
-          }
-          TopLevelDestination.entries
-              .filterNot { it == TopLevelDestination.FRIDGE }
-              .forEach { destination ->
-                composable(destination.route) { Text(stringResource(destination.labelRes)) }
-              }
+        NavHost(controller, startDestination = AppRoutes.FridgeTab) {
+          testAppGraph(
+              fridge = { entry ->
+                fridge =
+                    viewModel(
+                        viewModelStoreOwner = entry,
+                        factory =
+                            viewModelFactory {
+                              initializer {
+                                FridgeViewModel(
+                                    repository,
+                                    "owner",
+                                    "home",
+                                    selector,
+                                    BarcodeScanner { BarcodeScanResult.NotFound },
+                                    testProductCatalogRepository(),
+                                    expirationPreferences =
+                                        ExpirationPreferencesProvider(
+                                            FakeExpirationPreferencesRepository()),
+                                    fridgeType = FridgeType.SHARED,
+                                    memberNameRepository = testMemberNameRepository(),
+                                    currentUserDisplayName = null,
+                                    pseudoRepository = testPseudoRepository(),
+                                )
+                              }
+                            })
+                Text(stringResource(R.string.fridge_title))
+              })
         }
       } else Text("Signed out")
     }

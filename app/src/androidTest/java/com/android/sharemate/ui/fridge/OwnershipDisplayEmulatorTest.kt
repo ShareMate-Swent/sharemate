@@ -19,6 +19,7 @@ import com.android.sharemate.model.user.FirebasePseudoRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -49,7 +50,7 @@ class OwnershipDisplayEmulatorTest {
   fun realMemberNamesReachCardsAndRefreshWithoutChangingInventory() {
     val firestore = FirebaseEmulator.firestore
     val directory = FirebaseMemberNameRepository(firestore)
-    val items = FirebaseItemRepository(firestore)
+    val items = emulatorItemRepository(firestore)
     val households = HouseholdRepositoryFirestore(firestore)
     val alice = FirebaseEmulator.signInAs("card-alice")
     val home = runBlocking { households.createHousehold("Home", alice) }
@@ -148,7 +149,7 @@ class OwnershipDisplayEmulatorTest {
           .set(mapOf(UserProfileFields.DISPLAY_NAME to "Private pseudo"))
           .await()
       idOf(
-          FirebaseItemRepository(firestore)
+          emulatorItemRepository(firestore)
               .addItem(Item(name = "Milk", ownerId = owner, householdId = home.id)))
     }
     lateinit var vm: FridgeViewModel
@@ -180,7 +181,7 @@ class OwnershipDisplayEmulatorTest {
   ): FridgeViewModel {
     val firestore = FirebaseEmulator.firestore
     return FridgeViewModel(
-        FirebaseItemRepository(firestore),
+        emulatorItemRepository(firestore),
         userId,
         householdId,
         FoodImageSelector(
