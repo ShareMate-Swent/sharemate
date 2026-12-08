@@ -18,6 +18,7 @@ service cloud.firestore {
             && get(inventory).data.householdId == homeId
             && !exists(/databases/$(database)/documents/users/$(userId)/receiptDeletions/$(receiptId))
             && !exists(expense)
+            && getAfter(expense).data.authorId == userId
             && getAfter(expense).data.paidBy == userId;
       }
       allow get: if signedIn() && request.auth.uid == userId
