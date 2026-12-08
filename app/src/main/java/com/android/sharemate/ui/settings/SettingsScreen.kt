@@ -389,7 +389,7 @@ private fun LeaveOfflineNotice() {
   Text(
       text = stringResource(R.string.leave_household_offline),
       style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.error,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.testTag(SettingsTestTags.LEAVE_OFFLINE),
   )
 }

@@ -18,11 +18,12 @@ class LeaveHouseholdTimeoutException(timeoutMillis: Long) :
  * later without the user knowing. A new attempt is always safe because leaving is idempotent.
  *
  * @property repository Where the household is left.
- * @property timeoutMillis The longest wait, in milliseconds; use [LEAVE_TIMEOUT_MS].
+ * @property timeoutMillis The longest wait, in milliseconds; [LEAVE_TIMEOUT_MS] unless a test needs
+ *   another bound.
  */
 class LeaveHouseholdAction(
     private val repository: HouseholdRepository,
-    private val timeoutMillis: Long,
+    private val timeoutMillis: Long = LEAVE_TIMEOUT_MS,
 ) {
   /**
    * Removes [userId] from their household.

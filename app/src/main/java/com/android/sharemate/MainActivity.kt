@@ -713,9 +713,7 @@ open class MainActivity : ComponentActivity() {
                                   viewModelFactory {
                                     initializer {
                                       LeaveHouseholdViewModel(
-                                          LeaveHouseholdAction(
-                                              householdRepository,
-                                              LeaveHouseholdAction.LEAVE_TIMEOUT_MS),
+                                          LeaveHouseholdAction(householdRepository),
                                           authRepository) {
                                             fridgeImageCache.purgeHousehold(it, household.id)
                                           }

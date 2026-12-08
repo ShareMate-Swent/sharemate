@@ -29,6 +29,18 @@ class LeaveHouseholdActionTest {
     assertEquals(listOf("user-1"), repository.calls)
   }
 
+  @Test
+  fun withoutAnExplicitBoundItUsesTheDefaultOne() = runTest {
+    val defaultAction = LeaveHouseholdAction(repository)
+    repository.duration = LeaveHouseholdAction.LEAVE_TIMEOUT_MS + 1
+
+    try {
+      defaultAction("user-1")
+      fail("expected a timeout")
+    } catch (_: LeaveHouseholdTimeoutException) {}
+    assertEquals(LeaveHouseholdAction.LEAVE_TIMEOUT_MS, currentTime)
+  }
+
   @Test fun theBoundIsTenSeconds() = assertEquals(10_000L, LeaveHouseholdAction.LEAVE_TIMEOUT_MS)
 
   @Test
@@ -77,7 +89,8 @@ class LeaveHouseholdActionTest {
       action("user-1")
       fail("expected a timeout")
     } catch (failure: LeaveHouseholdTimeoutException) {
-      assertFalse((failure as Throwable) is CancellationException)
+      val thrown: Throwable = failure
+      assertFalse(thrown is CancellationException)
       assertTrue(failure.message.orEmpty().contains(TIMEOUT.toString()))
     }
   }
