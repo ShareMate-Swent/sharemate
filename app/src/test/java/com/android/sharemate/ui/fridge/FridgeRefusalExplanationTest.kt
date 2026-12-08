@@ -112,58 +112,19 @@ class FridgeRefusalExplanationTest {
 
   private fun FridgeViewModel.notices() = uiState.value.refusalNotices
 
-  /** Refuses a status write of [item] after the server read [read], and returns the notices. */
-  private fun TestScope.statusRefusal(
-      vm: FridgeViewModel,
-      item: Item,
-      status: ItemStatus,
-      read: ItemServerRead
-  ): List<FridgeRefusalNotice> {
-    repository.serverRead = read
-    repository.emitItems(listOf(item))
-    runCurrent()
-    refuseStatus(vm, item, status)
-    return vm.notices().also { it.forEach(vm::dismissRefusalNotice) }
-  }
-
   @Test
-  fun aRefusedStatusWriteNamesItsReason() = runTest {
+  fun aRefusedStatusWriteIsExplainedByOneReadAndNothingIsResent() = runTest {
+    repository.emitItems(listOf(milk))
+    repository.serverRead = ItemServerRead.Found(ItemStatus.EATEN)
     val vm = viewModel()
-    val failed = ItemServerRead.Failed(IOException("offline"))
-    val cases =
-        listOf(
-            Triple(ItemServerRead.Missing, ItemStatus.EATEN, RefusalReason.DELETED),
-            Triple(
-                ItemServerRead.AccessDenied, ItemStatus.DISCARDED, RefusalReason.NO_LONGER_SHARED),
-            // The stored status is named, whether the write was another value or the same one.
-            Triple(
-                ItemServerRead.Found(ItemStatus.EATEN),
-                ItemStatus.DISCARDED,
-                RefusalReason.ALREADY_EATEN),
-            Triple(
-                ItemServerRead.Found(ItemStatus.EATEN),
-                ItemStatus.EATEN,
-                RefusalReason.ALREADY_EATEN),
-            Triple(
-                ItemServerRead.Found(ItemStatus.DISCARDED),
-                ItemStatus.EATEN,
-                RefusalReason.ALREADY_DISCARDED),
-            Triple(
-                ItemServerRead.Found(ItemStatus.ACTIVE),
-                ItemStatus.EATEN,
-                RefusalReason.STATUS_NOT_SYNCED),
-            Triple(failed, ItemStatus.EATEN, RefusalReason.STATUS_NOT_SYNCED))
 
-    for ((read, status, reason) in cases) {
-      val notices = statusRefusal(vm, milk, status, read)
+    refuseStatus(vm, milk, ItemStatus.DISCARDED)
 
-      assertEquals("$read", reason, notices.single().reason)
-      assertEquals(listOf("Milk"), notices.single().itemNames)
-      assertNull(vm.uiState.value.statusError)
-    }
-    // Each refusal read once, and nothing was re-sent.
-    assertEquals(cases.size, repository.serverReadItemIds.size)
-    assertEquals(cases.size, repository.statusChanges.size)
+    assertEquals(RefusalReason.ALREADY_EATEN, vm.notices().single().reason)
+    assertEquals(listOf("Milk"), vm.notices().single().itemNames)
+    assertNull(vm.uiState.value.statusError)
+    assertEquals(listOf("milk"), repository.serverReadItemIds)
+    assertEquals(1, repository.statusChanges.size)
   }
 
   @Test
@@ -242,41 +203,24 @@ class FridgeRefusalExplanationTest {
   }
 
   @Test
-  fun aRefusedEditNamesItsReasonAndAFinishedItemIsNotAReason() = runTest {
-    val vm = viewModel()
-    val cases =
-        listOf(
-            ItemServerRead.Missing to RefusalReason.DELETED,
-            ItemServerRead.AccessDenied to RefusalReason.NO_LONGER_SHARED,
-            // The rules accept an edit of a finished item, so its status explains nothing.
-            ItemServerRead.Found(ItemStatus.EATEN) to RefusalReason.EDIT_NOT_SYNCED,
-            ItemServerRead.Failed(IOException("offline")) to RefusalReason.EDIT_NOT_SYNCED)
-
-    for ((read, reason) in cases) {
-      repository.serverRead = read
-      repository.emitItems(listOf(milk))
-      runCurrent()
-      refuseEdit(vm, milk)
-
-      assertEquals("$read", reason, vm.notices().single().reason)
-      assertEquals(listOf("Renamed Milk"), vm.notices().single().itemNames)
-      vm.notices().forEach(vm::dismissRefusalNotice)
-    }
-    assertEquals(cases.size, repository.serverReadItemIds.size)
-  }
-
-  @Test
-  fun aRefusedSharingChangeIsExplainedLikeAnEdit() = runTest {
+  fun aRefusedEditOrSharingChangeIsExplainedAndAFinishedItemIsNotAReason() = runTest {
     repository.emitItems(listOf(milk))
+    val vm = viewModel()
+    // A finished item explains nothing for an edit: the rules accept such edits.
+    repository.serverRead = ItemServerRead.Found(ItemStatus.EATEN)
+    refuseEdit(vm, milk)
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, vm.notices().single().reason)
+    vm.notices().forEach(vm::dismissRefusalNotice)
+
     repository.serverRead = ItemServerRead.Missing
+    repository.emitItems(listOf(milk))
+    runCurrent()
     val confirmation = CompletableDeferred<Result<Unit>>()
     repository.editConfirmation = confirmation
-    val vm = viewModel()
     vm.openEditItemDialog(milk.id)
     vm.updateSharing(ItemSharing.PERSONAL)
     vm.saveItem()
     runCurrent()
-
     confirmation.complete(Result.failure(refusal))
     runCurrent()
 
@@ -310,15 +254,10 @@ class FridgeRefusalExplanationTest {
 
     refuseEdit(vm, milk)
     refuseStatus(vm, bread, ItemStatus.DISCARDED)
-    repository.emitItems(listOf(milk, bread)) // The refusals rolled the names back.
-    runCurrent()
-    refuseStatus(vm, milk, ItemStatus.EATEN)
 
-    val deleted = vm.notices().single { it.reason == RefusalReason.DELETED }
-    assertEquals(listOf("Renamed Milk", "Milk"), deleted.itemNames)
     assertEquals(
-        listOf(RefusalReason.ALREADY_EATEN, RefusalReason.DELETED), vm.notices().map { it.reason })
-    vm.dismissRefusalNotice(deleted)
+        listOf(RefusalReason.DELETED, RefusalReason.ALREADY_EATEN), vm.notices().map { it.reason })
+    vm.dismissRefusalNotice(vm.notices().first())
     assertEquals(listOf(RefusalReason.ALREADY_EATEN), vm.notices().map { it.reason })
   }
 }

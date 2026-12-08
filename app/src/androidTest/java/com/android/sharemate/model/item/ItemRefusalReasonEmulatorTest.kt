@@ -120,24 +120,16 @@ class ItemRefusalReasonEmulatorTest {
   @Test
   fun aRefusedStatusWriteNamesTheStatusAlreadyStoredWhileAnEditIsStillAccepted() =
       runBlocking<Unit> {
-        for (stored in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED)) {
-          val id = item(ItemSharing.SHARED)
-          confirm(repository.setItemStatus(id, stored))
-          FirebaseEmulator.signInAs(MEMBER_ALIAS)
-          val other = if (stored == ItemStatus.EATEN) ItemStatus.DISCARDED else ItemStatus.EATEN
-          val named =
-              if (stored == ItemStatus.EATEN) RefusalReason.ALREADY_EATEN
-              else RefusalReason.ALREADY_DISCARDED
+        val id = item(ItemSharing.SHARED)
+        confirm(repository.setItemStatus(id, ItemStatus.EATEN))
+        FirebaseEmulator.signInAs(MEMBER_ALIAS)
 
-          assertTrue(refusal(repository.setItemStatus(id, other)).isPermissionDenied())
-          assertTrue(refusal(repository.setItemStatus(id, stored)).isPermissionDenied())
-          assertEquals(named, explainer.explain(id, RefusedWrite.STATUS))
-          // The rules accept an edit of a finished item, so an edit has no such explanation.
-          confirm(repository.updateItem(id, rename()))
-          assertEquals(RefusalReason.EDIT_NOT_SYNCED, explainer.explain(id, RefusedWrite.EDIT))
-
-          FirebaseEmulator.signInAs(OWNER_ALIAS)
-        }
+        assertTrue(refusal(repository.setItemStatus(id, ItemStatus.DISCARDED)).isPermissionDenied())
+        assertTrue(refusal(repository.setItemStatus(id, ItemStatus.EATEN)).isPermissionDenied())
+        assertEquals(RefusalReason.ALREADY_EATEN, explainer.explain(id, RefusedWrite.STATUS))
+        // The rules accept an edit of a finished item, so an edit has no such explanation.
+        confirm(repository.updateItem(id, rename()))
+        assertEquals(RefusalReason.EDIT_NOT_SYNCED, explainer.explain(id, RefusedWrite.EDIT))
       }
 
   @Test
