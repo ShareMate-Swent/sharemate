@@ -372,3 +372,21 @@ test("manual debts can change after older payments and freeze after later paymen
   assert.equal((await home.collection("expenses").get()).size, 1);
   assert.equal((await home.collection("settlements").get()).size, 1);
 });
+
+test("a switched account in the same household cannot send the original account's receipt", async () => {
+  const payload = purchase("account-switch", { paidBy: payer.localId });
+  const queued = { ...payload, submitterId: author.localId };
+  const id = payload.id;
+  const submission = (user) => db.doc(`users/${user.localId}/expenseSubmissions/${id}`);
+  assert.equal((await call(queued, payer)).error?.status, "ABORTED");
+  assert.equal((await expenses.doc(id).get()).exists, false);
+  assert.equal((await submission(payer).get()).exists, false);
+
+  assert.deepEqual((await call(queued, author)).result, queued);
+  assert.deepEqual((await call(queued, author)).result, queued);
+  assert.equal((await submission(author).get()).exists, true);
+  assert.deepEqual((await expenses.doc(id).get()).data(), {
+    ...payload, totalAmountCents: 1000n,
+    shares: { [author.localId]: 500n, [payer.localId]: 500n },
+  });
+});

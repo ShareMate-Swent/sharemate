@@ -11,4 +11,7 @@ object SyncStatusLog {
 
   /** The Android network state cannot be read; the snapshot metadata alone is used instead. */
   const val NETWORK_UNREADABLE = "Network state unreadable; falling back to snapshot metadata"
+
+  /** Waiting for the pending writes failed; it is asked again at the next reconnection. */
+  const val PENDING_WAIT_FAILED = "Waiting for pending writes failed; retrying at reconnection"
 }

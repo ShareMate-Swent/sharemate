@@ -128,4 +128,6 @@ internal fun RecipeTestScreen(
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isDemo: Boolean = false,
-) = RecipesScreen(viewModel, onRecipeSelected, modifier, isDemo, {}, {}, {})
+) {
+  RecipesScreen(viewModel, onRecipeSelected, modifier, isDemo, {}, {}, {})
+}

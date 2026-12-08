@@ -125,6 +125,9 @@ data class SavedReceiptState(
 /**
  * Staging screen where the user reviews scanned items before saving them. [onConfirm] receives the
  * final list; saving it is up to the caller (US-25).
+ *
+ * When [onScanBarcode] is set, the "Add item" form offers to scan a product barcode instead. The
+ * form is closed before [onScanBarcode] runs, so the scanned product can be appended.
  */
 @Composable
 fun StagingScreen(
@@ -138,6 +141,7 @@ fun StagingScreen(
     previewContent: @Composable () -> Unit = {},
     itemActions: @Composable () -> Unit = {},
     savedReceipt: SavedReceiptState = SavedReceiptState(),
+    onScanBarcode: (() -> Unit)? = null,
 ) {
   val state = viewModel.state.collectAsState().value
   val savedPurchase = savedReceipt.savedPurchase
@@ -232,6 +236,16 @@ fun StagingScreen(
             onCancel = viewModel::cancelEditing,
             onCostSharingChange =
                 viewModel::updateDraftCostSharing.takeIf { state.purchase != null },
+            onScanBarcode =
+                onScanBarcode
+                    ?.takeIf { draft.itemId == null }
+                    ?.let { scan ->
+                      {
+                        // A scanned product is only appended once no draft is open.
+                        viewModel.cancelEditing()
+                        scan()
+                      }
+                    },
         )
       }
 }

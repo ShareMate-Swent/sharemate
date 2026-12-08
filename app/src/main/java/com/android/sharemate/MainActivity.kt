@@ -57,8 +57,8 @@ import com.android.sharemate.model.chat.AndroidPendingFridgeActivityStore
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
-import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
@@ -79,6 +79,8 @@ import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.OpenFoodFactsProductCatalogRepository
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.profile.FirebaseProfilePhotoRepository
@@ -324,11 +326,10 @@ open class MainActivity : ComponentActivity() {
 
   protected open fun createFoodImageSelector() = FoodImageSelector(CommonsFoodImageRepository())
 
-  protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository =
-      FirestoreHouseholdFinanceRepository(
-          FirebaseFirestore.getInstance(),
-          FirebaseSettlementRepository(
-              FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)))
+  protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository {
+    val firestore = FirebaseFirestore.getInstance()
+    return FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
+  }
 
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
   /** Creates the repository that deletes a private household on the server. */
@@ -900,6 +901,8 @@ open class MainActivity : ComponentActivity() {
                 initializer {
                   FridgeViewModel(
                       itemRepository = itemRepository,
+                      refusalExplainer =
+                          RefusedWriteExplainer(itemRepository, REFUSAL_READ_TIMEOUT_MS),
                       userId = session.uid,
                       householdId = household.id,
                       fridgeType = household.type,

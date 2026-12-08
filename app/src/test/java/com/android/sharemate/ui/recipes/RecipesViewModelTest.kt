@@ -24,19 +24,20 @@ class RecipesViewModelTest {
     Dispatchers.resetMain()
   }
 
+  private val clock =
+      object : RecipeClock {
+        override fun wallTimeMillis() = 1234L
+
+        override fun elapsedTimeMillis() = dispatcher.scheduler.currentTime
+      }
+
   private fun model(
       repository: RecipeRepository,
-      previews: RecipePreviewStore = NoRecipePreviewStore
+      previews: RecipePreviewStore = NoRecipePreviewStore,
+      logFailure: (String) -> Unit = {},
   ) =
       RecipesViewModel(
-              repository,
-              previews,
-              clock =
-                  object : RecipeClock {
-                    override fun wallTimeMillis() = 1234L
-
-                    override fun elapsedTimeMillis() = dispatcher.scheduler.currentTime
-                  })
+              repository, RecipeListRecovery(previews, logFailure), clock, RecipePresentation())
           .also { store.put("recipes", it) }
 
   @Test
@@ -214,29 +215,22 @@ class RecipesViewModelTest {
   fun recoveryRetainsExpirySortingMissingNamesAndRetrievalTime() = runTest {
     val input =
         listOf(
-            soup.copy(id = "1", title = "First", missingIngredients = listOf("Salt")),
+            soup.copy(missingIngredients = listOf("Salt")),
             soup.copy(
-                id = "2",
-                title = "Second",
-                missingIngredients = listOf("Milk"),
-                usesExpiringIngredients = true))
+                id = "milk", missingIngredients = listOf("Milk"), usesExpiringIngredients = true))
     val pending = CompletableDeferred<RecipeRequestResult>()
     var calls = 0
-    val vm =
-        model(
-            RecipeRepository {
-              if (++calls == 1) RecipeRequestResult.Success(input) else pending.await()
-            })
+    val vm = model({ if (++calls == 1) RecipeRequestResult.Success(input) else pending.await() })
     vm.selectOption(RecipePresentationOption.EXPIRING_FIRST)
     vm.requestRecipes()
     val loaded = vm.uiState.value as RecipesUiState.Success
-    assertEquals(listOf("2", "1"), loaded.recipes.map { it.id })
+    assertEquals(listOf("milk", "soup"), loaded.recipes.map { it.id })
     assertEquals(listOf("Milk"), loaded.recipes.first().missingIngredients)
     assertEquals(1234L, loaded.retrievedAtMillis)
     vm.requestRecipes()
     vm.selectOption(null)
     val refreshing = (vm.uiState.value as RecipesUiState.Refreshing).previous
-    assertEquals(listOf("1", "2"), refreshing.recipes.map { it.id })
+    assertEquals(listOf("soup", "milk"), refreshing.recipes.map { it.id })
     assertEquals(loaded.retrievedAtMillis, refreshing.retrievedAtMillis)
     pending.complete(RecipeRequestResult.ServiceError)
     runCurrent()
@@ -275,6 +269,7 @@ class RecipesViewModelTest {
     val revoked = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     var calls = 0
     var clears = 0
+    val logged = mutableListOf<String>()
     val cache =
         object : RecipePreviewStore by NoRecipePreviewStore {
           override val invalidations = revoked
@@ -286,7 +281,8 @@ class RecipesViewModelTest {
           override suspend fun clear(): Unit =
               if (clears++ == 0) error("disk clear") else throw CancellationException()
         }
-    val vm = model({ RecipeRequestResult.Success(listOf(soup)).also { calls++ } }, cache)
+    val vm =
+        model({ RecipeRequestResult.Success(listOf(soup)).also { calls++ } }, cache, logged::add)
     vm.connectivityChanged(false)
     runCurrent()
     vm.connectivityChanged(true)
@@ -304,6 +300,7 @@ class RecipesViewModelTest {
     vm.requestRecipes()
     assertEquals(1, calls)
     assertEquals(2, clears)
+    assertEquals(listOf("read", "write", "clear"), logged)
     assertEquals(RecipesUiState.Error(RecipeFailureReason.ACCESS), vm.uiState.value)
   }
 

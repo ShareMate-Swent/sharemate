@@ -4,13 +4,14 @@ package com.android.sharemate.model.recipes
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemRepository
-import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreException.Code as FirestoreCode
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.FirebaseFunctionsException.Code as FunctionCode
 import com.google.firebase.functions.HttpsCallableReference
 import com.google.firebase.functions.HttpsCallableResult
 import java.io.IOException
@@ -154,20 +155,17 @@ class FirebaseRecipeRepositoryTest {
             row("file:///private.jpg"),
             row(12),
             row() + ("missingIngredientCount" to 2147483648L))
-    for (r in invalidRows) assertEquals(
-        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
-        repository(mapOf("recipes" to listOf(r))).suggestRecipes())
+    val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+    for (row in invalidRows) assertEquals(
+        malformed, repository(mapOf("recipes" to listOf(row))).suggestRecipes())
     for (response in
         listOf(
             null,
             emptyMap<String, Any>(),
-            mapOf("recipes" to "13"),
+            mapOf("recipes" to "bad"),
             mapOf("recipes" to listOf(row(), row())),
-            mapOf("recipes" to List(11) { row() }))) {
-      assertEquals(
-          RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
-          repository(response).suggestRecipes())
-    }
+            mapOf("recipes" to List(11) { row() }))) assertEquals(
+        malformed, repository(response).suggestRecipes())
   }
 
   private fun functionFailure(code: FirebaseFunctionsException.Code): FirebaseFunctionsException =
@@ -176,26 +174,19 @@ class FirebaseRecipeRepositoryTest {
   @Test
   fun mapsNetworkServiceAndInventoryFailures() = runTest {
     assertFalse(recipeFailureFromRpc("resource-exhausted", null).offersRetry)
-    fun firestore(code: FirebaseFirestoreException.Code) =
-        FirebaseFirestoreException("private", code)
+    fun firestore(code: FirestoreCode) = FirebaseFirestoreException("private", code)
     for ((failure, reason) in
         listOf(
             IOException("private") to RecipeFailureReason.NETWORK,
             com.google.firebase.FirebaseNetworkException("private") to RecipeFailureReason.NETWORK,
-            firestore(FirebaseFirestoreException.Code.UNAVAILABLE) to RecipeFailureReason.NETWORK,
-            firestore(FirebaseFirestoreException.Code.PERMISSION_DENIED) to
-                RecipeFailureReason.ACCESS,
-            firestore(FirebaseFirestoreException.Code.UNAUTHENTICATED) to
-                RecipeFailureReason.AUTHENTICATION,
-            firestore(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED) to
-                RecipeFailureReason.TIMEOUT,
-            firestore(FirebaseFirestoreException.Code.INTERNAL) to RecipeFailureReason.SERVICE,
-            functionFailure(FirebaseFunctionsException.Code.UNAVAILABLE) to
-                RecipeFailureReason.SERVICE,
-            functionFailure(FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED) to
-                RecipeFailureReason.QUOTA,
-            functionFailure(FirebaseFunctionsException.Code.INTERNAL) to
-                RecipeFailureReason.SERVICE,
+            firestore(FirestoreCode.UNAVAILABLE) to RecipeFailureReason.NETWORK,
+            firestore(FirestoreCode.PERMISSION_DENIED) to RecipeFailureReason.ACCESS,
+            firestore(FirestoreCode.UNAUTHENTICATED) to RecipeFailureReason.AUTHENTICATION,
+            firestore(FirestoreCode.DEADLINE_EXCEEDED) to RecipeFailureReason.TIMEOUT,
+            firestore(FirestoreCode.INTERNAL) to RecipeFailureReason.SERVICE,
+            functionFailure(FunctionCode.UNAVAILABLE) to RecipeFailureReason.SERVICE,
+            functionFailure(FunctionCode.RESOURCE_EXHAUSTED) to RecipeFailureReason.QUOTA,
+            functionFailure(FunctionCode.INTERNAL) to RecipeFailureReason.SERVICE,
             IllegalStateException("private") to RecipeFailureReason.UNKNOWN)) {
       var reads = 0
       val inventory =
@@ -350,13 +341,7 @@ class FirebaseRecipeRepositoryTest {
   @Test
   fun emptyInventoryFailedRefreshAndNoMatchesUseFreshReadsAndNeverWrite() = runTest {
     val items = mock(ItemRepository::class.java)
-    val stock =
-        Item(
-            id = "rice",
-            name = "Rice",
-            ownerId = "alice",
-            householdId = "home",
-            sharing = ItemSharing.SHARED)
+    val stock = Item(id = "rice", name = "Rice", ownerId = "alice", householdId = "home")
     `when`(items.getFridgeItemsFromServer("home", "alice"))
         .thenReturn(emptyList(), listOf(stock), listOf(stock))
     val provider = expiryProvider(items)

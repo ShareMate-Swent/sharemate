@@ -1,6 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.recipes
 
+import com.android.sharemate.model.recipes.RecipeFailure
+import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipePreviewSnapshot
+
 /**
  * Presentation data, not the service model from #338. IDs must be stable and unique within a list;
  * ingredient counts are supplied by the caller, not calculated by this UI.
@@ -24,7 +28,7 @@ data class RecipeCardData(
 }
 
 /** Typed reason used for feedback and retry eligibility. */
-typealias RecipesErrorReason = com.android.sharemate.model.recipes.RecipeFailureReason
+typealias RecipesErrorReason = RecipeFailureReason
 
 /** Explicit request states. [Success] with an empty list renders the empty state. */
 sealed interface RecipesUiState {
@@ -44,19 +48,14 @@ sealed interface RecipesUiState {
 
   /** Dated metadata with known [offline] status and the latest [failure], if any. */
   data class Previews(
-      val snapshot: com.android.sharemate.model.recipes.RecipePreviewSnapshot,
+      val snapshot: RecipePreviewSnapshot,
       val offline: Boolean,
-      val failure: com.android.sharemate.model.recipes.RecipeFailure? = null
+      val failure: RecipeFailure? = null
   ) : RecipesUiState
 
   /** Failed request with [previous] live content only while that content is usable. */
-  data class Error(
-      val failure: com.android.sharemate.model.recipes.RecipeFailure,
-      val previous: Success? = null
-  ) : RecipesUiState {
-    constructor(
-        reason: RecipesErrorReason
-    ) : this(com.android.sharemate.model.recipes.RecipeFailure(reason))
+  data class Error(val failure: RecipeFailure, val previous: Success? = null) : RecipesUiState {
+    constructor(reason: RecipesErrorReason) : this(RecipeFailure(reason))
 
     val reason: RecipesErrorReason
       get() = failure.reason
@@ -72,7 +71,7 @@ internal val RecipesUiState.liveResult: RecipesUiState.Success?
         else -> null
       }
 
-internal val RecipesUiState.recoveryError: com.android.sharemate.model.recipes.RecipeFailure?
+internal val RecipesUiState.recoveryError: RecipeFailure?
   get() =
       when (this) {
         is RecipesUiState.Error -> failure

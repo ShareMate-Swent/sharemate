@@ -5,8 +5,10 @@ import android.util.Log
 import com.google.firebase.functions.FirebaseFunctions
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
 internal const val MAX_RECIPE_TEXT_LENGTH = 200
@@ -66,7 +68,7 @@ internal constructor(
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
-        kotlinx.coroutines.withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) {
+        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) {
           // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
           val fresh = snapshot()
           val names = fresh.map { it.ingredient.name }.recipeRequestNames()
@@ -84,7 +86,7 @@ internal constructor(
             }
           }
         }
-      } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+      } catch (timeout: TimeoutCancellationException) {
         coroutineContext.ensureActive()
         RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
       } catch (cancelled: CancellationException) {
