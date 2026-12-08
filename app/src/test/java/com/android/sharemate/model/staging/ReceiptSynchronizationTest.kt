@@ -7,6 +7,7 @@ import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.*
 import java.util.UUID
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -182,6 +183,44 @@ class ReceiptSynchronizationTest {
       kotlinx.coroutines.runBlocking { sync.synchronize("alice", "home", id, "alice", false) }
     }
     assertFalse(store.correction!!.rejected)
+  }
+
+  @Test
+  fun workerLeavesTheExpenseRecoverableWhenTheSessionChangesDuringInventoryObservation() = runTest {
+    val original = store.receipt!!
+    var signedIn = true
+    val guardedSync =
+        ReceiptSynchronization(store, items, expenses, { signedIn }) { uploaded += it }
+    `when`(items.observeSubmission(original))
+        .thenReturn(
+            flow {
+              signedIn = false
+              emit(InventorySubmissionStatus.CONFIRMED)
+            })
+
+    assertTrue(guardedSync.synchronize("alice", "home", id, "alice", false))
+    verifyNoInteractions(expenses)
+    assertEquals(original, store.receipt)
+    assertTrue(uploaded.isEmpty())
+  }
+
+  @Test
+  fun workerKeepsTheExpensePendingIfTheSessionEndsBeforeRefusal() = runTest {
+    val original = store.receipt!!
+    var signedIn = true
+    val guardedSync = ReceiptSynchronization(store, items, expenses, { signedIn }) {}
+    `when`(items.observeSubmission(original))
+        .thenReturn(flowOf(InventorySubmissionStatus.CONFIRMED))
+    doAnswer {
+          signedIn = false
+          throw ExpenseRejectedException(
+              ExpenseRejectionReason.PermissionDenied, RuntimeException())
+        }
+        .`when`(expenses)
+        .recordExpense(expense)
+
+    assertTrue(guardedSync.synchronize("alice", "home", id, "alice", false))
+    assertEquals(original, store.receipt)
   }
 
   @Test

@@ -427,6 +427,68 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
+  fun switchingAccountsDuringJournalSaveLeavesTheOriginalPurchaseRecoverable() = runTest {
+    var session = Any()
+    val recordings =
+        ExpenseRecordings(backgroundScope) {
+          val startedIn = session
+          val isCurrent = { session === startedIn }
+          isCurrent
+        }
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    val commit = CompletableDeferred<Unit>()
+    store.blockProgress = commit
+    confirmInventory()
+    assertSame(commit, store.activeCommit)
+    assertTrue(expenses.calls.isEmpty())
+
+    owners.last().clear()
+    session = Any()
+    commit.complete(Unit)
+    runCurrent()
+
+    val retained = checkNotNull(store.saved)
+    assertTrue(retained.inventoryConfirmed)
+    assertEquals(ExpenseProgress.UNKNOWN, retained.expenseProgress)
+    assertTrue(expenses.calls.isEmpty())
+    val otherAccount = model(uid = "bob", receipt = retained, recordings = recordings)
+    assertEquals(retained, otherAccount.state.value.submission)
+    otherAccount.retry()
+    runCurrent()
+    assertTrue(expenses.calls.isEmpty())
+
+    session = Any()
+    val reopened = model(recordings = recordings)
+    expenses.result.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf(retained.expense), expenses.calls)
+    assertEquals(InventorySavePhase.CONFIRMED, reopened.state.value.phase)
+    assertEquals(1, inventory.calls.size)
+  }
+
+  @Test
+  fun rejectionFromAnEndedSessionLeavesTheExpensePending() = runTest {
+    var signedIn = true
+    val recordings = ExpenseRecordings(backgroundScope) { { signedIn } }
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    assertEquals(1, expenses.calls.size)
+
+    signedIn = false
+    expenses.result.completeExceptionally(
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException()))
+    runCurrent()
+
+    assertEquals(ExpenseProgress.UNKNOWN, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
+  }
+
+  @Test
   fun reopenedScreenShowsARejectionFromTheJoinedAttemptAndCanSetItAside() = runTest {
     val recordings = ExpenseRecordings(backgroundScope)
     val vm = model(recordings = recordings)
