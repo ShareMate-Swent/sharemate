@@ -132,6 +132,21 @@ class CommonComponentsTest {
   }
 
   @Test
+  fun aDisabledListRowIsAnnouncedAsDisabledAndIgnoresTaps() {
+    show {
+      AppListRow(
+          title = "Leave",
+          onClick = { calls += "row" },
+          enabled = false,
+          modifier = Modifier.testTag("row"))
+    }
+
+    compose.onNodeWithTag("row").assertIsNotEnabled().performClick()
+
+    assertEquals(emptyList<String>(), calls)
+  }
+
+  @Test
   fun listRowKeepsTrailingVisibleWithALongTitle() {
     show {
       AppListRow(

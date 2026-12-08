@@ -6,7 +6,7 @@ package com.android.sharemate.ui.household
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.auth.AuthRepository
-import com.android.sharemate.model.household.HouseholdRepository
+import com.android.sharemate.model.household.LeaveHouseholdAction
 import com.android.sharemate.model.household.PrivateHouseholdLeaveException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +39,12 @@ data class LeaveHouseholdUiState(
     val error: LeaveHouseholdError? = null,
 )
 
-/** Lets the currently authenticated user leave their household after confirming. */
+/**
+ * Lets the currently authenticated user leave their household after confirming. Leaving is bounded
+ * by [leaveHousehold], so it always ends: success, or a failure the user can retry or cancel.
+ */
 class LeaveHouseholdViewModel(
-    private val householdRepository: HouseholdRepository,
+    private val leaveHousehold: LeaveHouseholdAction,
     private val authRepository: AuthRepository,
     private val onHouseholdLeft: suspend (String) -> Unit = {},
 ) : ViewModel() {
@@ -73,7 +76,7 @@ class LeaveHouseholdViewModel(
         if (session == null) {
           mutableState.update { it.copy(error = LeaveHouseholdError.NO_SESSION) }
         } else {
-          householdRepository.leaveHousehold(session.uid)
+          leaveHousehold(session.uid)
           onHouseholdLeft(session.uid)
           mutableState.update { it.copy(isConfirming = false, left = true) }
         }

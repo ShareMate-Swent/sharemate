@@ -51,6 +51,8 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
  * @param onClickLabel What a tap does, read by screen readers instead of a generic "activate".
  * @param titleColor The color of the title, for example the error color of a destructive row; by
  *   default the title keeps its style color.
+ * @param enabled Whether the tap does anything. A disabled row is announced as disabled; the caller
+ *   must say why with a visible text, never leave it silent.
  */
 @Composable
 fun AppListRow(
@@ -64,6 +66,7 @@ fun AppListRow(
     subtitleModifier: Modifier = Modifier,
     onClickLabel: String? = null,
     titleColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
 ) {
   Row(
       modifier =
@@ -72,7 +75,10 @@ fun AppListRow(
               .then(
                   if (onClick != null) {
                     Modifier.clickable(
-                        onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+                        enabled = enabled,
+                        onClickLabel = onClickLabel,
+                        role = Role.Button,
+                        onClick = onClick)
                   } else {
                     Modifier
                   })

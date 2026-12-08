@@ -101,6 +101,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Action | Why | What the user sees |
 |---|---|---|
 | Create or join a household | Invite codes need a transaction and a server check | Disabled with an explanation |
+| Leave a household | Needs server reads and a membership check: the memberships and the private-household rule are read from the server, then removed in a transaction, which needs the server and queues nothing | Disabled with an explanation, in Settings and in the confirmation; Cancel stays usable. The wait is bounded (10 s) and a failure shows `leave_household_failed` |
 | Change the display name (pseudo) | Uniqueness needs a server arbiter | Disabled with an explanation |
 | Save the public profile at sign-up | Transaction; sign-up is already online | Part of sign-up |
 | First sign-in or sign-up | Needs the authentication service | "Needs a connection"; an already signed-in user keeps using the app offline |
@@ -159,6 +160,7 @@ Validated on the server, never trusted from the client:
 | Item write from an app older than the attribution (no `lastEditedBy`, `lastEditedAt`) | Refused by the rules like any refusal: *rejected*, the generic message of that write, no retry. The app must be updated |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
 | Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
+| Leave a household when the connection is lost during the action | The transaction fails or the 10 s bound ends it: `leave_household_failed`, the dialog can be dismissed, nothing is queued, so the user never leaves later without knowing. If the server committed and only the reply was lost, the user may have left although a failure is shown; trying again is harmless |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
 | Chat sender name out of date in the local cache | The rules refuse the message, because its `senderName` must equal the name in the server profile. The repository refreshes the sender's profile from the server in the background (`writeMessage`), so the next send uses the corrected name, and the user is told the message was not sent (`chat_send_error`); the app does not retry it |
 | Sign-out with pending writes | The SDK keeps the writes of each account apart: they are not sent under another account, and are sent when the same account signs in again. The app never clears the cache |

@@ -428,6 +428,58 @@ class HouseholdRepositoryFirestoreTest {
   }
 
   @Test
+  fun leavingOfflineFailsAndLeavesNoQueuedWriteSoTheUserIsStillAMemberAfterReconnecting() =
+      runBlocking {
+        val creatorId = FirebaseEmulator.signInAs("creator")
+        val created = repository.createHousehold("Home", creatorId)
+        val memberId = FirebaseEmulator.signInAs("member")
+        repository.joinHousehold(created.inviteCode, memberId)
+        val leave = LeaveHouseholdAction(repository, LeaveHouseholdAction.LEAVE_TIMEOUT_MS)
+
+        Tasks.await(firestore.disableNetwork())
+        try {
+          assertThrows(Exception::class.java) { runBlocking { leave(memberId) } }
+        } finally {
+          Tasks.await(firestore.enableNetwork())
+        }
+        Tasks.await(firestore.waitForPendingWrites())
+
+        val household =
+            Tasks.await(
+                firestore
+                    .collection(FirestoreCollections.HOUSEHOLDS)
+                    .document(created.id)
+                    .get(Source.SERVER))
+        val profile =
+            Tasks.await(
+                firestore
+                    .collection(FirestoreCollections.USERS)
+                    .document(memberId)
+                    .get(Source.SERVER))
+        assertTrue((household.get("memberIds") as List<*>).contains(memberId))
+        assertEquals(created.id, profile.getString("householdId"))
+      }
+
+  @Test
+  fun leavingAgainOnlineAfterAnOfflineFailureSucceeds() = runBlocking {
+    val creatorId = FirebaseEmulator.signInAs("creator")
+    val created = repository.createHousehold("Home", creatorId)
+    val memberId = FirebaseEmulator.signInAs("member")
+    repository.joinHousehold(created.inviteCode, memberId)
+    Tasks.await(firestore.disableNetwork())
+    try {
+      assertThrows(Exception::class.java) { runBlocking { repository.leaveHousehold(memberId) } }
+    } finally {
+      Tasks.await(firestore.enableNetwork())
+    }
+
+    repository.leaveHousehold(memberId)
+    repository.leaveHousehold(memberId)
+
+    assertNull(repository.getHouseholdForUser(memberId))
+  }
+
+  @Test
   fun lastMemberCanLeaveAndJoinAgainWithTheSameCode() = runBlocking {
     val creatorId = FirebaseEmulator.signInAs("creator")
     val created = repository.createHousehold("Home", creatorId)
