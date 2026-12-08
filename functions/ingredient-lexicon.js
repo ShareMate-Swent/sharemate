@@ -163,6 +163,11 @@ module.exports = [
     aliases: ["riz", "arroz", "Reis", "riso"],
   },
   {
+    ingredientKey: "sake",
+    searchName: "sake",
+    aliases: ["Japanese sake"],
+  },
+  {
     ingredientKey: "pasta",
     searchName: "pasta",
     aliases: ["pâtes", "teigwaren", "pasta alimenticia"],

@@ -104,6 +104,14 @@ test("short fuzzy matches require the same initial after exact lookup", async ()
   ]);
 });
 
+test("sake and its accented spelling resolve before the short-name fallback", async () => {
+  const names = ["sake", "saké", "sale"];
+  assert.deepEqual(await normalizeBatch(items(...names)), [
+    resolved(0, "sake"), resolved(1, "sake"), resolved(2, "salt"),
+  ]);
+  assert.deepEqual(names.map(exactIngredientKey), ["sake", "sake", "salt"]);
+});
+
 test("fuzzy matching cannot replace a known food within a compound name", async () => {
   const calls = [];
   const normalizer = createIngredientNormalizer({ proposer: async (rows) => {
