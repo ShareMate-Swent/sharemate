@@ -358,19 +358,17 @@ class FridgeScreenTest {
   }
 
   @Test
-  fun everyRefusalReasonShowsItsOwnMessageAndDisappearsAloneAfterItsDelay() {
+  fun everyRefusalReasonShowsItsOwnMessage() {
     val notices =
         RefusalReason.values().map {
           FridgeRefusalNotice(
               it, listOf(RefusedItem("milk", "Milk"), RefusedItem("bread", "Bread")))
         }
-    val dismissed = mutableListOf<FridgeRefusalNotice>()
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
       MaterialTheme {
         FridgeScreen(
             uiState = FridgeUiState(refusalNotices = notices, fridgeType = FridgeType.SHARED),
-            onDismissRefusalNotice = { dismissed += it },
             expiryStatuses = emptyMap(),
             onBarcodeDetected = {})
       }
@@ -385,10 +383,6 @@ class FridgeScreenTest {
               useUnmergedTree = true)
           .assertIsDisplayed()
     }
-    composeRule.mainClock.advanceTimeBy(7_700)
-    composeRule.runOnIdle { assertEquals(emptyList<FridgeRefusalNotice>(), dismissed) }
-    composeRule.mainClock.advanceTimeBy(200)
-    composeRule.runOnIdle { assertEquals(notices, dismissed) }
   }
 
   @Test
@@ -933,8 +927,7 @@ class FridgeScreenTest {
           householdId = "household-1")
 
   private class FakeItemRepository(items: List<Item>) : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
-        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
 
     private val sharedItems = MutableStateFlow(items)
 

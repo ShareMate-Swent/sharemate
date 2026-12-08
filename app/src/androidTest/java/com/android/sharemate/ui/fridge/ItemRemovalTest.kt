@@ -241,8 +241,7 @@ class ItemRemovalTest {
   }
 
   private class TestItemRepository(initialItems: List<Item>) : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
-        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
 
     val items = MutableStateFlow(initialItems)
     val deletedIds = mutableListOf<String>()

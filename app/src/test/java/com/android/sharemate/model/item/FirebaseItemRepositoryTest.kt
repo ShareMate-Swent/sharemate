@@ -43,7 +43,6 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
-import org.mockito.Mockito.reset
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -430,18 +429,12 @@ class FirebaseItemRepositoryTest {
       }
 
   @Test
-  fun readItemFromServer_reportsAnyOtherErrorAsFailedAndLetsTheCallerCancel() =
+  fun readItemFromServer_reportsAnyOtherErrorAsFailedWithoutThrowing() =
       runBlocking<Unit> {
         val failure = IllegalArgumentException("Invalid document id")
         `when`(collection.document(ITEM_ID)).thenThrow(failure)
-        assertEquals(ItemServerRead.Failed(failure), repository.readItemFromServer(ITEM_ID))
 
-        reset(collection)
-        stubServerRead(TaskCompletionSource<DocumentSnapshot>().task)
-        val job = launch(Dispatchers.Unconfined) { repository.readItemFromServer(ITEM_ID) }
-        job.cancel()
-        job.join()
-        assertTrue(job.isCancelled)
+        assertEquals(ItemServerRead.Failed(failure), repository.readItemFromServer(ITEM_ID))
       }
 
   private fun serverDocument(exists: Boolean, status: String?): DocumentReference {

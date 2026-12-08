@@ -364,8 +364,7 @@ class BarcodeFormFlowTest {
 
   /** No stored items; records the names of the items saved, which only the save tests do. */
   private class EmptyItems : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
-        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
 
     val savedNames = mutableListOf<String>()
 

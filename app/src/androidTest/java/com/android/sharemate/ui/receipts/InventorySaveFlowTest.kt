@@ -792,8 +792,7 @@ class InventorySaveFlowTest {
           MutableStateFlow(InventorySubmissionStatus.PENDING),
       val ack: CompletableDeferred<Result<Unit>> = CompletableDeferred(),
   ) : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
-        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
 
     val calls = mutableListOf<InventorySubmission>()
 

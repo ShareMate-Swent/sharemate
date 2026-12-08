@@ -444,8 +444,7 @@ class ManualItemCreationTest {
   }
 
   private class TestItemRepository : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead =
-        ItemServerRead.Failed(UnsupportedOperationException("Not used in this test"))
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
 
     private val items = MutableStateFlow<List<Item>>(emptyList())
     val submissions = mutableListOf<Item>()
