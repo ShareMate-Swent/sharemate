@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -33,8 +34,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -46,7 +45,6 @@ import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.receipts.PurchaseBarcodeTestTags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,13 +107,14 @@ class StagingScreenTest {
   }
 
   @Test
-  fun onlyItemsScrollWhilePreviewAndActionsRemainFixed() {
+  fun thePageScrollsAsAWholeWhileContinueStaysPinned() {
+    val rows = mutableStateOf(listOf(milk))
     composeTestRule.setContent {
       MaterialTheme {
         StagingContent(
             state =
                 StagingUiState(
-                    items = (0 until 50).map { milk.copy(id = "milk-$it") },
+                    items = rows.value,
                     purchase = PurchaseReview.forUser("a", mapOf("a" to "Alex"))),
             onItemClick = {},
             onDeleteItem = {},
@@ -123,30 +122,28 @@ class StagingScreenTest {
             onBack = {},
             onAddItem = {},
             continueToSharing = true,
-            previewContent = {
-              Text("Receipt title", Modifier.testTag("fixed-title"))
-              Box(Modifier.fillMaxWidth().height(60.dp).testTag("fixed-photo"))
-            })
+            previewContent = { Text("Receipt title", Modifier.testTag("title")) })
       }
     }
-    val fixed =
-        listOf(
-            "fixed-title",
-            "fixed-photo",
-            StagingTestTags.ADD,
-            StagingTestTags.TOTAL,
-            StagingTestTags.CONFIRM)
-    val before =
-        fixed.map {
-          composeTestRule.onNodeWithTag(it).assertIsDisplayed().getUnclippedBoundsInRoot()
-        }
-    composeTestRule.onNodeWithTag(StagingTestTags.LIST).performScrollToIndex(40)
-    composeTestRule.onNodeWithTag(StagingTestTags.item("milk-40")).assertIsDisplayed()
-    val after =
-        fixed.map {
-          composeTestRule.onNodeWithTag(it).assertIsDisplayed().getUnclippedBoundsInRoot()
-        }
-    assertEquals(before, after)
+    fun continueBounds() =
+        composeTestRule
+            .onNodeWithTag(StagingTestTags.CONFIRM)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+    val short = continueBounds()
+    composeTestRule.runOnIdle { rows.value = (0 until 50).map { milk.copy(id = "milk-$it") } }
+    assertEquals(short, continueBounds())
+    // The title, the items and the totals scroll together, under a pinned Continue.
+    composeTestRule
+        .onNodeWithTag(StagingTestTags.item("milk-40"))
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("title").assertIsNotDisplayed()
+    composeTestRule
+        .onNodeWithTag(StagingTestTags.RECEIPT_TOTAL)
+        .performScrollTo()
+        .assertIsDisplayed()
+    assertEquals(short, continueBounds())
   }
 
   @Test
@@ -195,12 +192,11 @@ class StagingScreenTest {
         }
       }
     }
-    val list = composeTestRule.onNodeWithTag(StagingTestTags.LIST)
-    val bounds = list.getUnclippedBoundsInRoot()
-    assertTrue("Receipt items must have a visible viewport", bounds.bottom - bounds.top > 0.dp)
-    list.performScrollTo()
-    list.performScrollToNode(hasTestTag(StagingTestTags.item("bread")))
-    composeTestRule.onNodeWithTag(StagingTestTags.item("bread")).assertIsDisplayed().performClick()
+    composeTestRule
+        .onNodeWithTag(StagingTestTags.item("bread"))
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performClick()
     assertEquals("bread", selected)
     composeTestRule
         .onNodeWithTag(StagingTestTags.ADD)
@@ -212,11 +208,8 @@ class StagingScreenTest {
         .performScrollTo()
         .assertIsDisplayed()
         .performClick()
-    composeTestRule
-        .onNodeWithTag(StagingTestTags.CONFIRM)
-        .performScrollTo()
-        .assertIsDisplayed()
-        .performClick()
+    // Bread has no price yet: Continue is pinned and visible, but waits for it.
+    composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed().performClick()
     composeTestRule
         .onNodeWithTag(StagingTestTags.MISSING_PRICES)
         .performScrollTo()
@@ -227,41 +220,7 @@ class StagingScreenTest {
   }
 
   @Test
-  fun totalStaysCloseToContinueWithShortAndLongItemLists() {
-    val rows = mutableStateOf(listOf(milk))
-    composeTestRule.setContent {
-      MaterialTheme {
-        StagingContent(
-            StagingUiState(
-                items = rows.value, purchase = PurchaseReview.forUser("a", mapOf("a" to "Alex"))),
-            {},
-            {},
-            {},
-            {},
-            continueToSharing = true)
-      }
-    }
-    fun totalBottom(): androidx.compose.ui.unit.Dp {
-      val total =
-          composeTestRule
-              .onNodeWithTag(StagingTestTags.TOTAL)
-              .assertIsDisplayed()
-              .getUnclippedBoundsInRoot()
-      val button =
-          composeTestRule
-              .onNodeWithTag(StagingTestTags.CONFIRM)
-              .assertIsDisplayed()
-              .getUnclippedBoundsInRoot()
-      assertTrue(button.top - total.bottom in 0.dp..16.dp)
-      return total.bottom
-    }
-    val initialBottom = totalBottom()
-    composeTestRule.runOnIdle { rows.value = (0 until 50).map { milk.copy(id = "milk-$it") } }
-    assertEquals(initialBottom, totalBottom())
-  }
-
-  @Test
-  fun compactReviewButtonsOpenCorrectDraftAndDeleteOnlyTheirItem() {
+  fun compactReviewRowsOpenTheirOwnDraftAndAddItemOpensANewOne() {
     val vm =
         StagingViewModel(listOf(milk, bread), PurchaseReview.forUser("a", mapOf("a" to "Alex")))
     composeTestRule.setContent {
@@ -279,8 +238,8 @@ class StagingScreenTest {
     composeTestRule
         .onNode(
             hasText(
-                composeTestRule.activity.getString(R.string.staging_quantity, milk.quantity)) and
-                hasAnyAncestor(hasTestTag(StagingTestTags.item("milk"))),
+                composeTestRule.activity.getString(R.string.staging_quantity, milk.quantity),
+                substring = true) and hasAnyAncestor(hasTestTag(StagingTestTags.item("milk"))),
             useUnmergedTree = true)
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag(StagingTestTags.item("milk")).performClick()
@@ -288,12 +247,12 @@ class StagingScreenTest {
       assertEquals("milk", vm.state.value.draft?.itemId)
       vm.cancelEditing()
     }
-    composeTestRule.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.item("bread")).performScrollTo().performClick()
     composeTestRule.runOnIdle {
-      assertEquals(listOf(bread), vm.state.value.items)
-      assertNull(vm.state.value.draft)
+      assertEquals("bread", vm.state.value.draft?.itemId)
+      vm.cancelEditing()
     }
-    composeTestRule.onNodeWithTag(StagingTestTags.ADD).performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.ADD).performScrollTo().performClick()
     composeTestRule.runOnIdle {
       assertNull(vm.state.value.draft?.itemId)
       assertEquals("", vm.state.value.draft?.name)

@@ -10,9 +10,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,17 +23,23 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.receipts.ReceiptProgress
 import com.android.sharemate.ui.theme.ShareMateTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The redesigned pieces of the receipt review: steps, item rows, cost switch and banners. */
+/**
+ * The redesigned pieces of the receipt review: steps, item rows, cost switch, banners, subtotals,
+ * add actions and the "Edit item" dialog.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "en-rUS")
 class ReceiptReviewDesignTest {
@@ -73,7 +81,7 @@ class ReceiptReviewDesignTest {
   }
 
   @Test
-  fun compactRowsShowThePriceOrANoPriceTagAndMissingPricesIsABanner() {
+  fun compactRowsShowQuantityAndPriceAndAMissingPriceWarnsBeforeContinue() {
     compose.setContent {
       ShareMateTheme {
         StagingContent(
@@ -91,23 +99,101 @@ class ReceiptReviewDesignTest {
     }
     compose
         .onNode(
-            hasText("3.50 CHF") and hasAnyAncestor(hasTestTag(StagingTestTags.item("milk"))),
+            hasText("Qty 2 · 3.50 CHF") and
+                hasAnyAncestor(hasTestTag(StagingTestTags.item("milk"))),
             useUnmergedTree = true)
         .assertExists()
-    compose
-        .onNodeWithTag(StagingTestTags.LIST)
-        .performScrollToNode(hasTestTag(StagingTestTags.item("bread")))
     compose
         .onNode(
             hasText("No price") and hasAnyAncestor(hasTestTag(StagingTestTags.item("bread"))),
             useUnmergedTree = true)
         .assertExists()
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).assertIsOn()
-    compose.onNodeWithTag(StagingTestTags.MISSING_PRICES).assertDoesNotExist()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.onNodeWithTag(StagingTestTags.delete("milk")).assertDoesNotExist()
+    // The warning shows before Continue is tapped, and Continue waits for the price.
     compose
         .onNodeWithTag(StagingTestTags.MISSING_PRICES)
         .assertTextEquals("Not all items have a price. Correct them to continue.")
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
+    compose
+        .onNodeWithTag(StagingTestTags.TOTAL)
+        .assertTextEquals("Shared subtotal", "Unavailable", includeEditableText = false)
+    compose
+        .onNodeWithTag(StagingTestTags.PERSONAL_SUBTOTAL)
+        .assertTextEquals("Personal subtotal", "0.00 CHF", includeEditableText = false)
+    compose
+        .onNodeWithTag(StagingTestTags.RECEIPT_TOTAL)
+        .assertTextEquals("Receipt total", "Unavailable", includeEditableText = false)
+  }
+
+  @Test
+  fun scanBarcodeSitsNextToAddItem() {
+    var scans = 0
+    var additions = 0
+    compose.setContent {
+      ShareMateTheme {
+        StagingContent(
+            state =
+                StagingUiState(
+                    items = listOf(priced),
+                    purchase = PurchaseReview.forUser("a", mapOf("a" to "Alex"))),
+            onItemClick = {},
+            onDeleteItem = {},
+            onConfirm = {},
+            onBack = {},
+            onAddItem = { additions++ },
+            continueToSharing = true,
+            onScanBarcode = { scans++ })
+      }
+    }
+    val add = compose.onNodeWithTag(StagingTestTags.ADD).assertTextEquals("Add item")
+    val scan =
+        compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertTextEquals("Scan barcode")
+    val addBounds = add.getUnclippedBoundsInRoot()
+    val scanBounds = scan.getUnclippedBoundsInRoot()
+    assertEquals(addBounds.top, scanBounds.top)
+    assertTrue(addBounds.right <= scanBounds.left)
+    add.performClick()
+    scan.performClick()
+    assertEquals(1, additions)
+    assertEquals(1, scans)
+  }
+
+  @Test
+  fun editItemDialogPutsQuantityNextToThePriceAndDeletesTheItem() {
+    val model =
+        StagingViewModel(
+            listOf(priced, unpriced), PurchaseReview.forUser("a", mapOf("a" to "Alex")))
+    compose.setContent {
+      ShareMateTheme {
+        StagingScreen(
+            model, onConfirm = {}, onBack = {}, separateSharingStep = true, onScanBarcode = {})
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.item("bread")).performScrollTo().performClick()
+    compose.onNodeWithText("Edit item").assertExists()
+    assertEquals(
+        compose.onNodeWithTag(StagedItemEditTestTags.QUANTITY).getUnclippedBoundsInRoot().top,
+        compose.onNodeWithTag(StagedItemEditTestTags.PRICE).getUnclippedBoundsInRoot().top)
+    // The barcode scanner is next to "Add item", so the form does not repeat it.
+    compose
+        .onNode(
+            hasTestTag(StagedItemEditTestTags.SCAN_BARCODE) and
+                hasAnyAncestor(hasTestTag(StagedItemEditTestTags.DIALOG)))
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(StagedItemEditTestTags.DELETE)
+        .assertTextEquals("Delete item")
+        .performClick()
+    compose.runOnIdle {
+      assertEquals(listOf(priced), model.state.value.items)
+      assertNull(model.state.value.draft)
+    }
+    compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
+    // A new item has nothing to delete yet.
+    compose.onNodeWithTag(StagingTestTags.ADD).performScrollTo().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertExists()
+    compose.onNodeWithTag(StagedItemEditTestTags.DELETE).assertDoesNotExist()
   }
 
   @Test

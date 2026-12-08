@@ -746,7 +746,9 @@ class InventorySaveFlowTest {
       compose.onNodeWithTag(StagedItemEditTestTags.QUANTITY).performTextReplacement("3")
       compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("7.20")
       compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-      compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+      // Rows are deleted from their "Edit item" dialog.
+      compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+      compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
 
       val addButton =
           compose

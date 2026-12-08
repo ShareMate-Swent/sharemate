@@ -2,9 +2,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.staging
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -21,8 +20,8 @@ import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
 
 /**
- * A switch that shares a row's cost with the household, labelled "Shared" or "Personal". [itemName]
- * is used only to identify the row in its accessibility label.
+ * A switch that shares a row's cost with the household, with "Shared" or "Personal" above it.
+ * [itemName] is used only to identify the row in its accessibility label.
  */
 @Composable
 internal fun CostSharingToggle(
@@ -35,19 +34,19 @@ internal fun CostSharingToggle(
   val description =
       itemName?.let { stringResource(R.string.purchase_share_named_row_cost, it) }
           ?: stringResource(R.string.purchase_share_row_cost)
-  Row(
+  Column(
       modifier
           .toggleable(included, enabled, Role.Switch, onChange)
           .minimumInteractiveComponentSize()
           .semantics { contentDescription = description },
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs),
+      horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Text(
         stringResource(
             if (included) R.string.receipt_cost_shared else R.string.receipt_cost_personal),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium)
-    Spacer(Modifier.width(Dimens.spacingXs))
     Switch(checked = included, onCheckedChange = null, enabled = enabled)
   }
 }
