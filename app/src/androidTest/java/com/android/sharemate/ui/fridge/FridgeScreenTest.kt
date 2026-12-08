@@ -110,7 +110,10 @@ class FridgeScreenTest {
       repository.confirmations.first().complete(Result.failure(IllegalStateException("Denied")))
     }
     item("carrot").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(C.Tag.fridge_status_error).assertIsDisplayed()
+    // The refusal is explained by one server read; this repository's read fails, so the generic
+    // one.
+    compose.waitUntil { viewModel.uiState.value.refusalNotices.isNotEmpty() }
+    compose.onNodeWithTag(C.Tag.fridge_refusal_notice).assertIsDisplayed()
     compose.runOnIdle {
       assertEquals(
           ItemStatus.DISCARDED, viewModel.uiState.value.items.first { it.id == "banana" }.status)
