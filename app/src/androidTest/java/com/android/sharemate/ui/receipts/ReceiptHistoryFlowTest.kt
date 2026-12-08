@@ -625,6 +625,13 @@ class ReceiptHistoryFlowTest {
     compose.runOnIdle { org.junit.Assert.assertEquals(1, attempts) }
   }
 
+  /** Opens the "Add item" form and starts a scan from its "Barcode Scanner" button. */
+  private fun openBarcodeScanner() {
+    compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
+  }
+
   @Test
   fun realReceiptEditorAddsBarcodeProductAndKeepsItsEnteredPrice() {
     var scans = 0
@@ -646,10 +653,10 @@ class ReceiptHistoryFlowTest {
         )
     fixture.open()
     compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).assertDoesNotExist()
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    openBarcodeScanner()
     compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().performClick()
     assertEquals(0, scans)
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    openBarcodeScanner()
     val directory = File(compose.activity.cacheDir, "test-fixtures").apply { mkdirs() }
     val input = File.createTempFile("barcode-review", ".png", directory)
     val sourceUri =
@@ -1004,7 +1011,13 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("receipt_history_list").performScrollToIndex(0)
     compose.waitUntil(10_000) {
       compose
-          .onAllNodes(hasTestTag("receipt_filter_0") and hasText(count.toString()))
+          .onAllNodes(
+              hasTestTag("receipt_filter_0") and
+                  hasText(
+                      compose.activity.getString(
+                          R.string.receipt_filter_count,
+                          compose.activity.getString(R.string.receipt_filter_all),
+                          count)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
@@ -1212,6 +1225,8 @@ class ReceiptHistoryFlowTest {
   }
 
   private object UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 

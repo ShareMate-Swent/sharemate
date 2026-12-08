@@ -102,6 +102,14 @@ class SettlementFlowEmulatorTest {
     } finally {
       Tasks.await(firestore.enableNetwork(), SERVER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
+    // Settle up only once the partial payment is synced: while the balances still sync, the
+    // dialog can close again before the test reads it (#685).
+    val syncing =
+        listOf(
+                R.string.settlement_provisional,
+                R.string.settlement_cached_balances,
+                R.string.settlement_pending)
+            .map { compose.activity.getString(it) }
     try {
       compose.waitUntil(SERVER_TIMEOUT_MS) {
         compose
@@ -112,7 +120,8 @@ class SettlementFlowEmulatorTest {
                 .onAllNodes(
                     hasTestTag(BalancesTestTags.SUMMARY) and hasText("9.00", substring = true))
                 .fetchSemanticsNodes()
-                .isNotEmpty()
+                .isNotEmpty() &&
+            syncing.none { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
       }
     } catch (failure: ComposeTimeoutException) {
       throw AssertionError(compose.onRoot().printToString(), failure)
@@ -120,6 +129,12 @@ class SettlementFlowEmulatorTest {
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("9.00", substring = true)
     screenshot("settlement-partial")
     compose.onNodeWithText(compose.activity.getString(R.string.settlement_action)).performClick()
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodesWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
     compose
         .onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
         .assertTextContains("9.00", substring = true)

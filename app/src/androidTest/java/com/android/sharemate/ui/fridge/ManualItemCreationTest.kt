@@ -40,9 +40,12 @@ import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.text.limitedTo
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -419,6 +422,7 @@ class ManualItemCreationTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             "test-user",
             "test-household",
             FoodImageSelector(imageRepository),
@@ -440,6 +444,8 @@ class ManualItemCreationTest {
   }
 
   private class TestItemRepository : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     private val items = MutableStateFlow<List<Item>>(emptyList())
     val submissions = mutableListOf<Item>()
     var returnNullOnAdd = false

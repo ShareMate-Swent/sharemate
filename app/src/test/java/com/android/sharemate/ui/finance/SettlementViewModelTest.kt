@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.SavedStateHandle
@@ -391,6 +392,23 @@ class SettlementViewModelTest {
   }
 
   @Test
+  fun readyStateCarriesTheNonBlankProfilePhotosOfTheMembers() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                listOf(
+                    com.android.sharemate.model.profile.UserProfile(
+                        "bob", "Bob", photoUrl = "https://photos/bob.jpg"),
+                    com.android.sharemate.model.profile.UserProfile(
+                        "alice", "Alice", photoUrl = " "))))
+    val vm = create(profiles = profiles)
+    advanceUntilIdle()
+    assertEquals(mapOf("bob" to "https://photos/bob.jpg"), ready(vm).memberPhotos)
+    assertEquals(mapOf("bob" to "Bob", "alice" to "Alice"), ready(vm).memberNames)
+  }
+
+  @Test
   fun missingProfilesDoNotHideFinancialDataAndSignOutClearsNames() = runTest {
     val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
     `when`(profiles.observeMembers("home"))
@@ -399,6 +417,7 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertEquals(1500L, remaining(vm))
     assertTrue(ready(vm).memberNames.isEmpty())
+    assertTrue(ready(vm).memberPhotos.isEmpty())
     session.value = null
     advanceUntilIdle()
     assertEquals(SettlementUiState.Unavailable, vm.state.value)

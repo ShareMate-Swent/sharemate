@@ -36,8 +36,11 @@ import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
@@ -107,7 +110,10 @@ class FridgeScreenTest {
       repository.confirmations.first().complete(Result.failure(IllegalStateException("Denied")))
     }
     item("carrot").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(C.Tag.fridge_status_error).assertIsDisplayed()
+    // The refusal is explained by one server read; this repository's read fails, so the generic
+    // one.
+    compose.waitUntil { viewModel.uiState.value.refusalNotices.isNotEmpty() }
+    compose.onNodeWithTag(C.Tag.fridge_refusal_notice).assertIsDisplayed()
     compose.runOnIdle {
       assertEquals(
           ItemStatus.DISCARDED, viewModel.uiState.value.items.first { it.id == "banana" }.status)
@@ -221,6 +227,7 @@ class FridgeScreenTest {
       viewModel =
           FridgeViewModel(
               repository,
+              RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
               "alice",
               "household",
               FoodImageSelector(imageRepository),
@@ -276,6 +283,8 @@ class FridgeScreenTest {
   }
 
   private class ScreenItemRepository(items: List<Item>) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val inventory = MutableStateFlow(items)
     val statusChanges = mutableListOf<Pair<String, ItemStatus>>()
     val confirmations = mutableListOf<CompletableDeferred<Result<Unit>>>()
