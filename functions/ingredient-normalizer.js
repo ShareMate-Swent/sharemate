@@ -65,13 +65,20 @@ function boundedDistance(left, right, limit) {
   return Math.min(previous[right.length], outside);
 }
 
-function preservesQualifiers(words, aliasWords) {
+function preservesFoodAndQualifiers(words, aliasWords, aliases) {
   // A whole word disappearing or being added can change the food's form.
   if (words.length !== aliasWords.length) return false;
   return words.every((word, index) => {
     const target = aliasWords[index];
     if (word === target) return true;
     if (QUALIFIERS.has(word)) return false;
+    const food = aliases.get(word);
+    if (food?.length === 1) {
+      const targetFood = aliases.get(target);
+      if (targetFood?.length !== 1 || targetFood[0].ingredientKey !== food[0].ingredientKey) {
+        return false;
+      }
+    }
     if (!QUALIFIERS.has(target)) return true;
     // Allow a small misspelling of a qualifier when the original is not another qualifier.
     return word[0] === target[0] && boundedDistance(word, target, 1) === 1;
@@ -84,7 +91,7 @@ function rankCandidates(name, aliases, limit) {
   for (const [alias, entries] of aliases) {
     if (name.length < MIN_LONG_NAME_LENGTH && alias.codePointAt(0) !== name.codePointAt(0)) continue;
     const distance = boundedDistance(name, alias, limit);
-    if (distance > limit || !preservesQualifiers(words, alias.split(" "))) continue;
+    if (distance > limit || !preservesFoodAndQualifiers(words, alias.split(" "), aliases)) continue;
     for (const entry of entries) {
       const best = bestByKey.get(entry.ingredientKey);
       if (!best || distance < best.distance) {

@@ -95,7 +95,7 @@ module.exports = [
   {
     ingredientKey: "milk",
     searchName: "milk",
-    aliases: ["lait", "leche", "Milch", "latte"],
+    aliases: ["lait", "leche", "Milch"],
   },
   {
     ingredientKey: "whole-milk",

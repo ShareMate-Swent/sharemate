@@ -104,6 +104,39 @@ test("short fuzzy matches require the same initial after exact lookup", async ()
   ]);
 });
 
+test("fuzzy matching cannot replace a known food within a compound name", async () => {
+  const calls = [];
+  const normalizer = createIngredientNormalizer({ proposer: async (rows) => {
+    calls.push(rows);
+    return rows.map(({ index }) => ({ index, ingredientKey: "sweet-potato" }));
+  } });
+
+  assert.deepEqual(await normalizer.normalizeBatch(items(
+    "sweet tomato", "sweett tomato", "sweet potato", "lait entir", "pome de terre",
+  )), [
+    unknown(0), unknown(1), resolved(2, "sweet-potato", "sweet potato"),
+    resolved(3, "whole-milk", "whole milk"), resolved(4, "potato"),
+  ]);
+  assert.deepEqual(calls, []);
+});
+
+test("fuzzy matching can use a different alias for the same known food", async () => {
+  const normalizer = createIngredientNormalizer({
+    lexicon: [entry("tomato", "tomato", "tomatoes", "roasted tomatoes")],
+  });
+  assert.deepEqual(await normalizer.normalizeBatch(items("roasted tomato")), [
+    resolved(0, "tomato"),
+  ]);
+});
+
+test("bare latte stays unresolved and qualified Italian milk aliases still match", async () => {
+  const names = ["latte", "latte intero", "latte scremato"];
+  assert.deepEqual(await normalizeBatch(items(...names)), [
+    unknown(0), resolved(1, "whole-milk", "whole milk"), resolved(2, "skim-milk", "skim milk"),
+  ]);
+  assert.deepEqual(names.map(exactIngredientKey), [null, "whole-milk", "skim-milk"]);
+});
+
 test("held-out typos can resolve on both sides of a compound name", async () => {
   const names = ["oignn vert", "lait écrém", "unssalted buttter", "applle sauc", "pommee de tterre"];
   for (const name of names) assert.equal(exactIngredientKey(name), null, name);
