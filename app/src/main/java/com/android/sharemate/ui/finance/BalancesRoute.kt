@@ -56,9 +56,7 @@ fun BalancesRoute(
             key = "manual_debt_${userId}_${household.id}",
             factory =
                 viewModelFactory {
-                  initializer {
-                    ManualDebtViewModel(queue, creditorExpenses, household.id, userId)
-                  }
+                  initializer { ManualDebtViewModel(queue, creditorExpenses, household.id, userId) }
                 })
       }
   val dialogs = rememberManualDebtDialogState()
