@@ -40,7 +40,7 @@ data class FridgeUiState(
     /** Sharing chosen for the item being created; items are private unless shared explicitly. */
     val itemSharing: ItemSharing = ItemSharing.PERSONAL,
     val expirationDateInput: String = "",
-    /** How the add button of the bottom bar opened this form; null when opened from the fridge. */
+    /** How the add button of the bottom bar opened the add form; null for the edit form. */
     val addButtonMethod: AddItemMethod? = null,
     /** Whether the add-item form must open the barcode photo as soon as it shows. */
     val scanBarcodeOnOpen: Boolean = false,

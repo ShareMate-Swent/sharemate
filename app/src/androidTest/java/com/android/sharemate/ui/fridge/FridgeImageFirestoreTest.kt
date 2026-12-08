@@ -20,6 +20,7 @@ import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.toItemOrNull
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
 import com.android.sharemate.utils.withoutAttribution
@@ -93,7 +94,7 @@ class FridgeImageFirestoreTest {
               .also { store.put("fridge", it) }
         }
     withContext(Dispatchers.Main) {
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName("  Milk  ")
       vm.updateCategory(ItemCategory.DAIRY)
       vm.updateQuantity("3")

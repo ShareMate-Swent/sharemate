@@ -13,6 +13,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.android.sharemate.ui.theme.Dimens
 
@@ -40,10 +42,15 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
  * @param title The main text.
  * @param modifier Applied to the row.
  * @param subtitle The secondary text, if any.
- * @param onClick Called when the row is tapped; without it the row is not clickable.
+ * @param onClick Called when the row is tapped; without it the row is not clickable. A clickable
+ *   row is announced as a button.
  * @param leading Shown before the text, such as a `ProfileAvatar`.
  * @param trailing Shown after the text, usually an [AppTag] or a date.
  * @param titleModifier Applied to the title text, for example to tag it in tests.
+ * @param subtitleModifier Applied to the subtitle text, for example to tag it in tests.
+ * @param onClickLabel What a tap does, read by screen readers instead of a generic "activate".
+ * @param titleColor The color of the title, for example the error color of a destructive row; by
+ *   default the title keeps its style color.
  */
 @Composable
 fun AppListRow(
@@ -54,12 +61,21 @@ fun AppListRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     titleModifier: Modifier = Modifier,
+    subtitleModifier: Modifier = Modifier,
+    onClickLabel: String? = null,
+    titleColor: Color = Color.Unspecified,
 ) {
   Row(
       modifier =
           modifier
               .fillMaxWidth()
-              .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+              .then(
+                  if (onClick != null) {
+                    Modifier.clickable(
+                        onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+                  } else {
+                    Modifier
+                  })
               .padding(vertical = ComponentLayout.listRowVerticalPadding),
       horizontalArrangement = Arrangement.spacedBy(ComponentLayout.listRowSpacing),
       verticalAlignment = Alignment.CenterVertically,
@@ -70,11 +86,13 @@ fun AppListRow(
         verticalArrangement = Arrangement.spacedBy(ComponentLayout.listRowTextSpacing)) {
           SingleLineText(
               text = title,
+              color = titleColor,
               modifier = titleModifier,
               style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
           subtitle?.let {
             SingleLineText(
                 text = it,
+                modifier = subtitleModifier,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
           }

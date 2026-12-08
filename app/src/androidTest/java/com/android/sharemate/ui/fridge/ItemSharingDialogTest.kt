@@ -23,6 +23,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.barcode.BarcodeFormTestTags
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
@@ -174,7 +175,7 @@ class ItemSharingDialogTest {
       store.put("sharing-dialog", vm)
     }
     compose.setContent { ShareMateTheme { FridgeScreen(vm) } }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { vm.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOff()
     assertTrue(
@@ -267,7 +268,7 @@ class ItemSharingDialogTest {
               .await()
               .getString("sharing")
         })
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { vm.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Bread")
     compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOff().performClick()
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()

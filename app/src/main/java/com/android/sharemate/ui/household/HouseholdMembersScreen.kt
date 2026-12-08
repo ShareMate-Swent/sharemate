@@ -29,7 +29,6 @@ import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.profile.ProfileAvatar
 import com.android.sharemate.ui.theme.Dimens
-import com.android.sharemate.ui.theme.StatusColor
 
 /** Test tags used by [HouseholdMembersScreen]. */
 object HouseholdMembersTestTags {
@@ -115,7 +114,6 @@ private fun MembersList(members: List<HouseholdMember>) {
 @Composable
 private fun MemberRow(member: HouseholdMember) {
   val name = member.displayName ?: member.email ?: stringResource(R.string.household_member_unknown)
-  val colors = MaterialTheme.colorScheme
   AppListRow(
       title = name,
       // Read as one item by screen readers, e.g. "Inge, You".
@@ -138,7 +136,6 @@ private fun MemberRow(member: HouseholdMember) {
             {
               AppTag(
                   text = stringResource(R.string.household_members_you),
-                  colors = StatusColor(colors.primaryContainer, colors.onPrimaryContainer),
                   modifier = Modifier.testTag(HouseholdMembersTestTags.you(member.uid)),
               )
             }

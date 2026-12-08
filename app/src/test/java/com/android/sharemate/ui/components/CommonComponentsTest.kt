@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -45,10 +46,7 @@ class CommonComponentsTest {
 
   /** Checks the area that receives taps, which can be larger than the visible shape. */
   private fun assertTouchTarget(tag: String) {
-    val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().touchBoundsInRoot
-    val minimum = with(compose.density) { 48.dp.toPx() }
-    assertTrue("Touch target $bounds is too small", bounds.height >= minimum - 1)
-    assertTrue("Touch target $bounds is too small", bounds.width >= minimum - 1)
+    compose.onNodeWithTag(tag).assertTouchTargetIsAtLeastTheMinimum()
   }
 
   @Test
@@ -107,7 +105,7 @@ class CommonComponentsTest {
 
   @Test
   fun tagShowsItsText() {
-    show { AppTag("In 2 days", ShareMateTheme.statusColors.expiringSoon) }
+    show { AppTag("In 2 days", colors = ShareMateTheme.statusColors.expiringSoon) }
     compose.onNodeWithText("In 2 days").assertIsDisplayed()
   }
 
@@ -277,6 +275,94 @@ class CommonComponentsTest {
   fun listRowTitleCanBeTagged() {
     show { AppListRow(title = "Inge", titleModifier = Modifier.testTag("title")) }
     compose.onNodeWithTag("title").assertTextEquals("Inge")
+  }
+
+  @Test
+  fun loadingSecondaryButtonShowsProgressAndCannotBeTapped() {
+    show {
+      AppSecondaryButton(
+          "Switch",
+          { calls += "switch" },
+          modifier = Modifier.testTag("switch"),
+          loading = true,
+          loadingTestTag = "spinner")
+    }
+    compose.onNodeWithTag("spinner").assertIsDisplayed()
+    compose.onNodeWithText("Switch").assertDoesNotExist()
+    compose.onNodeWithTag("switch").assertIsNotEnabled()
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun loadingSecondaryButtonWorksWithoutAProgressTag() {
+    show { AppSecondaryButton("Switch", {}, modifier = Modifier.testTag("switch"), loading = true) }
+    compose.onNodeWithTag("switch").assertIsNotEnabled()
+    compose.onNodeWithText("Switch").assertDoesNotExist()
+  }
+
+  @Test
+  fun listRowSubtitleCanBeTagged() {
+    show {
+      AppListRow(
+          title = "Flat", subtitle = "3 members", subtitleModifier = Modifier.testTag("subtitle"))
+    }
+    compose.onNodeWithTag("subtitle").assertTextEquals("3 members")
+  }
+
+  @Test
+  fun aClickableListRowIsAButtonAndNamesWhatATapDoes() {
+    show {
+      AppListRow(
+          title = "Members",
+          onClick = {},
+          onClickLabel = "See members",
+          modifier = Modifier.testTag("row"))
+    }
+
+    val node = compose.onNodeWithTag("row").fetchSemanticsNode()
+
+    assertEquals("See members", node.config[SemanticsActions.OnClick].label)
+    assertEquals(Role.Button, node.config[SemanticsProperties.Role])
+  }
+
+  @Test
+  fun listRowTitleCanHaveItsOwnColor() {
+    show {
+      AppListRow(title = "Leave", titleColor = Color.Red, titleModifier = Modifier.testTag("title"))
+    }
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag("title").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+
+    assertEquals(Color.Red, layouts.single().layoutInput.style.color)
+  }
+
+  @Test
+  fun tagWithoutColorsUsesTheNeutralPairOfTheTheme() {
+    var expected = Color.Unspecified
+    show {
+      expected = MaterialTheme.colorScheme.onPrimaryContainer
+      AppTag("You", modifier = Modifier.testTag("tag"))
+    }
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag("tag").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+
+    assertEquals(expected, layouts.single().layoutInput.style.color)
+  }
+
+  @Test
+  fun backHeaderTitleCanBeTagged() {
+    show {
+      AppBackHeader(
+          title = "Settings",
+          onBack = {},
+          backTestTag = "back",
+          titleModifier = Modifier.testTag("title"))
+    }
+    compose.onNodeWithTag("title").assertTextEquals("Settings")
   }
 
   @Test
