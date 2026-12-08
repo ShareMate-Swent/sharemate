@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -507,16 +509,19 @@ private fun ReceiptDeleteActions(onDeleteReceipt: (() -> Unit)?) {
       AlertDialog(
           modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
           onDismissRequest = { confirmOpen = false },
+          title = { Text(stringResource(R.string.receipt_delete_receipt)) },
           text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
           confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                   confirmOpen = false
                   onDeleteReceipt()
-                }) {
-                  Text(
-                      stringResource(R.string.receipt_delete_confirm),
-                      color = MaterialTheme.colorScheme.error)
+                },
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError)) {
+                  Text(stringResource(R.string.receipt_delete_confirm))
                 }
           },
           dismissButton = {

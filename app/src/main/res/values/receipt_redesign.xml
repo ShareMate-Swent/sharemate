@@ -38,5 +38,6 @@
     <string name="receipt_step_share">Share</string>
     <string name="receipt_cost_shared">Shared</string>
     <string name="receipt_cost_personal">Personal</string>
+    <string name="receipt_photo_expand_hint">Tap to expand the photo</string>
     <string name="receipt_scan_hint">We split it between the house for you</string>
 </resources>

@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppBackButton
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 
@@ -35,9 +37,12 @@ internal fun ReceiptExitDialog(
   AlertDialog(
       onDismissRequest = { if (!busy) onDismiss() },
       title = { Text(title) },
-      text = { if (failed) Text(errorMessage, color = MaterialTheme.colorScheme.error) },
+      text = {
+        if (failed)
+            AppBanner(errorMessage, AppBannerTone.ERROR, ReceiptDashboardTestTags.EXIT_ERROR)
+      },
       confirmButton = {
-        TextButton(
+        Button(
             onClick = onSaveDraft,
             enabled = !busy,
             modifier = Modifier.testTag(ReceiptDashboardTestTags.SAVE_DRAFT)) {
@@ -73,20 +78,16 @@ internal fun ReceiptSyncFeedback(
         else -> null
       }
   if (message != null)
-      Row(
-          Modifier.fillMaxWidth().padding(vertical = Dimens.spacingXs),
-          verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(message),
-                Modifier.weight(1f).testTag(InventorySaveTestTags.STATUS),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (phase !in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING)) {
-              TextButton(
-                  onClick = onRetry, modifier = Modifier.testTag(InventorySaveTestTags.RETRY)) {
-                    Text(stringResource(R.string.receipt_sync_retry))
-                  }
-            }
-          }
+      Column(Modifier.fillMaxWidth().padding(vertical = Dimens.spacingXs)) {
+        AppBanner(stringResource(message), saveFeedbackTone(message), InventorySaveTestTags.STATUS)
+        if (phase !in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING)) {
+          TextButton(
+              onClick = onRetry,
+              modifier = Modifier.align(Alignment.End).testTag(InventorySaveTestTags.RETRY)) {
+                Text(stringResource(R.string.receipt_sync_retry))
+              }
+        }
+      }
 }
 
 /** The three steps of a receipt, in order: photo, review and share. */

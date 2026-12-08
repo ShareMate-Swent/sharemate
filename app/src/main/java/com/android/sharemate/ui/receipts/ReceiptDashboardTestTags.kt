@@ -10,6 +10,8 @@ object ReceiptDashboardTestTags {
   /** Exit dialog actions and secondary-page navigation. */
   const val SAVE_DRAFT = "receipt_save_draft"
   const val DISCARD = "receipt_discard"
+  /** Explains in the exit dialog why the receipt could not be saved or discarded. */
+  const val EXIT_ERROR = "receipt_exit_error"
   const val BACK = "receipt_back"
   /** Card that starts a receipt scan. */
   const val SCAN = "receipt_scan"

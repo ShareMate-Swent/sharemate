@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,6 +43,9 @@ import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
+import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
@@ -559,23 +561,30 @@ internal fun ReceiptHistoryFlow(
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
             itemActions = {
               if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
-                Button(
+                AppSecondaryButton(
+                    text = stringResource(R.string.purchase_barcode_add),
                     enabled =
                         reviewEditable &&
                             stagingState.draft == null &&
                             barcodePhotoState?.busy != true,
-                    modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
+                    modifier =
+                        Modifier.padding(vertical = Dimens.spacingXs)
+                            .testTag(PurchaseBarcodeTestTags.ADD),
                     onClick = {
                       barcode.startScan()
                       barcodePhoto.reset()
                       barcodePhoto.open()
-                    }) {
-                      Text(stringResource(R.string.purchase_barcode_add))
-                    }
+                    })
+                Text(
+                    stringResource(R.string.purchase_barcode_price_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
                 barcodeError?.let {
-                  Text(
-                      stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
+                  AppBanner(
+                      stringResource(it.messageResource()),
+                      AppBannerTone.ERROR,
+                      PurchaseBarcodeTestTags.ERROR,
+                      Modifier.padding(top = Dimens.spacingXs))
                 }
               }
             },
@@ -599,21 +608,28 @@ internal fun ReceiptHistoryFlow(
               }
             },
             statusContent = {
-              if (baseChanged && !submittedHere) {
-                Text(
-                    stringResource(
+              val notice =
+                  when {
+                    baseChanged && !submittedHere ->
                         if (savedChanges) R.string.receipt_reopen_changed_unsaved
-                        else R.string.receipt_reopen_changed),
-                    color = MaterialTheme.colorScheme.error)
-              } else if (stagingState.discardedRestoredEdits || discardedTitleEdit) {
-                Text(
-                    stringResource(R.string.receipt_restored_edits_discarded),
-                    color = MaterialTheme.colorScheme.error)
+                        else R.string.receipt_reopen_changed
+                    stagingState.discardedRestoredEdits || discardedTitleEdit ->
+                        R.string.receipt_restored_edits_discarded
+                    else -> null
+                  }
+              notice?.let {
+                AppBanner(
+                    stringResource(it),
+                    AppBannerTone.WARNING,
+                    ReceiptHistoryTestTags.NOTICE,
+                    Modifier.padding(vertical = Dimens.spacingXs))
               }
               if (sharingBlocked) {
-                Text(
+                AppBanner(
                     stringResource(R.string.receipt_only_owner_restore_charge),
-                    color = MaterialTheme.colorScheme.error)
+                    AppBannerTone.ERROR,
+                    ReceiptHistoryTestTags.OWNER_ONLY,
+                    Modifier.padding(vertical = Dimens.spacingXs))
               }
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
@@ -623,7 +639,11 @@ internal fun ReceiptHistoryFlow(
                     }
               }
               if (submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-                Text(stringResource(R.string.receipt_status_saved))
+                AppBanner(
+                    stringResource(R.string.receipt_status_saved),
+                    AppBannerTone.INFO,
+                    ReceiptHistoryTestTags.SAVED,
+                    Modifier.padding(vertical = Dimens.spacingXs))
               }
               ReceiptSyncFeedback(
                   purchaseState,
@@ -782,15 +802,27 @@ object ReceiptHistoryTestTags {
   const val TITLE = "receipt_title"
   /** Household synchronization failure, displayed once above the receipt list. */
   const val SYNC_ERROR = "receipt_sync_error"
+  /** Opens the receipt photo full screen, and the expanded photo itself. */
   const val PHOTO_PREVIEW = "receipt_photo_preview"
   const val PHOTO_EXPANDED = "receipt_photo_expanded"
+  /** Warns that the receipt changed elsewhere or that restored edits were discarded. */
+  const val NOTICE = "receipt_notice"
+  /** Explains that only the receipt owner can restore its shared charge. */
+  const val OWNER_ONLY = "receipt_owner_only"
+  /** Confirms that a correction of this receipt was saved. */
+  const val SAVED = "receipt_saved"
 }
 
 internal const val RECEIPTS_ROUTE = "receipts"
 
+/** Test tags of the barcode purchase actions. */
 object PurchaseBarcodeTestTags {
+  /** Starts a purchase from product barcodes. */
   const val START = "purchase_barcode_start"
+  /** Scans one more product barcode into the receipt. */
   const val ADD = "purchase_barcode_add"
+  /** Explains why the last barcode could not be added. */
+  const val ERROR = "purchase_barcode_error"
 }
 
 internal fun PurchaseBarcodeError?.messageResource(): Int =
