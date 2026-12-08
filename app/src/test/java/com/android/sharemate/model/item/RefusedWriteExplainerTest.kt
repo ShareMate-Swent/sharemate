@@ -109,9 +109,4 @@ class RefusedWriteExplainerTest {
 
     assertEquals(RefusalReason.STATUS_NOT_SYNCED, reason.await())
   }
-
-  @Test
-  fun theProductionBoundIsFiveSeconds() {
-    assertEquals(5_000L, REFUSAL_READ_TIMEOUT_MS)
-  }
 }

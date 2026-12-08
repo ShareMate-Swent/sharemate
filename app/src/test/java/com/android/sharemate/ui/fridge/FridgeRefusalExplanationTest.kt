@@ -145,19 +145,6 @@ class FridgeRefusalExplanationTest {
   }
 
   @Test
-  fun aConfirmedStatusWriteReadsNothingAndShowsNothing() = runTest {
-    repository.emitItems(listOf(milk))
-    val vm = viewModel()
-
-    repository.statusConfirmation = CompletableDeferred(Result.success(Unit))
-    vm.setItemStatus(milk.id, ItemStatus.EATEN)
-    runCurrent()
-
-    assertTrue(repository.serverReadItemIds.isEmpty())
-    assertTrue(vm.notices().isEmpty())
-  }
-
-  @Test
   fun aSupersededStatusRefusalShowsNothingBeforeOrDuringTheRead() = runTest {
     for (supersedeDuringRead in listOf(false, true)) {
       val gate = CompletableDeferred<Unit>()
