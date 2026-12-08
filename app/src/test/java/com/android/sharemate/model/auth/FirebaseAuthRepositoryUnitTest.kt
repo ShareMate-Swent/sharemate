@@ -31,6 +31,49 @@ class FirebaseAuthRepositoryUnitTest {
   private val repository = FirebaseAuthRepository(auth, pseudoRepository)
 
   @Test
+  fun capturedSessionRemainsValidWhileTheOriginalUserIsSignedIn() {
+    val originalUser = mock(FirebaseUser::class.java)
+    `when`(originalUser.uid).thenReturn("receipt-owner")
+    `when`(auth.currentUser).thenReturn(originalUser)
+
+    val isCurrentSession = auth.captureSessionGuard("receipt-owner")
+
+    assertTrue(isCurrentSession())
+  }
+
+  @Test
+  fun capturedSessionBecomesInvalidAfterSignOutOrSameAccountSignIn() {
+    val originalUser = mock(FirebaseUser::class.java)
+    val replacementUser = mock(FirebaseUser::class.java)
+    `when`(originalUser.uid).thenReturn("receipt-owner")
+    `when`(replacementUser.uid).thenReturn("receipt-owner")
+    `when`(auth.currentUser).thenReturn(originalUser)
+    val isCurrentSession = auth.captureSessionGuard("receipt-owner")
+
+    `when`(auth.currentUser).thenReturn(null)
+    assertFalse(isCurrentSession())
+
+    `when`(auth.currentUser).thenReturn(replacementUser)
+    assertFalse(isCurrentSession())
+  }
+
+  @Test
+  fun capturedSessionIsInvalidWhenAnotherAccountIsSignedIn() {
+    val otherUser = mock(FirebaseUser::class.java)
+    `when`(otherUser.uid).thenReturn("other-user")
+    `when`(auth.currentUser).thenReturn(otherUser)
+
+    assertFalse(auth.captureSessionGuard("receipt-owner")())
+  }
+
+  @Test
+  fun capturedSessionIsInvalidWhenSignedOut() {
+    `when`(auth.currentUser).thenReturn(null)
+
+    assertFalse(auth.captureSessionGuard("receipt-owner")())
+  }
+
+  @Test
   fun forwardsCredentialsForLoginAndSignup() =
       runBlocking<Unit> {
         val result = Tasks.forResult(mock(AuthResult::class.java))
