@@ -128,7 +128,7 @@ class ReceiptHistoryFlowTest {
         .onAllNodesWithText(compose.activity.getString(R.string.receipt_sync_failed))
         .assertCountEquals(1)
     historyCard(secondId, 2).performClick()
-    compose.onAllNodesWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW)[0].performClick()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).assertIsDisplayed()
     saveScreenshot("receipt-photo-large.png", ReceiptHistoryTestTags.PHOTO_EXPANDED)
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).performClick()
@@ -642,7 +642,7 @@ class ReceiptHistoryFlowTest {
                 },
         )
     fixture.open()
-    compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).assertDoesNotExist()
     compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
     compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().performClick()
     assertEquals(0, scans)
