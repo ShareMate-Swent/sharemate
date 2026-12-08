@@ -1,3 +1,4 @@
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Finance rollout and callable retirement
 
 Tracks [OP-23](https://github.com/ShareMate-Swent/sharemate/issues/590). Keep
@@ -9,26 +10,73 @@ agreed cutoff for older app versions.
    Deploy the ledger rules first and check that the installed app still works
    through the existing callables. Record the rules revision and deployed
    Firebase project in #590.
-2. Deploy the receipt service with legacy recovery (#640). Then release the
-   app that writes receipts and settlements directly (#587 and #588). Record the app version and its release channel in #590. Verify a
-   shared receipt and a settlement on that version, including offline queueing,
-   reconnection, and the resulting balances on a second device.
+2. Begin this step once #624, #640, #604, and #643 are merged. Deploy the
+   receipt service with legacy recovery (#640). Then release the app with
+   direct receipt expense, settlement, and creditor debt writes. Record the
+   app version and release channel in #590. Verify a shared receipt and a
+   settlement on that version, including offline queueing, reconnection,
+   and the resulting balances on a second device.
 3. Upgrade a device with pending receipts created by the previous app. Check
    that confirmed inventory is preserved and that each receipt gets exactly
    one ledger entry, including a receipt already accepted by the old
    callable. Include a journal entry that names another household member as
    payer. Verify that the released app recovers it through the receipt
-   service and preserves the original payer and allocation.
-4. Verify that a debtor can still record and correct a debt through
-   `recordManualDebt` and `changeManualDebt`, and verify creditor-entered
-   debts through the agreed path in #606. Keep the two manual-debt functions
-   and their shared helpers.
-5. Agree with the team on the cutoff for older versions. Record the cutoff
-   and device verification in #590. If rules deployment, release, or any
-   verification fails, pause retirement with both callables still deployed.
-6. After the cutoff and successful verification, review the remaining
-   callable references in the client, functions, and tests. Remove
-   `recordExpense` and `recordSettlement` and their unused adapters,
-   handlers, and tests. Verify the rollout using targeted removal of those
-   two functions. Record the outcome in #590 and update the finance entries
-   in policy section 9 to match what shipped.
+   service and preserves the original payer and allocation. Repeat this
+   upgrade with the old expense callable absent in a test environment.
+4. Follow the manual-debt decision in #623 and
+   [policy §8.2](offline-online-policy.md#82-expenses-and-settlements-f1).
+   Verify that a debtor can still record and correct a debt through
+   `recordManualDebt` and `changeManualDebt`. Check that a request from a
+   client older than #612, without `submitterId`, succeeds for the debtor
+   and is rejected for the creditor. Verify that new creditor debts use the
+   direct-write path in #643 and that a creditor can still correct a debt
+   recorded before #587 with a `manual-debt-` ID through `changeManualDebt`.
+5. Agree on the cutoff and the user communication channel with the team.
+   Before the cutoff, tell affected users the date and where to get the
+   updated app. Ask them to sync pending writes and upgrade in place before
+   the deadline. The app has no minimum-version prompt. After deletion,
+   older versions treat the callables' `NOT_FOUND` as retryable. Receipt
+   submissions keep retrying, and settlement submissions can stay pending
+   without an upgrade message. Users who miss the cutoff should upgrade
+   in place so the receipt service can recover their pending receipts.
+   For a settlement still pending at upgrade, check the ledger before
+   recording it again to avoid a duplicate. Record the cutoff, user
+   notice, and device verification in #590. If a rollout or verification
+   step fails before deletion, pause with both callables still deployed.
+6. After the cutoff and successful verification, tag the revision that
+   contains both callable exports for rollback and record the tag in #590.
+   Review the remaining references in the client, functions, and tests.
+   Remove the two callable exports from `functions/index.js` and clean up
+   code used only by those exports. Keep the shared `recordExpense` helper
+   in `functions/expenses.js` for `recordManualDebt` and legacy receipt
+   recovery. Keep `recordManualDebt`, `changeManualDebt`, and the receipt
+   service (`correctReceipt`) with #640 recovery deployed for users who
+   upgrade after cutoff.
+
+   In the following commands, replace `PROJECT_ID` with the Firebase project
+   recorded in step 1. Delete the two deployed callables in `europe-west6`.
+
+   ```sh
+   firebase functions:delete recordExpense recordSettlement --region europe-west6 --project PROJECT_ID
+   firebase functions:list --project PROJECT_ID
+   ```
+
+   Confirm both retired names are absent from the listing and the retained
+   callables are still present. Verify that a current client can record a
+   shared receipt and a settlement, that a debtor can record and correct a
+   manual debt, and that an older pending receipt recovers on upgrade.
+   Check that the ledger has one entry per successful operation.
+
+   If deletion or verification fails, check out the rollback tag and redeploy
+   both callable exports to the same project.
+
+   ```sh
+   firebase deploy --only functions:recordExpense,functions:recordSettlement --project PROJECT_ID
+   ```
+
+   Confirm both callables are listed in `europe-west6` and verify that the
+   old app can submit a receipt and a settlement again. Pause retirement and
+   keep the callable exports in the deployment branch until the issue is
+   fixed. Record the outcome in #590 and update the finance entries in
+   [policy §9](offline-online-policy.md#9-known-gaps-to-align-with-this-policy)
+   to match what shipped.
