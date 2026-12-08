@@ -8,9 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -33,19 +39,27 @@ internal val receiptPhotoLabels =
 
 /**
  * Shows a receipt icon button that opens the photo full screen, only when a photo URI is available.
+ * A long press shows a "View receipt" tooltip, so sighted users know what the icon does.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReceiptPhotoButton(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
       ?.let {
-        IconButton(
-            onClick = { onExpand(it) },
-            modifier = Modifier.testTag(ReceiptHistoryTestTags.VIEW_PHOTO),
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(stringResource(R.string.receipt_view_receipt)) } },
+            state = rememberTooltipState(),
         ) {
-          Icon(
-              Icons.AutoMirrored.Filled.ReceiptLong,
-              contentDescription = stringResource(R.string.receipt_view_receipt_description),
-          )
+          IconButton(
+              onClick = { onExpand(it) },
+              modifier = Modifier.testTag(ReceiptHistoryTestTags.VIEW_PHOTO),
+          ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ReceiptLong,
+                contentDescription = stringResource(R.string.receipt_view_receipt_description),
+            )
+          }
         }
       }
 }
