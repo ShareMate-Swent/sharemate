@@ -4,6 +4,7 @@ package com.android.sharemate.model.recipes
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.google.android.gms.tasks.Tasks
@@ -174,39 +175,44 @@ class FirebaseRecipeRepositoryTest {
 
   @Test
   fun mapsNetworkServiceAndInventoryFailures() = runTest {
-    for ((failure, expected) in
+    assertFalse(recipeFailureFromRpc("resource-exhausted", null).offersRetry)
+    fun firestore(code: FirebaseFirestoreException.Code) =
+        FirebaseFirestoreException("private", code)
+    for ((failure, reason) in
         listOf(
-            IOException("offline") to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.NETWORK)),
-            FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE) to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.NETWORK)),
+            IOException("private") to RecipeFailureReason.NETWORK,
+            com.google.firebase.FirebaseNetworkException("private") to RecipeFailureReason.NETWORK,
+            firestore(FirebaseFirestoreException.Code.UNAVAILABLE) to RecipeFailureReason.NETWORK,
+            firestore(FirebaseFirestoreException.Code.PERMISSION_DENIED) to
+                RecipeFailureReason.ACCESS,
+            firestore(FirebaseFirestoreException.Code.UNAUTHENTICATED) to
+                RecipeFailureReason.AUTHENTICATION,
+            firestore(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED) to
+                RecipeFailureReason.TIMEOUT,
+            firestore(FirebaseFirestoreException.Code.INTERNAL) to RecipeFailureReason.SERVICE,
             functionFailure(FirebaseFunctionsException.Code.UNAVAILABLE) to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.SERVICE)),
+                RecipeFailureReason.SERVICE,
             functionFailure(FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED) to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.QUOTA)),
+                RecipeFailureReason.QUOTA,
             functionFailure(FirebaseFunctionsException.Code.INTERNAL) to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.SERVICE)),
-            IllegalStateException("bad response") to
-                RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.UNKNOWN)))) {
-      assertEquals(
-          expected,
-          FirebaseRecipeRepository({ milkSnapshot }, { throw failure }, diagnostic = { _, _ -> })
-              .suggestRecipes())
-      assertEquals(
-          expected,
+                RecipeFailureReason.SERVICE,
+            IllegalStateException("private") to RecipeFailureReason.UNKNOWN)) {
+      var reads = 0
+      val inventory =
           FirebaseRecipeRepository(
-                  { throw failure }, { error("Must not call") }, diagnostic = { _, _ -> })
-              .suggestRecipes())
+              {
+                reads++
+                throw failure
+              },
+              { throw AssertionError("Must not call") })
+      val service = FirebaseRecipeRepository({ milkSnapshot }, { throw failure })
+      val expected = RecipeRequestResult.Failure(RecipeFailure(reason))
+      val result = inventory.suggestRecipes()
+      assertEquals(expected, result)
+      assertFalse(result.toString().contains("private"))
+      assertEquals(1, reads)
+      assertEquals(expected, service.suggestRecipes())
     }
-  }
-
-  @Test
-  fun emptyFridgeDoesNotCallFunctions() = runTest {
-    assertEquals(
-        RecipeRequestResult.EmptyInventory,
-        FirebaseRecipeRepository(
-                { emptyList() }, { error("Must not call") }, diagnostic = { _, _ -> })
-            .suggestRecipes())
   }
 
   @Test
@@ -235,6 +241,12 @@ class FirebaseRecipeRepositoryTest {
       job.cancelAndJoin()
       assertTrue(cancelled)
     }
+    val request = async {
+      FirebaseRecipeRepository({ throw CancellationException() }, { error("No provider call") })
+          .suggestRecipes()
+    }
+    runCurrent()
+    assertTrue(request.isCancelled)
   }
 
   @Test
@@ -333,5 +345,47 @@ class FirebaseRecipeRepositoryTest {
     val logs = ShadowLog.getLogsForTag(RECIPE_DIAGNOSTIC_TAG)
     assertTrue(
         logs.any { it.msg == "recipeId=12 reason=${RecipeDiagnosticReason.INVALID_NAME.value}" })
+  }
+
+  @Test
+  fun emptyInventoryFailedRefreshAndNoMatchesUseFreshReadsAndNeverWrite() = runTest {
+    val items = mock(ItemRepository::class.java)
+    val stock =
+        Item(
+            id = "rice",
+            name = "Rice",
+            ownerId = "alice",
+            householdId = "home",
+            sharing = ItemSharing.SHARED)
+    `when`(items.getFridgeItemsFromServer("home", "alice"))
+        .thenReturn(emptyList(), listOf(stock), listOf(stock))
+    val provider = expiryProvider(items)
+    var requests = 0
+    val repo =
+        FirebaseRecipeRepository(
+            { provider.ingredients("home", "alice") },
+            {
+              if (requests++ == 0) throw IOException("private inventory")
+              mapOf("recipes" to emptyList<Any>())
+            })
+    assertEquals(RecipeRequestResult.EmptyInventory, repo.suggestRecipes())
+    assertEquals(0, requests)
+    val failure = repo.suggestRecipes()
+    assertEquals(RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.NETWORK)), failure)
+    assertFalse(failure.toString().contains("private"))
+    assertEquals(RecipeRequestResult.Success(emptyList()), repo.suggestRecipes())
+    assertEquals(2, requests)
+    verify(items, times(3)).getFridgeItemsFromServer("home", "alice")
+    verifyNoMoreInteractions(items)
+  }
+
+  @Test
+  fun boundedInventoryRequestTimeoutNeverCallsTheProvider() = runTest {
+    val repo =
+        FirebaseRecipeRepository({ awaitCancellation() }, { throw AssertionError("Must not call") })
+    assertEquals(
+        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT)),
+        repo.suggestRecipes())
+    assertEquals(RECIPE_REQUEST_TIMEOUT_MILLIS, currentTime)
   }
 }

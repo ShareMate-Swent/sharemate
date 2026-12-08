@@ -2,6 +2,7 @@
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelStore
+import com.android.sharemate.model.recipes.NoRecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import com.android.sharemate.model.recipes.RecipeSuggestion
@@ -37,6 +39,7 @@ class RecipesScreenFlowTest {
                 calls++
                 pending.await()
               },
+              previews = NoRecipePreviewStore,
               presentation = RecipePresentation())
           .also { store.put("recipes", it) }
 
@@ -53,7 +56,7 @@ class RecipesScreenFlowTest {
             RecipeSuggestion("full", "Full", null, 3, 0),
             RecipeSuggestion("first-one", "First one", null, 2, 1, listOf("Milk")),
             RecipeSuggestion("second-one", "Second one", null, 2, 1, listOf("Egg")))
-    compose.setContent { MaterialTheme { RecipesScreen(model, {}) } }
+    compose.setContent { MaterialTheme { RecipeTestScreen(model, {}) } }
     compose.runOnIdle {
       model.requestRecipes()
       pending.complete(RecipeRequestResult.Success(input))
@@ -81,7 +84,7 @@ class RecipesScreenFlowTest {
     compose.setContent {
       MaterialTheme {
         val currentVersion = version.value
-        RecipesScreen(
+        RecipeTestScreen(
             onRecipeSelected = {},
             viewModel = model,
             modifier = Modifier.semantics { contentDescription = "Version $currentVersion" })
@@ -108,7 +111,7 @@ class RecipesScreenFlowTest {
   @Test
   fun demoSourceIsClearlyLabelledAndDoesNotFetchOnScreenEntry() {
     compose.setContent {
-      MaterialTheme { RecipesScreen(model, onRecipeSelected = {}, isDemo = true) }
+      MaterialTheme { RecipeTestScreen(model, onRecipeSelected = {}, isDemo = true) }
     }
     compose
         .onNodeWithTag(RecipesTestTags.DEMO_NOTICE)
@@ -118,3 +121,11 @@ class RecipesScreenFlowTest {
     compose.runOnIdle { assertEquals(0, calls) }
   }
 }
+
+@Composable
+internal fun RecipeTestScreen(
+    viewModel: RecipesViewModel,
+    onRecipeSelected: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    isDemo: Boolean = false,
+) = RecipesScreen(viewModel, onRecipeSelected, modifier, isDemo, {}, {}, {})

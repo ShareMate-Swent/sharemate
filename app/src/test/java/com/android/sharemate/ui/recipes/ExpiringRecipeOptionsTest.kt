@@ -44,6 +44,7 @@ class ExpiringRecipeOptionsTest {
               calls++
               RecipeRequestResult.Success(input)
             },
+            previews = NoRecipePreviewStore,
             presentation = RecipePresentation(),
         )
     store.put("recipes", vm)
@@ -115,6 +116,7 @@ class ExpiringRecipeOptionsTest {
                       )),
                   0,
               ),
+              previews = NoRecipePreviewStore,
               presentation = RecipePresentation(),
           )
       store.put("recipes", vm)

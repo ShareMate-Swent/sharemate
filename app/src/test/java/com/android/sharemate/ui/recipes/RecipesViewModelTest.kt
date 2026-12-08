@@ -24,10 +24,13 @@ class RecipesViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private fun model(repository: RecipeRepository) =
+  private fun model(
+      repository: RecipeRepository,
+      previews: RecipePreviewStore = NoRecipePreviewStore
+  ) =
       RecipesViewModel(
               repository,
-              presentation = RecipePresentation(),
+              previews,
               clock =
                   object : RecipeClock {
                     override fun wallTimeMillis() = 1234L
@@ -244,24 +247,16 @@ class RecipesViewModelTest {
   }
 
   @Test
-  fun savedPreviewsRecoverExplicitlyAndAccessLossBlocksFurtherCalls() = runTest {
+  fun savedPreviewsWaitForExplicitOnlineRetry() = runTest {
     var calls = 0
     val cache =
         object : RecipePreviewStore by NoRecipePreviewStore {
-          override suspend fun read() =
-              if (calls == 0) RecipePreviewSnapshot(emptyList(), 123) else error("cache read")
+          override suspend fun read() = RecipePreviewSnapshot(emptyList(), 123)
 
           override suspend fun write(snapshot: RecipePreviewSnapshot): Unit =
               throw CancellationException()
-
-          private var clears = 0
-
-          override suspend fun clear(): Unit =
-              if (clears++ == 0) error("disk failure") else throw CancellationException()
         }
-    val success = RecipeRequestResult.Success(listOf(soup))
-    val vm = RecipesViewModel({ success.also { calls++ } }, cache)
-    store.put("cached", vm)
+    val vm = model({ RecipeRequestResult.Success(listOf(soup)).also { calls++ } }, cache)
     vm.connectivityChanged(false)
     runCurrent()
     assertTrue(vm.uiState.value is RecipesUiState.Previews)
@@ -272,21 +267,75 @@ class RecipesViewModelTest {
     vm.retry()
     runCurrent()
     assertTrue(vm.uiState.value is RecipesUiState.Success)
+    assertEquals(1, calls)
+  }
+
+  @Test
+  fun cacheReadWriteAndClearFailuresStayLocalEvenOnInvalidation() = runTest {
+    val revoked = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    var calls = 0
+    var clears = 0
+    val cache =
+        object : RecipePreviewStore by NoRecipePreviewStore {
+          override val invalidations = revoked
+
+          override suspend fun read(): RecipePreviewSnapshot? = error("cache read")
+
+          override suspend fun write(snapshot: RecipePreviewSnapshot): Unit = error("disk write")
+
+          override suspend fun clear(): Unit =
+              if (clears++ == 0) error("disk clear") else throw CancellationException()
+        }
+    val vm = model({ RecipeRequestResult.Success(listOf(soup)).also { calls++ } }, cache)
+    vm.connectivityChanged(false)
+    runCurrent()
+    vm.connectivityChanged(true)
+    assertEquals(RecipesUiState.Error(RecipeFailureReason.NETWORK), vm.uiState.value)
+    vm.retry()
+    runCurrent()
+    assertTrue(vm.uiState.value is RecipesUiState.Success)
     vm.connectivityChanged(false)
     assertTrue(vm.uiState.value is RecipesUiState.Previews)
-    vm.accessRevoked(RecipeFailureReason.ACCESS)
+    revoked.emit(Unit)
     runCurrent()
     vm.accessRevoked(RecipeFailureReason.ACCESS)
     runCurrent()
     vm.connectivityChanged(true)
     vm.requestRecipes()
     assertEquals(1, calls)
-    assertEquals(RecipeFailureReason.ACCESS, (vm.uiState.value as RecipesUiState.Error).reason)
-    // A restored screen must survive a cache read failure without requesting recipes.
-    val restored = RecipesViewModel({ success }, cache).also { store.put("restored", it) }
-    restored.connectivityChanged(false)
+    assertEquals(2, clears)
+    assertEquals(RecipesUiState.Error(RecipeFailureReason.ACCESS), vm.uiState.value)
+  }
+
+  @Test
+  fun cooldownBlocksBothActionsAndExpiryDoesNotFetch() = runTest {
+    var calls = 0
+    val quota = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.COOLDOWN, 2_000))
+    val vm = model({ quota.also { calls++ } })
+    vm.requestRecipes()
+    vm.retry()
+    vm.requestRecipes()
+    assertEquals(1, calls)
+    assertEquals(2_000L, vm.retryRemainingMillis.value)
+    advanceTimeBy(2_000)
     runCurrent()
-    restored.connectivityChanged(true)
-    assertEquals(RecipesUiState.Error(RecipeFailureReason.NETWORK), restored.uiState.value)
+    assertEquals(0L, vm.retryRemainingMillis.value)
+    assertEquals(1, calls)
+    vm.retry()
+    assertEquals(2, calls)
+  }
+
+  @Test
+  fun emptyInventoryHasItsOwnStateAndKeepsTheLastPreview() = runTest {
+    var result: RecipeRequestResult = RecipeRequestResult.Success(listOf(soup))
+    val vm = model({ result })
+    vm.requestRecipes()
+    result = RecipeRequestResult.EmptyInventory
+    vm.requestRecipes()
+    assertEquals(RecipesUiState.EmptyInventory, vm.uiState.value)
+    vm.connectivityChanged(false)
+    assertEquals(
+        listOf(soup.id),
+        (vm.uiState.value as RecipesUiState.Previews).snapshot.recipes.map { it.id })
   }
 }

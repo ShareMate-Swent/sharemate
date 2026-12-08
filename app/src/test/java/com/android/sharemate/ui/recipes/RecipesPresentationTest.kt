@@ -72,6 +72,10 @@ class RecipesPresentationTest {
             add(
                 Interceptor { chain ->
                   val pending = PendingImage(chain.request.data.toString())
+                  if (pending.url.endsWith("/saved.jpg")) {
+                    assertTrue(!chain.request.diskCachePolicy.readEnabled)
+                    assertTrue(!chain.request.networkCachePolicy.readEnabled)
+                  }
                   requests += pending
                   if (pending.success.await())
                       SuccessResult(ColorDrawable(Color.RED), chain.request, DataSource.MEMORY)
@@ -508,12 +512,23 @@ class RecipesPresentationTest {
   )
 
   @Test
+  fun retryCountdownRoundsUpOnlyWhenNeeded() {
+    assertEquals(
+        listOf(0L, 1L, 1L, 1L, 2L), listOf(0L, 1L, 999L, 1000L, 1001L).map(::recipeRetrySeconds))
+  }
+
+  @Test
   fun savedPreviewsStayHonestAndRefreshRequiresAnExplicitOnlineAction() {
-    val snapshot = RecipePreviewSnapshot(listOf(RecipePreview("12", "Saved soup", null)), 123)
+    val snapshot =
+        RecipePreviewSnapshot(
+            listOf(RecipePreview("12", "Saved soup", "https://example.org/saved.jpg")), 123)
     state.value = RecipesUiState.Previews(snapshot, true)
     render()
-    compose.onNodeWithTag("recipes_previews").assertIsDisplayed()
-    compose.onNodeWithTag("recipes_retrieved_at").assertIsDisplayed()
+    await { requests.any { it.url.endsWith("/saved.jpg") } }
+    requests.first { it.url.endsWith("/saved.jpg") }.success.complete(false)
+    compose.onNodeWithTag(RecipesTestTags.placeholder("12"), true).assertExists()
+    compose.onNodeWithTag(RecipesTestTags.PREVIEWS).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.RETRIEVED_AT).assertIsDisplayed()
     compose.onNodeWithTag(RecipesTestTags.matching("12")).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
     compose.runOnIdle { state.value = RecipesUiState.Previews(snapshot, false) }
@@ -530,7 +545,7 @@ class RecipesPresentationTest {
     compose.runOnIdle { state.value = RecipesUiState.Refreshing(loaded) }
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
     compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertExists()
-    compose.onNodeWithTag("recipes_back_fridge").performClick()
+    compose.onNodeWithTag(RecipesTestTags.BACK_TO_FRIDGE).performClick()
     assertEquals(1, recoveries)
   }
 }

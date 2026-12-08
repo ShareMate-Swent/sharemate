@@ -45,7 +45,7 @@ internal fun RecipeFailureContent(
         ?.let { Text(stringResource(R.string.recipes_known_reset, recipeDisplayTime(it))) }
     if (remainingMillis > 0)
         Text(
-            stringResource(R.string.recipes_wait, (remainingMillis + 999) / 1000),
+            stringResource(R.string.recipes_wait, recipeRetrySeconds(remainingMillis)),
             Modifier.testTag("recipe_retry_wait"))
     when (error.reason) {
       RecipeFailureReason.AUTHENTICATION ->

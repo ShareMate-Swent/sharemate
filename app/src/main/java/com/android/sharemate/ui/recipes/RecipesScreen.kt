@@ -27,9 +27,9 @@ fun RecipesScreen(
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isDemo: Boolean = false,
-    onBackToFridge: () -> Unit = {},
-    onSignIn: () -> Unit = onBackToFridge,
-    onAccess: () -> Unit = onBackToFridge,
+    onBackToFridge: () -> Unit,
+    onSignIn: () -> Unit,
+    onAccess: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val selectedOption by viewModel.selectedOption.collectAsStateWithLifecycle()

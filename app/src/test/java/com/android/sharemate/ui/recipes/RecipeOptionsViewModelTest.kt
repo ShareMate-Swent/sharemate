@@ -2,6 +2,7 @@
 package com.android.sharemate.ui.recipes
 
 import androidx.lifecycle.ViewModelStore
+import com.android.sharemate.model.recipes.NoRecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import com.android.sharemate.model.recipes.RecipeSuggestion
@@ -41,10 +42,7 @@ class RecipeOptionsViewModelTest {
         calls++
         response
       }
-  ) =
-      RecipesViewModel(repository, presentation = RecipePresentation()).also {
-        store.put("recipes", it)
-      }
+  ) = RecipesViewModel(repository, NoRecipePreviewStore).also { store.put("recipes", it) }
 
   private fun ids(vm: RecipesViewModel) =
       (vm.uiState.value as RecipesUiState.Success).recipes.map { it.id }
