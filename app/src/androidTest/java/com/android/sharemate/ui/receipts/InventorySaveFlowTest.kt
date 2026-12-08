@@ -480,19 +480,19 @@ class InventorySaveFlowTest {
     compose.setContent {
       MaterialTheme { ReceiptScanFlow(photo, ReceiptReader { error("No scan") }, save) }
     }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertDoesNotExist()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertDoesNotExist()
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
     compose.onNodeWithTag(InventorySaveTestTags.RETRY).performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_set_aside").performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.SET_ASIDE).performScrollTo().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled()
     compose.runOnIdle {
       assertEquals(listOf(retained), archived)
       assertEquals(null, active)
     }
     compose.runOnIdle { assertTrue(save.confirm(listOf(StagedItem("bread", "Bread", 1, 200)))) }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsNotEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsNotEnabled()
     compose.runOnIdle { assertEquals(listOf(retained), archived) }
   }
 
