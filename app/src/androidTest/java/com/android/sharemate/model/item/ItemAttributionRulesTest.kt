@@ -38,6 +38,21 @@ private const val OTHER_NAME = "Oat milk"
 private const val LEGACY_ID = "legacy-without-attribution"
 private const val PHOTO_REFERENCE = "content://photos/milk"
 
+/**
+ * A field the item model does not know, as other features or older apps may leave on a document.
+ */
+private const val UNKNOWN_FIELD = "extraMetadata"
+
+/** How long the client stays offline between the edit and the reconnection, in milliseconds. */
+private const val OFFLINE_PAUSE_MS = 1_000L
+
+/** Smallest gap, in milliseconds, that proves the time is the sync time and not the tap time. */
+private const val MIN_SYNC_GAP_MS = 900L
+
+/** The two item documents of a batch whose second item carries the wrong author. */
+private const val BATCH_FIRST_ID = "batch-first"
+private const val BATCH_SECOND_ID = "batch-second"
+
 /** A client time at the epoch, the oldest a client could send. */
 private val EPOCH_TIME = Timestamp(0, 0)
 
@@ -242,6 +257,69 @@ class ItemAttributionRulesTest {
     val stored = await(document(LEGACY_ID).get(Source.SERVER))
     assertFalse(stored.contains(ItemFields.LAST_EDITED_BY))
     assertFalse(stored.contains(ItemFields.STATUS_CHANGED_AT))
+  }
+
+  @Test
+  fun anEditMadeOfflineGetsTheServerTimeOfTheSyncAndNotTheTimeOfTheTap() {
+    val id = sharedItem()
+    val created = storedTime(id).toDate().time
+    await(firestore.disableNetwork())
+
+    val write = repository.updateItem(id, ItemEdit(name = FieldEdit.Changed(OTHER_NAME)))
+    Thread.sleep(OFFLINE_PAUSE_MS)
+    await(firestore.enableNetwork())
+    confirm(write)
+
+    val stored = await(document(id).get(Source.SERVER))
+    assertEquals(OTHER_NAME, stored.getString(ItemFields.NAME))
+    assertEquals(ownerId, stored.getString(ItemFields.LAST_EDITED_BY))
+    assertTrue(storedTime(id).toDate().time - created >= MIN_SYNC_GAP_MS)
+  }
+
+  @Test
+  fun anUpdateThatDeletesAnAttributionFieldIsRefused() {
+    val id = sharedItem()
+    val edit = mapOf(ItemFields.NAME to OTHER_NAME) + attributionFields(ownerId)
+
+    assertDenied(document(id).update(edit + (ItemFields.LAST_EDITED_BY to FieldValue.delete())))
+    assertDenied(document(id).update(edit + (ItemFields.LAST_EDITED_AT to FieldValue.delete())))
+    assertDenied(document(id).update(ItemFields.LAST_EDITED_BY, FieldValue.delete()))
+    assertDenied(document(id).update(ItemFields.LAST_EDITED_AT, FieldValue.delete()))
+
+    val stored = await(document(id).get(Source.SERVER))
+    assertEquals(ownerId, stored.getString(ItemFields.LAST_EDITED_BY))
+    assertNotNull(stored.getTimestamp(ItemFields.LAST_EDITED_AT))
+  }
+
+  @Test
+  fun anUpdateOfAFieldTheModelDoesNotKnowNeedsTheAttribution() {
+    val id = sharedItem()
+    val metadata = mapOf("barcode" to "12345678")
+
+    assertDenied(document(id).update(UNKNOWN_FIELD, metadata))
+    assertDenied(document(id).update(ItemFields.LEGACY_SHARED, true))
+    await(document(id).update(mapOf(UNKNOWN_FIELD to metadata) + attributionFields(ownerId)))
+
+    assertEquals(metadata, await(document(id).get(Source.SERVER)).get(UNKNOWN_FIELD))
+  }
+
+  @Test
+  fun aBatchWithOneWronglyAttributedItemIsRefusedAsAWhole() {
+    val valid = newItemData(ownerId, attributionFields(ownerId))
+    val forged = newItemData(ownerId, attributionFields(memberId))
+    val batch = firestore.batch()
+    batch.set(document(BATCH_FIRST_ID), valid)
+    batch.set(document(BATCH_SECOND_ID), forged)
+
+    assertDenied(batch.commit())
+
+    assertFalse(await(document(BATCH_FIRST_ID).get(Source.SERVER)).exists())
+    assertFalse(await(document(BATCH_SECOND_ID).get(Source.SERVER)).exists())
+    val goodBatch = firestore.batch()
+    goodBatch.set(document(BATCH_FIRST_ID), valid)
+    goodBatch.set(document(BATCH_SECOND_ID), valid)
+    await(goodBatch.commit())
+    assertTrue(await(document(BATCH_SECOND_ID).get(Source.SERVER)).exists())
   }
 
   @Test
