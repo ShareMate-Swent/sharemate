@@ -54,7 +54,7 @@ class ExpenseSubmissionEmulatorTest {
               listOf(
                   StagedItem("fixture", "Legacy purchase", priceCents = expense.totalAmountCents)),
               expense = expense)
-      val inventory = FirebaseItemRepository(firestore).addItems(receipt) as ItemWrite.Queued
+      val inventory = emulatorItemRepository(firestore).addItems(receipt) as ItemWrite.Queued
       inventory.confirmation.await().getOrThrow()
       assertEquals(expense, repository.recordExpense(expense, owner))
       assertEquals(expense, repository.recordExpense(expense, owner))
