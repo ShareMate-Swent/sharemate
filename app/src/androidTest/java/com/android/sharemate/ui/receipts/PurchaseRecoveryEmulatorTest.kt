@@ -89,7 +89,7 @@ class PurchaseRecoveryEmulatorTest {
         assertEquals("Edited milk", inventory[confirmed.itemId(0)]?.name)
         assertEquals(2, inventory[confirmed.itemId(0)]?.quantity)
         assertEquals("Excluded item", inventory[confirmed.itemId(1)]?.name)
-        val settlements = FirebaseSettlementRepository(functions)
+        val settlements = FirestoreSettlementRepository(db)
         val ledger = FirestoreHouseholdFinanceRepository(db, settlements)
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {
