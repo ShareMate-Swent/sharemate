@@ -59,6 +59,33 @@ class InventorySubmissionStoreTest {
   }
 
   @Test
+  fun refusedCorrectionIsRetainedForTheWorkerAndOnlyByItsOwnOperation() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val original =
+        InventorySubmission(
+            id,
+            "alice",
+            "home",
+            listOf(StagedItem("milk", "Milk", 1, 100)),
+            sharing = com.android.sharemate.model.item.ItemSharing.PERSONAL)
+    store.save(original)
+    val correction = ReceiptCorrection("refused-edit", original, original, "Refused")
+    store.rejectCorrection(correction)
+    assertNull(store.pendingCorrection("alice", "home", id))
+    store.saveCorrection(correction)
+    store.rejectCorrection(correction.copy(operationId = "another"))
+    assertFalse(store.pendingCorrection("alice", "home", id)!!.rejected)
+    store.rejectCorrection(correction)
+    val restarted = AndroidInventorySubmissionStore(app, dispatcher)
+    assertEquals(correction.copy(rejected = true), restarted.pendingCorrection("alice", "home", id))
+    restarted.saveCorrection(correction)
+    assertFalse(restarted.pendingCorrection("alice", "home", id)!!.rejected)
+  }
+
+  @Test
   fun rowCostSharingSurvivesDraftAndPendingSubmissionRecreation() = runTest {
     val app = RuntimeEnvironment.getApplication()
     val dispatcher = StandardTestDispatcher(testScheduler)

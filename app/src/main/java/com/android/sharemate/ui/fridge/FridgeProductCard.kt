@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import com.android.sharemate.model.item.ItemImageOrigin
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
@@ -76,7 +78,7 @@ fun FridgeItem(
     ownership: ItemOwnership,
     personalPhotos: PersonalPhotoController? = null,
     showOwnership: Boolean = true,
-    pendingItemIndicators: PendingItemIndicators? = null,
+    pendingItemIndicators: PendingIndicators? = null,
 ) {
   DisposableEffect(pendingItemIndicators, item.id) {
     pendingItemIndicators?.observe(item.id)
@@ -183,9 +185,10 @@ fun FridgeItem(
         }
         if (expiryText != null) {
           when (expiryStatus) {
-            ExpiryStatus.EXPIRED -> AppTag(stringResource(R.string.fridge_expired), colors.expired)
+            ExpiryStatus.EXPIRED ->
+                AppTag(stringResource(R.string.fridge_expired), colors = colors.expired)
             ExpiryStatus.SOON ->
-                AppTag(stringResource(R.string.fridge_expires_soon), colors.expiringSoon)
+                AppTag(stringResource(R.string.fridge_expires_soon), colors = colors.expiringSoon)
             ExpiryStatus.NORMAL -> Unit
           }
           Text(
@@ -197,8 +200,9 @@ fun FridgeItem(
         if (showOwnership) {
           AppTag(
               sharingLabel,
-              if (ownership.sharing == ItemSharing.SHARED) colors.shared else colors.personal,
               modifier = Modifier.testTag(C.Tag.fridge_sharing_badge_prefix + item.id),
+              colors =
+                  if (ownership.sharing == ItemSharing.SHARED) colors.shared else colors.personal,
           )
         }
       }

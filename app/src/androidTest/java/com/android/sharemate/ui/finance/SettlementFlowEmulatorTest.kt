@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import android.graphics.Bitmap
@@ -6,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.os.ConfigurationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
@@ -13,6 +15,8 @@ import com.android.sharemate.model.auth.FirebaseAuthRepository
 import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.ManualDebtDirection
+import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.profile.UserProfile
@@ -125,6 +129,115 @@ class SettlementFlowEmulatorTest {
         .onNodeWithText(compose.activity.getString(R.string.settlement_action))
         .assertDoesNotExist()
     screenshot("settlement-complete")
+  }
+
+  @Test
+  fun manualDebtAppearsInBalancesAndUsesTheExistingSettlementAction() {
+    val debtor = FirebaseEmulator.signInAs("manual-debt-debtor")
+    val home = Household(id = "manual-debt-ui", memberIds = listOf(debtor, "inge"))
+    seed(
+        "households/${home.id}",
+        """{"id":{"stringValue":"${home.id}"},"name":{"stringValue":"Test home"},"type":{"stringValue":"SHARED"},"createdBy":{"stringValue":"$debtor"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$debtor"},{"stringValue":"inge"}]}}}""")
+    val functions = FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)
+    functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
+    val finances =
+        FirestoreHouseholdFinanceRepository(firestore, FirebaseSettlementRepository(functions))
+    val profiles =
+        object : UserProfileRepository {
+          override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
+
+          override fun observeMembers(householdId: String) =
+              flowOf(listOf(UserProfile("inge", "Inge")))
+        }
+    val debtQueue = WorkManagerManualDebtQueue(compose.activity)
+    compose.setContent {
+      ShareMateTheme {
+        BalancesRoute(
+            finances,
+            HouseholdRepositoryFirestore(firestore),
+            FirebaseAuthRepository(FirebaseEmulator.auth, FirestorePseudoRepository(firestore)),
+            home,
+            debtor,
+            profiles,
+            onBack = {},
+            manualDebts = debtQueue)
+      }
+    }
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.OPEN) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Inge").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("50,00")
+    screenshot("manual-debt-dialog", dialog = true)
+    val locale =
+        checkNotNull(ConfigurationCompat.getLocales(compose.activity.resources.configuration)[0])
+    val debtLabel =
+        compose.activity.getString(
+            R.string.balances_you_owe, "Inge", formatFinanceAmount(5000, locale))
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithText(debtLabel).assertExists()
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose
+        .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+        .performClick()
+    compose.onNodeWithText(compose.activity.getString(R.string.manual_debt_debtor)).assertExists()
+    // The hint is a child of the amount field, which merges its descendants.
+    compose.onNodeWithTag(ManualDebtTestTags.SPLIT_HINT, useUnmergedTree = true).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
+    compose.onNodeWithTag(ManualDebtTestTags.debtor("inge")).performClick()
+    screenshot("manual-debt-owed-to-me", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNodeWithText(
+            compose.activity.getString(
+                R.string.manual_debt_owes_you, "Inge", formatFinanceAmount(5000, locale)))
+        .assertExists()
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.I_OWE)).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    screenshot("manual-debt-confirmation", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    awaitText(debtLabel)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("50.00", substring = true)
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.EDIT) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.EDIT).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("9,00")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose
+        .onNode(hasText(debtLabel, substring = true) and hasAnyAncestor(isDialog()))
+        .assertExists()
+    screenshot("manual-debt-edit-confirmation", dialog = true)
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    val updatedLabel =
+        compose.activity.getString(
+            R.string.balances_you_owe, "Inge", formatFinanceAmount(900, locale))
+    awaitText(updatedLabel)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("9.00", substring = true)
+    compose.waitUntil(SERVER_TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(ManualDebtTestTags.DELETE) and isEnabled())
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.DELETE).performClick()
+    compose.onNode(hasText(updatedLabel) and hasAnyAncestor(isDialog())).assertExists()
+    screenshot("manual-debt-delete-confirmation", dialog = true)
+    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithText(compose.activity.getString(R.string.settlement_action)).performClick()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+    awaitText(compose.activity.getString(R.string.balances_empty))
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
   }
 
   private fun awaitText(text: String, substring: Boolean = false) {

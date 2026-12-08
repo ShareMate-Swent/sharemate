@@ -23,7 +23,8 @@ class RecipeOptionsViewModelTest {
       listOf(
           RecipeSuggestion("z", "Zucchini", null, 2, 1),
           RecipeSuggestion("a", "apple", null, 1, 1),
-          RecipeSuggestion("a2", "APPLE", null, 3, 1))
+          RecipeSuggestion("a2", "APPLE", null, 3, 1),
+      )
   private var calls = 0
   private var response: RecipeRequestResult = RecipeRequestResult.Success(input)
 
@@ -74,13 +75,14 @@ class RecipeOptionsViewModelTest {
   }
 
   @Test
-  fun clearingRestoresTheResponseOrder() = runTest {
+  fun clearingRestoresFullMatchOrderAndMissingNames() = runTest {
     val default =
         listOf(
+            RecipeSuggestion("a", "Apple", null, 2, 1, listOf("Salt")),
+            RecipeSuggestion("c", "Carrot", null, 2, 2),
             RecipeSuggestion("z", "Zucchini", null, 2, 0),
             RecipeSuggestion("b", "Beans", null, 2, 0),
-            RecipeSuggestion("a", "Apple", null, 2, 1),
-            RecipeSuggestion("c", "Carrot", null, 2, 2))
+        )
     response = RecipeRequestResult.Success(default)
     val vm = model()
     vm.requestRecipes()
@@ -91,6 +93,14 @@ class RecipeOptionsViewModelTest {
     assertEquals(listOf("z", "c", "b", "a"), ids(vm))
     vm.selectOption(null)
     assertEquals(listOf("z", "b", "a", "c"), ids(vm))
+    assertEquals(
+        listOf("Salt"),
+        (vm.uiState.value as RecipesUiState.Success)
+            .recipes
+            .single { it.id == "a" }
+            .missingIngredients,
+    )
+    assertEquals(listOf("a", "c", "z", "b"), default.map { it.id })
     assertEquals(1, calls)
   }
 
@@ -139,7 +149,8 @@ class RecipeOptionsViewModelTest {
         listOf(
             RecipeRequestResult.Success(emptyList()),
             RecipeRequestResult.Offline,
-            RecipeRequestResult.ServiceError)) {
+            RecipeRequestResult.ServiceError,
+        )) {
       response = result
       vm.requestRecipes()
       val state = vm.uiState.value

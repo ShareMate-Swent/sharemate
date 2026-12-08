@@ -27,10 +27,13 @@ import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.auth.AUTH_PSEUDO_TEST_TAG
 import com.android.sharemate.ui.auth.AuthTestTags
+import com.android.sharemate.ui.fridge.pickExpirationDate
 import com.android.sharemate.ui.household.CreateHouseholdTestTags
 import com.android.sharemate.ui.household.HouseholdChoiceTestTags
 import com.android.sharemate.ui.household.HouseholdGateTestTags
 import com.android.sharemate.ui.household.JoinHouseholdTestTags
+import com.android.sharemate.ui.navigation.AddItemMethod
+import com.android.sharemate.ui.navigation.AddItemSheetTestTags
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.profile.ProfilePhotoStepTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
@@ -108,16 +111,14 @@ class MainUserFlowE2ETest {
         .onNodeWithTag(C.Tag.fridge_type)
         .assertIsDisplayed()
         .assertTextEquals("Shared · $householdName")
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    openManualAddForm()
 
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput(itemName)
     compose.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("2")
+    Espresso.closeSoftKeyboard()
     compose.onNodeWithTag(C.Tag.fridge_category_input).performClick()
     compose.onNodeWithTag(C.Tag.fridgeCategoryOption(ItemCategory.DAIRY)).performClick()
-    compose
-        .onNodeWithTag(C.Tag.fridge_expiration_input)
-        .performTextReplacement(LocalDate.now().plusDays(7).toString())
-    Espresso.closeSoftKeyboard()
+    compose.pickExpirationDate(LocalDate.now().plusDays(7))
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
 
     waitUntil("item creation dialog dismissal") {
@@ -266,9 +267,15 @@ class MainUserFlowE2ETest {
         .assertTextEquals("Shared · $householdName")
   }
 
-  /** Adds an item from the fridge screen, privately or shared with the household. */
+  /** Opens the manual add-item form from the bottom bar "+". */
+  private fun openManualAddForm() {
+    compose.onNodeWithTag(NavigationTestTags.ADD_BUTTON).performClick()
+    compose.onNodeWithTag(AddItemSheetTestTags.option(AddItemMethod.MANUAL)).performClick()
+  }
+
+  /** Adds an item from the bottom bar "+", privately or shared with the household. */
   private fun addFridgeItem(name: String, share: Boolean) {
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    openManualAddForm()
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput(name)
     compose.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("1")
     Espresso.closeSoftKeyboard()

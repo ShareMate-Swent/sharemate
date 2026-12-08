@@ -145,6 +145,8 @@ class RecipeDetailViewModelTest {
     vm.connectivityChanged(false)
     vm.connectivityChanged(false)
     vm.open("12")
+    vm.retry()
+    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE), vm.uiState.value)
     assertEquals(0, calls)
     vm.connectivityChanged(true)
     vm.retry()

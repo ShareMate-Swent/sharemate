@@ -143,7 +143,7 @@ class RecipesViewModel(
                               it.matchingIngredientCount,
                               it.missingIngredientCount,
                               it.missingIngredients,
-                              it.usesExpiresSoonIngredients)
+                              it.usesExpiringIngredients)
                         },
                         time)
                 presentation.accept(success)
@@ -178,6 +178,8 @@ class RecipesViewModel(
             if (generation == token) mutableState.value = previous ?: RecipesUiState.Idle
             throw cancelled
           } catch (_: Exception) {
+            // Defensive boundary for a faulty repository; cancellation still takes
+            // precedence.
             ensureActive()
             if (generation == token) showFailure(RecipeFailure(RecipeFailureReason.UNKNOWN))
           }

@@ -43,13 +43,16 @@ import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.SingleLineText
 import com.android.sharemate.ui.startup.LaunchStage
 import com.android.sharemate.ui.startup.LaunchStatus
 import com.android.sharemate.ui.startup.ReportLaunch
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
 import kotlinx.coroutines.delay
@@ -66,13 +69,14 @@ private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
  * @param onSuggestRecipes Explicit request action; navigation is owned by the caller.
  * @param onBarcodeScanOpened Called once the add-item form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
+ * @param onBarcodeDetected Looks up a barcode the camera read live; required, see [AddItemDialog].
  */
 @Composable
 fun FridgeScreen(
     uiState: FridgeUiState,
     expiryStatuses: Map<String, ExpiryStatus>,
+    onBarcodeDetected: suspend (String) -> Unit,
     modifier: Modifier = Modifier,
-    onAddItem: (() -> Unit)? = null,
     onDismissAddItem: () -> Unit = {},
     onNameChange: (String) -> Unit = {},
     onCategoryChange: (ItemCategory?) -> Unit = {},
@@ -100,7 +104,7 @@ fun FridgeScreen(
     onBarcodeImageConfirmed: (suspend (String) -> Unit)? = null,
     personalPhotos: PersonalPhotoController? = null,
     isOnline: Boolean? = null,
-    pendingItemIndicators: PendingItemIndicators? = null,
+    pendingItemIndicators: PendingIndicators? = null,
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
@@ -125,8 +129,6 @@ fun FridgeScreen(
         onSortOrderChange = onSortOrderChange,
         onCategoryFilterChange = onCategoryFilterChange,
         onOwnerFilterChange = onOwnerFilterChange,
-        onAddItem = onAddItem,
-        isSaving = uiState.isSaving,
         hasItems = activeItems.isNotEmpty(),
         showOwnerFilter = isShared,
     )
@@ -276,6 +278,7 @@ fun FridgeScreen(
         onBarcodeImageConfirmed = onBarcodeImageConfirmed,
         personalPhotos = personalPhotos,
         onBarcodeScanOpened = onBarcodeScanOpened,
+        onBarcodeDetected = onBarcodeDetected,
         isOnline = isOnline,
         onDismiss = onDismissAddItem)
   }
@@ -450,13 +453,13 @@ fun FridgeScreen(
       uiState = uiState.copy(items = visibleItems),
       expiryStatuses = expiryStatuses,
       pendingItemIndicators = viewModel.pendingItemIndicators,
-      onAddItem = viewModel::openAddItemDialog,
       onDismissAddItem = viewModel::dismissAddItemDialog,
       onNameChange = viewModel::updateName,
       onCategoryChange = viewModel::updateCategory,
       onExpirationDateChange = viewModel::updateExpirationDate,
       onSaveItem = viewModel::saveItem,
       onBarcodeImageConfirmed = viewModel::confirmBarcodeImage,
+      onBarcodeDetected = viewModel::confirmBarcodeValue,
       onEditItem = viewModel::openEditItemDialog,
       onQuantityChange = viewModel::updateQuantity,
       onSharingChange = viewModel::updateSharing,
@@ -476,7 +479,7 @@ fun FridgeScreen(
       onCancelRemoval = viewModel::cancelRemoval,
       onConfirmRemoval = viewModel::confirmRemoval,
       personalPhotos = viewModel.personalPhotos,
-      isOnline = rememberIsOnline(),
+      isOnline = LocalSyncStatus.current.isOnline,
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,
@@ -491,6 +494,7 @@ private fun FridgeScreenPreview() {
     FridgeScreen(
         uiState = FridgeUiState(fridgeType = FridgeType.SHARED),
         expiryStatuses = emptyMap(),
+        onBarcodeDetected = {},
     )
   }
 }

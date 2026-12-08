@@ -21,7 +21,11 @@ import com.android.sharemate.model.recipes.*
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 
-/** All transitions share the saveable list position; only explicit callbacks request data. */
+/**
+ * Stateless presentation: the caller owns request state and retry; no data source is created here.
+ *
+ * @param onRecipeSelected Receives the stable provider ID of the activated card.
+ */
 @Composable
 fun RecipesContent(
     state: RecipesUiState,

@@ -12,6 +12,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.notifications.expiration.ExpirationNotificationSource
 import com.android.sharemate.notifications.expiration.ResourceExpirationNotificationFormatter
+import com.android.sharemate.notifications.push.FirebaseCurrentUserIdProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -30,11 +31,14 @@ object NotificationDispatcherFactory {
     val sources =
         listOf<NotificationSource>(
             ExpirationNotificationSource(
-                itemRepository = FirebaseItemRepository(firestore),
+                itemRepository =
+                    FirebaseItemRepository(
+                        firestore, FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance())),
                 recipientProvider = recipientProvider,
                 preferencesProvider =
                     ExpirationPreferencesProvider(
                         FirebaseExpirationPreferencesRepository(firestore)),
+                notificationPreferences = LocalNotificationPreferencesRepository(context),
                 formatter = ResourceExpirationNotificationFormatter(context.resources)),
         )
     return NotificationDispatcher(sources, AndroidNotificationPublisher.from(context))

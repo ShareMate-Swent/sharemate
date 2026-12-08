@@ -28,6 +28,7 @@ internal fun RecipeFailureContent(
     errorTag: String,
     retryTag: String,
     detail: Boolean = false,
+    retryEnabled: Boolean = true,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     Text(
@@ -59,7 +60,7 @@ internal fun RecipeFailureContent(
           if (error.offersRetry)
               TextButton(
                   onClick = onRetry,
-                  enabled = remainingMillis == 0L,
+                  enabled = retryEnabled && remainingMillis == 0L,
                   modifier = Modifier.testTag(retryTag)) {
                     Text(
                         stringResource(

@@ -216,7 +216,7 @@ class RecipesViewModelTest {
                 id = "2",
                 title = "Second",
                 missingIngredients = listOf("Milk"),
-                usesExpiresSoonIngredients = true))
+                usesExpiringIngredients = true))
     val pending = CompletableDeferred<RecipeRequestResult>()
     var calls = 0
     val vm =

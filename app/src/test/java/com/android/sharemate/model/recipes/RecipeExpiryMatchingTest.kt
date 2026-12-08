@@ -32,10 +32,9 @@ class RecipeExpiryMatchingTest {
   ): RecipeSuggestion {
     val repo =
         FirebaseRecipeRepository(
-            { error("Do not read inventory twice") },
+            { fresh },
             { mapOf("recipes" to listOf(row(names))) },
             diagnostic = { _, _ -> },
-            ingredientExpiry = { fresh },
         )
     return (repo.suggestRecipes() as RecipeRequestResult.Success).recipes.single()
   }
@@ -49,13 +48,12 @@ class RecipeExpiryMatchingTest {
             mapOf("missingIngredientCount" to 1, "missingIngredients" to listOf(12))
     val repo =
         FirebaseRecipeRepository(
-            { error("No second inventory read") },
+            { fresh },
             { mapOf("recipes" to listOf(wire)) },
             diagnostic = { id, reason -> diagnostics += id to reason },
-            ingredientExpiry = { fresh },
         )
     val recipe = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes.single()
-    assertTrue(recipe.usesExpiresSoonIngredients)
+    assertTrue(recipe.usesExpiringIngredients)
     assertEquals(listOf(UsedRecipeIngredient("milk")), recipe.usedIngredients)
     assertEquals(1, recipe.missingIngredientCount)
     assertTrue(recipe.missingIngredients.isEmpty())
@@ -70,7 +68,7 @@ class RecipeExpiryMatchingTest {
             stock("b", "green onion", IngredientExpiryStatus.EXPIRES_SOON),
         )
     for (names in listOf(listOf("milk"), listOf(" ＭＩＬＫ "), listOf(" GREEN\u00a0  ONION "))) {
-      assertTrue(recipe(names, fresh).usesExpiresSoonIngredients)
+      assertTrue(recipe(names, fresh).usesExpiringIngredients)
     }
     for (names in
         listOf(
@@ -80,12 +78,12 @@ class RecipeExpiryMatchingTest {
             listOf("milks"),
             listOf("rice"),
         )) {
-      assertFalse(recipe(names, fresh).usesExpiresSoonIngredients)
+      assertFalse(recipe(names, fresh).usesExpiringIngredients)
     }
   }
 
   @Test
-  fun noSomeAndOnlySoonUsageAndDuplicateStocksAreConservative() = runTest {
+  fun noSomeAndOnlyExpiringUsageIncludesExpiredOnlyMatches() = runTest {
     val fresh =
         listOf(
             stock("a", "milk", IngredientExpiryStatus.EXPIRED),
@@ -94,36 +92,34 @@ class RecipeExpiryMatchingTest {
             stock("d", "onion", IngredientExpiryStatus.EXPIRES_SOON),
             stock("e", "egg", IngredientExpiryStatus.EXPIRED),
         )
-    assertFalse(recipe(listOf("rice"), fresh).usesExpiresSoonIngredients)
-    assertTrue(recipe(listOf("rice", "milk"), fresh).usesExpiresSoonIngredients)
-    assertTrue(recipe(listOf("onion", "milk"), fresh).usesExpiresSoonIngredients)
-    assertFalse(recipe(listOf("egg"), fresh).usesExpiresSoonIngredients)
-    assertFalse(
+    assertFalse(recipe(listOf("rice"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("rice", "milk"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("onion", "milk"), fresh).usesExpiringIngredients)
+    assertTrue(recipe(listOf("egg"), fresh).usesExpiringIngredients)
+    assertTrue(
         recipe(listOf("milk"), fresh.filter { it.status != IngredientExpiryStatus.EXPIRES_SOON })
-            .usesExpiresSoonIngredients)
+            .usesExpiringIngredients)
   }
 
   @Test
-  fun realExpiryProviderSuppliesOneDatedSnapshotAndPreservesDuplicateNames() = runTest {
+  fun singleSnapshotPrioritizesExpiryDayAndDayBeforeButExcludesDiscardedStock() = runTest {
     val items = mock(ItemRepository::class.java)
+    fun item(id: String, name: String, days: Long) =
+        Item(
+            id,
+            name,
+            ownerId = "alice",
+            householdId = "home",
+            expirationDate = ExpirationDates.toDate(today.plusDays(days)))
     `when`(items.getFridgeItemsFromServer("home", "alice"))
         .thenReturn(
             listOf(
-                Item(
-                    "old",
-                    "Milk",
-                    ownerId = "alice",
-                    householdId = "home",
-                    expirationDate = ExpirationDates.toDate(today),
-                ),
-                Item(
-                    "soon",
-                    " Milk ",
-                    ownerId = "alice",
-                    householdId = "home",
-                    expirationDate = ExpirationDates.toDate(today.plusDays(1)),
-                ),
+                item("today", "Milk", 0),
+                item("duplicate", " Milk ", 20),
+                item("tomorrow", "Egg", 1),
+                item("beyond", "Onion", ExpirationPreferences.DEFAULT_SOON_DAYS.toLong() + 1),
                 Item("unknown", "Rice", ownerId = "alice", householdId = "home"),
+                item("discarded", "Pear", -1).copy(status = ItemStatus.DISCARDED),
             ))
     val provider =
         RecipeIngredientExpiryProvider(
@@ -132,47 +128,53 @@ class RecipeExpiryMatchingTest {
         )
     val repo =
         FirebaseRecipeRepository(
-            { error("No second snapshot") },
+            { provider.ingredients("home", "alice", today) },
             { names ->
-              assertEquals(listOf("milk", "rice"), names)
-              mapOf("recipes" to listOf(row(listOf("milk")), row(listOf("rice")) + ("id" to "2")))
+              assertEquals(listOf("egg", "milk", "onion", "rice"), names)
+              val rows =
+                  (names + listOf("pear", "eggs")).mapIndexed { index, name ->
+                    row(listOf(name)) + ("id" to (index + 1).toString())
+                  }
+              mapOf("recipes" to rows)
             },
             diagnostic = { _, _ -> },
-            ingredientExpiry = { provider.ingredients("home", "alice", today) },
         )
     val recipes = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
-    assertTrue(recipes[0].usesExpiresSoonIngredients)
-    assertFalse(recipes[1].usesExpiresSoonIngredients)
+    assertEquals(
+        listOf(true, true, false, false, false, false), recipes.map { it.usesExpiringIngredients })
     verify(items, times(1)).getFridgeItemsFromServer("home", "alice")
   }
 
   @Test
-  fun missingUsageIsUnknownAndMalformedUsageIsASafeServiceError() = runTest {
+  fun malformedUsageDegradesOnlyItsCardAndLegacyAbsenceIsQuiet() = runTest {
+    val diagnostic = mutableListOf<Pair<String, RecipeDiagnosticReason>>()
     val fresh = listOf(stock("milk", "milk", IngredientExpiryStatus.EXPIRES_SOON))
-    suspend fun result(wire: Map<String, Any?>) =
-        FirebaseRecipeRepository(
-                { emptyList() },
-                { mapOf("recipes" to listOf(wire)) },
-                diagnostic = { _, _ -> },
-                ingredientExpiry = { fresh },
-            )
-            .suggestRecipes()
-    val legacy = result(row(listOf("milk")) - "usedIngredients") as RecipeRequestResult.Success
-    assertFalse(legacy.recipes.single().usesExpiresSoonIngredients)
-    for (bad in
+    val good = row(listOf(" milk ")) + ("id" to "2")
+    val legacy = (row(listOf("milk")) - "usedIngredients") + ("id" to "3")
+    for ((bad, reason) in
         listOf(
-            null,
-            "milk",
-            listOf("milk"),
-            listOf(emptyMap<String, Any>()),
-            listOf(mapOf("name" to "")),
-            listOf(mapOf("name" to "x".repeat(201))),
-            emptyList<Any>(),
+            null to RecipeDiagnosticReason.USED_NOT_LIST,
+            "milk" to RecipeDiagnosticReason.USED_NOT_LIST,
+            emptyList<Any>() to RecipeDiagnosticReason.USED_COUNT_MISMATCH,
+            listOf("milk") to RecipeDiagnosticReason.USED_INVALID_NAME,
+            listOf(emptyMap<String, Any>()) to RecipeDiagnosticReason.USED_INVALID_NAME,
+            listOf(mapOf("name" to "")) to RecipeDiagnosticReason.USED_INVALID_NAME,
+            listOf(mapOf("name" to "x".repeat(201))) to RecipeDiagnosticReason.USED_INVALID_NAME,
         )) {
-      assertEquals(
-          RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED)),
-          result(row(listOf("milk")) + ("usedIngredients" to bad)),
-      )
+      diagnostic.clear()
+      val badRow = row(listOf("milk")) + ("usedIngredients" to bad)
+      val repository =
+          FirebaseRecipeRepository(
+              { fresh },
+              { mapOf("recipes" to listOf(good, badRow, legacy)) },
+              { id, why -> diagnostic += id to why },
+          )
+      val cards = (repository.suggestRecipes() as RecipeRequestResult.Success).recipes
+      assertEquals(listOf("2", "1", "3"), cards.map { it.id })
+      assertEquals(listOf(true, false, false), cards.map { it.usesExpiringIngredients })
+      assertEquals(listOf(UsedRecipeIngredient("milk")), cards.first().usedIngredients)
+      assertEquals(1, cards[1].matchingIngredientCount)
+      assertEquals(listOf("1" to reason), diagnostic)
     }
   }
 
@@ -181,13 +183,12 @@ class RecipeExpiryMatchingTest {
     var called = false
     val pending = async {
       FirebaseRecipeRepository(
-              { emptyList() },
+              { awaitCancellation() },
               {
                 called = true
                 null
               },
               diagnostic = { _, _ -> },
-              ingredientExpiry = { awaitCancellation() },
           )
           .suggestRecipes()
     }
@@ -196,32 +197,33 @@ class RecipeExpiryMatchingTest {
     assertFalse(called)
     val fresh = listOf(stock("a", "milk", IngredientExpiryStatus.EXPIRES_SOON))
     val response = CompletableDeferred<Any?>()
-    val late = async {
+    var published = false
+    val late = launch {
       FirebaseRecipeRepository(
-              { emptyList() },
+              { fresh },
               { withContext(NonCancellable) { response.await() } },
               diagnostic = { _, _ -> },
-              ingredientExpiry = { fresh },
           )
           .suggestRecipes()
+      published = true
     }
     runCurrent()
     late.cancel()
     response.complete(mapOf("recipes" to listOf(row(listOf("milk")))))
     runCurrent()
-    assertTrue(late.isCancelled)
+    late.join()
+    assertFalse(published)
   }
 
   @Test
-  fun noSoonOrEmptyInventoryNeverInventsPriorityOrRequests() = runTest {
-    val fresh = listOf(stock("a", "milk", IngredientExpiryStatus.EXPIRED))
-    assertFalse(recipe(listOf("milk"), fresh).usesExpiresSoonIngredients)
+  fun ordinaryOrEmptyInventoryNeverInventsPriorityOrRequests() = runTest {
+    val fresh = listOf(stock("a", "milk", IngredientExpiryStatus.NOT_EXPIRED_YET))
+    assertFalse(recipe(listOf("milk"), fresh).usesExpiringIngredients)
     val empty =
         FirebaseRecipeRepository(
-            { error("Wrong path") },
+            { emptyList() },
             { error("No HTTP for empty fridge") },
             diagnostic = { _, _ -> },
-            ingredientExpiry = { emptyList() },
         )
     assertEquals(RecipeRequestResult.EmptyInventory, empty.suggestRecipes())
   }

@@ -38,7 +38,8 @@ class OwnershipCardTest {
                         listOf(
                             mine, other, other.copy(id = "shared", sharing = ItemSharing.SHARED)),
                     currentUserId = "alice",
-                    ownerNames = mapOf("alice" to "Alice", "bob" to "Robert Long Family Name")))
+                    ownerNames = mapOf("alice" to "Alice", "bob" to "Robert Long Family Name")),
+            onBarcodeDetected = {})
       }
     }
     badge("mine").assertTextEquals("Yours")
@@ -59,7 +60,9 @@ class OwnershipCardTest {
             FridgeUiState(
                 fridgeType = FridgeType.SHARED, isLoading = true, currentUserId = "alice"))
     compose.setContent {
-      ShareMateTheme { FridgeScreen(uiState = state.value, expiryStatuses = emptyMap()) }
+      ShareMateTheme {
+        FridgeScreen(uiState = state.value, expiryStatuses = emptyMap(), onBarcodeDetected = {})
+      }
     }
     compose.runOnIdle { state.value = state.value.copy(isLoading = false, items = listOf(other)) }
     owner("other").assertTextEquals("Owner: Unknown owner")
@@ -87,7 +90,8 @@ class OwnershipCardTest {
                             other.copy(
                                 id = "legacy",
                                 householdId = "home",
-                                sharing = ItemSharing.SHARED))))
+                                sharing = ItemSharing.SHARED))),
+            onBarcodeDetected = {})
       }
     }
     badge("mine").assertDoesNotExist()

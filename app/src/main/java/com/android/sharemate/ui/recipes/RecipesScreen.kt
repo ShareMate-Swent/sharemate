@@ -16,7 +16,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
 
-/** Rendering and retries only: composing or revisiting this screen never starts a request. */
+/**
+ * Rendering and retries only: composing or revisiting this screen never starts a request.
+ *
+ * @param onRecipeSelected Receives the stable provider ID of the activated card.
+ */
 @Composable
 fun RecipesScreen(
     viewModel: RecipesViewModel,

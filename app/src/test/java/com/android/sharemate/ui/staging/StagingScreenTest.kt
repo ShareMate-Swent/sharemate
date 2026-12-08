@@ -327,8 +327,41 @@ class StagingScreenTest {
                 SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(3f, 0f..3f, 2)))
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag("staging_share_a").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("staging_payer_b").assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(StagingTestTags.payer("b")).assertIsNotEnabled()
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertDoesNotExist()
+  }
+
+  @Test
+  fun blockedReceiptHidesSharingControlsAndDisablesSaveForAValidSplit() {
+    val review =
+        PurchaseReview.forUser("a", mapOf("a" to "Alex", "b" to "Blair"))
+            .copy(participants = setOf("a", "b"))
+    val vm = StagingViewModel(listOf(milk), review)
+    val sharingBlocked = mutableStateOf(false)
+    composeTestRule.setContent {
+      MaterialTheme {
+        StagingScreen(
+            vm,
+            onConfirm = {},
+            onBack = {},
+            onConfirmPurchase = { error("Blocked sharing must not submit a purchase") },
+            separateSharingStep = true,
+            savedReceipt = SavedReceiptState(sharingBlocked = sharingBlocked.value))
+      }
+    }
+    composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    val payers =
+        review.members.keys.map { composeTestRule.onNodeWithTag(StagingTestTags.payer(it)) }
+    val participants =
+        review.members.keys.map { composeTestRule.onNodeWithTag(StagingTestTags.participant(it)) }
+    val save = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
+    (payers + participants).forEach { it.assertExists() }
+    save.assertIsEnabled()
+
+    composeTestRule.runOnIdle { sharingBlocked.value = true }
+
+    (payers + participants).forEach { it.assertDoesNotExist() }
+    save.assertIsNotEnabled()
   }
 
   @Test
@@ -457,14 +490,14 @@ class StagingScreenTest {
         StagingScreen(vm, onConfirm = {}, onBack = {}, onConfirmPurchase = { purchase = it })
       }
     }
-    composeTestRule.onNodeWithTag("staging_payer_b").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.payer("b")).performScrollTo().performClick()
     composeTestRule
         .onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
         .performScrollTo()
         .assertIsEnabled()
         .performClick()
     assertEquals("b", purchase?.paidBy)
-    composeTestRule.onNodeWithTag("staging_payer_a").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.payer("a")).performScrollTo().performClick()
     composeTestRule
         .onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
         .performScrollTo()

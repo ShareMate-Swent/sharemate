@@ -2,6 +2,8 @@
 package com.android.sharemate.model.recipes
 
 import com.android.sharemate.model.recipes.RecipeFailureReason as Reason
+import com.android.sharemate.model.user.ExpirationPreferencesProvider
+import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.google.firebase.firestore.FirebaseFirestoreException as StoreError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -73,14 +75,17 @@ class RecipeFailureTest {
   fun inventoryAbsenceNoMatchesAndInventoryFailureAreDifferentWithOneRead() = runTest {
     var reads = 0
     var requests = 0
-    var names = emptyList<String>()
+    var stock = emptyList<IngredientWithExpiry>()
     val response = mapOf("recipes" to emptyList<Any>())
     val repo =
-        FirebaseRecipeRepository({ names.also { reads++ } }, { response.also { requests++ } })
+        FirebaseRecipeRepository({ stock.also { reads++ } }, { response.also { requests++ } })
     assertEquals(RecipeRequestResult.EmptyInventory, repo.suggestRecipes())
     assertEquals(1, reads)
     assertEquals(0, requests)
-    names = listOf("rice")
+    stock =
+        listOf(
+            IngredientWithExpiry(
+                AvailableIngredient("rice", "rice", null), IngredientExpiryStatus.EXPIRES_SOON))
     assertEquals(RecipeRequestResult.Success(emptyList()), repo.suggestRecipes())
     assertEquals(2, reads)
     assertEquals(1, requests)
@@ -117,7 +122,10 @@ class RecipeFailureTest {
             ownerId = "alice",
             sharing = com.android.sharemate.model.item.ItemSharing.SHARED)
     `when`(items.getFridgeItemsFromServer("home", "alice")).thenReturn(listOf(stock))
-    val provider = RecipeIngredientProvider(items)
+    val provider =
+        RecipeIngredientExpiryProvider(
+            RecipeIngredientProvider(items),
+            ExpirationPreferencesProvider(FakeExpirationPreferencesRepository()))
     var fail = true
     val repo =
         FirebaseRecipeRepository(

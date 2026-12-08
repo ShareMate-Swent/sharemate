@@ -1,6 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.staging
 
+import com.android.sharemate.model.finance.EqualSplit
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.staging.StagedItem
 
 enum class PurchaseReviewError {
@@ -80,21 +83,12 @@ data class PurchaseReview(
           else -> null
         }
     if (error != null) return PurchasePreview(total, error = error)
-    // Stable UID order gives the first remainder members one extra cent.
-    val ordered = participants.sorted()
-    val base = total / ordered.size
-    val remainder = total % ordered.size
-    return PurchasePreview(
-        total,
-        ordered
-            .mapIndexed { index, uid -> uid to base + if (index.toLong() < remainder) 1L else 0L }
-            .toMap(),
-    )
+    return PurchasePreview(total, EqualSplit.allocate(total, participants))
   }
 
   companion object {
     // Matches the deployed recordExpense contract.
-    const val MAX_PURCHASE_CENTS = 100_000_000L
+    const val MAX_PURCHASE_CENTS = FinanceAmounts.MAX_EXPENSE_CENTS
 
     fun forUser(currentUserId: String?, members: Map<String, String>): PurchaseReview =
         PurchaseReview(

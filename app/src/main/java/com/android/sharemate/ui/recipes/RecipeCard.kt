@@ -45,7 +45,11 @@ private const val IMAGE_ASPECT_RATIO = 16f / 9f
 private const val IMAGE_MAX_PIXELS = 1280
 private const val TITLE_MAX_LINES = 3
 
-/** One labelled action opens details; images inside the summary have no competing action. */
+/**
+ * One labelled action opens details; images inside the summary have no competing action.
+ *
+ * @param onClick Activates the card to open its recipe details.
+ */
 @Composable
 fun RecipeCard(
     data: RecipeCardData,

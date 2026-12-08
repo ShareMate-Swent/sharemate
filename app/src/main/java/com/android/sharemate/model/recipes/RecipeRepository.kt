@@ -15,8 +15,11 @@ data class RecipeSuggestion(
     val missingIngredients: List<String> = emptyList(),
     /** Empty means no reliable usage information in a legacy response. */
     val usedIngredients: List<UsedRecipeIngredient> = emptyList(),
-    /** Exact usage match to at least one EXPIRES_SOON stock; never inferred from the title. */
-    val usesExpiresSoonIngredients: Boolean = false,
+    /**
+     * Exact usage match to at least one expired or expires-soon available stock; never inferred
+     * from the title.
+     */
+    val usesExpiringIngredients: Boolean = false,
 )
 
 /** Service failures are values; cancellation must propagate rather than become an error. */

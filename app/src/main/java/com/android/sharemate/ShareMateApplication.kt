@@ -1,14 +1,58 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
+import com.android.sharemate.model.sync.AndroidNetworkStatusSource
+import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
+import com.android.sharemate.model.sync.PendingWriteTracker
+import com.android.sharemate.model.sync.SyncStatusHost
+import com.android.sharemate.model.sync.SyncStatusLog
+import com.android.sharemate.model.sync.SyncStatusMonitor
+import com.android.sharemate.notifications.LocalNotificationPreferencesRepository
+import com.android.sharemate.notifications.NotificationPreferencesRepository
+import com.android.sharemate.notifications.push.ForegroundChat
+import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
+import com.android.sharemate.ui.receipts.ExpenseRecordings
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
-/** Configures Firestore before an activity, worker, or push service can use it. */
-class ShareMateApplication : Application() {
+/**
+ * Owns app-scoped dependencies, configures Firestore at startup, and owns the sync status objects,
+ * which must outlive every activity (see [SyncStatusHost]).
+ */
+open class ShareMateApplication : Application(), SyncStatusHost {
+  internal open val notificationPreferences: NotificationPreferencesRepository by lazy {
+    LocalNotificationPreferencesRepository(this)
+  }
+
+  internal val foregroundChat = ForegroundChat()
+
+  private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  /** Expense recordings that outlive the receipt screen that started them (issue #627). */
+  internal val expenseRecordings by lazy { ExpenseRecordings(processScope) }
+
+  override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }
+
+  override val syncStatusMonitor: SyncStatusMonitor by lazy {
+    SyncStatusMonitor(
+        network = AndroidNetworkStatusSource(this, ::logSyncError),
+        tracker = pendingWriteTracker,
+        scope = processScope,
+        offlineDelayMs = OFFLINE_BANNER_DEBOUNCE_MS,
+        syncingDelayMs = SYNC_INDICATOR_DELAY_MS)
+  }
+
+  private fun logSyncError(message: String, error: Throwable) {
+    Log.w(SyncStatusLog.TAG, message, error)
+  }
+
   override fun onCreate() {
     super.onCreate()
     if (FirebaseApp.initializeApp(this) == null) {

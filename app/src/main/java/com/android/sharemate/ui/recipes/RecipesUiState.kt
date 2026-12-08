@@ -14,7 +14,7 @@ data class RecipeCardData(
     /** Provider names in their original order; empty for legacy or degraded metadata. */
     val missingIngredients: List<String> = emptyList(),
     /** Derived from exact structured usage and the request-time fridge snapshot. */
-    val usesExpiresSoonIngredients: Boolean = false,
+    val usesExpiringIngredients: Boolean = false,
 ) {
   init {
     require(matchingIngredientCount >= 0 && missingIngredientCount >= 0) {

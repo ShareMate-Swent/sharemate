@@ -2,7 +2,6 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.ui.settings
 
-import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.auth.AuthError
 import com.android.sharemate.model.auth.AuthException
 import com.android.sharemate.model.auth.AuthSession
@@ -11,22 +10,15 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
-import com.android.sharemate.model.image.UPLOAD_TIMEOUT_MS
 import com.android.sharemate.ui.profile.FakeAuthRepository
-import com.android.sharemate.ui.profile.FakePersonalPhotoFiles
-import com.android.sharemate.ui.profile.FakeProfilePhotoRepository
-import com.android.sharemate.ui.profile.ProfilePhotoError
 import com.android.sharemate.ui.profile.RecordingPseudoRepository
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -59,6 +51,7 @@ class SettingsViewModelTest {
     auth = FakeAuthRepository(googleSession)
     households = RecordingHouseholdRepository()
     pseudos = RecordingPseudoRepository("Inge")
+    pseudos.observed.value = mapOf("user-1" to "Inge")
   }
 
   @After
@@ -66,12 +59,8 @@ class SettingsViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private val events = mutableListOf<String>()
-  private val photos = FakeProfilePhotoRepository(events)
-  private val files = FakePersonalPhotoFiles(events)
-
   private fun createViewModel(current: Household = household) =
-      SettingsViewModel(auth, households, pseudos, current, photos, files)
+      SettingsViewModel(auth, households, pseudos, current)
 
   @Test
   fun showsTheLoadedHouseholdAtOnceAndThenTheProfile() = runTest {
@@ -92,7 +81,6 @@ class SettingsViewModelTest {
             householdName = "Flat",
             memberCount = 1,
             inviteCode = "ABC123",
-            pseudo = "Inge",
             savedPseudo = "Inge"),
         viewModel.state.value)
   }
@@ -196,28 +184,58 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun cancelsThePreviousUsersPseudoLoadAfterAnAccountSwitch() = runTest {
-    val firstUserLoad = CompletableDeferred<Unit>()
-    pseudos.pseudosByUser["user-1"] = "First user's pseudo"
-    pseudos.pseudosByUser["user-2"] = "Second user's pseudo"
-    pseudos.getGates["user-1"] = firstUserLoad
+  fun theHeaderPseudoFollowsTheProfileWhenItChanges() = runTest {
+    val viewModel = createViewModel()
+    advanceUntilIdle()
+    assertEquals("Inge", viewModel.state.value.savedPseudo)
+
+    pseudos.observed.value = mapOf("user-1" to "New pseudo")
+    advanceUntilIdle()
+    assertEquals("New pseudo", viewModel.state.value.savedPseudo)
+
+    pseudos.observed.value = emptyMap()
+    advanceUntilIdle()
+    assertNull(viewModel.state.value.savedPseudo)
+  }
+
+  @Test
+  fun observesOnlyThePseudoOfTheSignedInUser() = runTest {
+    pseudos.observed.value = mapOf("user-1" to "Inge", "user-2" to "Someone else")
     val viewModel = createViewModel()
     advanceUntilIdle()
 
-    assertEquals(listOf("user-1"), pseudos.requestedUserIds)
+    assertEquals(listOf(setOf("user-1")), pseudos.observedUserIds)
+    assertEquals("Inge", viewModel.state.value.savedPseudo)
+  }
+
+  @Test
+  fun aNewUserDoesNotKeepTheFormerUsersPseudo() = runTest {
+    pseudos.observed.value = mapOf("user-1" to "First user's pseudo")
+    val viewModel = createViewModel()
+    advanceUntilIdle()
+    assertEquals("First user's pseudo", viewModel.state.value.savedPseudo)
 
     viewModel.switchGoogleAccount { "new-token" }
     advanceUntilIdle()
 
-    assertEquals(listOf("user-1"), pseudos.cancelledUserIds)
-    assertEquals("Second user's pseudo", viewModel.state.value.pseudo)
-    assertFalse(viewModel.state.value.isLoadingPseudo)
+    assertEquals(listOf(setOf("user-1"), setOf("user-2")), pseudos.observedUserIds)
+    assertNull(viewModel.state.value.savedPseudo)
 
-    firstUserLoad.complete(Unit)
+    pseudos.observed.value =
+        mapOf("user-1" to "First user's pseudo", "user-2" to "Second user's pseudo")
+    advanceUntilIdle()
+    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
+  }
+
+  @Test
+  fun aFailedObservationLeavesTheHeaderWithoutAPseudoAndTheRestWorking() = runTest {
+    pseudos.observeFailure = IllegalStateException("listener failed")
+    val viewModel = createViewModel()
     advanceUntilIdle()
 
-    assertEquals("Second user's pseudo", viewModel.state.value.pseudo)
-    assertEquals("Second user's pseudo", viewModel.state.value.savedPseudo)
+    assertNull(viewModel.state.value.savedPseudo)
+    assertEquals("Inge", viewModel.state.value.displayName)
+    assertEquals("Flat", viewModel.state.value.householdName)
   }
 
   @Test
@@ -328,116 +346,6 @@ class SettingsViewModelTest {
     advanceUntilIdle()
     assertNull(viewModel.state.value.accountError)
     assertTrue(viewModel.state.value.isSwitchingAccount)
-  }
-
-  @Test
-  fun theSavePseudoRuleIsTheSharedOneWhateverTheSettingsErrorIs() {
-    val changed = SettingsUiState(pseudo = "New", savedPseudo = "Old")
-
-    assertTrue(changed.canSavePseudo)
-    assertFalse(changed.copy(pseudo = "Old").canSavePseudo)
-    assertFalse(changed.copy(isLoadingPseudo = true).canSavePseudo)
-    assertFalse(changed.copy(isSavingPseudo = true).canSavePseudo)
-    assertFalse(changed.copy(pseudoError = SettingsPseudoError.LOAD_FAILED).canSavePseudo)
-    assertTrue(changed.copy(pseudoError = SettingsPseudoError.SAVE_FAILED).canSavePseudo)
-    assertTrue(changed.copy(pseudoError = SettingsPseudoError.PSEUDO_TAKEN).canSavePseudo)
-  }
-
-  @Test
-  fun savingThePseudoGoesThroughTheEditorAndShowsItAsSaved() = runTest {
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-
-    viewModel.updatePseudo("New")
-    viewModel.savePseudo()
-    advanceUntilIdle()
-
-    assertEquals("New", pseudos.stored)
-    assertEquals("New", viewModel.state.value.savedPseudo)
-  }
-
-  @Test
-  fun showsEachPseudoFailureAsItsSettingsError() = runTest {
-    pseudos.getFailure = IllegalStateException("offline")
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-    assertEquals(SettingsPseudoError.LOAD_FAILED, viewModel.state.value.pseudoError)
-
-    pseudos.getFailure = null
-    viewModel.retryLoadPseudo()
-    advanceUntilIdle()
-    pseudos.setFailure = IllegalStateException("offline")
-    viewModel.updatePseudo("Other")
-    viewModel.savePseudo()
-    advanceUntilIdle()
-    assertEquals(SettingsPseudoError.SAVE_FAILED, viewModel.state.value.pseudoError)
-
-    pseudos.setFailure = AuthException(AuthError.PSEUDO_TAKEN)
-    viewModel.savePseudo()
-    advanceUntilIdle()
-    assertEquals(SettingsPseudoError.PSEUDO_TAKEN, viewModel.state.value.pseudoError)
-  }
-
-  @Test
-  fun changingThePhotoUploadsItAndRefreshesTheSessionThroughTheUploader() = runTest {
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-
-    viewModel.changePhoto("content://a", fromCamera = false)
-    advanceUntilIdle()
-
-    assertEquals(listOf("user-1" to File("copy-a")), photos.uploads)
-    assertEquals(1, auth.refreshes)
-    assertFalse(viewModel.state.value.isUploadingPhoto)
-  }
-
-  @Test
-  fun aFailedPhotoUploadCanBeRetriedAndShowsItsError() = runTest {
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-    photos.next = { Result.failure(IllegalStateException("offline")) }
-
-    viewModel.changePhoto("content://a", fromCamera = false)
-    advanceUntilIdle()
-    assertEquals(ProfilePhotoError.UPLOAD_FAILED, viewModel.state.value.photoError)
-
-    photos.next = { Result.success("url") }
-    viewModel.retryPhotoUpload()
-    advanceUntilIdle()
-    assertNull(viewModel.state.value.photoError)
-    assertEquals(2, photos.uploads.size)
-  }
-
-  @Test
-  fun aPhotoUploadThatNeverEndsFailsAfterTheSharedTimeout() = runTest {
-    val viewModel = createViewModel()
-    advanceUntilIdle()
-    photos.next = { CompletableDeferred<Result<String>>().await() }
-
-    viewModel.changePhoto("content://a", fromCamera = false)
-    advanceTimeBy(UPLOAD_TIMEOUT_MS - 1)
-    runCurrent()
-    assertTrue(viewModel.state.value.isUploadingPhoto)
-
-    advanceTimeBy(1)
-    runCurrent()
-    assertEquals(ProfilePhotoError.UPLOAD_FAILED, viewModel.state.value.photoError)
-    assertFalse(viewModel.state.value.isUploadingPhoto)
-  }
-
-  @Test
-  fun clearingTheViewModelStopsAnUploadAndDeletesItsCopy() = runTest {
-    val store = ViewModelStore()
-    val viewModel = createViewModel().also { store.put("settings", it) }
-    advanceUntilIdle()
-    photos.next = { CompletableDeferred<Result<String>>().await() }
-    viewModel.changePhoto("content://a", fromCamera = false)
-    runCurrent()
-
-    store.clear()
-    advanceUntilIdle()
-
-    assertEquals(listOf("upload cancelled", "delete copy-a"), events)
   }
 
   private inner class RecordingHouseholdRepository :
