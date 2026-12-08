@@ -51,6 +51,7 @@ import com.android.sharemate.ui.fridge.FridgeUiState
 import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
@@ -265,8 +266,8 @@ class ReceiptToFridgeE2ETest {
   }
 
   private fun addSharedBarcodeItem(image: Uri, fridge: FridgeViewModel) {
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
-    compose.onNodeWithTag("barcode_photo_open").performScrollTo().performClick()
+    // The add button's barcode option: the camera opens first, the form fills in behind it.
+    compose.runOnIdle { fridge.openAddItemDialog(AddItemMethod.BARCODE) }
     compose.runOnUiThread { compose.activity.galleryImage = image }
     compose.onNodeWithTag(PhotoPickerTestTags.GALLERY).performScrollTo().performClick()
     compose.waitUntil(TIMEOUT) {

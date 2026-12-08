@@ -57,8 +57,8 @@ import com.android.sharemate.model.chat.AndroidPendingFridgeActivityStore
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
-import com.android.sharemate.model.finance.FirebaseSettlementRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtFeedback
 import com.android.sharemate.model.finance.WorkManagerManualDebtQueue
@@ -320,11 +320,10 @@ open class MainActivity : ComponentActivity() {
 
   protected open fun createFoodImageSelector() = FoodImageSelector(CommonsFoodImageRepository())
 
-  protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository =
-      FirestoreHouseholdFinanceRepository(
-          FirebaseFirestore.getInstance(),
-          FirebaseSettlementRepository(
-              FirebaseFunctions.getInstance(FirebaseSettlementRepository.REGION)))
+  protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository {
+    val firestore = FirebaseFirestore.getInstance()
+    return FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
+  }
 
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
   /** Creates the repository that deletes a private household on the server. */

@@ -31,6 +31,7 @@ import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testProductCatalogRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.navigation.TopLevelDestination
 import com.android.sharemate.ui.navigation.testAppGraph
@@ -106,7 +107,7 @@ class FridgeImageNavigationTest {
 
   private fun createMilk() {
     compose.runOnIdle {
-      fridge.openAddItemDialog()
+      fridge.openAddItemDialog(AddItemMethod.MANUAL)
       fridge.updateName("Milk")
       fridge.saveItem()
     }

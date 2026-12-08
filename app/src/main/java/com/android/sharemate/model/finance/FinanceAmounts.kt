@@ -15,6 +15,9 @@ object FinanceAmounts {
   internal const val CENTS_PER_UNIT = 100L
   private val INPUT = Regex("[0-9]+(?:\\.[0-9]{1,$DECIMAL_SCALE})?")
 
+  /** Checks the shared ledger amount limits for a new reimbursement. */
+  internal fun isValidSettlementAmount(cents: Long): Boolean = cents in 1..MAX_EXPENSE_CENTS
+
   /** Parses localized CHF input, including correctly grouped amounts and either decimal key. */
   internal fun parseExpenseCents(input: String, locale: Locale): Long? {
     val symbols = DecimalFormatSymbols.getInstance(locale)
@@ -42,8 +45,7 @@ object FinanceAmounts {
    * Parses a positive payment amount exactly, returning null for invalid syntax or Long overflow.
    * Outer whitespace is trimmed; ASCII digits with an optional dot and one or two fractional digits
    * are accepted (e.g. `12`, `12.5`, `12.50`). Signs, grouping, commas and exponents are rejected.
-   * Zero is invalid and no rounding occurs. Payment validation must enforce any outstanding-debt
-   * limit separately.
+   * Zero is invalid and no rounding occurs. Operation-specific limits are checked separately.
    */
   fun parseCents(input: String): Long? {
     val normalized = input.trim()
