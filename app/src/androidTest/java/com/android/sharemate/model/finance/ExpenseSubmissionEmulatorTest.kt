@@ -3,11 +3,11 @@ package com.android.sharemate.model.finance
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.ItemWrite
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
