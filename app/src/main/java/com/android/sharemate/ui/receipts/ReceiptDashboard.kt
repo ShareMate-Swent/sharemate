@@ -7,14 +7,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,13 +32,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -53,7 +61,6 @@ import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.ui.theme.StatusColor
 import java.text.DateFormat
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -105,6 +112,7 @@ private enum class ReceiptFilter(val label: Int, val empty: Int) {
  * @param online Whether the device is online, or null when unknown; changes the pending badge.
  * @param syncFailed Whether receipt updates from the household are unavailable.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReceiptDashboard(
     receipts: List<RetainedReceipt>,
@@ -125,66 +133,105 @@ internal fun ReceiptDashboard(
   val filtered =
       receipts.sortedByDescending { it.details?.scannedAtMillis ?: 0L }.filter(filter::matches)
   val locale = LocalConfiguration.current.locales[0]
-  LazyColumn(
-      Modifier.fillMaxSize()
-          .background(MaterialTheme.colorScheme.surfaceContainerLow)
-          .testTag(ReceiptDashboardTestTags.HISTORY_LIST),
-      contentPadding =
-          PaddingValues(
+  Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    // Pinned above the list, so a user scrolling for a missing receipt still sees why.
+    if (syncFailed) {
+      AppBanner(
+          stringResource(R.string.receipt_sync_failed),
+          AppBannerTone.ERROR,
+          ReceiptHistoryTestTags.SYNC_ERROR,
+          Modifier.padding(
               start = Dimens.screenHorizontalPadding,
-              end = Dimens.screenHorizontalPadding,
-              bottom = Dimens.screenVerticalPadding)) {
-        spaced { ReceiptHeader(stringResource(R.string.receipts_title)) }
-        if (syncFailed)
-            spaced {
-              AppBanner(
-                  stringResource(R.string.receipt_sync_failed),
-                  AppBannerTone.ERROR,
-                  ReceiptHistoryTestTags.SYNC_ERROR)
-            }
-        if (error)
-            spaced {
-              Column(horizontalAlignment = Alignment.End) {
-                AppBanner(
-                    stringResource(R.string.receipt_edit_failed),
-                    AppBannerTone.ERROR,
-                    ReceiptDashboardTestTags.EDIT_ERROR)
-                TextButton(onClick = onRetry, Modifier.testTag(ReceiptDashboardTestTags.RETRY)) {
-                  Text(stringResource(R.string.receipt_sync_retry))
+              top = Dimens.spacingM,
+              end = Dimens.screenHorizontalPadding))
+    }
+    val listState = rememberLazyListState()
+    LazyColumn(
+        Modifier.fillMaxWidth().weight(1f).testTag(ReceiptDashboardTestTags.HISTORY_LIST),
+        state = listState,
+        contentPadding =
+            PaddingValues(
+                start = Dimens.screenHorizontalPadding,
+                end = Dimens.screenHorizontalPadding,
+                bottom = Dimens.screenVerticalPadding)) {
+          spaced { ReceiptHeader(stringResource(R.string.receipts_title)) }
+          if (error)
+              spaced {
+                Column(horizontalAlignment = Alignment.End) {
+                  AppBanner(
+                      stringResource(R.string.receipt_edit_failed),
+                      AppBannerTone.ERROR,
+                      ReceiptDashboardTestTags.EDIT_ERROR)
+                  TextButton(onClick = onRetry, Modifier.testTag(ReceiptDashboardTestTags.RETRY)) {
+                    Text(stringResource(R.string.receipt_sync_retry))
+                  }
                 }
               }
-            }
-        spaced { ScanCard(onScan, onPurchase) }
-        if (showBalances) spaced { BalanceEntry(balance, onBalances) }
-        spaced {
-          Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
-            ReceiptFilter.entries.forEach { option ->
-              AppChip(
-                  label =
-                      stringResource(
-                          R.string.receipt_filter_count,
-                          stringResource(option.label),
-                          receipts.count(option::matches)),
-                  selected = option == filter,
-                  onClick = {
-                    filterIndex = option.ordinal
-                    limit = RECEIPT_PAGE_SIZE
-                  },
-                  modifier = Modifier.testTag(ReceiptDashboardTestTags.filter(option.ordinal)))
-            }
+          spaced { ScanCard(onScan, onPurchase, splitsExpenses = showBalances) }
+          if (showBalances) spaced { BalanceEntry(balance, onBalances) }
+          spaced {
+            // The chips wrap onto a new line instead of cutting the last one at large font sizes.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+                  ReceiptFilter.entries.forEach { option ->
+                    AppChip(
+                        label =
+                            stringResource(
+                                R.string.receipt_filter_count,
+                                stringResource(option.label),
+                                receipts.count(option::matches)),
+                        selected = option == filter,
+                        onClick = {
+                          filterIndex = option.ordinal
+                          limit = RECEIPT_PAGE_SIZE
+                        },
+                        modifier =
+                            Modifier.testTag(ReceiptDashboardTestTags.filter(option.ordinal)))
+                  }
+                }
           }
+          if (filtered.isEmpty())
+              item(key = EMPTY_ITEM_KEY) {
+                // Fills the space left under the chips, so the message sits in its middle.
+                val free by remember {
+                  derivedStateOf { listState.heightBelowItem(EMPTY_ITEM_KEY) }
+                }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = with(LocalDensity.current) { free.toDp() })
+                        .padding(top = Dimens.spacingM),
+                    contentAlignment = Alignment.Center) {
+                      EmptyReceipts(stringResource(filter.empty))
+                    }
+              }
+          receiptSections(filtered.take(limit), locale, online, onOpen)
+          if (limit < filtered.size)
+              spaced {
+                AppSecondaryButton(
+                    text = stringResource(R.string.receipt_view_more),
+                    onClick = { limit = nextReceiptLimit(limit, filtered.size) },
+                    modifier = Modifier.fillMaxWidth().testTag(ReceiptDashboardTestTags.VIEW_MORE))
+              }
         }
-        if (filtered.isEmpty()) spaced { EmptyReceipts(stringResource(filter.empty)) }
-        receiptSections(filtered.take(limit), locale, online, onOpen)
-        if (limit < filtered.size)
-            spaced {
-              AppSecondaryButton(
-                  text = stringResource(R.string.receipt_view_more),
-                  onClick = { limit = nextReceiptLimit(limit, filtered.size) },
-                  modifier = Modifier.fillMaxWidth().testTag(ReceiptDashboardTestTags.VIEW_MORE))
-            }
-      }
+  }
 }
+
+/** Key of the item that shows the message of an empty filter. */
+private const val EMPTY_ITEM_KEY = "empty"
+
+/**
+ * The height from the top of the visible item with this [key] to the end of the list's content
+ * area, in pixels; 0 while it is not laid out.
+ */
+private fun LazyListState.heightBelowItem(key: Any): Int {
+  val info = layoutInfo
+  val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return 0
+  return (info.viewportEndOffset - info.afterContentPadding - item.offset).coerceAtLeast(0)
+}
+
+/** Month and year, ordered and spelled as the locale writes them, for the month titles. */
+private const val MONTH_TITLE_SKELETON = "MMMMyyyy"
 
 /** An item set apart from the one above it by the usual gap of the dashboard. */
 private fun LazyListScope.spaced(key: Any? = null, content: @Composable () -> Unit) {
@@ -201,9 +248,13 @@ private fun LazyListScope.receiptSections(
     online: Boolean?,
     onOpen: (String) -> Unit,
 ) {
-  val month = SimpleDateFormat("LLLL yyyy", locale)
+  val month = android.icu.text.DateFormat.getInstanceForSkeleton(MONTH_TITLE_SKELETON, locale)
   receipts
-      .groupBy { receipt -> receipt.details?.scannedAtMillis?.let { month.format(Date(it)) } }
+      .groupBy { receipt ->
+        receipt.details?.scannedAtMillis?.let {
+          month.format(Date(it)).replaceFirstChar { first -> first.titlecase(locale) }
+        }
+      }
       .forEach { (title, rows) ->
         spaced(key = "month-$title") {
           title?.let {
@@ -252,7 +303,10 @@ private fun ReceiptRow(
       })
 }
 
-/** The pastel pair of a receipt's status tag: green when saved, amber for drafts, red on errors. */
+/**
+ * The pastel pair of a receipt's status tag: green when saved, amber for drafts, red when it
+ * failed, was refused or could not be verified.
+ */
 @Composable
 private fun badgeColors(receipt: RetainedReceipt): StatusColor {
   val status = ShareMateTheme.statusColors
@@ -260,7 +314,8 @@ private fun badgeColors(receipt: RetainedReceipt): StatusColor {
     R.string.receipt_status_saved -> status.fresh
     R.string.receipt_status_draft -> status.expiringSoon
     R.string.receipt_badge_failed,
-    R.string.receipt_badge_rejected -> status.expired
+    R.string.receipt_badge_rejected,
+    R.string.receipt_badge_unverified -> status.expired
     else -> AppTagDefaults.colors()
   }
 }
@@ -289,9 +344,12 @@ private fun StoreTile(title: String) {
       }
 }
 
-/** The card that starts a scan, and below it the barcode purchase link when [onPurchase] is set. */
+/**
+ * The card that starts a scan, and below it the barcode purchase link when [onPurchase] is set. It
+ * promises to split the receipt only when the household [splitsExpenses].
+ */
 @Composable
-private fun ScanCard(onScan: () -> Unit, onPurchase: (() -> Unit)?) {
+private fun ScanCard(onScan: () -> Unit, onPurchase: (() -> Unit)?, splitsExpenses: Boolean) {
   val colors = MaterialTheme.colorScheme
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Surface(
@@ -319,10 +377,12 @@ private fun ScanCard(onScan: () -> Unit, onPurchase: (() -> Unit)?) {
                       stringResource(R.string.scan_receipt),
                       color = colors.onSurface,
                       style = MaterialTheme.typography.titleMedium)
-                  Text(
-                      stringResource(R.string.receipt_scan_hint),
-                      color = colors.onSurfaceVariant,
-                      style = MaterialTheme.typography.bodySmall)
+                  if (splitsExpenses) {
+                    Text(
+                        stringResource(R.string.receipt_scan_hint),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
+                  }
                 }
               }
         }
@@ -378,7 +438,9 @@ private fun BalanceEntry(balance: Long?, onBalances: () -> Unit) {
 private fun EmptyReceipts(message: String) {
   val colors = MaterialTheme.colorScheme
   Column(
-      Modifier.fillMaxWidth().padding(vertical = Dimens.spacingL),
+      Modifier.fillMaxWidth()
+          .padding(vertical = Dimens.spacingL)
+          .testTag(ReceiptDashboardTestTags.EMPTY),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
         Box(

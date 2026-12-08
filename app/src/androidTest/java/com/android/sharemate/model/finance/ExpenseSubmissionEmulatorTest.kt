@@ -37,8 +37,8 @@ class ExpenseSubmissionEmulatorTest {
               payer,
               100_000_000L,
               mapOf(payer to 0L, "bob" to 100_000_000L))
-      assertEquals(expense, repository.recordExpense(expense))
-      assertEquals(expense, repository.recordExpense(expense))
+      assertEquals(expense, repository.recordExpense(expense, payer))
+      assertEquals(expense, repository.recordExpense(expense, payer))
     }
   }
 

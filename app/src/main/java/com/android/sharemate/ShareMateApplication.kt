@@ -5,6 +5,7 @@ package com.android.sharemate
 import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
+import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
 import com.android.sharemate.model.sync.PendingWriteTracker
@@ -17,6 +18,7 @@ import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.receipts.ExpenseRecordings
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,8 +37,12 @@ open class ShareMateApplication : Application(), SyncStatusHost {
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-  /** Expense recordings that outlive the receipt screen that started them (issue #627). */
-  internal val expenseRecordings by lazy { ExpenseRecordings(processScope) }
+  /** Expense recordings can outlive the receipt screen within the same sign-in (issue #627). */
+  internal val expenseRecordings by lazy {
+    ExpenseRecordings(processScope) { userId ->
+      FirebaseAuth.getInstance().captureSessionGuard(userId)
+    }
+  }
 
   override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }
 

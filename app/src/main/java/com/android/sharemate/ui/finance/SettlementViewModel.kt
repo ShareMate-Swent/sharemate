@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,8 +27,15 @@ enum class SettlementPhase {
 data class SettlementSubmission(
     val phase: SettlementPhase = SettlementPhase.IDLE,
     val operation: Settlement? = null,
-    val optimistic: Boolean = false,
 )
+
+/** Settlement changes that failed before the new balance could be confirmed. */
+enum class SettlementWriteFailure {
+  CREATION_REJECTED,
+  ONLY_PAYER,
+  VOID_REJECTED,
+  RESTORE_REJECTED,
+}
 
 sealed interface SettlementUiState {
   data object Loading : SettlementUiState
@@ -46,6 +54,12 @@ sealed interface SettlementUiState {
       val submission: SettlementSubmission,
       val memberNames: Map<String, String> = emptyMap(),
       val isSynced: Boolean = true,
+      val settlements: List<Settlement> = emptyList(),
+      val pendingSettlementIds: Set<String> = emptySet(),
+      val changingSettlementIds: Set<String> = emptySet(),
+      val hasPendingWrites: Boolean = false,
+      val failure: SettlementWriteFailure? = null,
+      val recipientIds: Set<String> = summary.debts.map { it.creditorId }.toSet(),
       val memberPhotos: Map<String, String> = emptyMap(),
   ) : SettlementUiState
 }
@@ -97,15 +111,26 @@ class SettlementViewModel(
       val photos: Map<String, String> = emptyMap(),
   )
 
+  private class VoidRequest(val voided: Boolean)
+
+  private data class Edits(
+      val pending: Map<String, VoidRequest> = emptyMap(),
+      val failure: SettlementWriteFailure? = null,
+  )
+
+  private val edits = MutableStateFlow(Edits())
   private val savedKey = "settlement_${householdId}_${userId}"
-  private val restored =
-      savedState.get<ArrayList<String>>(savedKey)?.let {
-        Settlement(it[0], householdId, userId, it[1], it[2].toLong())
-      }
+  private val deferredRetries =
+      ArrayDeque(
+          savedState.get<ArrayList<String>>(savedKey).orEmpty().chunked(SAVED_PAYMENT_FIELDS).map {
+              (id, recipient, cents) ->
+            Settlement(id, householdId, userId, recipient, cents.toLong())
+          })
   private val submission =
       MutableStateFlow(
-          if (restored == null) SettlementSubmission()
-          else SettlementSubmission(SettlementPhase.FAILED, restored))
+          deferredRetries.removeFirstOrNull()?.let {
+            SettlementSubmission(SettlementPhase.FAILED, it)
+          } ?: SettlementSubmission())
   private val ledger = MutableStateFlow<Ledger?>(null)
 
   /**
@@ -132,66 +157,60 @@ class SettlementViewModel(
   private val mutableState = MutableStateFlow<SettlementUiState>(SettlementUiState.Loading)
   val state = mutableState.asStateFlow()
   private val retries = MutableStateFlow(0)
-  private var writeJob: Job? = null
   private var renderedLedger: Ledger? = null
+  private var writeLifetime = SupervisorJob(viewModelScope.coroutineContext[Job])
 
   init {
     viewModelScope.launch {
-      combine(ledger, submission, availability) { records, payment, fallback ->
-            Triple(records, payment, fallback)
+      combine(ledger, submission, availability, edits) { records, payment, fallback, changes ->
+            if (records == null) fallback
+            else if (!records.snapshot.isSynced &&
+                records.snapshot.expenses.isEmpty() &&
+                records.snapshot.settlements.isEmpty()) {
+              // An empty cache cannot establish that the household has no debt.
+              SettlementUiState.Offline
+            } else {
+              val snapshot = records.snapshot
+              val summary =
+                  try {
+                    withContext(calculationDispatcher) {
+                      BalanceCalculator.calculate(snapshot, records.members)
+                    }
+                  } catch (cancelled: CancellationException) {
+                    throw cancelled
+                  } catch (error: Exception) {
+                    Log.w(TAG, "Could not calculate settlement balances", error)
+                    return@combine SettlementUiState.Error
+                  }
+              renderedLedger = records
+              SettlementUiState.Ready(
+                  userId,
+                  summary,
+                  payment,
+                  records.names,
+                  snapshot.isSynced,
+                  snapshot.settlements,
+                  snapshot.pendingSettlementIds,
+                  changes.pending.keys,
+                  snapshot.hasPendingWrites,
+                  changes.failure,
+                  records.members.toSet(),
+                  records.photos,
+              )
+            }
           }
-          .collectLatest { (records, payment, fallback) ->
-            mutableState.value =
-                if (records == null) fallback
-                else if (!records.snapshot.isSynced &&
-                    records.snapshot.expenses.isEmpty() &&
-                    records.snapshot.settlements.isEmpty()) {
-                  // An empty cache cannot establish that the household has no debt.
-                  SettlementUiState.Offline
-                } else {
-                  val snapshot = records.snapshot
-                  val pending = payment.operation?.takeIf { payment.optimistic }
-                  val summary =
-                      try {
-                        withContext(calculationDispatcher) {
-                          BalanceCalculator.calculate(
-                              HouseholdFinanceSnapshot(
-                                  householdId,
-                                  snapshot.expenses,
-                                  snapshot.settlements +
-                                      listOfNotNull(
-                                          pending?.takeUnless { candidate ->
-                                            snapshot.settlements.any { it.id == candidate.id }
-                                          })),
-                              records.members)
-                        }
-                      } catch (cancelled: CancellationException) {
-                        throw cancelled
-                      } catch (_: Exception) {
-                        mutableState.value = SettlementUiState.Error
-                        return@collectLatest
-                      }
-                  renderedLedger = records
-                  SettlementUiState.Ready(
-                      userId, summary, payment, records.names, snapshot.isSynced, records.photos)
-                }
-          }
+          .collect { mutableState.value = it }
     }
     viewModelScope.launch {
       combine(auth.session, retries) { session, _ -> session }
           .collectLatest { session ->
             ledger.value = null
+            renderedLedger = null
+            resetWriteObservation()
             availability.value = SettlementUiState.Loading
             val waiting = launch {
               delay(INITIAL_LOAD_TIMEOUT_MS)
               if (ledger.value == null) availability.value = SettlementUiState.Offline
-            }
-            writeJob?.cancel()
-            if (submission.value.phase == SettlementPhase.REJECTED) {
-              submission.value = SettlementSubmission()
-            } else if (submission.value.operation != null) {
-              submission.value =
-                  submission.value.copy(phase = SettlementPhase.FAILED, optimistic = false)
             }
             try {
               val home = if (session?.uid == userId) households.getHousehold(householdId) else null
@@ -205,6 +224,7 @@ class SettlementViewModel(
                         ?.onStart { emit(MemberProfiles()) }
                         ?.catch { failure ->
                           if (failure is CancellationException) throw failure
+                          Log.w(TAG, "Could not load settlement member names", failure)
                           emit(MemberProfiles())
                         } ?: flowOf(MemberProfiles())
                 val submittedIds =
@@ -226,30 +246,11 @@ class SettlementViewModel(
                         renderedLedger = null
                         ledger.value = null
                         availability.value = SettlementUiState.InvalidData
-                        writeJob?.cancel()
+                        resetWriteObservation()
                         waiting.cancel()
                         return@collect
                       }
-                      // Validate the whole ledger before making it available for submissions.
-                      withContext(calculationDispatcher) {
-                        BalanceCalculator.calculate(snapshot, home.memberIds)
-                      }
-                      val pending = submission.value.operation
-                      val recorded = snapshot.settlements.firstOrNull { it.id == pending?.id }
-                      if (recorded != null) {
-                        check(pending != null && recorded.matchesSubmittedOperation(pending)) {
-                          "Settlement operation mismatch"
-                        }
-                      }
-                      if (recorded != null && snapshot.isSynced) {
-                        writeJob?.cancel()
-                        savedState.remove<ArrayList<String>>(savedKey)
-                        submission.value = SettlementSubmission()
-                      } else if (submission.value.phase == SettlementPhase.REJECTED &&
-                          snapshot != ledger.value?.snapshot) {
-                        // Profile-only updates must not dismiss the rejection.
-                        submission.value = SettlementSubmission()
-                      }
+                      observeWrites(snapshot)
                       ledger.value = records
                       waiting.cancel()
                     }
@@ -261,7 +262,8 @@ class SettlementViewModel(
               availability.value =
                   if (failure is IllegalArgumentException) SettlementUiState.InvalidData
                   else SettlementUiState.Error
-              writeJob?.cancel()
+              resetWriteObservation()
+              Log.w(TAG, "Could not observe settlement balances", failure)
             } finally {
               waiting.cancel()
             }
@@ -269,72 +271,153 @@ class SettlementViewModel(
     }
   }
 
-  /** Returns false for invalid, stale, duplicate or unavailable submissions. */
+  private fun observeWrites(snapshot: HouseholdFinanceSnapshot) {
+    val removedDeferred =
+        deferredRetries.removeAll { payment ->
+          snapshot.settlements.any { it.matchesOperation(payment) }
+        }
+    val payment = submission.value.operation
+    if (payment != null && snapshot.settlements.any { it.matchesOperation(payment) }) {
+      finishSubmission()
+    } else if (removedDeferred) {
+      saveRetries()
+    }
+    val current = edits.value
+    val finished =
+        snapshot.settlements.filter { (it.voidedAt != null) == current.pending[it.id]?.voided }
+    if (finished.isNotEmpty()) {
+      edits.value = current.copy(pending = current.pending - finished.map { it.id }.toSet())
+    }
+  }
+
+  /** Queues a valid payment for a current debt, including a confirmed overpayment. */
   fun settle(debt: Debt, amountCents: Long): Boolean {
     val ready = state.value as? SettlementUiState.Ready ?: return false
-    if (ledger.value == null ||
-        ledger.value !== renderedLedger ||
+    val records = ledger.value ?: return false
+    if (records !== renderedLedger ||
         submission.value.phase !in setOf(SettlementPhase.IDLE, SettlementPhase.REJECTED) ||
-        writeJob?.isActive == true ||
         debt.debtorId != userId ||
         debt !in ready.summary.debts ||
-        amountCents <= 0 ||
-        amountCents > debt.amountCents)
+        debt.creditorId !in records.members ||
+        !FinanceAmounts.isValidSettlementAmount(amountCents))
         return false
     val payment = Settlement(operationId(), householdId, userId, debt.creditorId, amountCents)
-    savedState[savedKey] =
-        arrayListOf(payment.id, payment.recipientId, payment.amountCents.toString())
-    send(payment, true)
+    send(payment, retry = false)
     return true
   }
 
-  /** Retry the original payload even if the debt changed: the first attempt may have committed. */
+  /** Verifies the original payment by ID before attempting another create. */
   fun retrySettlement() {
-    val ready = state.value as? SettlementUiState.Ready ?: return
     val payment = submission.value.operation ?: return
-    if (ledger.value == null ||
-        ledger.value !== renderedLedger ||
-        submission.value.phase != SettlementPhase.FAILED ||
-        writeJob?.isActive == true)
-        return
-    val canPreview =
-        ready.summary.debts.any {
-          it.debtorId == payment.payerId &&
-              it.creditorId == payment.recipientId &&
-              it.amountCents >= payment.amountCents
-        }
-    send(payment, canPreview)
+    if (ledger.value == null || submission.value.phase != SettlementPhase.FAILED) return
+    send(payment, retry = true)
   }
 
-  private fun send(payment: Settlement, optimistic: Boolean) {
-    submission.value = SettlementSubmission(SettlementPhase.SUBMITTING, payment, optimistic)
-    writeJob =
-        viewModelScope.launch {
-          try {
-            require(finances.recordSettlement(payment) == payment) {
-              "Settlement acknowledgement mismatch"
-            }
-            ensureActive()
-            if (submission.value.operation == payment) {
-              submission.value =
-                  submission.value.copy(phase = SettlementPhase.AWAITING_CONFIRMATION)
-            }
-          } catch (cancelled: CancellationException) {
-            if (submission.value.operation == payment) {
-              submission.value = SettlementSubmission(SettlementPhase.FAILED, payment)
-            }
-            throw cancelled
-          } catch (_: SettlementRejectedException) {
-            if (submission.value.operation == payment) {
-              savedState.remove<ArrayList<String>>(savedKey)
-              submission.value = SettlementSubmission(SettlementPhase.REJECTED, payment)
-            }
-          } catch (_: Exception) {
-            if (submission.value.operation == payment) {
-              submission.value = SettlementSubmission(SettlementPhase.FAILED, payment)
-            }
-          }
+  /** Queues the requested void or restore once for the payer of a visible settlement. */
+  fun setSettlementVoided(settlement: Settlement, voided: Boolean) {
+    val records = ledger.value ?: return
+    val current = records.snapshot.settlements.firstOrNull { it.id == settlement.id } ?: return
+    if (current.payerId != userId) {
+      edits.value = edits.value.copy(failure = SettlementWriteFailure.ONLY_PAYER)
+      return
+    }
+    if (!current.matchesOperation(settlement) ||
+        (current.voidedAt != null) == voided ||
+        current.id in edits.value.pending)
+        return
+    val request = VoidRequest(voided)
+    edits.value =
+        edits.value.copy(pending = edits.value.pending + (current.id to request), failure = null)
+    viewModelScope.launch(writeLifetime) {
+      try {
+        finances.setSettlementVoided(current, voided)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Log.w(TAG, "Could not change settlement void status", error)
+        val failure =
+            if (voided) SettlementWriteFailure.VOID_REJECTED
+            else SettlementWriteFailure.RESTORE_REJECTED
+        edits.value = edits.value.copy(failure = failure)
+      } finally {
+        val latest = edits.value
+        if (latest.pending[current.id] === request) {
+          edits.value = latest.copy(pending = latest.pending - current.id)
         }
+      }
+    }
+  }
+
+  private fun saveRetries() {
+    val payments = listOfNotNull(submission.value.operation) + deferredRetries
+    if (payments.isEmpty()) {
+      savedState.remove<ArrayList<String>>(savedKey)
+    } else {
+      savedState[savedKey] =
+          ArrayList(payments.flatMap { listOf(it.id, it.recipientId, it.amountCents.toString()) })
+    }
+  }
+
+  private fun finishSubmission(phase: SettlementPhase = SettlementPhase.IDLE) {
+    val next = deferredRetries.removeFirstOrNull()
+    submission.value =
+        if (next == null) SettlementSubmission(phase)
+        else SettlementSubmission(SettlementPhase.FAILED, next)
+    saveRetries()
+  }
+
+  private fun keepForRetry(payment: Settlement) {
+    val snapshot = ledger.value?.snapshot
+    if (snapshot != null &&
+        payment.id !in snapshot.pendingSettlementIds &&
+        snapshot.settlements.any { it.matchesOperation(payment) })
+        return
+    val active = submission.value.operation
+    if (active == null || active == payment) {
+      submission.value = SettlementSubmission(SettlementPhase.FAILED, payment)
+    } else {
+      deferredRetries.addLast(payment)
+    }
+    saveRetries()
+  }
+
+  private fun send(payment: Settlement, retry: Boolean) {
+    edits.value = edits.value.copy(failure = null)
+    submission.value = SettlementSubmission(SettlementPhase.SUBMITTING, payment)
+    saveRetries()
+    viewModelScope.launch(writeLifetime) {
+      try {
+        val acknowledged =
+            if (retry) finances.retrySettlement(payment) else finances.recordSettlement(payment)
+        check(acknowledged.matchesOperation(payment)) { "Settlement acknowledgement mismatch" }
+        if (submission.value.operation == payment) {
+          if (retry) finishSubmission()
+          else
+              submission.value =
+                  SettlementSubmission(SettlementPhase.AWAITING_CONFIRMATION, payment)
+        }
+      } catch (cancelled: CancellationException) {
+        if (submission.value.operation == payment) {
+          submission.value = SettlementSubmission(SettlementPhase.FAILED, payment)
+        }
+        throw cancelled
+      } catch (error: SettlementRejectedException) {
+        Log.w(TAG, "Settlement creation refused", error)
+        if (submission.value.operation == payment) finishSubmission(SettlementPhase.REJECTED)
+        else edits.value = edits.value.copy(failure = SettlementWriteFailure.CREATION_REJECTED)
+      } catch (error: Exception) {
+        Log.w(TAG, "Settlement creation could not be confirmed", error)
+        keepForRetry(payment)
+      }
+    }
+  }
+
+  private fun resetWriteObservation() {
+    // Cancelling the waiter leaves writes already queued in the Firestore SDK.
+    writeLifetime.cancel()
+    writeLifetime = SupervisorJob(viewModelScope.coroutineContext[Job])
+    edits.value = Edits()
+    if (submission.value.phase == SettlementPhase.REJECTED) finishSubmission()
   }
 
   fun retryLoading() {
@@ -345,12 +428,8 @@ class SettlementViewModel(
   companion object {
     /** Time before a missing server result is presented as offline while observation continues. */
     internal const val INITIAL_LOAD_TIMEOUT_MS = 10_000L
+
+    private const val TAG = "SettlementViewModel"
+    private const val SAVED_PAYMENT_FIELDS = 3
   }
 }
-
-private fun Settlement.matchesSubmittedOperation(submitted: Settlement): Boolean =
-    id == submitted.id &&
-        householdId == submitted.householdId &&
-        payerId == submitted.payerId &&
-        recipientId == submitted.recipientId &&
-        amountCents == submitted.amountCents

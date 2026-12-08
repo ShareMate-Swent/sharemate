@@ -12,6 +12,7 @@ internal class ReceiptSynchronization(
     private val store: InventorySubmissionStore,
     private val items: ItemRepository,
     private val expenses: ExpenseSubmissionRepository,
+    private val isSessionCurrent: () -> Boolean = { true },
     private val upload: suspend (InventorySubmission) -> Unit,
 ) {
   /** False means the inventory has not yet been acknowledged and the job should retry. */
@@ -77,12 +78,13 @@ internal class ReceiptSynchronization(
         store.loadById(original.ownerId, original.householdId, original.id)?.let { upload(it) }
   }
 
-  /** False when the server refused the expense; the refusal is retained for the list badge. */
+  /** False when recording stops after a refusal or a session change. */
   private suspend fun recordExpense(receipt: InventorySubmission, expense: SharedExpense): Boolean {
+    if (!isSessionCurrent()) return false
     try {
-      expenses.recordExpense(expense)
+      expenses.recordExpense(expense, receipt.ownerId)
     } catch (_: ExpenseRejectedException) {
-      store.save(receipt.withProgress(true, ExpenseProgress.REJECTED))
+      if (isSessionCurrent()) store.save(receipt.withProgress(true, ExpenseProgress.REJECTED))
       return false
     }
     store.acknowledgeExpense(receipt.ownerId, receipt.householdId, receipt.id, expense)

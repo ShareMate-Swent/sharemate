@@ -128,7 +128,7 @@ class ReceiptHistoryFlowTest {
         .onAllNodesWithText(compose.activity.getString(R.string.receipt_sync_failed))
         .assertCountEquals(1)
     historyCard(secondId, 2).performClick()
-    compose.onAllNodesWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW)[0].performClick()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).assertIsDisplayed()
     saveScreenshot("receipt-photo-large.png", ReceiptHistoryTestTags.PHOTO_EXPANDED)
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).performClick()
@@ -200,6 +200,12 @@ class ReceiptHistoryFlowTest {
           override fun observeHouseholdFinances(householdId: String) = ledger
 
           override suspend fun recordSettlement(settlement: Settlement): Settlement =
+              error("No settlement expected")
+
+          override suspend fun retrySettlement(settlement: Settlement) =
+              error("No settlement expected")
+
+          override suspend fun setSettlementVoided(settlement: Settlement, voided: Boolean) =
               error("No settlement expected")
         }
     compose.setContent {
@@ -616,6 +622,13 @@ class ReceiptHistoryFlowTest {
     compose.runOnIdle { org.junit.Assert.assertEquals(1, attempts) }
   }
 
+  /** Opens the "Add item" form and starts a scan from its "Barcode Scanner" button. */
+  private fun openBarcodeScanner() {
+    compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
+  }
+
   @Test
   fun realReceiptEditorAddsBarcodeProductAndKeepsItsEnteredPrice() {
     var scans = 0
@@ -633,13 +646,14 @@ class ReceiptHistoryFlowTest {
                       com.android.sharemate.model.product.ProductLookupResult.Found(
                           com.android.sharemate.model.product.ProductDetails(
                               barcode, "Barcode oats", null))
-                })
+                },
+        )
     fixture.open()
-    compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_PREVIEW).assertDoesNotExist()
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).assertDoesNotExist()
+    openBarcodeScanner()
     compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).performScrollTo().performClick()
     assertEquals(0, scans)
-    compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).assertIsDisplayed().performClick()
+    openBarcodeScanner()
     val directory = File(compose.activity.cacheDir, "test-fixtures").apply { mkdirs() }
     val input = File.createTempFile("barcode-review", ".png", directory)
     val sourceUri =
@@ -1109,7 +1123,10 @@ class ReceiptHistoryFlowTest {
           }
       val expenses =
           object : ExpenseSubmissionRepository {
-            override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+            override suspend fun recordExpense(
+                expense: SharedExpense,
+                submitterId: String
+            ): SharedExpense {
               recorded++
               // Slower than leaving the screen, like a real Cloud Function call (issue #627).
               delay(SLOW_RECORDING_MS)
