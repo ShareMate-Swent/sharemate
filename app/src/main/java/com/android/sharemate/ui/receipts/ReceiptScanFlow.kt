@@ -42,6 +42,7 @@ import com.android.sharemate.ui.theme.Dimens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** Runs receipt scanning and review without an inventory save coordinator. */
 @Composable
 internal fun ReceiptScanFlow(
     photo: PhotoPickerViewModel,
@@ -52,6 +53,15 @@ internal fun ReceiptScanFlow(
   ReceiptScanFlow(photo, reader, null, showBalances = showBalances, onOpenBalances = onOpenBalances)
 }
 
+/**
+ * Runs receipt scanning and review, with optional inventory saving and barcode capture.
+ *
+ * @param save When null, confirmation updates scan state without writing to inventory or the
+ *   journal.
+ * @param barcode Pass with [barcodePhoto] to enable barcode capture. This model reads barcodes and
+ *   [barcodePhoto] manages the capture UI.
+ * @param barcodePhoto The photo picker for barcode capture, supplied together with [barcode].
+ */
 @Composable
 internal fun ReceiptScanFlow(
     photo: PhotoPickerViewModel,
@@ -84,8 +94,8 @@ internal fun ReceiptScanFlow(
                 initializer { ReceiptScanViewModel(reader, createSavedStateHandle()) }
               })
 
-  val reviewed by scan.reviewed.collectAsState()
-  val pending by scan.needsReview.collectAsState()
+  val reviewed by scan.reviewed.collectAsStateWithLifecycle()
+  val pending by scan.needsReview.collectAsStateWithLifecycle()
   val deferred = save?.deferred?.collectAsStateWithLifecycle()?.value.orEmpty()
   val saveState = save?.state?.collectAsStateWithLifecycle()?.value
   LaunchedEffect(saveState?.submission?.id) {
@@ -147,7 +157,7 @@ internal fun ReceiptScanFlow(
               Button(
                   onClick = { save?.recoverDeferred(retained.id) },
                   enabled = saveState?.canStartScan == true && saveState.submission?.draft != true,
-                  modifier = Modifier.testTag("purchase_recover_deferred")) {
+                  modifier = Modifier.testTag(InventorySaveTestTags.RECOVER_DEFERRED)) {
                     Text(
                         stringResource(
                             R.string.purchase_recover_deferred,

@@ -21,6 +21,7 @@ import coil.compose.AsyncImage
 import com.android.sharemate.R
 import com.android.sharemate.ui.photo.PhotoPickerLabels
 
+/** Labels for the receipt photo picker, including receipt scanning progress. */
 internal val receiptPhotoLabels =
     PhotoPickerLabels(
         R.string.receipt_add_title,
@@ -31,6 +32,7 @@ internal val receiptPhotoLabels =
 
 private val ReviewPhotoHeight = 160.dp
 
+/** Shows a tappable receipt preview when a photo URI is available. */
 @Composable
 internal fun ReceiptReviewPhoto(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
@@ -47,6 +49,7 @@ internal fun ReceiptReviewPhoto(uri: String?, onExpand: (String) -> Unit) {
       }
 }
 
+/** Displays a receipt photo in a full-screen, dismissible dialog. */
 @Composable
 internal fun ExpandedReceiptPhoto(uri: String, onDismiss: () -> Unit) {
   Dialog(
