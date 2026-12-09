@@ -50,6 +50,9 @@ object C {
     const val fridge_save_item = "fridge_save_item"
     const val fridge_cancel_item = "fridge_cancel_item"
     const val fridge_form_error = "fridge_form_error"
+
+    /** The "Edited by" line of the edit dialog. */
+    const val fridge_edited_by = "fridge_edited_by"
     const val fridge_inventory_error = "fridge_inventory_error"
     const val fridge_filter_category_all = "fridge_filter_category_all"
     const val fridge_filter_owner_all = "fridge_filter_owner_all"
