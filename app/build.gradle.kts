@@ -117,6 +117,9 @@ android {
         }
     }
 
+    // Package the same catalog Cloud Functions reads, directly from its source directory.
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("functions/catalog"))
+
     // Robolectric needs to be run only in debug. But its tests are placed in the shared source set (test)
     // The next lines transfers the src/test/* from shared to the testDebug one
     //
