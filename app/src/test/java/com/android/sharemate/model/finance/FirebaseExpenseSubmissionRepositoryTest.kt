@@ -291,15 +291,14 @@ class FirebaseExpenseSubmissionRepositoryTest {
       )
 
   init {
-    `when`(functions.getHttpsCallable("correctReceipt")).thenReturn(callable)
+    `when`(functions.getHttpsCallable("recoverLegacyReceiptExpenseV1")).thenReturn(callable)
   }
 
   private val receiptPayload = payload + ("submitterId" to "member")
-  private val recoveryRequest = mapOf("pendingExpense" to receiptPayload)
 
   private fun respond(data: Any?) {
     val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(data)
-    `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forResult(result))
+    `when`(callable.call(receiptPayload)).thenReturn(Tasks.forResult(result))
   }
 
   @Test
@@ -307,7 +306,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     respond(receiptPayload)
     assertSame(expense, repository.recordExpense(expense, "member"))
     assertSame(expense, repository.recordExpense(expense, "member"))
-    verify(callable, times(2)).call(recoveryRequest)
+    verify(callable, times(2)).call(receiptPayload)
     assertEquals("europe-west6", FirebaseExpenseSubmissionRepository.REGION)
   }
 
@@ -330,7 +329,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
   @Test
   fun transportFailureAndCancellationRemainUncertain() {
     for (error in listOf(IOException("Lost response"), CancellationException("Cancelled"))) {
-      `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
+      `when`(callable.call(receiptPayload)).thenReturn(Tasks.forException(error))
       val failure =
           assertThrows(error.javaClass) { runTest { repository.recordExpense(expense, "member") } }
       assertSame(error, failure)
@@ -350,7 +349,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
     for (code in FirebaseFunctionsException.Code.values()) {
       val error = mock(FirebaseFunctionsException::class.java)
       `when`(error.code).thenReturn(code)
-      `when`(callable.call(recoveryRequest)).thenReturn(Tasks.forException(error))
+      `when`(callable.call(receiptPayload)).thenReturn(Tasks.forException(error))
       val failure =
           assertThrows(Exception::class.java) {
             runTest { repository.recordExpense(expense, "member") }

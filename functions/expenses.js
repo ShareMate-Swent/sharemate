@@ -6,6 +6,8 @@ const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
 // Account that queued the expense; never stored, only matched against the caller.
 const SUBMITTER_ID = "submitterId";
 const MAX_EXPENSE_CENTS = 100_000_000n;
+const RECOVERY_CONFIG = "financeOperations/legacyReceiptRecovery";
+const INVENTORY_CUTOFF = "inventoryCreatedBeforeMillis";
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
   EXPENSES, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, LAST_EXPENSE_ID,
   MANUAL_DEBT_DELETIONS, MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
@@ -125,13 +127,22 @@ async function recordExpense(db, uid, request, { manual = false, allowCreditor =
         throw new HttpsError("permission-denied", "Payer and participants must be current members.");
       }
       if (!manual) {
-        const receipt = (await transaction.get(user.collection(INVENTORY_SUBMISSIONS).doc(expense.id))).data();
+        const inventory = await transaction.get(user.collection(INVENTORY_SUBMISSIONS).doc(expense.id));
+        const receipt = inventory.data();
         const hasRows = Array.isArray(receipt?.rows) && receipt.rows.length > 0;
         // Recovery is limited to an inventory-confirmed receipt owned by this caller.
         if ((recovery && (!hasRows || receipt.id !== expense.id)) ||
             (hasRows && (receipt.ownerId !== uid || receipt.householdId !== expense.householdId ||
              sharedSubtotal(receipt.rows) !== expense.totalAmountCents)))
           throw new HttpsError("failed-precondition", "Expense does not match the shared receipt rows.");
+        if (recovery) {
+          const cutoff = (await transaction.get(db.doc(RECOVERY_CONFIG))).data()?.[INVENTORY_CUTOFF];
+          if (typeof cutoff !== "bigint" || cutoff <= 0n)
+            throw new HttpsError("aborted", "Receipt recovery has not been configured.");
+          // Firestore sets createTime. A client cannot backdate a marker to bypass the cutoff.
+          if (!inventory.createTime || inventory.createTime.toMillis() >= cutoff)
+            throw new HttpsError("failed-precondition", "Receipt inventory was created after the recovery cutoff.");
+        }
       }
       // Share settlement's contention document so concurrent new expenses/payments serialize.
       await transaction.get(revision);

@@ -21,7 +21,6 @@ internal object FinanceFields {
   const val RECIPIENT_ID = "recipientId"
   const val AMOUNT_CENTS = "amountCents"
   const val OPERATION_ID = "operationId"
-  const val PENDING_EXPENSE = "pendingExpense"
   const val ORIGINAL = "original"
   const val REPLACEMENT = "replacement"
   const val CREDITOR_NAME = "creditorName"
@@ -31,6 +30,7 @@ internal object FinanceFields {
 
 internal object FinanceFunctions {
   const val CORRECT_RECEIPT = "correctReceipt"
+  const val RECOVER_LEGACY_RECEIPT_EXPENSE = "recoverLegacyReceiptExpenseV1"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
   const val CHANGE_MANUAL_DEBT = "changeManualDebt"
 }

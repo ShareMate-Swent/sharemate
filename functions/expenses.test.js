@@ -131,6 +131,40 @@ test("a member may record a different current payer with idempotent retries", as
   assert.equal((await call(payload, payer)).error?.status, "ALREADY_EXISTS");
 });
 
+test("legacy recovery enforces the trusted inventory cutoff", async () => {
+  const receipts = db.collection("users").doc(author.localId).collection("inventorySubmissions");
+  const config = db.doc("financeOperations/legacyReceiptRecovery");
+  const endpoint = "recoverLegacyReceiptExpenseV1";
+  const payload = (id) => purchase(id, { paidBy: payer.localId, submitterId: author.localId });
+  const marker = (id) => ({ id, ownerId: author.localId, householdId, rows: [{ priceCents: 1000n }] });
+  const oldId = "recover-before-cutoff";
+  const lateId = "recover-after-cutoff";
+  const oldWrite = await receipts.doc(oldId).create(marker(oldId));
+  assert.equal((await call(payload(oldId), author, endpoint)).error?.status, "ABORTED");
+
+  const cutoff = oldWrite.writeTime.toMillis() + 1;
+  await config.set({ inventoryCreatedBeforeMillis: cutoff });
+  try {
+    const lateWrite = await receipts.doc(lateId).create(marker(lateId));
+    assert.ok(lateWrite.writeTime.toMillis() >= cutoff);
+    const configUrl = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${config.path}`;
+    const forgedCutoff = await fetch(configUrl, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${author.idToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ fields: { inventoryCreatedBeforeMillis: { integerValue: String(cutoff + 100000) } } }),
+    });
+    assert.equal(forgedCutoff.status, 403);
+    assert.equal((await call(payload(lateId), author, endpoint)).error?.status, "FAILED_PRECONDITION");
+    assert.equal((await expenses.doc(lateId).get()).exists, false);
+    assert.deepEqual((await receipts.doc(lateId).get()).data(), marker(lateId));
+
+    assert.deepEqual((await call(payload(oldId), author, endpoint)).result, payload(oldId));
+    assert.equal((await expenses.doc(oldId).get()).get("paidBy"), payer.localId);
+  } finally {
+    await config.delete();
+  }
+});
+
 test("preserves bounded exact cents, accepts zero shares and lets payer consume no share", async () => {
   for (const amount of ["1", "100000000"]) {
     const payload = purchase(`amount-${amount}`, {

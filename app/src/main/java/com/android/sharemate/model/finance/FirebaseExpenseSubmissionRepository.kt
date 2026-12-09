@@ -78,12 +78,13 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  /** Recovers a pre-upgrade receipt on behalf of the account that queued it. */
+  /**
+   * Recovers a pre-upgrade receipt for the account that queued it. An unavailable recovery endpoint
+   * or unconfigured rollout leaves the journal pending for a later sync.
+   */
   override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
     val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
-    val response =
-        callFinance(
-            FinanceFunctions.CORRECT_RECEIPT, mapOf(FinanceFields.PENDING_EXPENSE to payload))
+    val response = callFinance(FinanceFunctions.RECOVER_LEGACY_RECEIPT_EXPENSE, payload)
     check(response == payload) { "Unexpected receipt recovery response" }
     return expense
   }
