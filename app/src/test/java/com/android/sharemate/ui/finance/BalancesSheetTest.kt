@@ -58,6 +58,7 @@ class BalancesSheetTest {
       MaterialTheme {
         ManualDebtDialog(recipients, true, { dismissed++ }, original, originalDirection) { _, _, _
           ->
+          false
         }
       }
     }
@@ -81,7 +82,10 @@ class BalancesSheetTest {
   fun settleUpSheetRejectsAnInvalidAmountWarnsAboutAnOverpaymentAndCancelDismisses() {
     compose.setContent {
       MaterialTheme {
-        SettleUpDialog(Debt("me", "ana", 1200), "Ana", { dismissed++ }) { paid = it }
+        SettleUpDialog(Debt("me", "ana", 1200), "Ana", { dismissed++ }) {
+          paid = it
+          false
+        }
       }
     }
 
@@ -97,6 +101,8 @@ class BalancesSheetTest {
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY).assertDoesNotExist()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled().performClick()
     compose.onNodeWithText(string(R.string.cancel)).performClick()
+    // The sheet slides down before it is dismissed.
+    compose.waitForIdle()
 
     assertEquals(550L, paid)
     assertEquals(1, dismissed)
@@ -242,6 +248,7 @@ class BalancesSheetTest {
   fun cancelDismissesWithoutReviewing() {
     showManualDebt()
     compose.onNodeWithText(string(R.string.cancel)).performClick()
+    compose.waitForIdle()
 
     assertEquals(1, dismissed)
     assertNull(paid)
