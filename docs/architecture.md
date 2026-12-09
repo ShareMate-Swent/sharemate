@@ -8,6 +8,7 @@ flowchart LR
         vm --> contracts["Repository interfaces"]
         contracts --> repos["Firebase repositories"]
         vm --> sync["Connectivity and sync status"]
+        vm --> previews["Household-scoped recipe previews"]
         workers["WorkManager and device queues"] --> repos
     end
     subgraph firebase["Firebase"]
@@ -20,7 +21,7 @@ flowchart LR
     repos --> auth
     repos -->|"inventory, households, chat and ledger"| db
     repos -->|"incident photos and receipts"| storage
-    repos -->|"recipes and server-managed finance"| functions
+    repos -->|"recipes, manual debts and receipt corrections"| functions
     db -->|"notification triggers"| functions
     functions -->|"authorization and atomic quotas"| db
     functions --> messaging
@@ -33,7 +34,9 @@ flowchart LR
   WorkManager retries supported queued operations, such as manual debts or receipts.
 - Firestore and Storage rules enforce client access. Cloud Functions additionally
   check authorization for callable operations. Recipe callables use a server-side
-  Spoonacular key and separate atomic budgets for suggestions and details.
+  Spoonacular key and separate atomic budgets for suggestions and details. Recipe
+  previews store only IDs, titles, image URLs and the retrieval time on the device.
+  Reconnecting keeps refresh explicit.
 - Incident reports are shared in chat. The photo is uploaded to Storage before
   the app posts its reference to Firestore.
 - The Groq adapter and its budget exist in the repository. Activation and callable

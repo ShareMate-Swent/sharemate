@@ -205,7 +205,7 @@ class RecipeExpiryMatchingTest {
               assertEquals(listOf("egg", "milk", "onion", "rice"), names)
               val rows =
                   (names + listOf("pear", "eggs")).mapIndexed { index, name ->
-                    row(listOf(name)) + ("id" to index.toString())
+                    row(listOf(name)) + ("id" to (index + 1).toString())
                   }
               mapOf("recipes" to rows)
             },
@@ -221,8 +221,8 @@ class RecipeExpiryMatchingTest {
   fun malformedUsageDegradesOnlyItsCardAndLegacyAbsenceIsQuiet() = runTest {
     val diagnostic = mutableListOf<Pair<String, RecipeDiagnosticReason>>()
     val fresh = listOf(stock("milk", "milk", IngredientExpiryStatus.EXPIRES_SOON))
-    val good = row(listOf(" milk ")) + ("id" to "good")
-    val legacy = (row(listOf("milk")) - "usedIngredients") + ("id" to "legacy")
+    val good = row(listOf(" milk ")) + ("id" to "2")
+    val legacy = (row(listOf("milk")) - "usedIngredients") + ("id" to "3")
     for ((bad, reason) in
         listOf(
             null to RecipeDiagnosticReason.USED_NOT_LIST,
@@ -242,7 +242,7 @@ class RecipeExpiryMatchingTest {
               { id, why -> diagnostic += id to why },
           )
       val cards = (repository.suggestRecipes() as RecipeRequestResult.Success).recipes
-      assertEquals(listOf("good", "1", "legacy"), cards.map { it.id })
+      assertEquals(listOf("2", "1", "3"), cards.map { it.id })
       assertEquals(listOf(true, false, false), cards.map { it.usesExpiringIngredients })
       assertEquals(listOf(UsedRecipeIngredient("milk")), cards.first().usedIngredients)
       assertEquals(1, cards[1].matchingIngredientCount)
@@ -297,6 +297,6 @@ class RecipeExpiryMatchingTest {
             { error("No HTTP for empty fridge") },
             diagnostic = { _, _ -> },
         )
-    assertEquals(RecipeRequestResult.Success(emptyList()), empty.suggestRecipes())
+    assertEquals(RecipeRequestResult.EmptyInventory, empty.suggestRecipes())
   }
 }

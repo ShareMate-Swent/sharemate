@@ -113,6 +113,7 @@ android {
                 // Robolectric keeps every theme created by test activities and dialogs for the
                 // whole run, which outgrows the default 512 MB test worker heap.
                 it.maxHeapSize = "2g"
+                if (System.getenv("GITHUB_ACTIONS") == "true") it.testLogging.events("started")
             }
         }
     }
