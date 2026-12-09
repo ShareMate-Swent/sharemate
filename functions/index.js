@@ -50,6 +50,10 @@ exports.changeManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
 exports.correctReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return require("./receipt-corrections").correctReceipt(database(), request.auth?.uid, request.data);
 });
+exports.recoverLegacyReceiptExpenseV1 = onCall({ region: SETTLEMENT_REGION }, (request) => {
+  const { recoverLegacyReceiptExpense } = require("./expenses");
+  return recoverLegacyReceiptExpense(database(), request.auth?.uid, request.data);
+});
 exports.deleteReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const firestore = database();
   const { getStorage } = require('firebase-admin/storage');
