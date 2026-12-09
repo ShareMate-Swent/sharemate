@@ -24,7 +24,7 @@
     <string name="receipt_balance_settled">All settled up</string>
     <string name="receipt_view_balances">View balances</string>
     <string name="receipt_empty_history">No receipts yet</string>
-    <string name="receipt_empty_history_hint">Scan a receipt to keep it here and add its items to the fridge.</string>
+    <string name="receipt_empty_history_hint">Your scanned receipts show up here, and their items go to the fridge.</string>
     <string name="receipt_empty_saved_hint">Receipts show up here once their items are saved.</string>
     <string name="receipt_empty_drafts_hint">Receipts you leave before saving wait here.</string>
     <plurals name="receipt_product_count">
