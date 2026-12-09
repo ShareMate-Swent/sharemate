@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.BalanceCalculator
 import com.android.sharemate.model.finance.Debt
@@ -25,7 +26,9 @@ import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -287,5 +290,183 @@ class BalancesSheetCloseTest {
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertDoesNotExist()
     assertNull(dialogs.editing)
     assertEquals(800L, changes.single().replacement?.totalAmountCents)
+  }
+
+  /** A queue whose [status] the test sets: PENDING makes the next save fail. */
+  private class FakeQueue(status: ManualDebtStatus = ManualDebtStatus.IDLE) : ManualDebtQueue {
+    val status = MutableStateFlow(status)
+    val added = mutableListOf<SharedExpense>()
+    val changes = mutableListOf<ManualDebtChange>()
+
+    override fun observe(householdId: String, submitterId: String) = status
+
+    override suspend fun enqueue(
+        expense: SharedExpense,
+        submitterId: String,
+        counterpartyName: String
+    ) {
+      added += expense
+    }
+
+    override suspend fun enqueueChange(
+        change: ManualDebtChange,
+        submitterId: String,
+        counterpartyName: String
+    ) {
+      changes += change
+    }
+  }
+
+  @Test
+  fun backWhileCancelSlidesTheSheetDownLetsItFinishThenDismissesOnce() {
+    showSettleUp(accepted = true)
+    compose.mainClock.autoAdvance = false
+
+    compose.onNodeWithText(string(R.string.cancel)).performClick()
+    startSlidingDown()
+    Espresso.pressBackUnconditionally()
+    compose.mainClock.advanceTimeByFrame()
+    compose.mainClock.advanceTimeByFrame()
+
+    settleTitle.assertExists()
+    assertEquals(0, dismissed)
+    finishSlidingDown()
+    settleTitle.assertDoesNotExist()
+    assertEquals(1, dismissed)
+  }
+
+  @Test
+  fun backWhileASavedDebtSlidesTheReviewDownLetsItFinishThenDismissesOnce() {
+    val saves = showManualDebt(saved = true)
+    compose.mainClock.autoAdvance = false
+
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    startSlidingDown()
+    Espresso.pressBackUnconditionally()
+    compose.mainClock.advanceTimeByFrame()
+    compose.mainClock.advanceTimeByFrame()
+
+    // Back does not return to the form: the saved review keeps sliding down.
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertDoesNotExist()
+    assertEquals(0, dismissed)
+    finishSlidingDown()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
+    assertEquals(1, saves.size)
+    assertEquals(1, dismissed)
+  }
+
+  @Test
+  fun aPaymentSheetRemovedWhileItSlidesDownDoesNotReopenWithTheOldDebt() {
+    val summary =
+        BalanceCalculator.calculate(
+            HouseholdFinanceSnapshot(
+                "home",
+                listOf(SharedExpense("e", "home", "alice", 1500, mapOf("bob" to 1500L))),
+                emptyList()),
+            listOf("alice", "bob"))
+    val payment = Settlement("op", "home", "bob", "alice", 1500)
+    val ready =
+        SettlementUiState.Ready(
+            "bob",
+            summary,
+            SettlementSubmission(SettlementPhase.IDLE, payment),
+            mapOf("alice" to "Alice"))
+    var state by mutableStateOf<SettlementUiState>(ready)
+    compose.setContent {
+      MaterialTheme {
+        SettlementBalances(state, {}, { _, _ -> true }, {}, onSetVoided = { _, _ -> })
+      }
+    }
+    val title = compose.onNodeWithText(string(R.string.settlement_with, "Alice"))
+    compose.onNodeWithTag(BalancesTestTags.SETTLE).performClick()
+    title.assertIsDisplayed()
+    compose.mainClock.autoAdvance = false
+
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+    startSlidingDown()
+    // The balances reload: the sheet leaves the screen before it is down.
+    state = SettlementUiState.Loading
+    finishSlidingDown()
+    title.assertDoesNotExist()
+
+    compose.runOnIdle { state = ready }
+    title.assertDoesNotExist()
+  }
+
+  @Test
+  fun aCorrectionRemovedWhileItSlidesDownDoesNotReopenTheForm() {
+    val original = SharedExpense("manual-debt-entry", "home", "alice", 500, mapOf("bob" to 500L))
+    val model = ManualDebtViewModel(FakeQueue(), "home", "alice") { "operation" }
+    val dialogs = ManualDebtDialogState(editing = original.id)
+    var shown by mutableStateOf(true)
+    compose.setContent {
+      MaterialTheme {
+        if (shown)
+            ManualDebtDialogs(model, mapOf("bob" to "Bob"), listOf(original), emptyMap(), dialogs)
+      }
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("8")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertExists()
+    compose.mainClock.autoAdvance = false
+
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    startSlidingDown()
+    shown = false
+    finishSlidingDown()
+
+    assertNull(dialogs.editing)
+    compose.runOnIdle { shown = true }
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).assertDoesNotExist()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
+  }
+
+  /** Shows [ManualDebtDialogs] with its add form open, filled and reviewed. */
+  private fun reviewNewDebt(queue: FakeQueue): ManualDebtDialogState {
+    val model = ManualDebtViewModel(queue, "home", "me") { "operation" }
+    val dialogs = ManualDebtDialogState(opened = true)
+    compose.setContent {
+      MaterialTheme { ManualDebtDialogs(model, recipients, emptyList(), emptyMap(), dialogs) }
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Ben").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertExists()
+    return dialogs
+  }
+
+  @Test
+  fun aSavedNewDebtSlidesTheFormDownThenClosesIt() {
+    val queue = FakeQueue()
+    val dialogs = reviewNewDebt(queue)
+    compose.mainClock.autoAdvance = false
+
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    startSlidingDown()
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertExists()
+    assertTrue(dialogs.opened)
+    finishSlidingDown()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertDoesNotExist()
+    assertFalse(dialogs.opened)
+    assertEquals(1000L, queue.added.single().totalAmountCents)
+  }
+
+  @Test
+  fun aNewDebtThatCannotBeSavedKeepsTheReviewOpen() {
+    val queue = FakeQueue()
+    val dialogs = reviewNewDebt(queue)
+    compose.mainClock.autoAdvance = false
+
+    // Another debt starts syncing just before the tap: this one cannot be saved.
+    queue.status.value = ManualDebtStatus.PENDING
+    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+    finishSlidingDown()
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertIsDisplayed()
+    assertTrue(dialogs.opened)
+    assertEquals(emptyList<SharedExpense>(), queue.added)
   }
 }
