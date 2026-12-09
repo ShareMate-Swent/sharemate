@@ -73,12 +73,8 @@ the deadline. Keep any reservation already committed to avoid unsafe refunds. A 
 storage failure, missing key, bad response, timeout or 429 skips the optional
 corrections. The Groq gate does not replace the existing Spoonacular reservations.
 Free inference does not guarantee zero incremental Firebase costs. Production
-activation requires cost and privacy review, user-facing disclosure and verification
-of Zero Data Retention for the chosen project and endpoint. Groq documents limited
-reliability/abuse logging of inputs and outputs for up to 30 days, subject to legal
-retention requirements, and says it does not train models for its own purposes on
-customer data. See [Groq data controls](https://console.groq.com/docs/your-data) and
-[Groq Trust Center](https://trust.groq.com/faq). The two attempts cap eligible fallback
+activation requires a cost review and the checks in the
+[Groq privacy and activation policy](groq-privacy.md). The two attempts cap eligible fallback
 requests, not ingredients or successful corrections. Actual benefit depends on
 unresolved names, candidates, other users' traffic and provider availability.
 
