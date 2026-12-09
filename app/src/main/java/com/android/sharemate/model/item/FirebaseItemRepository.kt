@@ -129,6 +129,8 @@ class FirebaseItemRepository(
                   id = submission.itemId(index),
                   name = row.name,
                   quantity = row.quantity,
+                  category = row.category,
+                  expirationDate = row.expirationDate,
                   ownerId = submission.ownerId,
                   householdId = submission.householdId,
                   sharing = submission.sharing,

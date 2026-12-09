@@ -232,6 +232,8 @@ fun StagingScreen(
             onNameChange = viewModel::updateDraftName,
             onQuantityChange = viewModel::updateDraftQuantity,
             onPriceChange = viewModel::updateDraftPrice,
+            onCategoryChange = viewModel::updateDraftCategory,
+            onExpirationDateChange = viewModel::updateDraftExpirationDate,
             onSave = viewModel::saveDraft,
             onCancel = viewModel::cancelEditing,
             onCostSharingChange =
