@@ -77,6 +77,22 @@ class ItemEditedByFormatterTest {
   }
 
   @Test
+  fun aNameEqualToTheUserIdIsTreatedAsUnknown() {
+    for (name in listOf("marie", "  marie  ")) {
+      val result = utc.describe(item(), mapOf("marie" to name), "me")!!
+
+      assertEquals(EditedByAuthor.Unknown, result.author)
+    }
+  }
+
+  @Test
+  fun aNameThatOnlyContainsTheUserIdIsKept() {
+    val result = utc.describe(item(), mapOf("marie" to "Marie B."), "me")!!
+
+    assertEquals(EditedByAuthor.Named("Marie B."), result.author)
+  }
+
+  @Test
   fun theCurrentUserIdIsNotRequired() {
     assertEquals(EditedByAuthor.Named("Marie"), utc.describe(item(), names, null)!!.author)
   }

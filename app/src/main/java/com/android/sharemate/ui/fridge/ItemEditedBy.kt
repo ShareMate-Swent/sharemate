@@ -34,7 +34,8 @@ internal data class ItemEditedBy(val author: EditedByAuthor, val time: String?)
  * The attribution is per item, not per field. The time is absolute, in [zone] and [locale]; while
  * the write is pending it is the estimate the item carries. Nothing is shown for an item saved
  * before the fields existed, or without an author. The author is shown without a time when only the
- * time is missing. A user id is never returned: an unknown name gives [EditedByAuthor.Unknown].
+ * time is missing. A user id is never returned: an unknown name gives [EditedByAuthor.Unknown], and
+ * so does a name that is the user id itself (a member can publish it as their pseudo).
  *
  * @param zone Time zone of the displayed time.
  * @param locale Locale of the displayed date and time.
@@ -69,7 +70,7 @@ internal class ItemEditedByFormatter(zone: ZoneId, locale: Locale) {
       names: Map<String, String>,
       currentUserId: String?
   ): EditedByAuthor {
-    val name = ownerDisplayName(names[editorId])
+    val name = ownerDisplayName(names[editorId])?.takeUnless { it == editorId }
     return when {
       editorId == currentUserId -> EditedByAuthor.CurrentUser
       name != null -> EditedByAuthor.Named(name)
