@@ -1,3 +1,4 @@
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <!-- Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com> -->
 
 # ShareMate
@@ -9,7 +10,7 @@ There can be a lot of problems when sharing a flat with roommates such as managi
 [ShareMate-Mockups](https://www.figma.com/design/uMFTyLKhCPxhzw0zugspWH/ShareMate-%E2%80%93-Mockups)
 
 ## Architecture Diagram
-Diagram is on excalidraw.com : [https://excalidraw.com/#json=k1bdsqRfMnIZkC6OTVKxL,0NhaCwdW5YgQPC8xo-5wEA](https://excalidraw.com/#json=mqEBfNNeAStqVv6rvqXjb,jKHbqIs-7lAr7gAnHZ-njw)
+[Current architecture diagram](docs/architecture.md) · [Earlier Excalidraw diagram](https://excalidraw.com/#json=mqEBfNNeAStqVv6rvqXjb,jKHbqIs-7lAr7gAnHZ-njw)
 
 ## User pseudos
 
