@@ -155,6 +155,7 @@
     <string name="join_household_description">Enter the 6-character invite code shared by your roommate.</string>
     <string name="join_household">Join household</string>
     <string name="invalid_invite_code">This code doesn\'t exist. Check it with your roommate.</string>
+    <string name="household_offline">You are offline. Creating or joining a household needs a connection: reconnect to continue.</string>
     <string name="household_generic_error">Something went wrong. Please try again.</string>
     <string name="household_retry">Try again</string>
     <string name="settings_title">Settings</string>

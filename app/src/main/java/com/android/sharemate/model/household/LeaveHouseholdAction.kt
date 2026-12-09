@@ -39,6 +39,6 @@ class LeaveHouseholdAction(
 
   companion object {
     /** How long leaving may take before it ends as a failure: 10 seconds. */
-    const val LEAVE_TIMEOUT_MS = 10_000L
+    const val LEAVE_TIMEOUT_MS = ServerWriteTimeout.MILLIS
   }
 }

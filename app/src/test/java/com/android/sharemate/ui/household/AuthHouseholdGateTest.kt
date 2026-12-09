@@ -21,6 +21,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryDeletedHouseholdStore
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
@@ -274,6 +275,7 @@ class AuthHouseholdGateTest {
           profiles,
           profilePhotos,
           deletedHouseholds,
+          HouseholdEntryGuard(isOnline = { true }),
           googleTokenProvider = { null }) {
               session,
               household,
