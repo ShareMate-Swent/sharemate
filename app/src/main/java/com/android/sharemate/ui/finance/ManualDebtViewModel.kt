@@ -33,6 +33,10 @@ internal class ManualDebtViewModel(
   private val saving = MutableStateFlow(false)
   private val localError = MutableStateFlow(false)
   private val directStatus = MutableStateFlow<ManualDebtStatus?>(null)
+
+  /** Whether Firestore confirmed the last direct creditor write. */
+  val creditorDebtConfirmed = directStatus.map { it == ManualDebtStatus.RECORDED }
+
   private val status =
       queue.observe(householdId, userId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
   val state =

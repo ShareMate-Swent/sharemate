@@ -269,6 +269,9 @@ class SettlementFlowEmulatorTest {
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.manual_debt_recorded))
+        .assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.EDIT).performClick()
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("9,00")
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
