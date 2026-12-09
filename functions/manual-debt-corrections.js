@@ -5,9 +5,13 @@ const { isOwnManualDebt, parseExpense, sameExpense } = require("./expenses");
 const {
   USERS, HOUSEHOLDS, EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, SETTLEMENT_REVISION,
   SETTLEMENTS, SHARED_FRIDGE_TYPE, MANUAL_DEBT_PREFIX, MANUAL_DEBT_CORRECTIONS,
-  LAST_MANUAL_DEBT_CORRECTION, MANUAL_DEBT_DELETIONS, LATEST_SETTLEMENT, RECORDED_AT, isId,
+  LAST_MANUAL_DEBT_CORRECTION, MANUAL_DEBT_DELETIONS, LATEST_SETTLEMENT, RECORDED_AT, CREATED_AT, isId,
 } = require("./finance-common");
 
+const AT_OR_AFTER = ">=";
+const FIRST_MATCH = 1;
+const PRECONDITION_FAILED = "failed-precondition";
+const LATER_PAYMENT_MESSAGE = "A payment was recorded after this debt.";
 const REQUEST_FIELDS = ["operationId", "original", "replacement"];
 /**
  * A manual debt [uid] may change: as its single debtor, or as its creditor. Only the account that
@@ -38,6 +42,7 @@ async function changeManualDebt(db, uid, request) {
   const operation = user.collection(MANUAL_DEBT_CORRECTIONS).doc(operationId);
   const revision = home.collection(FINANCE_METADATA).doc(SETTLEMENT_REVISION);
   const latestSettlement = home.collection(FINANCE_METADATA).doc(LATEST_SETTLEMENT);
+  const settlements = home.collection(SETTLEMENTS);
   const rejection = await db.runTransaction(async (tx) => {
     try {
       // An exact replay only acknowledges this same account's completed operation.
@@ -68,17 +73,23 @@ async function changeManualDebt(db, uid, request) {
         throw new HttpsError("permission-denied", "Only the member who recorded this debt can change it.");
       }
       // A later payment can depend on any earlier expense. Creation time survives in-place edits.
+      // Direct settlements leave the legacy callable marker untouched.
+      const directPayments = await tx.get(settlements
+        .where(CREATED_AT, AT_OR_AFTER, current.createTime).limit(FIRST_MATCH));
+      if (!directPayments.empty) {
+        throw new HttpsError(PRECONDITION_FAILED, LATER_PAYMENT_MESSAGE);
+      }
       const latest = await tx.get(latestSettlement);
       let recordedAt = latest.get(RECORDED_AT);
       if (!latest.exists) {
         // Backfill once for households with payments made before tracking the latest timestamp.
-        const history = await tx.get(home.collection(SETTLEMENTS));
+        const history = await tx.get(settlements);
         recordedAt = history.docs.reduce((last, payment) =>
           !last || payment.createTime.valueOf() > last.valueOf() ? payment.createTime : last, null);
         tx.set(latestSettlement, { [RECORDED_AT]: recordedAt });
       }
       if (recordedAt && recordedAt.valueOf() >= current.createTime.valueOf()) {
-        throw new HttpsError("failed-precondition", "A payment was recorded after this debt.");
+        throw new HttpsError(PRECONDITION_FAILED, LATER_PAYMENT_MESSAGE);
       }
 
       if (replacement) tx.set(document, replacement);
