@@ -3,9 +3,11 @@ package com.android.sharemate.model.catalog
 
 import android.app.Application
 import com.android.sharemate.model.item.ItemCategory
+import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -52,6 +54,50 @@ class FoodCatalogTest {
     assertNull(catalog.lookup("plat inventé"))
     assertNull(catalog.lookup("chips sal"))
     assertNull(catalog.lookup("  "))
+  }
+
+  @Test
+  fun metadataIsOptionalForARecognizedFood() {
+    val apple = checkNotNull(catalog.lookup("pomme"))
+
+    assertEquals("apple", apple.ingredientKey)
+    assertNull(apple.imageSearchName)
+    assertNull(apple.category)
+  }
+
+  @Test
+  fun blankAliasesAreSkippedAndNullMetadataIsAccepted() {
+    val fixture =
+        FoodCatalog.fromJson(
+            """
+            {
+              "foods": [
+                {
+                  "ingredientKey": "food-one",
+                  "searchName": null,
+                  "imageSearchName": null,
+                  "category": null,
+                  "fridgeAliases": ["  ", "\u0301", "Un aliment"]
+                }
+              ]
+            }
+            """
+                .trimIndent())
+
+    val food = checkNotNull(fixture.lookup("Un aliment"))
+    assertEquals("food-one", food.ingredientKey)
+    assertNull(food.searchName)
+    assertNull(food.imageSearchName)
+    assertNull(food.category)
+    assertNull(fixture.lookup(""))
+  }
+
+  @Test
+  fun missingRequiredCatalogFieldsAreRejected() {
+    assertThrows(SerializationException::class.java) { FoodCatalog.fromJson("{}") }
+    assertThrows(SerializationException::class.java) {
+      FoodCatalog.fromJson("""{"foods":[{"searchName":"apple"}]}""")
+    }
   }
 
   @Test
