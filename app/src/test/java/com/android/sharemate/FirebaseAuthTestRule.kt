@@ -129,6 +129,8 @@ class FirebaseAuthTestRule(
             }
             .orEmpty()
     `when`(snapshot.documents).thenReturn(documents)
+    // The household lookup reads where the answer came from; this one comes from the server.
+    `when`(snapshot.metadata).thenReturn(mock(SnapshotMetadata::class.java))
     return snapshot
   }
 
