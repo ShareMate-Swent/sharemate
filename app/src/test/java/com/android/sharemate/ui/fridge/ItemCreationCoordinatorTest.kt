@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
@@ -8,9 +9,11 @@ import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.PersonalPhotoFiles
 import com.android.sharemate.model.image.PersonalPhotoReference
 import com.android.sharemate.model.image.PersonalPhotoRepository
+import com.android.sharemate.model.image.imageCatalogFixture
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemAdd
+import com.android.sharemate.model.item.ItemImage
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -52,7 +55,9 @@ class ItemCreationCoordinatorTest {
               searchFailure?.let { throw it }
               return searchResult
             }
-          })
+          },
+          imageCatalogFixture())
+
   private val storage =
       object : PersonalPhotoRepository {
         override suspend fun upload(itemId: String, source: File): Result<PersonalPhotoReference> {
@@ -168,7 +173,7 @@ class ItemCreationCoordinatorTest {
     items.addConfirmation = confirmation
     val photos = photos()
     photos.pickPhoto()
-    coordinator(photos).submit(newItem)
+    coordinator(photos).submit(newItem.copy(name = "chips salee"))
     runCurrent()
     assertEquals(0, uploads)
     assertNull(photos.draft.value.file)
@@ -230,6 +235,30 @@ class ItemCreationCoordinatorTest {
 
     assertEquals(listOf("Milk", "Milk"), searched)
     assertEquals(0, uploads)
+  }
+
+  @Test
+  fun manualChipsAndBothButtersUseCatalogTermsAndKeepTheirNames() = runTest {
+    val coordinator = coordinator()
+    val names = listOf("chips salee", "beurre doux", "beurre salé")
+    for (name in names) {
+      coordinator.submit(newItem.copy(name = name))
+      settle()
+    }
+
+    assertEquals(listOf("potato chips", "butter", "butter"), searched)
+    assertEquals(names, items.addedItems.map { it.name })
+    assertEquals(names, items.imageUpdates.map { it.second })
+  }
+
+  @Test
+  fun aPreviouslyAttachedPersonalPhotoAlsoSkipsExternalLookup() = runTest {
+    val photo = ItemImage(reference = reference.path)
+    coordinator().submit(newItem.copy(name = "chips salee", image = photo))
+    settle()
+    assertEquals(photo, items.addedItems.single().image)
+    assertTrue(searched.isEmpty())
+    assertTrue(items.imageUpdates.isEmpty())
   }
 
   private fun remoteImage() =
