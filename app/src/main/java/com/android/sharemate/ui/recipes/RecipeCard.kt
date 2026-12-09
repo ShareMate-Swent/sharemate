@@ -66,7 +66,13 @@ fun RecipeCard(
           },
       shape = MaterialTheme.shapes.medium,
       elevation = CardDefaults.cardElevation(defaultElevation = Dimens.cardElevation)) {
-        RecipeImage(data.title, data.id, data.imageUrl, imageLoader, allowRetry = false)
+        RecipeImage(
+            data.title,
+            data.id,
+            data.imageUrl,
+            imageLoader,
+            allowRetry = false,
+            allowDiskCache = false)
         Column(
             Modifier.padding(Dimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
@@ -114,7 +120,8 @@ internal fun RecipeImage(
     imageUrl: String?,
     imageLoader: ImageLoader,
     allowRetry: Boolean = true,
-    allowDiskCache: Boolean = true
+    allowDiskCache: Boolean = true,
+    allowNetwork: Boolean = true,
 ) {
   val context = LocalContext.current
   val url = imageUrl?.takeIf { it.isNotBlank() }
@@ -155,6 +162,7 @@ internal fun RecipeImage(
                       .size(IMAGE_MAX_PIXELS)
                       .diskCachePolicy(
                           if (allowDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
+                      .apply { if (!allowNetwork) networkCachePolicy(CachePolicy.DISABLED) }
                       .build(),
               imageLoader = imageLoader,
               contentDescription = stringResource(R.string.recipes_image_description, title),

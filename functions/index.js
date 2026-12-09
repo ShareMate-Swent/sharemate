@@ -28,16 +28,6 @@ function bucket() {
   return storageBucket;
 }
 
-exports.recordSettlement = onCall({ region: SETTLEMENT_REGION }, (request) => {
-  const { recordSettlement } = require("./settlements");
-  return recordSettlement(database(), request.auth?.uid, request.data);
-});
-
-exports.recordExpense = onCall({ region: SETTLEMENT_REGION }, (request) => {
-  const { recordExpense } = require("./expenses");
-  return recordExpense(database(), request.auth?.uid, request.data);
-});
-
 exports.recordManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const { recordManualDebt } = require("./expenses");
   return recordManualDebt(database(), request.auth?.uid, request.data);
