@@ -11,7 +11,10 @@ agreed cutoff for older app versions.
    through the existing callables. Record the rules revision and deployed
    Firebase project in #590.
 2. Begin this step once #624, #640, #604, and #643 are merged. Deploy the
-   `recoverLegacyReceiptExpenseV1` (#640). Agree on the cutoff and user
+   `recoverLegacyReceiptExpenseV1` (#640) and the updated `changeManualDebt`
+   so that direct settlements protect earlier manual debts as soon as the app
+   is released. Use a targeted deploy for those two endpoints while the old
+   expense and settlement exports must remain available. Agree on the cutoff and user
    communication channel with the team before releasing the app. Use an admin
    account to create `financeOperations/legacyReceiptRecovery` with the agreed
    cutoff as an integer `inventoryCreatedBeforeMillis` in UTC epoch
@@ -79,7 +82,8 @@ agreed cutoff for older app versions.
    Check that the ledger has one entry per successful operation.
 
    If deletion or verification fails, check out the rollback tag and redeploy
-   both callable exports to the same project.
+   both callable exports to the same project. Keep the updated
+   `changeManualDebt` deployed so it continues to recognize direct settlements.
 
    ```sh
    firebase deploy --only functions:recordExpense,functions:recordSettlement --project PROJECT_ID
