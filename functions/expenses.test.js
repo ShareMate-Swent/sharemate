@@ -2,6 +2,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { before, after, test } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFile } = require("node:child_process");
+const path = require("node:path");
+const { promisify } = require("node:util");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const {
@@ -36,7 +39,10 @@ const FORGED_RECEIPT_ID = "forged";
 const TOTAL_AMOUNT_CENTS = "totalAmountCents";
 const LEGACY_RECEIPT_ID = "legacy-receipt";
 const LEGACY_RECEIPT_TOTAL = 1000n;
+const FINANCE_REGION = "europe-west6";
 const RECORD_MANUAL_DEBT = "recordManualDebt";
+const CHANGE_MANUAL_DEBT = "changeManualDebt";
+const VERIFY_MANUAL_DEBT_SCRIPT = path.join(__dirname, "scripts", "verify-manual-debt.js");
 const RECOVER_LEGACY_RECEIPT = "recoverLegacyReceiptExpenseV1";
 const ACCESS_DENIED = 403;
 const RETRY_REQUIRED = "ABORTED";
@@ -81,9 +87,13 @@ function purchase(id, changes = {}) {
     shares: { [author.localId]: "500", [payer.localId]: "500" }, ...changes };
 }
 
-async function call(data, user, name) {
+function functionsBaseUrl() {
   const host = process.env.SETTLEMENT_FUNCTIONS_HOST || `${emulator.host}:${emulator.port}`;
-  const response = await fetch(`http://${host}/${projectId}/europe-west6/${name}`, {
+  return `http://${host}/${projectId}/${FINANCE_REGION}`;
+}
+
+async function call(data, user, name) {
+  const response = await fetch(`${functionsBaseUrl()}/${name}`, {
     method: "POST", headers: { "content-type": "application/json",
       ...(user && { authorization: `Bearer ${user.idToken}` }) },
     body: JSON.stringify({ data }),
@@ -107,6 +117,14 @@ before(async () => {
   });
 });
 after(() => deleteApp(app));
+
+test("deployment check verifies both manual debt endpoints without a user", async () => {
+  const { stdout } = await promisify(execFile)(process.execPath,
+    [VERIFY_MANUAL_DEBT_SCRIPT, functionsBaseUrl()]);
+  for (const callable of [RECORD_MANUAL_DEBT, CHANGE_MANUAL_DEBT]) {
+    assert.ok(stdout.includes(callable), stdout);
+  }
+});
 
 test("legacy recovery enforces the trusted inventory cutoff", async () => {
   const receipts = db.collection("users").doc(author.localId).collection("inventorySubmissions");
