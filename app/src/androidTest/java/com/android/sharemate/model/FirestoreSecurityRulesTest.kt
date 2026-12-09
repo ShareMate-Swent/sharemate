@@ -22,6 +22,7 @@ import com.android.sharemate.model.user.FirebasePseudoRepository
 import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.signedInAttribution
 import com.android.sharemate.utils.updateAttributed
+import com.android.sharemate.utils.updateStatusAttributed
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
@@ -632,8 +633,8 @@ class FirestoreSecurityRulesTest {
           it.id
         })
     // Members edit and delete shared items, never the personal items of others.
-    Tasks.await(itemReference("shared").updateAttributed("status", "EATEN"))
-    assertDenied(itemReference("personal").updateAttributed("status", "EATEN"))
+    Tasks.await(itemReference("shared").updateStatusAttributed("EATEN"))
+    assertDenied(itemReference("personal").updateStatusAttributed("EATEN"))
     Tasks.await(itemReference("shared").delete())
     assertDenied(itemReference("personal").delete())
   }
@@ -768,7 +769,7 @@ class FirestoreSecurityRulesTest {
             "sharing" to "PERSONAL"))
     val itemRef = itemReference("legacy")
 
-    Tasks.await(itemRef.updateAttributed("status", "EATEN"))
+    Tasks.await(itemRef.updateStatusAttributed("EATEN"))
     Tasks.await(itemRef.updateAttributed("quantity", stored))
     assertDenied(itemRef.updateAttributed("quantity", stored + 1))
     Tasks.await(itemRef.updateAttributed("quantity", ItemQuantity.MAX))
@@ -791,7 +792,7 @@ class FirestoreSecurityRulesTest {
             mapOf("name" to longName, "category" to oldCategory))
     val itemRef = itemReference("legacy")
 
-    Tasks.await(itemRef.updateAttributed("status", "EATEN"))
+    Tasks.await(itemRef.updateStatusAttributed("EATEN"))
     Tasks.await(itemRef.updateAttributed("sharing", "SHARED"))
     Tasks.await(itemRef.updateAttributed("quantity", 2))
     // Rewriting the old texts as they are is allowed; changing them to other free text is not.

@@ -2,9 +2,11 @@
 package com.android.sharemate.utils
 
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemFields
 import com.android.sharemate.model.item.attributionFields
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
 
 /**
  * This item without its attribution, to compare it with an item built by hand: the server time of a
@@ -30,3 +32,14 @@ fun DocumentReference.updateAttributed(field: String, value: Any?): Task<Void> =
 /** Updates the [fields] of this item with the attribution of the signed-in account. */
 fun DocumentReference.updateAttributed(fields: Map<String, Any?>): Task<Void> =
     update(fields + signedInAttribution())
+
+/**
+ * Changes the status of this item to [status] as the app does: the status, the `statusChangedAt`
+ * marker set to the server time, and the attribution of the signed-in account. The rules refuse a
+ * status change without the marker.
+ */
+fun DocumentReference.updateStatusAttributed(status: String): Task<Void> =
+    updateAttributed(
+        mapOf(
+            ItemFields.STATUS to status,
+            ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()))

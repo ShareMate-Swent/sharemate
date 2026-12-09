@@ -12,6 +12,7 @@ import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
 import com.android.sharemate.utils.signedInAttribution
 import com.android.sharemate.utils.updateAttributed
+import com.android.sharemate.utils.updateStatusAttributed
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -123,16 +124,25 @@ class ItemStatusRulesTest {
   }
 
   @Test
-  fun aStatusChangeWithTheMarkerIsAcceptedBesideTheRefusedOneWithout() {
+  fun aStatusChangeWithANullMarkerIsRefusedFromActive() {
     val id = sharedItem()
-    assertDenied(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
 
-    await(
+    assertDenied(
         document(id)
             .updateAttributed(
                 mapOf(
                     ItemFields.STATUS to ItemStatus.EATEN.name,
-                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp())))
+                    ItemFields.STATUS_CHANGED_AT to null)))
+
+    assertEquals(ItemStatus.ACTIVE, statusOf(id))
+  }
+
+  @Test
+  fun aStatusChangeWithTheMarkerIsAcceptedBesideTheRefusedOneWithout() {
+    val id = sharedItem()
+    assertDenied(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
+
+    await(document(id).updateStatusAttributed(ItemStatus.EATEN.name))
 
     assertEquals(ItemStatus.EATEN, statusOf(id))
     assertNotNull(markerOf(id))
