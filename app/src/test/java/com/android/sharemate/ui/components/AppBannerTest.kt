@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
 import androidx.activity.ComponentActivity
@@ -9,8 +10,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +52,35 @@ class AppBannerTest {
           .assertIsDisplayed()
           .assertTextEquals("Message of ${tone.name}")
     }
+  }
+
+  @Test
+  fun actionSitsInsideTheBannerAndCallsItsHandler() {
+    var clicks = 0
+    composeTestRule.setContent {
+      MaterialTheme {
+        AppBanner(
+            message = "Updates are unavailable",
+            tone = AppBannerTone.ERROR,
+            testTag = "message",
+            action = AppBannerAction("Retry", { clicks++ }, "retry"))
+      }
+    }
+
+    val banner =
+        composeTestRule
+            .onNode(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .getBoundsInRoot()
+    val retry = composeTestRule.onNodeWithTag("retry").assertTextEquals("Retry")
+    val button = retry.getBoundsInRoot()
+    val message = composeTestRule.onNodeWithTag("message").getBoundsInRoot()
+    assertTrue("Retry is outside the banner", button.left >= banner.left)
+    assertTrue("Retry is outside the banner", button.right <= banner.right)
+    assertTrue("Retry is outside the banner", button.bottom <= banner.bottom)
+    assertTrue("Retry is not after the message", button.left >= message.right)
+    retry.performClick()
+    assertEquals(1, clicks)
   }
 
   @Test

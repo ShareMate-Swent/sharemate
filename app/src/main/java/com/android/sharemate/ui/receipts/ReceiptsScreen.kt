@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
  *   Receipts for that; if not, the screen shows again.
  * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
  *   leaving a receipt stops its recording until the sync worker replays it.
+ * @param onBack Leaves Receipts from the back arrow of its header; null hides the arrow.
  */
 @Composable
 fun ReceiptsScreen(
@@ -103,6 +104,7 @@ fun ReceiptsScreen(
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
     expenseRecordings: ExpenseRecordings? = null,
+    onBack: (() -> Unit)? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
       if (showBalances && financeRepository != null) {
@@ -216,6 +218,7 @@ fun ReceiptsScreen(
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
           expenseRecordings = expenseRecordings,
+          onBack = onBack,
           userId = userId,
           householdId = householdId,
           purchaseReview =
@@ -256,6 +259,7 @@ internal fun ReceiptHistoryFlow(
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
     expenseRecordings: ExpenseRecordings? = null,
+    onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current.applicationContext
   val nav = rememberNavController()
@@ -300,6 +304,7 @@ internal fun ReceiptHistoryFlow(
           onPurchase = onPurchase,
           online = online,
           syncFailed = syncFailed,
+          onBack = onBack,
       )
     }
     composable(RECEIPT_DETAIL_ROUTE) { entry ->

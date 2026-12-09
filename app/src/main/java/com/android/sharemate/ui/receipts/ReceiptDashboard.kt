@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerAction
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCardSlice
 import com.android.sharemate.ui.components.AppChip
@@ -82,11 +83,22 @@ internal object ReceiptDashboardLayout {
   val emptyIconSize = 40.dp
 }
 
-/** The receipt filters, in the order of their chips. */
-private enum class ReceiptFilter(val label: Int, val empty: Int) {
-  ALL(R.string.receipt_filter_all, R.string.receipt_empty_history),
-  SAVED(R.string.receipt_status_saved, R.string.receipt_empty_saved),
-  DRAFTS(R.string.receipt_status_draft, R.string.receipt_empty_drafts);
+/**
+ * The receipt filters, in the order of their chips, with the title and hint of their empty state.
+ */
+private enum class ReceiptFilter(val label: Int, val empty: Int, val emptyHint: Int) {
+  ALL(
+      R.string.receipt_filter_all,
+      R.string.receipt_empty_history,
+      R.string.receipt_empty_history_hint),
+  SAVED(
+      R.string.receipt_status_saved,
+      R.string.receipt_empty_saved,
+      R.string.receipt_empty_saved_hint),
+  DRAFTS(
+      R.string.receipt_status_draft,
+      R.string.receipt_empty_drafts,
+      R.string.receipt_empty_drafts_hint);
 
   fun matches(receipt: RetainedReceipt): Boolean =
       when (this) {
@@ -105,12 +117,13 @@ private enum class ReceiptFilter(val label: Int, val empty: Int) {
  * @param error Whether the last receipt change could not be saved; shows a banner with Retry.
  * @param onScan Starts a new receipt scan.
  * @param onBalances Opens the Balances screen.
- * @param onRetry Reloads the receipts after [error].
+ * @param onRetry Reloads the receipts, from the Retry of the edit error or sync error banner.
  * @param onOpen Opens the receipt with this id.
  * @param onPurchase Starts a barcode purchase, when it is offered here.
  * @param balance The user's net balance in cents, or null while it is unknown.
  * @param online Whether the device is online, or null when unknown; changes the pending badge.
  * @param syncFailed Whether receipt updates from the household are unavailable.
+ * @param onBack Leaves Receipts from the back arrow of the header; null hides the arrow.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -126,6 +139,7 @@ internal fun ReceiptDashboard(
     balance: Long? = null,
     online: Boolean? = null,
     syncFailed: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
   var filterIndex by rememberSaveable { mutableIntStateOf(0) }
   var limit by rememberSaveable { mutableIntStateOf(RECEIPT_PAGE_SIZE) }
@@ -140,10 +154,16 @@ internal fun ReceiptDashboard(
           stringResource(R.string.receipt_sync_failed),
           AppBannerTone.ERROR,
           ReceiptHistoryTestTags.SYNC_ERROR,
-          Modifier.padding(
-              start = Dimens.screenHorizontalPadding,
-              top = Dimens.spacingM,
-              end = Dimens.screenHorizontalPadding))
+          action =
+              AppBannerAction(
+                  stringResource(R.string.receipt_sync_retry),
+                  onRetry,
+                  ReceiptDashboardTestTags.SYNC_RETRY),
+          modifier =
+              Modifier.padding(
+                  start = Dimens.screenHorizontalPadding,
+                  top = Dimens.spacingM,
+                  end = Dimens.screenHorizontalPadding))
     }
     val listState = rememberLazyListState()
     LazyColumn(
@@ -154,18 +174,21 @@ internal fun ReceiptDashboard(
                 start = Dimens.screenHorizontalPadding,
                 end = Dimens.screenHorizontalPadding,
                 bottom = Dimens.screenVerticalPadding)) {
-          spaced { ReceiptHeader(stringResource(R.string.receipts_title)) }
+          spaced {
+            ReceiptHeader(
+                stringResource(R.string.receipts_title), onBack = onBack, pageTitle = true)
+          }
           if (error)
               spaced {
-                Column(horizontalAlignment = Alignment.End) {
-                  AppBanner(
-                      stringResource(R.string.receipt_edit_failed),
-                      AppBannerTone.ERROR,
-                      ReceiptDashboardTestTags.EDIT_ERROR)
-                  TextButton(onClick = onRetry, Modifier.testTag(ReceiptDashboardTestTags.RETRY)) {
-                    Text(stringResource(R.string.receipt_sync_retry))
-                  }
-                }
+                AppBanner(
+                    stringResource(R.string.receipt_edit_failed),
+                    AppBannerTone.ERROR,
+                    ReceiptDashboardTestTags.EDIT_ERROR,
+                    action =
+                        AppBannerAction(
+                            stringResource(R.string.receipt_sync_retry),
+                            onRetry,
+                            ReceiptDashboardTestTags.RETRY))
               }
           spaced { ScanCard(onScan, onPurchase, splitsExpenses = showBalances) }
           if (showBalances) spaced { BalanceEntry(balance, onBalances) }
@@ -202,7 +225,7 @@ internal fun ReceiptDashboard(
                         .heightIn(min = with(LocalDensity.current) { free.toDp() })
                         .padding(top = Dimens.spacingM),
                     contentAlignment = Alignment.Center) {
-                      EmptyReceipts(stringResource(filter.empty))
+                      EmptyReceipts(stringResource(filter.empty), stringResource(filter.emptyHint))
                     }
               }
           receiptSections(filtered.take(limit), locale, online, onOpen)
@@ -433,9 +456,9 @@ private fun BalanceEntry(balance: Long?, onBalances: () -> Unit) {
       }
 }
 
-/** A receipt icon in a pastel bubble above the [message] of an empty filter. */
+/** A receipt icon in a pastel bubble above the [message] of an empty filter and its [hint]. */
 @Composable
-private fun EmptyReceipts(message: String) {
+private fun EmptyReceipts(message: String, hint: String) {
   val colors = MaterialTheme.colorScheme
   Column(
       Modifier.fillMaxWidth()
@@ -458,5 +481,13 @@ private fun EmptyReceipts(message: String) {
             color = colors.onSurface,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleMedium)
+        Text(
+            hint,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier =
+                Modifier.padding(horizontal = Dimens.spacingL)
+                    .testTag(ReceiptDashboardTestTags.EMPTY_HINT))
       }
 }
