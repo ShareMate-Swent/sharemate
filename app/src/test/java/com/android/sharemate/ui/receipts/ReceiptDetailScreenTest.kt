@@ -196,6 +196,27 @@ class ReceiptDetailScreenTest {
         .assertTextEquals("Could not save receipt changes. Try again.")
   }
 
+  @Test
+  fun itemWithoutPriceShowsOnlyItsQuantity() {
+    show(
+        RetainedReceipt(
+            InventorySubmission(
+                ID,
+                ALICE,
+                HOME,
+                listOf(StagedItem("eggs", "Eggs", 6, null)),
+                sharing = ItemSharing.PERSONAL),
+            ReceiptDetails(ID, ALICE, HOME, photoUri = "", scannedAtMillis = 0L),
+            InventorySavePhase.CONFIRMED))
+
+    compose
+        .onNodeWithTag(ReceiptDetailTestTags.item("eggs"))
+        .assert(hasAnyDescendant(hasText("Qty 6")))
+    compose
+        .onNodeWithTag(ReceiptDetailTestTags.item("eggs"))
+        .assert(!hasAnyDescendant(hasText("Qty 6 · ", substring = true)))
+  }
+
   private companion object {
     const val ID = "00000000-0000-0000-0000-000000000001"
     const val ALICE = "alice"

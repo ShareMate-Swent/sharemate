@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -18,6 +19,7 @@ import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.receipt.AndroidReceiptPhotoStore
 import com.android.sharemate.model.receipt.ReceiptReader
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
+import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.staging.StagingTestTags
@@ -36,10 +38,16 @@ import org.robolectric.annotation.Config
 class ReceiptDetailNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private fun showHistory(vararg submissions: InventorySubmission) {
+  private fun showHistory(
+      vararg submissions: InventorySubmission,
+      details: List<ReceiptDetails> = emptyList(),
+  ) {
     val context = compose.activity.applicationContext
     val store = AndroidInventorySubmissionStore(context, Dispatchers.Main.immediate)
-    runBlocking { submissions.forEach { store.save(it) } }
+    runBlocking {
+      submissions.forEach { store.save(it) }
+      details.forEach { store.saveDetails(it) }
+    }
     compose.setContent {
       MaterialTheme {
         val photo: PhotoPickerViewModel =
@@ -127,6 +135,25 @@ class ReceiptDetailNavigationTest {
 
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     assertShown(ReceiptDashboardTestTags.card(DRAFT))
+  }
+
+  @Test
+  fun ownerDeletesASavedReceiptFromItsDetailAndReturnsToTheList() {
+    // Saved details mark the receipt as confirmed, which deletion requires.
+    showHistory(
+        InventorySubmission(SAVED, OWNER, HOME, listOf(StagedItem("milk", "Milk", 1, 100))),
+        details = listOf(ReceiptDetails(SAVED, OWNER, HOME, "", 1, savedAtMillis = 2)))
+
+    compose.onNodeWithTag(ReceiptDashboardTestTags.card(SAVED)).performClick()
+    assertShown(ReceiptDetailTestTags.SCREEN)
+    compose.onNodeWithTag(ReceiptDetailTestTags.MORE).performClick()
+    compose.onNodeWithTag(ReceiptDetailTestTags.DELETE).performClick()
+    compose.onNodeWithText("Delete").performClick()
+
+    compose.waitUntil(5_000) {
+      compose.onAllNodes(hasTestTag(ReceiptDetailTestTags.SCREEN)).fetchSemanticsNodes().isEmpty()
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.card(SAVED)).assertDoesNotExist()
   }
 
   private companion object {
