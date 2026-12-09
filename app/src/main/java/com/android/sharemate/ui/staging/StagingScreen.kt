@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -34,6 +36,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -42,6 +46,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +91,10 @@ object StagingTestTags {
   /** Confirms the reviewed payer and participant allocation. */
   const val CONFIRM_PURCHASE = "staging_confirm_purchase"
   const val PURCHASE_ERROR = "staging_purchase_error"
+  /** "Paid by" field of the sharing step; it opens the [payer] options. */
+  const val PAYER = "staging_payer"
+  /** The current user's cost, last line of the sharing step's subtotals. */
+  const val YOUR_COST = "staging_your_cost"
   /** Opens the receipt actions menu. */
   const val RECEIPT_MORE = "receipt_more"
   /** Requests receipt deletion, before confirmation. */
@@ -102,6 +112,9 @@ object StagingTestTags {
 
   fun delete(id: String) = "staging_delete_$id"
 
+  /** Holds the "Item deleted" snackbar of the review step, with its Undo action. */
+  const val DELETED_SNACKBAR = "staging_deleted_snackbar"
+
   fun costSharing(id: String) = "staging_share_cost_$id"
 
   fun payer(id: String) = "staging_payer_$id"
@@ -109,6 +122,12 @@ object StagingTestTags {
   fun participant(id: String) = "staging_participant_$id"
 
   fun share(id: String) = "staging_share_$id"
+
+  /** Profile photo of a member in the sharing step. */
+  fun avatar(id: String) = "staging_avatar_$id"
+
+  /** Placeholder shown while a member has no photo, or it has not loaded. */
+  fun avatarPlaceholder(id: String) = "staging_avatar_placeholder_$id"
 }
 
 /**
@@ -132,7 +151,8 @@ data class SavedReceiptState(
  * final list; saving it is up to the caller (US-25).
  *
  * When [onScanBarcode] is set, a "Scan barcode" button next to "Add item" scans a product barcode,
- * which is appended to the list.
+ * which is appended to the list. [memberPhotos] maps member ids to their profile photo URLs, shown
+ * next to each member in the sharing step.
  */
 @Composable
 fun StagingScreen(
@@ -147,6 +167,7 @@ fun StagingScreen(
     itemActions: @Composable () -> Unit = {},
     savedReceipt: SavedReceiptState = SavedReceiptState(),
     onScanBarcode: (() -> Unit)? = null,
+    memberPhotos: Map<String, String> = emptyMap(),
 ) {
   val state = viewModel.state.collectAsState().value
   val savedPurchase = savedReceipt.savedPurchase
@@ -165,37 +186,50 @@ fun StagingScreen(
   }
   BackHandler(enabled = stagedPurchase && sharing) { sharing = false }
   if (stagedPurchase && sharing) {
+    // As in the review step, the page scrolls under a pinned "Confirm purchase".
     Column(
         Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
             .padding(Dimens.screenHorizontalPadding)) {
-          ReceiptHeader(
-              title = stringResource(R.string.receipt_share_expense),
-              onBack = { sharing = false },
-              backTag = StagingTestTags.BACK,
-              actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) })
-          ReceiptProgress(if (savedPurchase) 3 else 2)
-          if (!savedReceipt.sharingBlocked) {
-            PurchaseReviewContent(
-                state.purchasePreview,
-                checkNotNull(state.purchase),
-                viewModel::selectPayer,
-                viewModel::toggleParticipant,
-                actionsEnabled)
-          }
+          Column(
+              Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+              verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+                ReceiptHeader(
+                    title = stringResource(R.string.receipt_share_expense),
+                    onBack = { sharing = false },
+                    backTag = StagingTestTags.BACK,
+                    actions = { ReceiptDeleteActions(savedReceipt.onDeleteReceipt) })
+                ReceiptProgress(if (savedPurchase) 3 else 2)
+                if (!savedReceipt.sharingBlocked) {
+                  PurchaseReviewContent(
+                      state.purchasePreview,
+                      checkNotNull(state.purchase),
+                      viewModel::selectPayer,
+                      viewModel::toggleParticipant,
+                      actionsEnabled,
+                      totals = state.receiptTotals,
+                      memberPhotos = memberPhotos)
+                }
+              }
+          // The save feedback stays pinned right above "Confirm purchase", so the result of a
+          // tap shows even when the member list is longer than the screen. Capped, and
+          // scrolling inside, so several banners never push the button off a small screen.
+          Column(
+              Modifier.heightIn(max = StagingLayout.StatusMaxHeight)
+                  .verticalScroll(rememberScrollState())) {
+                statusContent()
+              }
+          Spacer(Modifier.height(Dimens.spacingM))
           if (!savedPurchase)
               ConfirmPurchaseButton(
-                  canConfirmPurchase,
-                  confirmPurchase,
-                  stringResource(R.string.receipt_save_purchase))
-          statusContent()
+                  canConfirmPurchase, confirmPurchase, stringResource(R.string.purchase_confirm))
         }
   } else {
     StagingContent(
         state = state,
         onItemClick = { if (actionsEnabled) viewModel.startEditing(it) },
         onDeleteItem = { if (actionsEnabled) viewModel.deleteItem(it) },
+        onRestoreItem = { item, index -> if (actionsEnabled) viewModel.restoreItem(item, index) },
         onConfirm = {
           if (actionsEnabled || savedPurchase) {
             if (stagedPurchase) sharing = true else viewModel.confirmedItems()?.let(onConfirm)
@@ -214,6 +248,7 @@ fun StagingScreen(
                     viewModel::toggleParticipant,
                     actionsEnabled,
                     showTotal = false,
+                    memberPhotos = memberPhotos,
                 )
                 ConfirmPurchaseButton(
                     canConfirmPurchase, confirmPurchase, stringResource(R.string.purchase_confirm))
@@ -250,7 +285,9 @@ fun StagingScreen(
 /**
  * Stateless content of [StagingScreen], so it can be tested and previewed with any state. A
  * [compactReview] is the receipt review step of the redesign; otherwise the plain list is shown.
- * [onScanBarcode] adds a "Scan barcode" button next to "Add item".
+ * [onScanBarcode] adds a "Scan barcode" button next to "Add item". In the review step, a row swiped
+ * to the right goes to [onDeleteItem], and the Undo of the snackbar that follows to [onRestoreItem]
+ * with the item and its former index; without [onRestoreItem], no snackbar shows.
  */
 @Composable
 fun StagingContent(
@@ -269,11 +306,13 @@ fun StagingContent(
     compactReview: Boolean = continueToSharing,
     onCostSharingChange: ((String, Boolean) -> Unit)? = null,
     onScanBarcode: (() -> Unit)? = null,
+    onRestoreItem: ((StagedItem, Int) -> Unit)? = null,
 ) {
   if (compactReview) {
     CompactReview(
         state,
         onItemClick,
+        ReviewDeletion(onDeleteItem, onRestoreItem),
         onConfirm,
         onBack,
         actionsEnabled,
@@ -385,12 +424,14 @@ fun StagingContent(
  * The receipt review step: one page that scrolls as a whole (header, progress, [previewContent],
  * the missing-price warning, the item card, the add actions and the subtotals), with Continue
  * pinned under it and any confirmation error pinned just above Continue. Continue stays disabled
- * while a shared item has no price.
+ * while a shared item has no price. A row swiped to the right is deleted through [deletion], with
+ * an "Item deleted" snackbar above Continue whose Undo puts it back.
  */
 @Composable
 private fun CompactReview(
     state: StagingUiState,
     onItemClick: (String) -> Unit,
+    deletion: ReviewDeletion,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
     actionsEnabled: Boolean,
@@ -405,6 +446,8 @@ private fun CompactReview(
 ) {
   val savedPurchase = savedReceipt.savedPurchase
   val totals = state.receiptTotals?.takeIf { state.items.isNotEmpty() }
+  val snackbar = remember { SnackbarHostState() }
+  val delete = rememberDeleteWithUndo(snackbar, deletion.onDelete, deletion.onRestore)
   Column(
       Modifier.fillMaxSize()
           .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -437,14 +480,20 @@ private fun CompactReview(
                     state.items.forEachIndexed { index, item ->
                       if (index > 0)
                           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                      CompactItemRow(
-                          item,
-                          onClick = { onItemClick(item.id) },
-                          enabled = actionsEnabled,
-                          onCostSharingChange =
-                              onCostSharingChange?.let { change ->
-                                { included -> change(item.id, included) }
-                              })
+                      // Keyed, so a deleted row's swipe never carries over to the next one.
+                      key(item.id) {
+                        SwipeToDeleteRow(
+                            item.name, actionsEnabled, onDelete = { delete(item, index) }) {
+                              CompactItemRow(
+                                  item,
+                                  onClick = { onItemClick(item.id) },
+                                  enabled = actionsEnabled,
+                                  onCostSharingChange =
+                                      onCostSharingChange?.let { change ->
+                                        { included -> change(item.id, included) }
+                                      })
+                            }
+                      }
                     }
                   }
               if (onAddItem != null && !savedPurchase) {
@@ -455,6 +504,7 @@ private fun CompactReview(
               if (totals != null) ReceiptCostSummary(totals)
               else state.totalCents?.let { PurchaseTotal(it) }
             }
+        SnackbarHost(snackbar, Modifier.testTag(StagingTestTags.DELETED_SNACKBAR))
         // Outside the scrolling page, so a refusal is seen right after tapping the button.
         if (!continueToSharing) {
           savedReceipt.confirmationError?.let {
@@ -481,9 +531,24 @@ private fun CompactReview(
       }
 }
 
+/**
+ * How the review step deletes a row: [onDelete] with its ID, then [onRestore] with the item and its
+ * former index if the user taps Undo. Without [onRestore], deletions cannot be undone.
+ */
+private class ReviewDeletion(
+    val onDelete: (String) -> Unit,
+    val onRestore: ((StagedItem, Int) -> Unit)?,
+)
+
 private object StagingLayout {
   /** Height of a line of the subtotals card, from the mockup. */
   val CostRowHeight = 31.dp
+
+  /**
+   * Tallest the save feedback pinned above "Confirm purchase" may grow, so the member list keeps
+   * some room on a small screen; longer feedback scrolls inside it.
+   */
+  val StatusMaxHeight = 160.dp
 }
 
 @Composable
@@ -543,11 +608,16 @@ private fun PurchaseTotal(totalCents: Long, modifier: Modifier = Modifier) {
 }
 
 /**
- * The shared and personal subtotals, then the bold receipt total under a divider. A cost that
- * cannot be computed yet (a shared item without a price) reads "Unavailable".
+ * The shared and personal subtotals, then the bold receipt total under a divider and, when
+ * [yourCost] is given, the user's own cost in the primary color. A cost that cannot be computed yet
+ * (a shared item without a price) reads "Unavailable".
  */
 @Composable
-private fun ReceiptCostSummary(totals: ReceiptTotals, modifier: Modifier = Modifier) {
+internal fun ReceiptCostSummary(
+    totals: ReceiptTotals,
+    modifier: Modifier = Modifier,
+    yourCost: Long? = null,
+) {
   AppCard(modifier) {
     Column(Modifier.padding(vertical = Dimens.spacingXs)) {
       CostRow(R.string.receipt_shared_subtotal, totals.shared, StagingTestTags.TOTAL)
@@ -555,13 +625,26 @@ private fun ReceiptCostSummary(totals: ReceiptTotals, modifier: Modifier = Modif
           R.string.receipt_personal_subtotal, totals.personal, StagingTestTags.PERSONAL_SUBTOTAL)
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       CostRow(R.string.receipt_total, totals.full, StagingTestTags.RECEIPT_TOTAL, emphasized = true)
+      yourCost?.let {
+        CostRow(
+            R.string.receipt_your_cost,
+            it,
+            StagingTestTags.YOUR_COST,
+            amountColor = MaterialTheme.colorScheme.primary)
+      }
     }
   }
 }
 
 /** One line of [ReceiptCostSummary]: [label] on the left and the cost on the right. */
 @Composable
-private fun CostRow(label: Int, cents: Long?, tag: String, emphasized: Boolean = false) {
+private fun CostRow(
+    label: Int,
+    cents: Long?,
+    tag: String,
+    emphasized: Boolean = false,
+    amountColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
   val colors = MaterialTheme.colorScheme
   Row(
       Modifier.fillMaxWidth().heightIn(min = StagingLayout.CostRowHeight).testTag(tag).semantics(
@@ -576,7 +659,7 @@ private fun CostRow(label: Int, cents: Long?, tag: String, emphasized: Boolean =
             fontWeight = if (emphasized) FontWeight.Bold else null)
         Text(
             receiptCost(cents),
-            color = colors.onSurface,
+            color = amountColor,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold)
       }
@@ -624,16 +707,19 @@ private fun ReceiptDeleteActions(onDeleteReceipt: (() -> Unit)?) {
       AlertDialog(
           modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
           onDismissRequest = { confirmOpen = false },
+          title = { Text(stringResource(R.string.receipt_delete_receipt)) },
           text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
           confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                   confirmOpen = false
                   onDeleteReceipt()
-                }) {
-                  Text(
-                      stringResource(R.string.receipt_delete_confirm),
-                      color = MaterialTheme.colorScheme.error)
+                },
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError)) {
+                  Text(stringResource(R.string.receipt_delete_confirm))
                 }
           },
           dismissButton = {
@@ -768,7 +854,7 @@ private fun StagedItemCard(
 /**
  * A row of the compact review: the name with "Qty n · price" (or a red "No price" tag) under it,
  * and, when costs are shared, the Shared / Personal switch on the right. Tapping the row opens the
- * "Edit item" dialog, which also deletes it.
+ * "Edit item" dialog, which also deletes it; swiping it to the right deletes it too.
  */
 @Composable
 private fun CompactItemRow(

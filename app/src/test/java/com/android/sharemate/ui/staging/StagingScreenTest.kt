@@ -284,7 +284,7 @@ class StagingScreenTest {
                 SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(3f, 0f..3f, 2)))
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag("staging_share_a").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(StagingTestTags.payer("b")).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(StagingTestTags.PAYER).assertIsNotEnabled()
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertDoesNotExist()
   }
 
@@ -307,8 +307,8 @@ class StagingScreenTest {
       }
     }
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    val payers =
-        review.members.keys.map { composeTestRule.onNodeWithTag(StagingTestTags.payer(it)) }
+    // "Paid by" is one dropdown field; its member options only exist while it is open.
+    val payers = listOf(composeTestRule.onNodeWithTag(StagingTestTags.PAYER))
     val participants =
         review.members.keys.map { composeTestRule.onNodeWithTag(StagingTestTags.participant(it)) }
     val save = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
@@ -346,7 +346,8 @@ class StagingScreenTest {
       composeTestRule.runOnIdle { separate.value = separated }
       if (separated) composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
       val confirm = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
-      confirm.performScrollTo().assertIsNotEnabled()
+      // Pinned under the sharing step, in the list otherwise.
+      (if (separated) confirm else confirm.performScrollTo()).assertIsNotEnabled()
       composeTestRule.runOnIdle { vm.toggleParticipant("a") }
       confirm.assertIsEnabled().performClick()
       composeTestRule.runOnIdle { enabled.value = false }
@@ -447,14 +448,14 @@ class StagingScreenTest {
         StagingScreen(vm, onConfirm = {}, onBack = {}, onConfirmPurchase = { purchase = it })
       }
     }
-    composeTestRule.onNodeWithTag(StagingTestTags.payer("b")).performScrollTo().performClick()
+    choosePayer("b")
     composeTestRule
         .onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
         .performScrollTo()
         .assertIsEnabled()
         .performClick()
     assertEquals("b", purchase?.paidBy)
-    composeTestRule.onNodeWithTag(StagingTestTags.payer("a")).performScrollTo().performClick()
+    choosePayer("a")
     composeTestRule
         .onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE)
         .performScrollTo()
@@ -617,5 +618,11 @@ class StagingScreenTest {
 
     composeTestRule.onNodeWithTag(StagingTestTags.EMPTY).assertIsDisplayed()
     composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
+  }
+
+  /** Opens the "Paid by" dropdown and picks [uid]. */
+  private fun choosePayer(uid: String) {
+    composeTestRule.onNodeWithTag(StagingTestTags.PAYER).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(StagingTestTags.payer(uid)).performClick()
   }
 }

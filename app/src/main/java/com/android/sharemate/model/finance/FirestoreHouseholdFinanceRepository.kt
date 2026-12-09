@@ -111,6 +111,10 @@ private class FinanceSnapshotCollector(
                       .map { it.id }
                       .toSet()
                 } else emptySet(),
+            pendingExpenseIds =
+                currentExpenses.documents
+                    .filter { it.metadata.hasPendingWrites() }
+                    .mapTo(mutableSetOf()) { it.id },
             hasPendingWrites =
                 currentExpenses.metadata.hasPendingWrites() ||
                     currentPayments.metadata.hasPendingWrites(),

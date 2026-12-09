@@ -51,6 +51,7 @@ class ManualDebtDialogTest {
             cents,
             direction ->
           confirmed = Triple(members, cents, direction)
+          false
         }
       }
     }
@@ -138,6 +139,7 @@ class ManualDebtDialogTest {
 
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
     compose.onNodeWithText(string(R.string.cancel)).performClick()
+    compose.waitForIdle()
 
     assertEquals(1, dismissed)
     assertNull(confirmed)
@@ -239,6 +241,7 @@ class ManualDebtDialogTest {
       MaterialTheme {
         ManualDebtDialog(recipients, true, { dismissed++ }) { members, cents, direction ->
           confirmed = Triple(members, cents, direction)
+          false
         }
       }
     }

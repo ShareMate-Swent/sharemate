@@ -258,6 +258,8 @@
     <string name="staging_no_price">No price</string>
     <string name="staging_confirm">Confirm</string>
     <string name="staging_delete_item">Delete %1$s</string>
+    <string name="staging_item_deleted">Item deleted</string>
+    <string name="staging_undo_delete">Undo</string>
     <string name="staging_price_label">Line total</string>
     <string name="staging_currency">CHF</string>
     <string name="staging_price_hint">Required, e.g. 3.50</string>
@@ -419,4 +421,14 @@
     <string name="manual_debt_edit_title">Edit debt</string>
     <string name="manual_debt_delete_title">Delete this debt?</string>
     <string name="manual_debt_change_summary">Original: %1$s\nUpdated: %2$s</string>
+    <string name="expenses_manage">Manage my expenses</string>
+    <string name="expense_amount_label">Expense of %1$s</string>
+    <string name="expense_voided_amount">Voided expense of %1$s</string>
+    <string name="expense_participants_label">Participants: %1$s</string>
+    <string name="expense_edit">Edit expense</string>
+    <string name="expense_void">Void expense</string>
+    <string name="expense_restore">Restore expense</string>
+    <string name="expense_save">Save expense</string>
+    <string name="expense_change_pending">Expense change pending sync</string>
+    <string name="expense_change_rejected">Could not save the expense change. Check Balances before trying again.</string>
 </resources>
