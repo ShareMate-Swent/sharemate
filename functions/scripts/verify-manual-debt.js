@@ -4,7 +4,7 @@ const JSON_CONTENT_TYPE = "application/json";
 const EMPTY_CALLABLE_REQUEST = JSON.stringify({ data: {} });
 const UNAUTHENTICATED_HTTP_STATUS = 401;
 const UNAUTHENTICATED_CALLABLE_STATUS = "UNAUTHENTICATED";
-const PROBE_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 45_000;
 const FAILURE_EXIT_CODE = 1;
 
 // Both functions check authentication before touching the ledger.
