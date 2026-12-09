@@ -526,8 +526,12 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
+    compose.onNodeWithTag(StagingTestTags.PAYER).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
@@ -548,7 +552,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
@@ -562,9 +569,9 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
     compose
-        .onNodeWithTag(StagingTestTags.payer(fixture.owner))
+        .onNodeWithTag(StagingTestTags.PAYER)
         .assertIsNotEnabled()
-        .assertIsSelected()
+        .assertTextContains(compose.activity.getString(R.string.household_members_you))
     val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
     participant.assertIsOff()
     val validation = compose.activity.getString(R.string.purchase_no_participants)
@@ -573,7 +580,7 @@ class ReceiptHistoryFlowTest {
     save.assertIsNotEnabled()
     participant.performScrollTo().performClick()
     compose.onNodeWithText(validation).assertDoesNotExist()
-    save.performScrollTo().assertIsEnabled()
+    save.assertIsEnabled()
     saveScreenshot("receipt-restore-owner.png")
     save.performClick()
 
@@ -817,7 +824,7 @@ class ReceiptHistoryFlowTest {
     assertEquals(setOf(fixture.owner), fixture.details().draftParticipants)
     fixture.open()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
+    compose.onNodeWithTag("staging_confirm_purchase").performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
     // The list opens as soon as the inventory is queued; the slow recording outlives the screen
@@ -893,7 +900,7 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     // Finish the correction between frames: Compose can observe CONFIRMED both before and after it.
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo()
+    compose.onNodeWithTag("staging_confirm_purchase").assertExists()
     compose.mainClock.autoAdvance = false
     try {
       compose.onNodeWithTag("staging_confirm_purchase").performClick()
