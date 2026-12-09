@@ -167,3 +167,9 @@ fun AppListRow(
     trailing?.invoke()
   }
 }
+
+/** The line between two rows of an [AppCard]. */
+@Composable
+fun AppRowDivider() {
+  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}

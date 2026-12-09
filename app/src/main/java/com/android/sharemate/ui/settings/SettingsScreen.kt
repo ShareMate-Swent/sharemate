@@ -26,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
@@ -54,6 +53,7 @@ import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppListRow
+import com.android.sharemate.ui.components.AppRowDivider
 import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.components.ComponentLayout
@@ -330,7 +330,7 @@ private fun HouseholdSection(
           modifier = Modifier.testTag(SettingsTestTags.SHOW_MEMBERS),
       )
       if (state.fridgeType != FridgeType.PRIVATE) {
-        RowDivider()
+        AppRowDivider()
         AppListRow(
             title = state.inviteCode,
             subtitle = stringResource(R.string.settings_invite_code),
@@ -346,7 +346,7 @@ private fun HouseholdSection(
             titleModifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
         )
       }
-      RowDivider()
+      AppRowDivider()
       AppListRow(
           title = stringResource(R.string.leave_household),
           titleColor = colors.error,
@@ -407,12 +407,6 @@ private fun Chevron() {
       contentDescription = null,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
   )
-}
-
-/** The line between two rows of a card. */
-@Composable
-private fun RowDivider() {
-  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /** The text that explains why switching to another Google account failed. */

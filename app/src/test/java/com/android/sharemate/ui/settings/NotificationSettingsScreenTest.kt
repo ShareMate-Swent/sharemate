@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.settings
 
 import androidx.activity.ComponentActivity
@@ -7,6 +8,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,9 +21,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.android.sharemate.R
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.notifications.AppNotificationType
+import com.android.sharemate.ui.components.ComponentLayout
+import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -300,5 +307,67 @@ class NotificationSettingsScreenTest {
 
     composeTestRule.onNodeWithTag(NotificationSettingsTestTags.LOAD_ERROR).assertDoesNotExist()
     composeTestRule.onNodeWithTag(NotificationSettingsTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  fun openPhoneSettingsStaysAvailableWhenNotificationsAreAllowed() {
+    show()
+
+    composeTestRule
+        .onNodeWithTag(NotificationSettingsTestTags.OPEN_SYSTEM_SETTINGS)
+        .assertIsDisplayed()
+        .performClick()
+
+    assertEquals(1, systemSettingsClicks)
+  }
+
+  @Test
+  fun backButtonNamesWhereItLeads() {
+    show()
+
+    composeTestRule
+        .onNodeWithTag(NotificationSettingsTestTags.BACK)
+        .assertContentDescriptionEquals(string(R.string.notification_settings_back))
+  }
+
+  @Test
+  fun theStepperButtonsAndTheExpanderKeepTheMinimumTouchTarget() {
+    show(preferences())
+
+    listOf(
+            NotificationSettingsTestTags.SOON_INCREASE,
+            NotificationSettingsTestTags.SOON_DECREASE,
+            NotificationSettingsTestTags.SOON_REPEAT_INCREASE,
+            NotificationSettingsTestTags.sectionExpand(NotificationSection.FOOD))
+        .forEach { tag(it).assertTouchTargetIsAtLeastTheMinimum() }
+  }
+
+  @Test
+  fun theLabelsOfTheSwitchesMayUseTwoLines() {
+    show(preferences())
+
+    listOf(
+            string(R.string.notification_settings_soon_repeat),
+            string(R.string.notification_settings_expired_repeat),
+            string(R.string.notification_settings_food))
+        .forEach { label ->
+          val layouts = mutableListOf<TextLayoutResult>()
+          composeTestRule.onNodeWithText(label).performScrollTo().performSemanticsAction(
+              SemanticsActions.GetTextLayoutResult) {
+                it(layouts)
+              }
+
+          assertEquals(label, ComponentLayout.WRAPPED_LINES, layouts.single().layoutInput.maxLines)
+        }
+  }
+
+  @Test
+  fun theSwitchesStayUsableWhenTheSavedSettingsCannotBeRead() {
+    show(NotificationSettingsUiState(loadFailed = true))
+
+    tag(NotificationSettingsTestTags.sectionSwitch(NotificationSection.CHAT)).performClick()
+
+    tag(NotificationSettingsTestTags.sectionSwitch(NotificationSection.CHAT)).assertIsOff()
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.LOAD_ERROR).assertIsDisplayed()
   }
 }
