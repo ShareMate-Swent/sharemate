@@ -28,7 +28,16 @@ class SettlementDialogTest {
     compose.setContent {
       androidx.compose.runtime.CompositionLocalProvider(
           androidx.compose.ui.platform.LocalConfiguration provides configuration) {
-            MaterialTheme { SettleUpDialog(debt, "Bob", {}, { amount = it }) }
+            MaterialTheme {
+              SettleUpDialog(
+                  debt,
+                  "Bob",
+                  {},
+                  {
+                    amount = it
+                    false
+                  })
+            }
           }
     }
     compose
@@ -46,7 +55,16 @@ class SettlementDialogTest {
     val amounts = mutableListOf<Long>()
     var dismissals = 0
     compose.setContent {
-      MaterialTheme { SettleUpDialog(debt, "Bob", { dismissals++ }, { amounts += it }) }
+      MaterialTheme {
+        SettleUpDialog(
+            debt,
+            "Bob",
+            { dismissals++ },
+            {
+              amounts += it
+              false
+            })
+      }
     }
     compose.onNodeWithText("You owe Bob", substring = true).assertIsDisplayed()
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
@@ -83,13 +101,26 @@ class SettlementDialogTest {
       assertEquals(expected, amounts.last())
     }
     compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    // The sheet slides down before it is dismissed.
+    compose.waitForIdle()
     assertEquals(1, dismissals)
   }
 
   @Test
   fun warnsOneCentOverTheDebtAndStillRecordsTheAmount() {
     var amount: Long? = null
-    compose.setContent { MaterialTheme { SettleUpDialog(debt, "Bob", {}, { amount = it }) } }
+    compose.setContent {
+      MaterialTheme {
+        SettleUpDialog(
+            debt,
+            "Bob",
+            {},
+            {
+              amount = it
+              false
+            })
+      }
+    }
     val warning =
         compose.activity.getString(
             R.string.settlement_overpay,

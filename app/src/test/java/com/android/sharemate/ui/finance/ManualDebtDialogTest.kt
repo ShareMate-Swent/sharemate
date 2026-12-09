@@ -51,6 +51,7 @@ class ManualDebtDialogTest {
             cents,
             direction ->
           confirmed = Triple(members, cents, direction)
+          false
         }
       }
     }
@@ -113,12 +114,12 @@ class ManualDebtDialogTest {
   }
 
   @Test
-  fun cancellingTheReviewKeepsTheFormAndUncheckingRemovesADebtor() {
+  fun goingBackFromTheReviewKeepsTheFormAndUncheckingRemovesADebtor() {
     show()
     owedToMe("ana", "ben")
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("5")
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
-    compose.onNodeWithText(string(R.string.cancel)).performClick()
+    compose.onNodeWithText(string(R.string.back)).performClick()
 
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.debtor("ben")).performClick()
@@ -138,6 +139,7 @@ class ManualDebtDialogTest {
 
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
     compose.onNodeWithText(string(R.string.cancel)).performClick()
+    compose.waitForIdle()
 
     assertEquals(1, dismissed)
     assertNull(confirmed)
@@ -239,6 +241,7 @@ class ManualDebtDialogTest {
       MaterialTheme {
         ManualDebtDialog(recipients, true, { dismissed++ }) { members, cents, direction ->
           confirmed = Triple(members, cents, direction)
+          false
         }
       }
     }

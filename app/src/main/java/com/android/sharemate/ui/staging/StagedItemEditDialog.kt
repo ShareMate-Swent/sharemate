@@ -5,17 +5,19 @@ package com.android.sharemate.ui.staging
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,8 +39,10 @@ object StagedItemEditTestTags {
   const val ERROR = "staged_item_edit_error"
   const val SAVE = "staged_item_edit_save"
   const val CANCEL = "staged_item_edit_cancel"
+  /** Deletes the edited item; only shown for an existing item. */
+  const val DELETE = "staged_item_edit_delete"
   const val COST_SHARING = "staged_item_edit_cost_sharing"
-  /** Scans a product barcode instead of typing the new item; same tag as before it moved here. */
+  /** "Scan barcode" next to "Add item" on the review; same tag as before it moved there. */
   const val SCAN_BARCODE = PurchaseBarcodeTestTags.ADD
 }
 
@@ -46,7 +50,7 @@ object StagedItemEditTestTags {
  * Dialog to add or edit the name, quantity and price of a staged item. It only shows [draft] and
  * reports what the user does; the ViewModel validates the values when [onSave] is called.
  *
- * When [onScanBarcode] is set, a button at the top of the form scans a product barcode instead.
+ * When [onDelete] is set, a red "Delete item" action sits on the left of Cancel and Save.
  */
 @Composable
 fun StagedItemEditDialog(
@@ -57,7 +61,7 @@ fun StagedItemEditDialog(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onCostSharingChange: ((Boolean) -> Unit)? = null,
-    onScanBarcode: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
   AlertDialog(
       containerColor = MaterialTheme.colorScheme.surface,
@@ -67,20 +71,14 @@ fun StagedItemEditDialog(
         Text(
             stringResource(
                 if (draft.itemId == null) R.string.staging_add_item
-                else R.string.receipt_edit_item))
+                else R.string.receipt_edit_item),
+            style = MaterialTheme.typography.headlineSmall)
       },
       text = {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingS),
         ) {
-          onScanBarcode?.let {
-            Button(
-                onClick = it,
-                modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.SCAN_BARCODE)) {
-                  Text(stringResource(R.string.purchase_barcode_scanner))
-                }
-          }
           OutlinedTextField(
               value = draft.name,
               onValueChange = onNameChange,
@@ -90,31 +88,34 @@ fun StagedItemEditDialog(
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.NAME),
           )
-          OutlinedTextField(
-              value = draft.quantity,
-              onValueChange = onQuantityChange,
-              label = { Text(stringResource(R.string.fridge_quantity)) },
-              isError = draft.error == StagedItemError.INVALID_QUANTITY,
-              singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.QUANTITY),
-          )
-          OutlinedTextField(
-              value = draft.price,
-              onValueChange = onPriceChange,
-              label = { Text(stringResource(R.string.staging_price_label)) },
-              suffix = { Text(stringResource(R.string.staging_currency)) },
-              supportingText = {
-                Text(
-                    stringResource(
-                        if (draft.includedInExpense) R.string.staging_price_hint
-                        else R.string.staging_optional_price_hint))
-              },
-              isError = draft.error == StagedItemError.INVALID_PRICE,
-              singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              modifier = Modifier.fillMaxWidth().testTag(StagedItemEditTestTags.PRICE),
-          )
+          // Quantity and line total side by side, as in the mockup.
+          Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+            OutlinedTextField(
+                value = draft.quantity,
+                onValueChange = onQuantityChange,
+                label = { Text(stringResource(R.string.fridge_quantity)) },
+                isError = draft.error == StagedItemError.INVALID_QUANTITY,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag(StagedItemEditTestTags.QUANTITY),
+            )
+            OutlinedTextField(
+                value = draft.price,
+                onValueChange = onPriceChange,
+                label = { Text(stringResource(R.string.staging_price_label)) },
+                suffix = { Text(stringResource(R.string.staging_currency)) },
+                supportingText = {
+                  Text(
+                      stringResource(
+                          if (draft.includedInExpense) R.string.staging_price_hint
+                          else R.string.staging_optional_price_hint))
+                },
+                isError = draft.error == StagedItemError.INVALID_PRICE,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag(StagedItemEditTestTags.PRICE),
+            )
+          }
           if (onCostSharingChange != null) {
             CostSharingToggle(
                 draft.includedInExpense,
@@ -132,19 +133,28 @@ fun StagedItemEditDialog(
         }
       },
       confirmButton = {
-        Button(
-            onClick = onSave,
-            enabled = draft.acceptsPrice(Prices.parse(draft.price)),
-            modifier = Modifier.testTag(StagedItemEditTestTags.SAVE)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          onDelete?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag(StagedItemEditTestTags.DELETE)) {
               Text(
-                  stringResource(
-                      if (draft.itemId == null) R.string.staging_add_item
-                      else R.string.receipt_save_changes))
+                  stringResource(R.string.receipt_delete_item),
+                  color = MaterialTheme.colorScheme.error)
             }
-      },
-      dismissButton = {
-        TextButton(onClick = onCancel, modifier = Modifier.testTag(StagedItemEditTestTags.CANCEL)) {
-          Text(stringResource(R.string.fridge_cancel))
+          }
+          Spacer(Modifier.weight(1f))
+          TextButton(
+              onClick = onCancel, modifier = Modifier.testTag(StagedItemEditTestTags.CANCEL)) {
+                Text(stringResource(R.string.fridge_cancel))
+              }
+          TextButton(
+              onClick = onSave,
+              enabled = draft.acceptsPrice(Prices.parse(draft.price)),
+              modifier = Modifier.testTag(StagedItemEditTestTags.SAVE)) {
+                Text(
+                    stringResource(
+                        if (draft.itemId == null) R.string.staging_add_item
+                        else R.string.receipt_save_item))
+              }
         }
       },
   )

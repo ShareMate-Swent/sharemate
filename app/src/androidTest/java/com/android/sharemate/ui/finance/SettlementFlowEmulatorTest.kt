@@ -5,6 +5,7 @@ package com.android.sharemate.ui.finance
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.os.ConfigurationCompat
@@ -96,7 +97,7 @@ class SettlementFlowEmulatorTest {
         .onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
         .assertTextContains("15.00", substring = true)
     compose
-        .onNode(hasText("You owe Bob", substring = true) and hasAnyAncestor(isDialog()))
+        .onNode(hasText("You owe Bob", substring = true) and hasAnyAncestor(sheetOrDialog))
         .assertExists()
     screenshot("settlement-dialog", dialog = true)
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("6.00")
@@ -240,7 +241,7 @@ class SettlementFlowEmulatorTest {
             R.string.balances_you_owe, "Inge", formatFinanceAmount(5000, locale))
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
     compose.onNodeWithText(debtLabel).assertExists()
-    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithText(compose.activity.getString(R.string.back)).performClick()
     compose
         .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
         .performClick()
@@ -256,7 +257,7 @@ class SettlementFlowEmulatorTest {
             compose.activity.getString(
                 R.string.manual_debt_owes_you, "Inge", formatFinanceAmount(5000, locale)))
         .assertExists()
-    compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
+    compose.onNodeWithText(compose.activity.getString(R.string.back)).performClick()
     compose.onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.I_OWE)).performClick()
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
     screenshot("manual-debt-confirmation", dialog = true)
@@ -276,7 +277,7 @@ class SettlementFlowEmulatorTest {
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("9,00")
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
     compose
-        .onNode(hasText(debtLabel, substring = true) and hasAnyAncestor(isDialog()))
+        .onNode(hasText(debtLabel, substring = true) and hasAnyAncestor(sheetOrDialog))
         .assertExists()
     screenshot("manual-debt-edit-confirmation", dialog = true)
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
@@ -292,7 +293,7 @@ class SettlementFlowEmulatorTest {
           .isNotEmpty()
     }
     compose.onNodeWithTag(ManualDebtTestTags.DELETE).performClick()
-    compose.onNode(hasText(updatedLabel) and hasAnyAncestor(isDialog())).assertExists()
+    compose.onNode(hasText(updatedLabel) and hasAnyAncestor(sheetOrDialog)).assertExists()
     screenshot("manual-debt-delete-confirmation", dialog = true)
     compose.onNodeWithText(compose.activity.getString(R.string.cancel)).performClick()
     compose.onNodeWithText(compose.activity.getString(R.string.settlement_action)).performClick()
@@ -426,7 +427,7 @@ class SettlementFlowEmulatorTest {
   private fun screenshot(name: String, dialog: Boolean = false) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val bitmap =
-        (if (dialog) compose.onNode(isDialog()) else compose.onRoot())
+        (if (dialog) compose.onAllNodes(sheetOrDialog).onFirst() else compose.onRoot())
             .captureToImage()
             .asAndroidBitmap()
     File(context.getExternalFilesDir(null), "$name.png").outputStream().use {
@@ -435,6 +436,9 @@ class SettlementFlowEmulatorTest {
   }
 
   private companion object {
+    // Balances forms are bottom sheets, whose pane title marks them; deletion is still a dialog.
+    val sheetOrDialog = isDialog() or SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)
+
     const val SERVER_TIMEOUT_MS = 60_000L
   }
 }

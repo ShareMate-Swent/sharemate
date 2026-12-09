@@ -34,6 +34,7 @@ fun BalancesRoute(
     creditorExpenses: DirectExpenseRepository? = null,
     manualDebts: ManualDebtQueue? = null,
     manualDebtOwner: ViewModelStoreOwner? = LocalViewModelStoreOwner.current,
+    expenseChanges: ExpenseChangesViewModel? = null,
 ) {
   val model: SettlementViewModel =
       viewModel(
@@ -48,9 +49,12 @@ fun BalancesRoute(
                       household.id,
                       userId,
                       createSavedStateHandle(),
-                      profiles = profiles)
+                      profiles = profiles,
+                      expenseChanges = expenseChanges)
                 }
               })
+  val expenses by model.managedExpenses.collectAsStateWithLifecycle(emptyList())
+  val expenseFeedback = expenseChanges?.feedback?.collectAsStateWithLifecycle()?.value.orEmpty()
   val state by model.state.collectAsStateWithLifecycle()
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
   val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
@@ -78,6 +82,11 @@ fun BalancesRoute(
       model::retrySettlement,
       onBack,
       onSetVoided = model::setSettlementVoided,
+      expenseChangeRejected = expenseFeedback.containsValue(ExpenseFeedback.REJECTED),
+      expenseControls =
+          if (state is SettlementUiState.Ready && expenses.isNotEmpty()) {
+            { ExpenseControls(expenses, model::changeExpense) }
+          } else null,
       manualDebtAction = manual?.let { { ManualDebtAction(it, recipients, dialogs) } },
       manualDebtList =
           manual?.let { { ManualDebtList(it, recipients, ownDebts, photos, dialogs) } })

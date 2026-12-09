@@ -29,7 +29,8 @@ internal object FinanceFields {
 }
 
 internal object FinanceFunctions {
-  const val RECORD_EXPENSE = "recordExpense"
+  const val CORRECT_RECEIPT = "correctReceipt"
+  const val RECOVER_LEGACY_RECEIPT_EXPENSE = "recoverLegacyReceiptExpenseV1"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
   const val CHANGE_MANUAL_DEBT = "changeManualDebt"
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -134,14 +135,10 @@ class InventorySaveFlowTest {
     }
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
     compose.onNodeWithTag("staging_participant_owner").performScrollTo().performClick()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().performClick()
-    compose
-        .onNodeWithTag("staging_confirm_purchase")
-        .performScrollTo()
-        .assertIsEnabled()
-        .performClick()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsEnabled().performClick()
     compose.waitUntil(TIMEOUT) { items.calls.size == 1 }
     compose.onNodeWithText(compose.activity.getString(R.string.scan_receipt)).assertIsDisplayed()
     compose.runOnIdle {
@@ -198,7 +195,7 @@ class InventorySaveFlowTest {
     compose
         .onNodeWithText(compose.activity.getString(R.string.purchase_members_loading))
         .assertIsDisplayed()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
     compose.runOnIdle {
       profiles.complete(
           listOf(
@@ -209,10 +206,14 @@ class InventorySaveFlowTest {
     compose
         .onNodeWithText(compose.activity.getString(R.string.purchase_members_loading))
         .assertDoesNotExist()
-    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
-    compose.onAllNodesWithText("Alice").assertCountEquals(2)
-    compose.onAllNodesWithText("bob@example.org").assertCountEquals(2)
-    compose.onAllNodesWithText("charlie").assertCountEquals(2)
+    compose
+        .onNodeWithTag(StagingTestTags.PAYER)
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.household_members_you))
+    // The current user (Alice) is "You"; the others appear once, in "Share equally with". "Paid by"
+    // is a dropdown, so its options only exist while it is open.
+    compose.onAllNodesWithText("bob@example.org").assertCountEquals(1)
+    compose.onAllNodesWithText("charlie").assertCountEquals(1)
   }
 
   @Test
@@ -262,16 +263,20 @@ class InventorySaveFlowTest {
     openHistoryReceipt(submission.id)
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsEnabled()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsEnabled()
     compose.runOnIdle { updates.trySend(emptyList()) }
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
-    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
+    compose
+        .onNodeWithTag(StagingTestTags.PAYER)
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.household_members_you))
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
-    compose.onNodeWithTag("purchase_members_retry").performScrollTo().performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose.onNodeWithTag("purchase_members_retry").assertIsDisplayed().performClick()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
     compose.runOnIdle { updates.trySend(listOf(UserProfile("owner"), UserProfile("bob"))) }
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsEnabled()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsEnabled()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
     updates.close()
   }
@@ -290,11 +295,14 @@ class InventorySaveFlowTest {
         }
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsEnabled().performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
     compose.runOnIdle {
       review.value = PurchaseReview.forUser("owner", mapOf("owner" to "Alice", "bob" to "Bob"))
     }
-    compose.onNodeWithTag(StagingTestTags.payer("owner")).performScrollTo().assertIsSelected()
+    compose
+        .onNodeWithTag(StagingTestTags.PAYER)
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.household_members_you))
   }
 
   @Test
@@ -337,9 +345,9 @@ class InventorySaveFlowTest {
         }
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose
-        .onNodeWithTag(StagingTestTags.payer("owner"))
+        .onNodeWithTag(StagingTestTags.PAYER)
         .performScrollTo()
-        .assertIsSelected()
+        .assertTextContains("owner")
         .assertIsNotEnabled()
     compose
         .onNodeWithTag("staging_participant_bob")
@@ -349,7 +357,7 @@ class InventorySaveFlowTest {
     compose
         .onNodeWithTag("staging_share_bob")
         .assertTextEquals(compose.activity.getString(R.string.staging_price, "10.00"))
-    compose.onAllNodesWithText("bob").assertCountEquals(2)
+    compose.onAllNodesWithText("bob").assertCountEquals(1)
   }
 
   @Test
@@ -395,7 +403,8 @@ class InventorySaveFlowTest {
     compose.waitUntil(TIMEOUT) {
       compose.onAllNodesWithTag("purchase_members_retry").fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("purchase_members_retry").performScrollTo().performClick()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose.onNodeWithTag("purchase_members_retry").assertIsDisplayed().performClick()
     compose.onNodeWithTag("purchase_members_retry").assertDoesNotExist()
     compose.runOnIdle { assertEquals(2, attempts) }
   }
@@ -746,7 +755,9 @@ class InventorySaveFlowTest {
       compose.onNodeWithTag(StagedItemEditTestTags.QUANTITY).performTextReplacement("3")
       compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("7.20")
       compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-      compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+      // Rows are deleted from their "Edit item" dialog.
+      compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+      compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
 
       val addButton =
           compose

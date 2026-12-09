@@ -253,7 +253,8 @@ class ShareMateThemeTest {
             status.expiringSoon.content to status.expiringSoon.container,
             status.fresh.content to status.fresh.container,
             status.shared.content to status.shared.container,
-            status.personal.content to status.personal.container)
+            status.personal.content to status.personal.container,
+            status.error.content to status.error.container)
 
     pairs.forEach { (text, background) ->
       val ratio = contrast(text, background)
