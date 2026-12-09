@@ -46,6 +46,9 @@ data class LeaveHouseholdUiState(
  * @property onHouseholdLeft Called with the user id once leaving is confirmed, for example to purge
  *   the cached photos of the household. Known limit (policy §6): if the server commits after the
  *   bound, the failure is shown, this never runs, and the photos stay until the next sign-out.
+ *   Another limit: the leave is a transaction, which does not update the local cache, so if the
+ *   connection is lost right after it succeeded, the lookup that follows can still return the
+ *   household from the cache (#691).
  */
 class LeaveHouseholdViewModel(
     private val leaveHousehold: LeaveHouseholdAction,
