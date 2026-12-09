@@ -3,7 +3,9 @@ package com.android.sharemate.model.staging
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.finance.ExpenseRejectedException
+import com.android.sharemate.model.finance.FinanceFields
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
@@ -83,29 +85,38 @@ class ReceiptRecoveryEmulatorTest {
   fun recoversAnExistingLegacyMarkerWithoutRewritingTheExpense() = runBlocking {
     withTimeout(TIMEOUT) {
       val db = FirebaseEmulator.firestore
-      val owner = FirebaseEmulator.signInAs("receipt-legacy-${UUID.randomUUID()}")
-      val home = HouseholdRepositoryFirestore(db).createHousehold("Legacy", owner)
+      val owner = FirebaseEmulator.signInAs("$LEGACY_ACCOUNT_PREFIX${UUID.randomUUID()}")
+      val home = HouseholdRepositoryFirestore(db).createHousehold(LEGACY_HOUSEHOLD_NAME, owner)
       val expense =
-          SharedExpense(UUID.randomUUID().toString(), home.id, owner, 100, mapOf(owner to 100L))
-      val functions = receiptFunctions()
-      // Simulate an older client that already submitted this charge before upgrading.
-      functions
-          .getHttpsCallable("recordExpense")
-          .call(
-              mapOf(
-                  "id" to expense.id,
-                  "householdId" to expense.householdId,
-                  "paidBy" to expense.paidBy,
-                  "totalAmountCents" to expense.totalAmountCents.toString(),
-                  "shares" to expense.shares.mapValues { it.value.toString() }))
-          .await()
+          SharedExpense(
+              UUID.randomUUID().toString(),
+              home.id,
+              owner,
+              LEGACY_EXPENSE_CENTS,
+              mapOf(owner to LEGACY_EXPENSE_CENTS))
+      val ledgerCollection =
+          "${FirestoreCollections.HOUSEHOLDS}/${home.id}/${FirestoreCollections.EXPENSES}"
+      // Seed the two records an older app committed before the callable was retired.
+      FirebaseEmulator.seedDocument(
+          ledgerCollection,
+          expense.id,
+          mapOf(
+              FinanceFields.ID to expense.id,
+              FinanceFields.HOUSEHOLD_ID to expense.householdId,
+              FinanceFields.PAID_BY to expense.paidBy,
+              FinanceFields.TOTAL_AMOUNT_CENTS to expense.totalAmountCents,
+              FinanceFields.SHARES to expense.shares))
+      FirebaseEmulator.seedDocument(
+          "${FirestoreCollections.USERS}/$owner/${FinanceFields.EXPENSE_SUBMISSIONS}",
+          expense.id,
+          mapOf(FinanceFields.HOUSEHOLD_ID to home.id))
       val repository =
-          FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
+          FirebaseExpenseSubmissionRepository.forReceipts(
+              db, FirebaseEmulator.auth, receiptFunctions())
       assertEquals(expense, repository.recordExpense(expense, owner))
-      val ledger =
-          db.document("households/${home.id}/expenses/${expense.id}").get(Source.SERVER).await()
-      assertEquals(mapOf(owner to 100L), ledger.get("shares"))
-      assertNull(ledger.getTimestamp("createdAt"))
+      val ledger = db.collection(ledgerCollection).document(expense.id).get(Source.SERVER).await()
+      assertEquals(expense.shares, ledger.get(FinanceFields.SHARES))
+      assertNull(ledger.getTimestamp(FinanceFields.CREATED_AT))
     }
   }
 
@@ -133,11 +144,14 @@ class ReceiptRecoveryEmulatorTest {
   }
 
   private fun receiptFunctions() =
-      FirebaseFunctions.getInstance("europe-west6").apply {
+      FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION).apply {
         useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
       }
 
   private companion object {
     const val TIMEOUT = 30_000L
+    const val LEGACY_EXPENSE_CENTS = 100L
+    const val LEGACY_ACCOUNT_PREFIX = "receipt-legacy-"
+    const val LEGACY_HOUSEHOLD_NAME = "Legacy"
   }
 }

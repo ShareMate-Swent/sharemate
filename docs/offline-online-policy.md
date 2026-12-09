@@ -78,7 +78,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
-- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. A debt recorded by its creditor becomes an ordinary expense once #587 moves it to direct writes: the creditor is the author, so it follows the rules above and works offline. Until then it goes through the same function and queue as the debtor's (section 8.2). A debt recorded by its debtor cannot be: the writer is not the payer. It is written and changed only through the Cloud Functions `recordManualDebt` and `changeManualDebt` (section 8.2). The debtor can record, correct or delete it offline: the request is queued on the device and sent when the connection returns, and the debt counts in the balances once the function has written it.
+- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. The current app records a creditor's new debt as an ordinary expense. The creditor is both payer and author, so the direct-write rules apply and the expense works offline. A debtor can record, correct or delete a debt offline through the manual-debt queue. The queue sends the request to `recordManualDebt` or `changeManualDebt` when the connection returns, and balances reflect it after the function writes it (section 8.2).
 - The new ledger shape keeps `authorId` to identify who recorded an expense separately from `paidBy`. The reader in #596 uses it, and the retained functions adapted in #585 can preserve the debtor as author of a function-written debt. For direct client writes, both fields must name the signed-in payer.
 
 ### 2.7 Chat
@@ -242,8 +242,8 @@ cutoff, and callable retirement.
 
 **Manual debts (#606).** A debt recorded by its debtor has the creditor as `paidBy`, so the author of the write is not the payer and F1 cannot accept it.
 
-- **Decision:** the debtor keeps the Cloud Functions. `recordManualDebt` records a debt the caller owes and `changeManualDebt` corrects or deletes it. Both stay when the other finance functions are removed (#590). Today they write the strict `shares` shape (`functions/expenses.js`); #585 adapts both to the new shape (participants, author fields, `voidedAt`) along with the direct writes, and until then the balance calculator keeps reading `shares` (section 2.6).
-- **Creditor:** since #612, a creditor records a debt through `recordManualDebt` too, with the same queue, and it gets a `manual-debt-` id. Once callers move (#587), a new creditor debt is a direct write instead: an ordinary expense id, `paidBy` the writer, the debtors as participants, edited and voided like any expense, offline included. Creditor debts recorded before #587 keep their `manual-debt-` id; the #584 rules refuse client writes to them, so they keep being changed through `changeManualDebt` and need no migration.
+- **Debtor:** `recordManualDebt` records a debt the caller owes, and `changeManualDebt` corrects or deletes it. Both remain available under #590 and use the legacy `shares` shape, which the current balance reader supports. The correction callable checks for later legacy and direct settlements before it edits or deletes a debt.
+- **Creditor:** the current app writes new creditor debts with an ordinary expense ID, the writer as payer and author, and the debtors as participants. The creditor can edit or void them through the ordinary expense controls, including offline. Debts recorded through #612 retain their `manual-debt-` IDs and are changed through `changeManualDebt`.
 - **Rules (#584):** an expense whose id starts with `manual-debt-` is written only by the functions. Clients can read it, and the rules refuse any client create, update or void of it. Without this, its `paidBy` (the creditor) could edit a debt that the debtor recorded. The rule check is the id prefix, so no new field is needed.
 - **What it costs:** a debt the debtor records or changes offline stays queued on the device, out of the balances, until the connection returns and the function confirms it. If the function refuses it (for example a later payment locks the debt), the debtor only learns it then.
 - **Who may change a `manual-debt-` debt:** only the account that recorded it, creditor or debtor. `changeManualDebt` accepts the caller when they are the creditor or the single debtor of the debt and hold its submission marker (`users/{uid}/expenseSubmissions/{id}`, created in the same commit as the debt), and a correction cannot move them to the other side. Balances shows Edit and Delete only for those debts (`isManualDebtChangeableBy` and the user's submitted ids). A request without `submitterId`, from an app older than #612, is accepted only from the debtor. The rules of #584 need nothing more, since they refuse all client writes to `manual-debt-` ids.
@@ -255,13 +255,10 @@ cutoff, and callable retirement.
 
 ## 9. Known gaps (to align with this policy)
 
-**Finances (phase 2)**
+**Finance rollout**
 
-- Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
-- The purchase journal and the `expenseSubmissions` marker must be migrated without losing purchases already pending.
-- Settlements are immutable today: there is no void.
-- Creditor debts are still recorded through `recordManualDebt`. #587 must write new ones directly with an ordinary expense id, and keep `changeManualDebt` for the `manual-debt-` debts already recorded, by creditors and debtors (section 8.2).
-- The UI does not warn when a settlement exceeds the debt.
+- The current code writes new shared receipt expenses, settlements, and creditor-recorded debts directly. It supports settlement void and restore and warns before an overpayment. The legacy receipt recovery callable preserves eligible pre-upgrade purchases.
+- OP-23 tracks the production rollout and cutoff for the two legacy exports. Follow the [finance rollout runbook](finance-rollout.md) and record the release, cutoff, and deletion verification in #590.
 
 **Sync status and blocked actions**
 
