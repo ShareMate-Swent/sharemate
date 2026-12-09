@@ -47,6 +47,15 @@ class CommonComponentsTest {
   private fun navItem(label: String, selected: Boolean = false) =
       FloatingNavItem(label, Icons.Filled.Home, selected, "nav_$label") { calls += label }
 
+  /** The text layout of the text node with [tag], to check its lines, overflow and style. */
+  private fun textLayout(tag: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+    return layouts.single()
+  }
+
   /** Checks the area that receives taps, which can be larger than the visible shape. */
   private fun assertTouchTarget(tag: String) {
     compose.onNodeWithTag(tag).assertTouchTargetIsAtLeastTheMinimum()
@@ -82,11 +91,7 @@ class CommonComponentsTest {
           style = MaterialTheme.typography.bodyLarge,
           modifier = Modifier.width(120.dp).testTag("text"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("text").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
-    val layout = layouts.single()
+    val layout = textLayout("text")
     assertEquals(1, layout.lineCount)
     assertEquals(1, layout.layoutInput.maxLines)
     assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
@@ -378,12 +383,8 @@ class CommonComponentsTest {
     show {
       AppListRow(title = "Leave", titleColor = Color.Red, titleModifier = Modifier.testTag("title"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("title").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
 
-    assertEquals(Color.Red, layouts.single().layoutInput.style.color)
+    assertEquals(Color.Red, textLayout("title").layoutInput.style.color)
   }
 
   @Test
@@ -393,12 +394,8 @@ class CommonComponentsTest {
       expected = MaterialTheme.colorScheme.onPrimaryContainer
       AppTag("You", modifier = Modifier.testTag("tag"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("tag").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
 
-    assertEquals(expected, layouts.single().layoutInput.style.color)
+    assertEquals(expected, textLayout("tag").layoutInput.style.color)
   }
 
   @Test
@@ -425,5 +422,55 @@ class CommonComponentsTest {
 
     compose.onNodeWithTag("back").assertContentDescriptionEquals("Back to Settings").performClick()
     assertEquals(listOf("back"), calls)
+  }
+
+  @Test
+  fun ellipsizedTextGivesItsMaxLinesToTheTextAndCutsWithAnEllipsis() {
+    show {
+      EllipsizedText(
+          text = "A very long label ".repeat(10),
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = ComponentLayout.WRAPPED_LINES,
+          modifier = Modifier.width(120.dp).testTag("text"))
+    }
+    val layout = textLayout("text")
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, layout.layoutInput.maxLines)
+    assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
+  }
+
+  @Test
+  fun listRowCutsItsTitleAndSubtitleAfterOneLineByDefault() {
+    show {
+      AppListRow(
+          title = "A very long item name ".repeat(10),
+          subtitle = "A very long description ".repeat(10),
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          subtitleModifier = Modifier.testTag("subtitle"))
+    }
+
+    listOf("title", "subtitle").forEach {
+      assertEquals(it, ComponentLayout.SINGLE_LINE, textLayout(it).lineCount)
+      assertEquals(it, ComponentLayout.SINGLE_LINE, textLayout(it).layoutInput.maxLines)
+    }
+  }
+
+  @Test
+  fun listRowGivesItsTitleAndSubtitleTheLinesItIsAskedFor() {
+    show {
+      AppListRow(
+          title = "A very long item name ".repeat(10),
+          subtitle = "A very long description ".repeat(10),
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          subtitleModifier = Modifier.testTag("subtitle"),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES,
+          subtitleMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+
+    listOf("title", "subtitle").forEach {
+      assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).layoutInput.maxLines)
+    }
   }
 }

@@ -23,11 +23,36 @@ internal fun SingleLineText(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
 ) {
+  EllipsizedText(
+      text = text,
+      style = style,
+      maxLines = ComponentLayout.SINGLE_LINE,
+      modifier = modifier,
+      color = color)
+}
+
+/**
+ * Text cut with an ellipsis after [maxLines] lines, the truncation rule of the shared components.
+ *
+ * @param text The text to show.
+ * @param style The text style.
+ * @param maxLines The number of lines shown before the text is cut.
+ * @param modifier Applied to the text.
+ * @param color The text color; by default it comes from [style] or the local content color.
+ */
+@Composable
+internal fun EllipsizedText(
+    text: String,
+    style: TextStyle,
+    maxLines: Int,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+) {
   Text(
       text = text,
       color = color,
       style = style,
-      maxLines = 1,
+      maxLines = maxLines,
       overflow = TextOverflow.Ellipsis,
       modifier = modifier)
 }
