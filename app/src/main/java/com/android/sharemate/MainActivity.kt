@@ -905,6 +905,7 @@ open class MainActivity : ComponentActivity() {
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
+                      foodCatalog = shareMateApp.foodCatalog,
                       expirationPreferences = expirationPreferencesProvider,
                       pseudoRepository = pseudoRepository,
                       memberNameRepository = memberNameRepository,

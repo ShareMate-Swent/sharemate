@@ -6,6 +6,7 @@ import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
 import com.android.sharemate.model.auth.captureSessionGuard
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
@@ -30,6 +31,8 @@ import kotlinx.coroutines.SupervisorJob
  * which must outlive every activity (see [SyncStatusHost]).
  */
 open class ShareMateApplication : Application(), SyncStatusHost {
+  internal val foodCatalog: FoodCatalog by lazy { FoodCatalog.fromAssets(this) }
+
   internal open val notificationPreferences: NotificationPreferencesRepository by lazy {
     LocalNotificationPreferencesRepository(this)
   }
