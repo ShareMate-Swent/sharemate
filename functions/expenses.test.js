@@ -7,6 +7,7 @@ const path = require("node:path");
 const { promisify } = require("node:util");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const { MANUAL_DEBT_CALLABLES } = require("./scripts/verify-manual-debt");
 const {
   HOUSEHOLDS, EXPENSES, SETTLEMENTS, FINANCE_METADATA, LATEST_SETTLEMENT, RECORDED_AT, CREATED_AT,
   SHARED_FRIDGE_TYPE, USERS, EXPENSE_SUBMISSIONS,
@@ -41,7 +42,6 @@ const LEGACY_RECEIPT_ID = "legacy-receipt";
 const LEGACY_RECEIPT_TOTAL = 1000n;
 const FINANCE_REGION = "europe-west6";
 const RECORD_MANUAL_DEBT = "recordManualDebt";
-const CHANGE_MANUAL_DEBT = "changeManualDebt";
 const VERIFY_MANUAL_DEBT_SCRIPT = path.join(__dirname, "scripts", "verify-manual-debt.js");
 const RECOVER_LEGACY_RECEIPT = "recoverLegacyReceiptExpenseV1";
 const ACCESS_DENIED = 403;
@@ -119,11 +119,11 @@ before(async () => {
 after(() => deleteApp(app));
 
 test("deployment check verifies both manual debt endpoints without a user", async () => {
-  const { stdout } = await promisify(execFile)(process.execPath,
+  const { stdout, stderr } = await promisify(execFile)(process.execPath,
     [VERIFY_MANUAL_DEBT_SCRIPT, functionsBaseUrl()]);
-  for (const callable of [RECORD_MANUAL_DEBT, CHANGE_MANUAL_DEBT]) {
-    assert.ok(stdout.includes(callable), stdout);
-  }
+  assert.equal(stderr, "");
+  assert.deepEqual(stdout.trim().split(/\r?\n/), MANUAL_DEBT_CALLABLES.map(
+    (callable) => `${callable} is reachable and requires authentication.`));
 });
 
 test("legacy recovery enforces the trusted inventory cutoff", async () => {

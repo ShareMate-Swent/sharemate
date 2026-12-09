@@ -110,19 +110,31 @@ retired. When the callable is missing, the app receives HTTP 404 and marks the
 queued attempt as failed. The debt never reaches the household ledger. Legacy
 manual debt corrections also need `changeManualDebt`.
 
-From the repository root on the approved release revision, set `PROJECT_ID` to
-the project from step 1. If either callable is missing, deploy the pair with a
-targeted command. This works on revisions that have already retired the legacy
-finance exports.
+1. From the repository root on the approved release revision, set `PROJECT_ID`
+   to the project from step 1 of the rollout. Run the check first.
 
-```sh
-firebase deploy --only functions:recordManualDebt,functions:changeManualDebt --project "$PROJECT_ID"
-npm --prefix functions run verify:manual-debt -- "https://europe-west6-${PROJECT_ID}.cloudfunctions.net"
-```
+   ```sh
+   npm --prefix functions run verify:manual-debt -- "https://europe-west6-${PROJECT_ID}.cloudfunctions.net"
+   ```
 
-The check expects Firebase's `UNAUTHENTICATED` response from both callables. It
-sends no user data and writes nothing to the ledger. In a test household, use
-the released app to record a **You owe** debt, verify it from a second member's
+   Both endpoints should return Firebase's `UNAUTHENTICATED` response. The
+   check sends no user data and writes nothing to the ledger. It reports the
+   callable by name when it gets a 404. Investigate other failures before
+   deploying.
+2. If the check reports a 404, confirm the project ID and region, then deploy
+   both callables from the approved revision. This targeted deploy also works
+   on revisions that have already retired the legacy finance exports.
+
+   ```sh
+   firebase deploy --only functions:recordManualDebt,functions:changeManualDebt --project "$PROJECT_ID"
+   ```
+
+3. After deployment, rerun the check and confirm both callables pass.
+
+The check establishes reachability and authentication. The targeted rollout
+in step 2 is required for the updated `changeManualDebt`, and the device test
+below verifies the correction behavior. In a test household, use the released
+app to record a **You owe** debt, verify it from a second member's
 account, then edit it before recording a payment. Reopen Balances and check
 that the corrected amount persists. Record the results and revision in #590.
 Once the deployment is verified, check Balances and re-enter any missing debt
