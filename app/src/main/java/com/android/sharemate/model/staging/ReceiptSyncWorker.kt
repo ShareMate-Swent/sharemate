@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import android.content.Context
 import androidx.work.*
+import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.finance.FinanceCallablePolicy
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
 import com.android.sharemate.model.item.*
@@ -31,18 +32,23 @@ class ReceiptSyncWorker(
       context,
       params,
       { FirebaseAuth.getInstance().currentUser?.uid },
-      { owner, home, id, actor, delete ->
+      sync@{ owner, home, id, actor, delete ->
+        val isSessionCurrent = FirebaseAuth.getInstance().captureSessionGuard(actor)
         val store =
             AndroidInventorySubmissionStore(
                 context.applicationContext, scheduleSync = false, viewerId = actor)
+        if (!delete && store.loadById(owner, home, id)?.expenseProgress == ExpenseProgress.REJECTED)
+            return@sync true
         val items =
             FirebaseItemRepository(
                 FirebaseFirestore.getInstance(),
                 FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()))
         val expenses =
-            FirebaseExpenseSubmissionRepository(
+            FirebaseExpenseSubmissionRepository.forReceipts(
+                FirebaseFirestore.getInstance(),
+                FirebaseAuth.getInstance(),
                 FirebaseFunctions.getInstance(FinanceCallablePolicy.REGION))
-        ReceiptSynchronization(store, items, expenses) {
+        ReceiptSynchronization(store, items, expenses, isSessionCurrent) {
               upload(context.applicationContext, store, it)
             }
             .synchronize(owner, home, id, actor, delete)
@@ -64,6 +70,8 @@ class ReceiptSyncWorker(
         val completed = synchronize(owner, home, id, actor, inputData.getBoolean("delete", false))
         if (completed) Result.success() else Result.retry()
       }
+    } catch (_: com.android.sharemate.model.finance.ExpenseRejectedException) {
+      Result.failure()
     } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
       Result.retry()
     } catch (cancelled: CancellationException) {
@@ -75,12 +83,16 @@ class ReceiptSyncWorker(
   }
 
   companion object {
-    /** Reuses one job per receipt; execution survives navigation and process restarts. */
+    /**
+     * Reuses one job per receipt across navigation and process restarts. [actor] is the account
+     * that started the operation, even if another account signs in during the journal save.
+     */
     fun enqueue(
         context: Context,
         receipt: InventorySubmission,
         delete: Boolean = false,
-        replace: Boolean = true
+        replace: Boolean = true,
+        actor: String = receipt.ownerId,
     ) {
       WorkManager.getInstance(context)
           .enqueueUniqueWork(
@@ -96,8 +108,7 @@ class ReceiptSyncWorker(
                                   .generation(receipt.householdId),
                           "owner" to receipt.ownerId,
                           "delete" to delete,
-                          "actor" to
-                              (FirebaseAuth.getInstance().currentUser?.uid ?: receipt.ownerId),
+                          "actor" to actor,
                           "home" to receipt.householdId,
                           "id" to receipt.id))
                   .setConstraints(

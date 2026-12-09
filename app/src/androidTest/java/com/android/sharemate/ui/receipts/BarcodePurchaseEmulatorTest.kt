@@ -60,7 +60,8 @@ class BarcodePurchaseEmulatorTest {
         val members = mapOf(alice to "Alice", bob to "Bob")
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
-        val expenses = FirebaseExpenseSubmissionRepository(functions)
+        val expenses =
+            FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
         val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
@@ -117,7 +118,8 @@ class BarcodePurchaseEmulatorTest {
               }
             }
         val confirmed = save.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("barcode-purchase-bob")
         val inventory = items.getFridgeItems(home.id, bob).first { it.size == 2 }
@@ -130,8 +132,14 @@ class BarcodePurchaseEmulatorTest {
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
             }
-        assertEquals(listOf(confirmed.expense), snapshot.expenses)
-        assertEquals(reviewed.totalCents, snapshot.expenses.single().totalAmountCents)
+        val savedExpense = snapshot.expenses.single()
+        assertEquals(confirmed.id, savedExpense.id)
+        assertEquals(home.id, savedExpense.householdId)
+        assertEquals(alice, savedExpense.paidBy)
+        assertEquals(alice, savedExpense.authorId)
+        assertEquals(confirmed.expense?.shares, savedExpense.shares)
+        assertNotNull(savedExpense.createdAt)
+        assertEquals(reviewed.totalCents, savedExpense.totalAmountCents)
         assertEquals(
             -sharedCents / 2,
             BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])

@@ -275,6 +275,22 @@ class FirebaseItemRepository(
   override fun deleteItemQueued(itemId: String): ItemWrite =
       submit(itemId) { items.document(itemId).delete() }
 
+  override suspend fun readItemFromServer(itemId: String): ItemServerRead =
+      try {
+        val snapshot = items.document(itemId).get(Source.SERVER).await()
+        if (snapshot.exists()) ItemServerRead.Found(snapshot.itemStatusOrNull())
+        else ItemServerRead.Missing
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: FirebaseFirestoreException) {
+        // A missing item reads as "not found" (no error); a refused read is a personal item.
+        if (failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            ItemServerRead.AccessDenied
+        else ItemServerRead.Failed(failure)
+      } catch (failure: Exception) {
+        ItemServerRead.Failed(failure)
+      }
+
   /** The signed-in user's id; throws, so the write is rejected, when nobody is signed in. */
   private fun requireUserId(): String =
       currentUser.currentUserId()?.takeIf { it.isNotBlank() }
@@ -320,6 +336,9 @@ class FirebaseItemRepository(
           .distinctUntilChanged()
 }
 
+internal fun DocumentSnapshot.itemStatusOrNull(): ItemStatus? =
+    ItemStatus.values().firstOrNull { it.name == get(ItemFields.STATUS) }
+
 internal fun DocumentSnapshot.toItemOrNull(): Item? =
     try {
       val name = getString(ItemFields.NAME)?.takeIf { it.isNotBlank() }
@@ -330,7 +349,7 @@ internal fun DocumentSnapshot.toItemOrNull(): Item? =
             is Int -> rawQuantity.takeIf { it > 0 }
             else -> null
           }
-      val status = ItemStatus.values().firstOrNull { it.name == get(ItemFields.STATUS) }
+      val status = itemStatusOrNull()
       val householdId = getString(ItemFields.HOUSEHOLD_ID)?.takeIf { it.isNotBlank() }
       val sharing = ItemSharing.values().firstOrNull { it.name == get(ItemFields.SHARING) }
       // Items without a household predate the rule that every item belongs to one; they are

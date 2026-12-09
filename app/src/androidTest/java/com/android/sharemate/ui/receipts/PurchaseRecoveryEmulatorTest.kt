@@ -43,7 +43,8 @@ class PurchaseRecoveryEmulatorTest {
         FirebaseEmulator.signInAs("purchase-alice")
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
-        val expenses = FirebaseExpenseSubmissionRepository(functions)
+        val expenses =
+            FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
         val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
@@ -80,7 +81,8 @@ class PurchaseRecoveryEmulatorTest {
             recovered.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
         assertEquals(pending.id, confirmed.id)
         assertEquals(reviewed.items, confirmed.items)
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("purchase-bob")
         val inventory =
@@ -95,7 +97,13 @@ class PurchaseRecoveryEmulatorTest {
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
             }
-        assertEquals(listOf(confirmed.expense), snapshot.expenses)
+        val savedExpense = snapshot.expenses.single()
+        assertEquals(confirmed.id, savedExpense.id)
+        assertEquals(home.id, savedExpense.householdId)
+        assertEquals(alice, savedExpense.paidBy)
+        assertEquals(alice, savedExpense.authorId)
+        assertEquals(confirmed.expense?.shares, savedExpense.shares)
+        assertNotNull(savedExpense.createdAt)
         assertEquals(
             -900L, BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])
         settlements.recordSettlement(

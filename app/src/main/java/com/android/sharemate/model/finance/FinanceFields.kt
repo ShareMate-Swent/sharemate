@@ -6,6 +6,8 @@ package com.android.sharemate.model.finance
 internal object FinanceFields {
   const val ID = "id"
   const val MANUAL_DEBT_ID_PREFIX = "manual-debt-"
+  const val EXPENSE_SUBMISSIONS = "expenseSubmissions"
+  const val INVENTORY_ONLY = "inventoryOnly"
   const val RECEIPT = "receipt"
   const val HOUSEHOLD_ID = "householdId"
   const val PAID_BY = "paidBy"
@@ -27,7 +29,8 @@ internal object FinanceFields {
 }
 
 internal object FinanceFunctions {
-  const val RECORD_EXPENSE = "recordExpense"
+  const val CORRECT_RECEIPT = "correctReceipt"
+  const val RECOVER_LEGACY_RECEIPT_EXPENSE = "recoverLegacyReceiptExpenseV1"
   const val RECORD_MANUAL_DEBT = "recordManualDebt"
   const val CHANGE_MANUAL_DEBT = "changeManualDebt"
 }

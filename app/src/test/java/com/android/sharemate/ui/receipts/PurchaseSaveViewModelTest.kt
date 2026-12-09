@@ -385,17 +385,30 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
-  fun anotherMemberCanPayWhileJournalOwnershipStaysWithSubmitter() = runTest {
+  fun newPurchaseCannotNameAnotherMemberAsPayer() = runTest {
     val vm = model()
-    assertTrue(vm.confirmPurchase(purchase.copy(paidBy = "bob"), members))
+    assertFalse(vm.confirmPurchase(purchase.copy(paidBy = "bob"), members))
     runCurrent()
-    assertEquals("alice", store.saved?.ownerId)
-    assertEquals("bob", store.saved?.expense?.paidBy)
-    confirmInventory()
+    assertNull(store.saved)
+    assertTrue(inventory.calls.isEmpty())
+    assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun legacyPurchaseKeepsItsOriginalPayerAndConfirmedInventory() = runTest {
+    val id = java.util.UUID.randomUUID().toString()
+    val legacy = SharedExpense(id, "home", "bob", purchase.totalCents, purchase.shares)
+    store.saved =
+        InventorySubmission(id, "alice", "home", rows, expense = legacy, inventoryConfirmed = true)
+    model()
+    runCurrent()
     expenses.result.complete(Unit)
     runCurrent()
-    assertEquals("bob", expenses.calls.single().paidBy)
-    assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
+    assertEquals(listOf(legacy), expenses.calls)
+    assertEquals(listOf("alice"), expenses.submitters)
+    assertEquals("alice", store.saved?.ownerId)
+    assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
+    assertTrue(inventory.calls.isEmpty())
   }
 
   private val owners = mutableListOf<ViewModelStore>()
@@ -424,6 +437,68 @@ class PurchaseSaveViewModelTest {
     assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
     assertEquals(InventorySavePhase.CONFIRMED, reopened.state.value.phase)
     assertEquals(1, expenses.calls.size)
+  }
+
+  @Test
+  fun switchingAccountsDuringJournalSaveLeavesTheOriginalPurchaseRecoverable() = runTest {
+    var session = Any()
+    val recordings =
+        ExpenseRecordings(backgroundScope) {
+          val startedIn = session
+          val isCurrent = { session === startedIn }
+          isCurrent
+        }
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    val commit = CompletableDeferred<Unit>()
+    store.blockProgress = commit
+    confirmInventory()
+    assertSame(commit, store.activeCommit)
+    assertTrue(expenses.calls.isEmpty())
+
+    owners.last().clear()
+    session = Any()
+    commit.complete(Unit)
+    runCurrent()
+
+    val retained = checkNotNull(store.saved)
+    assertTrue(retained.inventoryConfirmed)
+    assertEquals(ExpenseProgress.UNKNOWN, retained.expenseProgress)
+    assertTrue(expenses.calls.isEmpty())
+    val otherAccount = model(uid = "bob", receipt = retained, recordings = recordings)
+    assertEquals(retained, otherAccount.state.value.submission)
+    otherAccount.retry()
+    runCurrent()
+    assertTrue(expenses.calls.isEmpty())
+
+    session = Any()
+    val reopened = model(recordings = recordings)
+    expenses.result.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf(retained.expense), expenses.calls)
+    assertEquals(InventorySavePhase.CONFIRMED, reopened.state.value.phase)
+    assertEquals(1, inventory.calls.size)
+  }
+
+  @Test
+  fun rejectionFromAnEndedSessionLeavesTheExpensePending() = runTest {
+    var signedIn = true
+    val recordings = ExpenseRecordings(backgroundScope) { { signedIn } }
+    val vm = model(recordings = recordings)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    confirmInventory()
+    assertEquals(1, expenses.calls.size)
+
+    signedIn = false
+    expenses.result.completeExceptionally(
+        ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, IOException()))
+    runCurrent()
+
+    assertEquals(ExpenseProgress.UNKNOWN, store.saved?.expenseProgress)
+    assertEquals(InventorySavePhase.PENDING, vm.state.value.phase)
   }
 
   @Test
@@ -1175,11 +1250,13 @@ class PurchaseSaveViewModelTest {
 
     var mismatch = false
     val calls = mutableListOf<SharedExpense>()
+    val submitters = mutableListOf<String>()
     val result = CompletableDeferred<Unit>()
     var failure: Exception? = null
 
-    override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+    override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
       calls += expense
+      submitters += submitterId
       failure?.let { throw it }
       result.await()
       return if (mismatch)

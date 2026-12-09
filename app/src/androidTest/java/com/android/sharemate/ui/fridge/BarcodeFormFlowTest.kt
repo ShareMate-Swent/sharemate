@@ -282,6 +282,7 @@ class BarcodeFormFlowTest {
       fridge =
           FridgeViewModel(
               items,
+              RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
               "user",
               "household",
               FoodImageSelector(
@@ -363,6 +364,8 @@ class BarcodeFormFlowTest {
 
   /** No stored items; records the names of the items saved, which only the save tests do. */
   private class EmptyItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val savedNames = mutableListOf<String>()
 
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =

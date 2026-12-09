@@ -93,18 +93,7 @@ fun PhotoPickerDialog(
                             Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.LOADING))
                     if (state.failed)
                         Text(
-                            when {
-                              state.confirmationFailed && confirmationError != null ->
-                                  confirmationError
-                              state.galleryImportRejection ==
-                                  PhotoImportRejection.PERSONAL_REQUIREMENTS ->
-                                  stringResource(R.string.personal_photo_invalid)
-                              state.galleryImportRejection == PhotoImportRejection.PIXEL_LIMIT ->
-                                  stringResource(
-                                      R.string.photo_picker_pixel_limit,
-                                      MAX_INPUT_PHOTO_PIXELS / 1_000_000)
-                              else -> stringResource(R.string.photo_picker_failed)
-                            },
+                            photoFailureMessage(state, confirmationError),
                             color = MaterialTheme.colorScheme.error)
                     when (state.page) {
                       PhotoPage.CAMERA ->
@@ -191,6 +180,21 @@ fun PhotoPickerDialog(
         onDismiss = { showExitChoice = false })
   }
 }
+
+/**
+ * Why the last photo of [state] could not be used: [confirmationError] when the caller refused the
+ * confirmed photo, the import rule the gallery photo broke, or a generic failure.
+ */
+@Composable
+internal fun photoFailureMessage(state: PhotoPickerState, confirmationError: String?): String =
+    when {
+      state.confirmationFailed && confirmationError != null -> confirmationError
+      state.galleryImportRejection == PhotoImportRejection.PERSONAL_REQUIREMENTS ->
+          stringResource(R.string.personal_photo_invalid)
+      state.galleryImportRejection == PhotoImportRejection.PIXEL_LIMIT ->
+          stringResource(R.string.photo_picker_pixel_limit, MAX_INPUT_PHOTO_PIXELS / 1_000_000)
+      else -> stringResource(R.string.photo_picker_failed)
+    }
 
 @Composable
 private fun ReceiptSourceLabel(camera: Boolean) {

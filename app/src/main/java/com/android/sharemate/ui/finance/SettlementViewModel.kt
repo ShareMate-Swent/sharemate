@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import android.util.Log
@@ -9,6 +10,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepository
+import com.android.sharemate.model.profile.UserProfile
 import com.android.sharemate.model.profile.UserProfileRepository
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -58,8 +60,32 @@ sealed interface SettlementUiState {
       val hasPendingWrites: Boolean = false,
       val failure: SettlementWriteFailure? = null,
       val recipientIds: Set<String> = summary.debts.map { it.creditorId }.toSet(),
+      val memberPhotos: Map<String, String> = emptyMap(),
   ) : SettlementUiState
 }
+
+/**
+ * The names and profile photo URLs of the household members, by user ID. A member without a name or
+ * a photo has no entry in that map.
+ */
+private data class MemberProfiles(
+    val names: Map<String, String> = emptyMap(),
+    val photos: Map<String, String> = emptyMap(),
+)
+
+/** Keeps the non-blank names and photo URLs of [this] profiles. */
+private fun List<UserProfile>.toMemberProfiles() =
+    MemberProfiles(
+        names =
+            mapNotNull { member ->
+                  member.displayName?.trim()?.takeIf { it.isNotEmpty() }?.let { member.uid to it }
+                }
+                .toMap(),
+        photos =
+            mapNotNull { member ->
+                  member.photoUrl?.takeIf { it.isNotBlank() }?.let { member.uid to it }
+                }
+                .toMap())
 
 /**
  * One account/household per navigation entry. The settlement dialog consumes this state. All writes
@@ -75,13 +101,15 @@ class SettlementViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val calculationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: UserProfileRepository? = null,
+    private val expenseChanges: ExpenseChangesViewModel? = null,
     private val operationId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
   private data class Ledger(
       val snapshot: HouseholdFinanceSnapshot,
       val members: List<String>,
       val names: Map<String, String>,
-      val submittedIds: Set<String>
+      val submittedIds: Set<String>,
+      val photos: Map<String, String> = emptyMap(),
   )
 
   private class VoidRequest(val voided: Boolean)
@@ -115,6 +143,42 @@ class SettlementViewModel(
             records?.names.orEmpty().filterKeys { it != userId && it in records?.members.orEmpty() }
           }
           .distinctUntilChanged()
+
+  /** Payer controls and feedback for the currently authorized ledger. */
+  internal val managedExpenses =
+      combine(ledger, expenseChanges?.feedback ?: flowOf(emptyMap())) { records, changes ->
+        records
+            ?.takeIf { expenseChanges != null }
+            ?.let { current ->
+              current.snapshot.expenses
+                  .filter { it.canChangeExpense(userId) }
+                  .map { expense ->
+                    val status =
+                        if (expense.id in current.snapshot.pendingExpenseIds)
+                            ExpenseFeedback.PENDING
+                        else changes[expense.id]
+                    ManagedExpense(
+                        expense, current.members.associateWith { current.names[it] }, status)
+                  }
+            }
+            .orEmpty()
+      }
+
+  /**
+   * Queues changes to a current, eligible ledger record. Returns false for stale or invalid input.
+   */
+  internal fun changeExpense(expense: SharedExpense, change: ExpenseChange): Boolean {
+    val repository = expenseChanges ?: return false
+    val current = ledger.value ?: return false
+    if (!expense.canChangeExpense(userId) ||
+        expense !in current.snapshot.expenses ||
+        expense.id in current.snapshot.pendingExpenseIds ||
+        repository.feedback.value[expense.id] == ExpenseFeedback.PENDING)
+        return false
+    val participants = (change as? ExpenseChange.Edit)?.participants
+    if (participants != null && !current.members.containsAll(participants)) return false
+    return repository.queue(expense, change)
+  }
 
   /** Single-debtor entries submitted by this user, including entries hidden by netting. */
   internal val ownManualDebts =
@@ -168,6 +232,7 @@ class SettlementViewModel(
                   snapshot.hasPendingWrites,
                   changes.failure,
                   records.members.toSet(),
+                  records.photos,
               )
             }
           }
@@ -189,25 +254,16 @@ class SettlementViewModel(
               if (home == null || home.type != FridgeType.SHARED || userId !in home.memberIds) {
                 availability.value = SettlementUiState.Unavailable
               } else {
-                val names =
+                val people =
                     profiles
                         ?.observeMembers(householdId)
-                        ?.map { members ->
-                          members
-                              .mapNotNull { member ->
-                                member.displayName
-                                    ?.trim()
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { member.uid to it }
-                              }
-                              .toMap()
-                        }
-                        ?.onStart { emit(emptyMap()) }
+                        ?.map { it.toMemberProfiles() }
+                        ?.onStart { emit(MemberProfiles()) }
                         ?.catch { failure ->
                           if (failure is CancellationException) throw failure
                           Log.w(TAG, "Could not load settlement member names", failure)
-                          emit(emptyMap())
-                        } ?: flowOf(emptyMap())
+                          emit(MemberProfiles())
+                        } ?: flowOf(MemberProfiles())
                 val submittedIds =
                     finances
                         .observeExpenseSubmissions(householdId, userId)
@@ -215,9 +271,11 @@ class SettlementViewModel(
                         .catch { emit(emptySet()) }
                 combine(
                         finances.observeHouseholdFinances(householdId),
-                        names,
+                        people,
                         submittedIds,
-                        { snapshot, labels, ids -> Ledger(snapshot, home.memberIds, labels, ids) })
+                        { snapshot, members, ids ->
+                          Ledger(snapshot, home.memberIds, members.names, ids, members.photos)
+                        })
                     .collect { records ->
                       val snapshot = records.snapshot
                       require(snapshot.householdId == householdId)

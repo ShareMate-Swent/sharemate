@@ -2,19 +2,24 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { recordExpense, recordManualDebt } = require("./expenses");
+const { recordExpense, recordManualDebt, recoverLegacyReceiptExpense } = require("./expenses");
 
 // Deterministic transaction double; actual Firestore contention/auth are emulator tests.
 function fixture() {
   const records = new Map([["households/home", { type: "SHARED", memberIds: ["author", "payer"] }]]);
   const reference = (path) => ({ path,
     collection: (name) => ({ doc: (id) => reference(`${path}/${name}/${id}`) }) });
+  const creationTimes = new Map();
   const db = {
+    doc: reference,
     collection: (name) => ({ doc: (id) => reference(`${name}/${id}`) }),
     runTransaction: async (run) => {
       const writes = [];
       const result = await run({
-        get: async (ref) => ({ data: () => records.get(ref.path) }),
+        get: async (ref) => ({
+          data: () => records.get(ref.path),
+          createTime: creationTimes.has(ref.path) ? { toMillis: () => creationTimes.get(ref.path) } : undefined,
+        }),
         create: (ref, data) => {
           assert.equal(records.has(ref.path), false);
           writes.push([ref.path, data]);
@@ -27,7 +32,7 @@ function fixture() {
   };
   const payload = { id: "operation", householdId: "home", paidBy: "author",
     totalAmountCents: "1000", shares: { author: "500", payer: "500" } };
-  return { db, records, payload };
+  return { db, records, payload, creationTimes };
 }
 
 test("records only the canonical ledger fields and returns the original wire payload", async () => {
@@ -54,6 +59,23 @@ test("a member can record another member as payer without transferring retry own
   assert.ok(records.has("users/author/expenseSubmissions/operation"));
   assert.equal(records.has("users/payer/expenseSubmissions/operation"), false);
   await assert.rejects(recordExpense(db, "payer", purchase), { code: "already-exists" });
+});
+
+test("binds a queued receipt to its submitter before opening the transaction", async () => {
+  const { db, records, payload } = fixture();
+  const request = { ...payload, paidBy: "payer", submitterId: "author" };
+  const noTransaction = {};
+  await assert.rejects(recordExpense(noTransaction, "payer", request), { code: "aborted" });
+  await assert.rejects(recordExpense(noTransaction, null, request), { code: "unauthenticated" });
+  await assert.rejects(recordExpense(noTransaction, "author", { ...request, submitterId: null }),
+    { code: "invalid-argument" });
+
+  assert.equal(await recordExpense(db, "author", request), request);
+  assert.equal(await recordExpense(db, "author", request), request);
+  const saved = records.get("households/home/expenses/operation");
+  assert.equal(saved.paidBy, "payer");
+  assert.equal(Object.hasOwn(saved, "submitterId"), false);
+  assert.ok(records.has("users/author/expenseSubmissions/operation"));
 });
 
 test("receipt-backed expenses match the priced included rows", async () => {
@@ -243,4 +265,54 @@ test("manual debt uses the authenticated debtor and preserves the ledger on repl
   });
   await assert.rejects(recordManualDebt(db, "author", { ...debt, totalAmountCents: "1001",
     shares: { author: "1001" } }), { code: "already-exists" });
+});
+
+test("receipt recovery preserves the original payer and never reapplies inventory", async () => {
+  const { db, records, payload, creationTimes } = fixture();
+  const request = { ...payload, paidBy: "payer", submitterId: "author" };
+  const inventoryPath = "users/author/inventorySubmissions/operation";
+  const expensePath = "households/home/expenses/operation";
+
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", request), { code: "failed-precondition" });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "payer", request), { code: "aborted" });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "outsider", {
+    ...request, submitterId: "outsider",
+  }), { code: "permission-denied" });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", payload), { code: "invalid-argument" });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", {
+    ...payload, submitterId: "author",
+  }), { code: "invalid-argument" });
+  assert.equal(records.has(expensePath), false);
+
+  const inventory = {
+    id: "operation", ownerId: "author", householdId: "home", rows: [{ priceCents: 1000n }],
+  };
+  records.set(inventoryPath, { ...inventory, householdId: "other" });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", request), { code: "failed-precondition" });
+  assert.equal(records.has(expensePath), false);
+  records.set(inventoryPath, inventory);
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", request), { code: "aborted" });
+
+  const configPath = "financeOperations/legacyReceiptRecovery";
+  records.set(configPath, { inventoryCreatedBeforeMillis: 1000n });
+  await assert.rejects(recoverLegacyReceiptExpense(db, "author", request), { code: "failed-precondition" });
+  for (const creationTime of [1000, 1001]) {
+    creationTimes.set(inventoryPath, creationTime);
+    await assert.rejects(recoverLegacyReceiptExpense(db, "author", request), { code: "failed-precondition" });
+    assert.equal(records.has(expensePath), false);
+  }
+
+  creationTimes.set(inventoryPath, 999);
+  assert.equal(await recoverLegacyReceiptExpense(db, "author", request), request);
+  assert.deepEqual(records.get(expensePath), {
+    ...payload, paidBy: "payer", totalAmountCents: 1000n, shares: { author: 500n, payer: 500n },
+  });
+  assert.equal(records.get(inventoryPath), inventory);
+
+  const updated = { ...records.get(expensePath), totalAmountCents: 600n, shares: { author: 600n } };
+  records.set(expensePath, updated);
+  records.delete(configPath);
+  const before = structuredClone(records);
+  await recoverLegacyReceiptExpense(db, "author", request);
+  assert.deepEqual(records, before);
 });

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,12 +35,16 @@ import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppScreenTitle
 import com.android.sharemate.ui.components.AppStepIndicator
+import com.android.sharemate.ui.components.ScrollingColumn
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [HouseholdChoiceScreen]. */
 object HouseholdChoiceTestTags {
   const val CREATE = "household_choice_create"
   const val JOIN = "household_choice_join"
+
+  /** The privacy note at the bottom of the screen. */
+  const val PRIVACY_NOTE = "household_choice_privacy_note"
 }
 
 /** Lets a user choose whether to create or join a household. */
@@ -56,38 +61,49 @@ fun HouseholdChoiceScreen(
                 .padding(
                     horizontal = Dimens.screenHorizontalPadding,
                     vertical = Dimens.screenVerticalPadding),
-        verticalArrangement = Arrangement.spacedBy(Dimens.spacingM),
     ) {
-      AppStepIndicator(HouseholdLayout.CHOICE_STEP, HouseholdLayout.ONBOARDING_STEP_COUNT)
-      Spacer(Modifier.height(Dimens.spacingS))
-      AppScreenTitle(
-          title = stringResource(R.string.household_choice_title),
-          description = stringResource(R.string.household_choice_description),
-      )
-      ChoiceCard(
-          icon = Icons.Outlined.Home,
-          iconBackground = colors.primaryContainer,
-          iconTint = colors.primary,
-          title = stringResource(R.string.create_a_household),
-          description = stringResource(R.string.create_a_household_description),
-          emphasized = true,
-          onClick = onCreateHousehold,
-          modifier = Modifier.testTag(HouseholdChoiceTestTags.CREATE),
-      )
-      ChoiceCard(
-          icon = Icons.Outlined.Key,
-          iconBackground = colors.secondaryContainer,
-          iconTint = colors.onSecondaryContainer,
-          title = stringResource(R.string.join_a_household),
-          description = stringResource(R.string.join_a_household_description),
-          emphasized = false,
-          onClick = onJoinHousehold,
-          modifier = Modifier.testTag(HouseholdChoiceTestTags.JOIN),
-      )
-      Spacer(Modifier.weight(1f))
-      PrivacyNote()
+      ScrollingColumn(verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
+        ChoiceContent(onCreateHousehold, onJoinHousehold)
+      }
     }
   }
+}
+
+/**
+ * The content of the choice screen. The weighted spacer keeps the privacy note at the bottom when
+ * everything fits; when it does not, the surrounding [ScrollingColumn] scrolls.
+ */
+@Composable
+private fun ColumnScope.ChoiceContent(onCreateHousehold: () -> Unit, onJoinHousehold: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  AppStepIndicator(HouseholdLayout.CHOICE_STEP, HouseholdLayout.ONBOARDING_STEP_COUNT)
+  Spacer(Modifier.height(Dimens.spacingS))
+  AppScreenTitle(
+      title = stringResource(R.string.household_choice_title),
+      description = stringResource(R.string.household_choice_description),
+  )
+  ChoiceCard(
+      icon = Icons.Outlined.Home,
+      iconBackground = colors.primaryContainer,
+      iconTint = colors.primary,
+      title = stringResource(R.string.create_a_household),
+      description = stringResource(R.string.create_a_household_description),
+      emphasized = true,
+      onClick = onCreateHousehold,
+      modifier = Modifier.testTag(HouseholdChoiceTestTags.CREATE),
+  )
+  ChoiceCard(
+      icon = Icons.Outlined.Key,
+      iconBackground = colors.secondaryContainer,
+      iconTint = colors.onSecondaryContainer,
+      title = stringResource(R.string.join_a_household),
+      description = stringResource(R.string.join_a_household_description),
+      emphasized = false,
+      onClick = onJoinHousehold,
+      modifier = Modifier.testTag(HouseholdChoiceTestTags.JOIN),
+  )
+  Spacer(Modifier.weight(1f))
+  PrivacyNote()
 }
 
 /** One option of the choice screen; the [emphasized] one is outlined in the primary color. */
@@ -135,7 +151,7 @@ private fun ChoiceCard(
 /** The reassurance at the bottom of the choice screen: a lock and the privacy sentence. */
 @Composable
 private fun PrivacyNote() {
-  AppCard {
+  AppCard(modifier = Modifier.testTag(HouseholdChoiceTestTags.PRIVACY_NOTE)) {
     Row(
         modifier = Modifier.padding(vertical = Dimens.spacingS),
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),

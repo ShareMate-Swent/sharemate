@@ -1,9 +1,13 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +48,15 @@ class CommonComponentsTest {
   private fun navItem(label: String, selected: Boolean = false) =
       FloatingNavItem(label, Icons.Filled.Home, selected, "nav_$label") { calls += label }
 
+  /** The text layout of the text node with [tag], to check its lines, overflow and style. */
+  private fun textLayout(tag: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+    return layouts.single()
+  }
+
   /** Checks the area that receives taps, which can be larger than the visible shape. */
   private fun assertTouchTarget(tag: String) {
     compose.onNodeWithTag(tag).assertTouchTargetIsAtLeastTheMinimum()
@@ -79,11 +92,7 @@ class CommonComponentsTest {
           style = MaterialTheme.typography.bodyLarge,
           modifier = Modifier.width(120.dp).testTag("text"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("text").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
-    val layout = layouts.single()
+    val layout = textLayout("text")
     assertEquals(1, layout.lineCount)
     assertEquals(1, layout.layoutInput.maxLines)
     assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
@@ -110,6 +119,51 @@ class CommonComponentsTest {
   }
 
   @Test
+  fun cardSliceDrawsADividerOnlyBelowTheFirstSlice() {
+    show {
+      AppCardSlice(first = true, last = false, modifier = Modifier.testTag("top")) { Text("A") }
+      AppCardSlice(first = false, last = false, modifier = Modifier.testTag("middle")) { Text("B") }
+      AppCardSlice(first = false, last = true, modifier = Modifier.testTag("bottom")) { Text("C") }
+    }
+    fun dividersIn(slice: String) =
+        compose
+            .onAllNodes(
+                hasTestTag(AppCardSliceTestTags.DIVIDER) and hasAnyAncestor(hasTestTag(slice)),
+                useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .size
+    assertEquals(0, dividersIn("top"))
+    assertEquals(1, dividersIn("middle"))
+    assertEquals(1, dividersIn("bottom"))
+  }
+
+  @Test
+  fun aSingleCardSliceHasNoDivider() {
+    show { AppCardSlice(first = true, last = true) { Text("Only") } }
+    compose.onNodeWithText("Only").assertIsDisplayed()
+    compose
+        .onAllNodesWithTag(AppCardSliceTestTags.DIVIDER, useUnmergedTree = true)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun cardSliceShapeKeepsOnlyTheCornersOfItsEnds() {
+    val card = RoundedCornerShape(16.dp)
+    val square = CornerSize(0)
+    fun corners(shape: CornerBasedShape) =
+        listOf(shape.topStart, shape.topEnd, shape.bottomStart, shape.bottomEnd)
+
+    assertEquals(corners(card), corners(appCardSliceShape(card, first = true, last = true)))
+    assertEquals(
+        listOf(card.topStart, card.topEnd, square, square),
+        corners(appCardSliceShape(card, first = true, last = false)))
+    assertEquals(List(4) { square }, corners(appCardSliceShape(card, first = false, last = false)))
+    assertEquals(
+        listOf(square, square, card.bottomStart, card.bottomEnd),
+        corners(appCardSliceShape(card, first = false, last = true)))
+  }
+
+  @Test
   fun listRowShowsItsPartsAndClicksOnlyWithAHandler() {
     show {
       AppCard {
@@ -129,6 +183,21 @@ class CommonComponentsTest {
     compose.onNodeWithTag("row").assertHasClickAction().performClick()
     compose.onNodeWithTag("static").assertHasNoClickAction()
     assertEquals(listOf("row"), calls)
+  }
+
+  @Test
+  fun aDisabledListRowIsAnnouncedAsDisabledAndIgnoresTaps() {
+    show {
+      AppListRow(
+          title = "Leave",
+          onClick = { calls += "row" },
+          enabled = false,
+          modifier = Modifier.testTag("row"))
+    }
+
+    compose.onNodeWithTag("row").assertIsNotEnabled().performClick()
+
+    assertEquals(emptyList<String>(), calls)
   }
 
   @Test
@@ -330,12 +399,8 @@ class CommonComponentsTest {
     show {
       AppListRow(title = "Leave", titleColor = Color.Red, titleModifier = Modifier.testTag("title"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("title").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
 
-    assertEquals(Color.Red, layouts.single().layoutInput.style.color)
+    assertEquals(Color.Red, textLayout("title").layoutInput.style.color)
   }
 
   @Test
@@ -345,12 +410,8 @@ class CommonComponentsTest {
       expected = MaterialTheme.colorScheme.onPrimaryContainer
       AppTag("You", modifier = Modifier.testTag("tag"))
     }
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("tag").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-      it(layouts)
-    }
 
-    assertEquals(expected, layouts.single().layoutInput.style.color)
+    assertEquals(expected, textLayout("tag").layoutInput.style.color)
   }
 
   @Test
@@ -377,5 +438,91 @@ class CommonComponentsTest {
 
     compose.onNodeWithTag("back").assertContentDescriptionEquals("Back to Settings").performClick()
     assertEquals(listOf("back"), calls)
+  }
+
+  @Test
+  fun ellipsizedTextGivesItsMaxLinesToTheTextAndCutsWithAnEllipsis() {
+    show {
+      EllipsizedText(
+          text = "A very long label ".repeat(10),
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = ComponentLayout.WRAPPED_LINES,
+          modifier = Modifier.width(120.dp).testTag("text"))
+    }
+    val layout = textLayout("text")
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, layout.layoutInput.maxLines)
+    assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
+  }
+
+  @Test
+  fun listRowCutsItsTitleAndSubtitleAfterOneLineByDefault() {
+    show {
+      AppListRow(
+          title = "A very long item name ".repeat(10),
+          subtitle = "A very long description ".repeat(10),
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          subtitleModifier = Modifier.testTag("subtitle"))
+    }
+
+    listOf("title", "subtitle").forEach {
+      assertEquals(it, ComponentLayout.SINGLE_LINE, textLayout(it).lineCount)
+      assertEquals(it, ComponentLayout.SINGLE_LINE, textLayout(it).layoutInput.maxLines)
+    }
+  }
+
+  @Test
+  fun listRowGivesItsTitleAndSubtitleTheLinesItIsAskedFor() {
+    show {
+      AppListRow(
+          title = "A very long item name ".repeat(10),
+          subtitle = "A very long description ".repeat(10),
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          subtitleModifier = Modifier.testTag("subtitle"),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES,
+          subtitleMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+
+    listOf("title", "subtitle").forEach {
+      assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).layoutInput.maxLines)
+    }
+  }
+
+  @Test
+  fun backHeaderCutsItsTitleAfterOneLineByDefault() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"))
+    }
+
+    assertEquals(ComponentLayout.SINGLE_LINE, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun backHeaderGivesItsTitleTheLinesItIsAskedFor() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun rowDividerAppliesItsModifier() {
+    show { AppRowDivider(Modifier.testTag("line")) }
+
+    compose.onNodeWithTag("line").assertExists()
   }
 }

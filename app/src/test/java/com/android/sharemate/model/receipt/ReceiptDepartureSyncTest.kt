@@ -90,7 +90,7 @@ class ReceiptDepartureSyncTest {
     assertEquals(
         listOf(ReceiptCloudEntry(draft, draftDetails), ReceiptCloudEntry(confirmed, details)),
         uploads)
-    verify(expenses).recordExpense(expense)
+    verify(expenses).recordExpense(expense, "alice")
     verify(store).acknowledgeExpense("alice", "home", id, expense)
     verify(items, never()).addItems(purchase)
   }

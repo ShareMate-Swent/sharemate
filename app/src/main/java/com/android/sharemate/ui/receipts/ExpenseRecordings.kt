@@ -11,10 +11,16 @@ import kotlinx.coroutines.async
  * Runs expense recording attempts in [scope] instead of a screen's ViewModel, so leaving the
  * receipt screen never cancels a call that is already on its way to the server (issue #627). An
  * attempt that is still running for a receipt is joined instead of being started a second time. The
- * app builds one from its process scope (see `ShareMateApplication`).
+ * app builds one from its process scope and supplies a guard bound to the current sign-in (see
+ * `ShareMateApplication`).
  */
-class ExpenseRecordings(private val scope: CoroutineScope) {
+class ExpenseRecordings(
+    private val scope: CoroutineScope,
+    private val captureSession: (String) -> (() -> Boolean) = { { true } },
+) {
   private val running = mutableMapOf<String, Deferred<InventorySubmission>>()
+
+  internal fun sessionGuard(userId: String): () -> Boolean = captureSession(userId)
 
   /**
    * Starts [record] for the receipt [id], or returns the attempt already running for it. The

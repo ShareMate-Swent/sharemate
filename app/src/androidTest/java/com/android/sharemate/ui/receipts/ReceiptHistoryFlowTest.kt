@@ -20,7 +20,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
@@ -52,7 +54,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -75,6 +76,14 @@ class ReceiptHistoryFlowTest {
   fun configureFirebaseBeforeOpeningHistory() {
     FirebaseEmulator.auth
     FirebaseEmulator.firestore
+  }
+
+  /** Checks that the "Scan purchase receipt" sheet is open, then closes it with system Back. */
+  private fun closeScanSheet() {
+    compose.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertIsDisplayed()
+    Espresso.pressBack()
+    compose.waitForIdle()
+    compose.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertDoesNotExist()
   }
 
   @Test
@@ -105,7 +114,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -128,6 +137,7 @@ class ReceiptHistoryFlowTest {
         .onAllNodesWithText(compose.activity.getString(R.string.receipt_sync_failed))
         .assertCountEquals(1)
     historyCard(secondId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).assertIsDisplayed()
     saveScreenshot("receipt-photo-large.png", ReceiptHistoryTestTags.PHOTO_EXPANDED)
@@ -140,6 +150,7 @@ class ReceiptHistoryFlowTest {
     historyCard(firstId, 2).assertExists()
     saveScreenshot("receipt-history.png")
     historyCard(firstId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Apple").assertIsDisplayed()
   }
 
@@ -161,7 +172,7 @@ class ReceiptHistoryFlowTest {
       store.saveDetails(ReceiptDetails(pendingId, owner, household, "", scanTime))
     }
     val pendingItems =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun addItems(submission: InventorySubmission): ItemWrite =
               ItemWrite.Queued(CompletableDeferred())
         }
@@ -183,9 +194,11 @@ class ReceiptHistoryFlowTest {
     historyCard(savedId, 2).assert(hasText(saved))
     // Connectivity varies on the emulator; either compact pending badge must remain unsaved.
     historyCard(pendingId, 2).assert(hasText(pending) or hasText(offline)).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     historyCard(savedId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Apple").assertIsDisplayed()
   }
 
@@ -211,7 +224,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -225,8 +238,7 @@ class ReceiptHistoryFlowTest {
     compose
         .onNodeWithText(compose.activity.getString(R.string.scan_receipt), substring = true)
         .performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
-    compose.onNodeWithTag("receipt_back").performClick()
+    closeScanSheet()
     compose.onNodeWithTag(com.android.sharemate.ui.finance.BalancesTestTags.ENTRY).performClick()
     compose.runOnIdle { assertTrue(balancesOpened[0]) }
     waitForBalance(compose.activity.getString(R.string.receipt_balance_settled))
@@ -260,7 +272,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -280,15 +292,14 @@ class ReceiptHistoryFlowTest {
     }
     compose.onNodeWithText(compose.activity.getString(R.string.scan_receipt)).assertIsDisplayed()
     compose.runOnIdle { requested.value = true }
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
+    closeScanSheet()
     compose.runOnIdle {
       assertEquals(1, handled)
       assertEquals(1, cancelled)
     }
     // The receipts screen's own scan button is not the add button: no way back to report.
     compose.onNodeWithText(compose.activity.getString(R.string.scan_receipt)).performClick()
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).performClick()
+    closeScanSheet()
     compose.runOnIdle { assertEquals(1, cancelled) }
   }
 
@@ -305,7 +316,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -320,12 +331,12 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed()
 
     // The add button asks for a scan while the receipt's details are open.
     compose.runOnIdle { requested.value = true }
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
+    closeScanSheet()
     // Opened on Receipts itself: the details are still open.
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed()
     compose.runOnIdle { assertEquals(1, cancelled) }
@@ -350,7 +361,7 @@ class ReceiptHistoryFlowTest {
     runBlocking { store.save(InventorySubmission(id, owner, household, rows, draft = true)) }
     val submitted = mutableListOf<InventorySubmission>()
     val repository =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun addItems(submission: InventorySubmission): ItemWrite {
             submitted += submission
             return ItemWrite.Queued(CompletableDeferred())
@@ -368,6 +379,7 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     historyCard(id)
     compose.runOnIdle {
@@ -459,18 +471,20 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("First correction")
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val saved = compose.activity.getString(R.string.receipt_status_saved)
+    // The confirmation disappears when the screen closes. The history refresh runs independently.
     compose.waitUntil(10_000) {
-      history.receipts.value.any {
-        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
-      } &&
-          compose
-              .onAllNodesWithTag(ReceiptHistoryTestTags.TITLE)
-              .fetchSemanticsNodes()
-              .isNotEmpty() &&
-          compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty()
+      compose
+          .onAllNodes(hasTestTag(ReceiptHistoryTestTags.SAVED) and hasText(saved))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
     assertNoReceiptChangeNotice()
     fixture.awaitHistory()
+    compose.waitUntil(10_000) {
+      history.receipts.value.any {
+        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
+      }
+    }
     assertEquals(1, fixture.corrected)
     assertEquals("First correction", fixture.details().title)
     fixture.open()
@@ -506,7 +520,9 @@ class ReceiptHistoryFlowTest {
   fun peerSeesWhyTheyCannotRemoveTheSharedCharge() {
     val fixture = WorkflowFixture(draft = false, asPeer = true)
     fixture.open()
-    compose.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    // Rows are deleted from their "Edit item" dialog.
+    compose.onNodeWithTag(StagingTestTags.item("milk")).performScrollTo().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_remove_charge)
     compose.onNodeWithText(message).assertIsDisplayed()
@@ -523,8 +539,12 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(StagingTestTags.payer(fixture.viewer)).assertDoesNotExist()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
+    compose.onNodeWithTag(StagingTestTags.PAYER).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
@@ -541,15 +561,14 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-    compose
-        .onNodeWithTag(StagingTestTags.LIST)
-        .performScrollTo()
-        .performScrollToNode(hasText("Bread"))
-    compose.onNodeWithText("Bread").assertIsDisplayed()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
+    compose.onNodeWithText("Bread").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)
@@ -562,7 +581,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
-    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    compose
+        .onNodeWithTag(StagingTestTags.PAYER)
+        .assertIsNotEnabled()
+        .assertTextContains(compose.activity.getString(R.string.household_members_you))
     val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
     participant.assertIsOff()
     val validation = compose.activity.getString(R.string.purchase_no_participants)
@@ -571,7 +593,7 @@ class ReceiptHistoryFlowTest {
     save.assertIsNotEnabled()
     participant.performScrollTo().performClick()
     compose.onNodeWithText(validation).assertDoesNotExist()
-    save.performScrollTo().assertIsEnabled()
+    save.assertIsEnabled()
     saveScreenshot("receipt-restore-owner.png")
     save.performClick()
 
@@ -592,7 +614,7 @@ class ReceiptHistoryFlowTest {
     var attempts = 0
     val status = kotlinx.coroutines.flow.MutableStateFlow(InventorySubmissionStatus.MISSING)
     val repository =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun observeSubmission(submission: InventorySubmission) = status
 
           override fun addItems(submission: InventorySubmission): ItemWrite {
@@ -613,6 +635,7 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     val retry = compose.activity.getString(R.string.receipt_sync_retry)
     compose.onNodeWithText(retry).performClick()
     compose.waitUntil(5_000) { attempts == 1 }
@@ -622,10 +645,13 @@ class ReceiptHistoryFlowTest {
     compose.runOnIdle { org.junit.Assert.assertEquals(1, attempts) }
   }
 
-  /** Opens the "Add item" form and starts a scan from its "Barcode Scanner" button. */
+  /** Starts a scan from the "Scan barcode" button next to "Add item". */
   private fun openBarcodeScanner() {
-    compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertIsDisplayed().performClick()
+    compose
+        .onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performClick()
     compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
   }
 
@@ -812,7 +838,7 @@ class ReceiptHistoryFlowTest {
     assertEquals(setOf(fixture.owner), fixture.details().draftParticipants)
     fixture.open()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo().performClick()
+    compose.onNodeWithTag("staging_confirm_purchase").performClick()
     fixture.awaitHistory()
     assertTrue(!fixture.retained().draft)
     // The list opens as soon as the inventory is queued; the slow recording outlives the screen
@@ -888,7 +914,7 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     // Finish the correction between frames: Compose can observe CONFIRMED both before and after it.
-    compose.onNodeWithTag("staging_confirm_purchase").performScrollTo()
+    compose.onNodeWithTag("staging_confirm_purchase").assertExists()
     compose.mainClock.autoAdvance = false
     try {
       compose.onNodeWithTag("staging_confirm_purchase").performClick()
@@ -908,7 +934,7 @@ class ReceiptHistoryFlowTest {
     val fixture = WorkflowFixture(draft = true, seed = false)
     val scanLabel = compose.activity.getString(R.string.scan_receipt)
     compose.onNodeWithText(scanLabel).performClick()
-    compose.onNodeWithTag("receipt_back").performClick()
+    closeScanSheet()
     compose.onNodeWithText("No receipts yet").assertIsDisplayed()
     compose.onNodeWithTag("receipt_save_draft").assertDoesNotExist()
     val directory = File(compose.activity.cacheDir, "test-fixtures").apply { mkdirs() }
@@ -1002,13 +1028,20 @@ class ReceiptHistoryFlowTest {
   }
 
   private fun historyCard(id: String, count: Int = 1): SemanticsNodeInteraction {
+    compose.leaveDetailIfShown()
     compose.waitUntil(10_000) {
       compose.onAllNodesWithTag("receipt_history_list").fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithTag("receipt_history_list").performScrollToIndex(0)
     compose.waitUntil(10_000) {
       compose
-          .onAllNodes(hasTestTag("receipt_filter_0") and hasText(count.toString()))
+          .onAllNodes(
+              hasTestTag("receipt_filter_0") and
+                  hasText(
+                      compose.activity.getString(
+                          R.string.receipt_filter_count,
+                          compose.activity.getString(R.string.receipt_filter_all),
+                          count)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
@@ -1108,7 +1141,7 @@ class ReceiptHistoryFlowTest {
                 store.cacheShared(viewer, home, listOf(ReceiptCloudEntry(submission, details)))
           }
       val items =
-          object : ItemRepository by UnusedItems {
+          object : ItemRepository by UnusedReceiptItems {
             override fun addItems(submission: InventorySubmission): ItemWrite =
                 ItemWrite.Queued(CompletableDeferred(Result.success(Unit)))
 
@@ -1117,7 +1150,10 @@ class ReceiptHistoryFlowTest {
           }
       val expenses =
           object : ExpenseSubmissionRepository {
-            override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+            override suspend fun recordExpense(
+                expense: SharedExpense,
+                submitterId: String
+            ): SharedExpense {
               recorded++
               // Slower than leaving the screen, like a real Cloud Function call (issue #627).
               delay(SLOW_RECORDING_MS)
@@ -1173,6 +1209,7 @@ class ReceiptHistoryFlowTest {
     fun open() {
       awaitHistory()
       compose.onNodeWithTag("receipt_card_$id").performClick()
+      compose.reviewFromDetailIfShown()
       compose.waitUntil(10_000) {
         compose.onAllNodesWithTag(ReceiptHistoryTestTags.TITLE).fetchSemanticsNodes().isNotEmpty()
       }
@@ -1210,35 +1247,5 @@ class ReceiptHistoryFlowTest {
         .uiAutomation
         .executeShellCommand("cp ${output.absolutePath} /sdcard/Download/$name")
         .close()
-  }
-
-  private object UnusedItems : ItemRepository {
-    override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
-        error("Server inventory reads are not used in this test")
-
-    override fun getFridgeItems(householdId: String, userId: String): Flow<List<Item>> = emptyFlow()
-
-    override fun addItem(item: Item): ItemAdd = error("No inventory write expected")
-
-    override fun addItems(submission: InventorySubmission): ItemWrite =
-        error("No inventory write expected")
-
-    override fun observeSubmission(
-        submission: InventorySubmission
-    ): Flow<InventorySubmissionStatus> = emptyFlow()
-
-    override suspend fun updateItemImageIfAbsent(
-        itemId: String,
-        expectedName: String,
-        image: ItemImage
-    ): ItemImageUpdateResult = error("No image update expected")
-
-    override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
-        error("No item update expected")
-
-    override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
-        error("No status update expected")
-
-    override fun deleteItemQueued(itemId: String): ItemWrite = error("No item delete expected")
   }
 }

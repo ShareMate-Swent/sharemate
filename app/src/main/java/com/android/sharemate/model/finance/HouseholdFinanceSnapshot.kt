@@ -18,11 +18,15 @@ class HouseholdFinanceSnapshot(
     pendingSettlementIds: Set<String> = emptySet(),
     /** True when an expense or settlement write contributes to provisional balances. */
     val hasPendingWrites: Boolean = pendingSettlementIds.isNotEmpty(),
+    pendingExpenseIds: Set<String> = emptySet(),
 ) {
   val expenses: List<SharedExpense> = Collections.unmodifiableList(ArrayList(expenses))
   val settlements: List<Settlement> = Collections.unmodifiableList(ArrayList(settlements))
   /** Invalid entries excluded from balances, named as `expenses/id` or `settlements/id`. */
   val invalidRecordPaths: List<String> = Collections.unmodifiableList(ArrayList(invalidRecordPaths))
+
+  /** Expense document IDs whose local changes the server has not acknowledged. */
+  val pendingExpenseIds: Set<String> = Collections.unmodifiableSet(HashSet(pendingExpenseIds))
 
   /** Settlement document IDs whose local changes the server has not acknowledged. */
   val pendingSettlementIds: Set<String> = Collections.unmodifiableSet(HashSet(pendingSettlementIds))
@@ -48,6 +52,7 @@ class HouseholdFinanceSnapshot(
           settlements == other.settlements &&
           isSynced == other.isSynced &&
           invalidRecordPaths == other.invalidRecordPaths &&
+          pendingExpenseIds == other.pendingExpenseIds &&
           pendingSettlementIds == other.pendingSettlementIds &&
           hasPendingWrites == other.hasPendingWrites
 
@@ -57,6 +62,7 @@ class HouseholdFinanceSnapshot(
     result = 31 * result + settlements.hashCode()
     result = 31 * result + isSynced.hashCode()
     result = 31 * result + invalidRecordPaths.hashCode()
+    result = 31 * result + pendingExpenseIds.hashCode()
     result = 31 * result + pendingSettlementIds.hashCode()
     return 31 * result + hasPendingWrites.hashCode()
   }

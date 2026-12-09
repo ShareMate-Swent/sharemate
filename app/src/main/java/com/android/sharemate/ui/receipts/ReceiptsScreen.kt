@@ -4,9 +4,9 @@ package com.android.sharemate.ui.receipts
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,9 +45,12 @@ import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
+import com.android.sharemate.ui.photo.PhotoPage
 import com.android.sharemate.ui.photo.PhotoPickerDialog
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.photoPickerViewModel
@@ -70,6 +73,8 @@ import kotlinx.coroutines.launch
  * @param expenseRepository Authenticated purchase correction and deletion boundary.
  * @param receiptCloudRepository Household receipt updates and explicit deletion markers.
  * @param sharedHousehold Whether receipts include the expense-sharing review.
+ * @param profilePhotoBucket Storage bucket of uploaded profile photos, shown next to each member in
+ *   the sharing step; null shows Google photos only.
  * @param scanReceiptRequested Whether the add button of the bottom bar asked for a receipt scan,
  *   which this screen then starts like its own scan button.
  * @param onScanReceiptRequestHandled Called once the requested scan is started.
@@ -89,6 +94,7 @@ fun ReceiptsScreen(
     onOpenBalances: () -> Unit = {},
     expenseRepository: ExpenseSubmissionRepository,
     profileRepository: UserProfileRepository? = null,
+    profilePhotoBucket: String? = null,
     barcodeScanner: BarcodeScanner? = null,
     productCatalogRepository: ProductCatalogRepository? = null,
     financeRepository: HouseholdFinanceRepository? = null,
@@ -155,12 +161,17 @@ fun ReceiptsScreen(
             key = "receipt-members_${userId}_$householdId",
             factory =
                 viewModelFactory {
-                  initializer { HouseholdMembersViewModel(profileRepository, householdId, userId) }
+                  initializer {
+                    HouseholdMembersViewModel(
+                        profileRepository, householdId, userId, profilePhotoBucket)
+                  }
                 })
       } else null
   val memberState = memberModel?.state?.collectAsStateWithLifecycle()?.value
   val members =
       memberState?.members?.associate { it.uid to (it.displayName ?: it.email ?: it.uid) }.orEmpty()
+  val memberPhotos =
+      memberState?.members?.mapNotNull { m -> m.photoUrl?.let { m.uid to it } }?.toMap().orEmpty()
   // Whether the photo shown was opened by the add button, until it is confirmed or cancelled.
   var scanFromAddButton by rememberSaveable(userId, householdId) { mutableStateOf(false) }
   // The screen stays hidden under a photo that the add button opened, until it is confirmed: the
@@ -217,6 +228,7 @@ fun ReceiptsScreen(
                                   !memberState.hasError)
               else null,
           onPurchase = null,
+          memberPhotos = memberPhotos,
           barcode = barcode,
           barcodePhoto = barcodePhoto)
     }
@@ -237,6 +249,7 @@ internal fun ReceiptHistoryFlow(
     userId: String,
     householdId: String,
     purchaseReview: PurchaseReview?,
+    memberPhotos: Map<String, String> = emptyMap(),
     balance: Long? = null,
     membersFailed: Boolean = false,
     onRetryMembers: () -> Unit = {},
@@ -268,29 +281,69 @@ internal fun ReceiptHistoryFlow(
   }
   NavHost(nav, startDestination = RECEIPTS_ROUTE) {
     composable(RECEIPTS_ROUTE) {
-      Column(Modifier.fillMaxSize()) {
-        if (syncFailed)
-            Text(
-                stringResource(R.string.receipt_sync_failed),
-                Modifier.testTag(ReceiptHistoryTestTags.SYNC_ERROR))
-        ReceiptDashboard(
-            receipts = receipts,
-            showBalances = showBalances,
-            balance = balance,
-            error = editFailed,
-            onScan = {
-              photo.reset()
-              photo.open()
-            },
-            onBalances = onOpenBalances,
-            onRetry = history::reload,
-            onOpen = { nav.navigate("receipt/$it") },
-            onPurchase = onPurchase,
+      ReceiptDashboard(
+          receipts = receipts,
+          showBalances = showBalances,
+          balance = balance,
+          error = editFailed,
+          onScan = {
+            photo.reset()
+            photo.open()
+          },
+          onBalances = onOpenBalances,
+          onRetry = history::reload,
+          // Drafts open their review straight away; saved receipts open their detail first.
+          onOpen = { id ->
+            val draft = receipts.firstOrNull { it.submission.id == id }?.submission?.draft != false
+            nav.navigate(if (draft) "receipt/$id" else receiptDetailRoute(id))
+          },
+          onPurchase = onPurchase,
+          online = online,
+          syncFailed = syncFailed,
+      )
+    }
+    composable(RECEIPT_DETAIL_ROUTE) { entry ->
+      val id = entry.arguments?.getString("id")
+      val receipt =
+          receipts.firstOrNull { it.submission.id == id }?.takeUnless { it.submission.draft }
+      if (receipt == null) {
+        // Deleted, or not loaded: back to the list, as the review does.
+        LaunchedEffect(id) { nav.popBackStack(RECEIPTS_ROUTE, false) }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+      } else {
+        var deleting by remember(id) { mutableStateOf(false) }
+        ReceiptDetailScreen(
+            receipt = receipt,
+            userId = userId,
+            members = purchaseReview?.members.orEmpty(),
             online = online,
-        )
+            onBack = { nav.popBackStack(RECEIPTS_ROUTE, false) },
+            onReview = {
+              nav.navigate("receipt/${receipt.submission.id}") { launchSingleTop = true }
+            },
+            onDelete =
+                if (receipt.submission.ownerId != userId) null
+                else {
+                  {
+                    if (!deleting) {
+                      deleting = true
+                      historyScope.launch {
+                        try {
+                          if (history.deleteReceipt(receipt.submission.id))
+                              nav.popBackStack(RECEIPTS_ROUTE, false)
+                        } finally {
+                          deleting = false
+                        }
+                      }
+                    }
+                  }
+                },
+            onExpandPhoto = { expandedPhotoUri = it },
+            actionsEnabled = !deleting,
+            error = editFailed)
       }
     }
-    composable("receipt/{id}?fresh={fresh}") { entry ->
+    composable(RECEIPT_REVIEW_ROUTE) { entry ->
       val id = entry.arguments?.getString("id")
       val freshScan = entry.arguments?.getString("fresh") == "true"
       val receipt = receipts.firstOrNull { it.submission.id == id }
@@ -301,6 +354,10 @@ internal fun ReceiptHistoryFlow(
               Modifier.align(androidx.compose.ui.Alignment.Center))
         }
       } else {
+        // Back without saving goes to where the review was opened from: the receipt's detail, or
+        // the list. Saving or deleting the receipt still goes back to the list.
+        fun leaveReviewScreen() = nav.popBackStack(RECEIPT_REVIEW_ROUTE, inclusive = true)
+
         var titleEdit by rememberSaveable(id) { mutableStateOf<ReceiptTitleEdit?>(null) }
         var savingReview by remember { mutableStateOf(false) }
         var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
@@ -394,7 +451,7 @@ internal fun ReceiptHistoryFlow(
                             else
                                 purchaseReview?.let { review ->
                                   review.copy(
-                                      paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
+                                      fixedPayer = true,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
                         StagingViewModel(
@@ -456,7 +513,7 @@ internal fun ReceiptHistoryFlow(
                   receipt.submission.draft,
                   !receipt.details?.photoUri.isNullOrBlank(),
                   savedChanges) == ReceiptExitChoice.LEAVE) {
-            nav.popBackStack(RECEIPTS_ROUTE, false)
+            leaveReviewScreen()
           } else showExitChoice = true
           Unit
         }
@@ -489,6 +546,7 @@ internal fun ReceiptHistoryFlow(
         }
         StagingScreen(
             staging,
+            memberPhotos = memberPhotos,
             onConfirm = { items ->
               if (!receipt.submission.draft && !sharedHousehold && !savingReview) {
                 val accepted = purchaseSave?.correctPrivateReceipt(items, title) == true
@@ -575,49 +633,47 @@ internal fun ReceiptHistoryFlow(
               if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
             },
             previewContent = {
-              Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.spacingS)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = {
-                          titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
-                        },
-                        label = { Text(stringResource(R.string.receipt_title_label)) },
-                        placeholder = { Text(stringResource(R.string.receipt_title_example)) },
-                        singleLine = true,
-                        readOnly =
-                            baseChanged || savingReview || purchaseState?.correctionPending == true,
-                        modifier = Modifier.weight(1f).testTag(ReceiptHistoryTestTags.TITLE))
-                    ReceiptPhotoButton(receipt.details?.photoUri) { expandedPhotoUri = it }
-                  }
+              // The label sits above the field, then the photo strip, as in the mockup.
+              Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+                  Text(
+                      stringResource(R.string.receipt_title_label),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      style = MaterialTheme.typography.labelMedium)
+                  OutlinedTextField(
+                      value = title,
+                      onValueChange = {
+                        titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                      },
+                      placeholder = { Text(stringResource(R.string.receipt_title_example)) },
+                      singleLine = true,
+                      readOnly =
+                          baseChanged || savingReview || purchaseState?.correctionPending == true,
+                      modifier = Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.TITLE))
+                }
+                ReceiptPhotoButton(receipt.details?.photoUri) { expandedPhotoUri = it }
+              }
             },
             statusContent = {
-              if (baseChanged && !submittedHere) {
-                Text(
-                    stringResource(
+              val notice =
+                  when {
+                    baseChanged && !submittedHere ->
                         if (savedChanges) R.string.receipt_reopen_changed_unsaved
-                        else R.string.receipt_reopen_changed),
-                    color = MaterialTheme.colorScheme.error)
-              } else if (stagingState.discardedRestoredEdits || discardedTitleEdit) {
-                Text(
-                    stringResource(R.string.receipt_restored_edits_discarded),
-                    color = MaterialTheme.colorScheme.error)
-              }
-              if (sharingBlocked) {
-                Text(
-                    stringResource(R.string.receipt_only_owner_restore_charge),
-                    color = MaterialTheme.colorScheme.error)
-              }
+                        else R.string.receipt_reopen_changed
+                    stagingState.discardedRestoredEdits || discardedTitleEdit ->
+                        R.string.receipt_restored_edits_discarded
+                    else -> null
+                  }
+              ReceiptReviewNotices(
+                  notice,
+                  ownerOnly = sharingBlocked,
+                  saved = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED)
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
                     onClick = onRetryMembers,
                     modifier = Modifier.testTag("purchase_members_retry")) {
                       Text(stringResource(R.string.receipt_retry_members))
                     }
-              }
-              if (submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-                Text(stringResource(R.string.receipt_status_saved))
               }
               ReceiptSyncFeedback(
                   purchaseState,
@@ -713,7 +769,7 @@ internal fun ReceiptHistoryFlow(
                             history.discardDraft(receipt.submission.id)
                         else {
                           showExitChoice = false
-                          nav.popBackStack(RECEIPTS_ROUTE, false)
+                          leaveReviewScreen()
                           false
                         }
                     if (success) {
@@ -730,26 +786,55 @@ internal fun ReceiptHistoryFlow(
       }
     }
   }
-  // Outside the destinations, so the add button can open it on a receipt's details too.
-  PhotoPickerDialog(
-      photo,
-      labels = receiptPhotoLabels,
-      confirmationError = stringResource(R.string.receipt_unreadable),
-      onSaveDraft = { selection ->
-        val items =
-            try {
-              scan.read(selection.uri)
-              scan.currentItems()
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (_: Exception) {
-              emptyList()
-            }
-        history.addDraft(selection.uri, items)
-      },
-      onImageConfirmed = { selection ->
-        scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
-      })
+  // Outside the destinations, so the add button can open it on a receipt's details too. Its first
+  // page is the "Scan purchase receipt" sheet; the camera and the preview stay full screen.
+  // A photo the scan could not read gets its own screen, whose manual path saves the photo as a
+  // draft with no items and opens its review.
+  val photoState by photo.state.collectAsStateWithLifecycle()
+  // Whether the last confirmation read the photo but could not save it: a save failure, which the
+  // "Unreadable photo" screen must not report as an unreadable receipt.
+  var scanSaveFailed by rememberSaveable { mutableStateOf(false) }
+  val retain: suspend (String, List<StagedItem>) -> Unit = { uri, items ->
+    try {
+      history.retainScan(uri, items)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      scanSaveFailed = true
+      throw failure
+    }
+  }
+  val unreadable = rememberUnreadablePhoto(photoState, scanSaveFailed)
+  if (photoState.visible && photoState.page == PhotoPage.SOURCE) ReceiptScanSheet(photo, onPurchase)
+  else if (unreadable)
+      ReceiptUnreadablePhoto(photo, scanSaveFailed) {
+        scanSaveFailed = false
+        photo.confirm { selection -> retain(selection.uri, emptyList()) }
+      }
+  else
+      PhotoPickerDialog(
+          photo,
+          labels = receiptPhotoLabels,
+          confirmationError =
+              stringResource(
+                  if (scanSaveFailed) R.string.receipt_scan_save_failed
+                  else R.string.receipt_unreadable),
+          onSaveDraft = { selection ->
+            val items =
+                try {
+                  scan.read(selection.uri)
+                  scan.currentItems()
+                } catch (cancelled: CancellationException) {
+                  throw cancelled
+                } catch (_: Exception) {
+                  emptyList()
+                }
+            history.addDraft(selection.uri, items)
+          },
+          onImageConfirmed = { selection ->
+            scanSaveFailed = false
+            scan.read(selection.uri) { items -> retain(selection.uri, items) }
+          })
   expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }
 
@@ -780,19 +865,43 @@ object ReceiptHistoryTestTags {
   const val VIEW_PHOTO = "receipt_view_photo"
   /** Full-screen viewer of the retained receipt photo; tapping it or going back closes it. */
   const val PHOTO_EXPANDED = "receipt_photo_expanded"
+  /** Warns that the receipt changed elsewhere or that restored edits were discarded. */
+  const val NOTICE = "receipt_notice"
+  /** Explains that only the receipt owner can restore its shared charge. */
+  const val OWNER_ONLY = "receipt_owner_only"
+  /** Confirms that a correction of this receipt was saved. */
+  const val SAVED = "receipt_saved"
 }
 
 internal const val RECEIPTS_ROUTE = "receipts"
 
+/** Review step of a receipt; `fresh` is true right after its scan. */
+private const val RECEIPT_REVIEW_ROUTE = "receipt/{id}?fresh={fresh}"
+
+/** Read-only detail of a saved receipt, opened from the list before its review. */
+private const val RECEIPT_DETAIL_ROUTE = "receiptDetail/{id}"
+
+/** The detail route of the receipt with this [id]. */
+private fun receiptDetailRoute(id: String) = "receiptDetail/$id"
+
+/** Test tags of the barcode purchase actions. */
 object PurchaseBarcodeTestTags {
-  const val START = "purchase_barcode_start"
+  /** "Scan barcode" next to "Add item": scans one more product barcode into the receipt. */
   const val ADD = "purchase_barcode_add"
+  /** Explains why the last barcode could not be added. */
+  const val ERROR = "purchase_barcode_error"
 }
 
-/** Last barcode error, if any, shown right under the "Add item" button. */
+/** Last barcode error, if any, as an error banner under the "Add item" and "Scan barcode" row. */
 @Composable
 internal fun BarcodeErrorText(error: PurchaseBarcodeError?) {
-  error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
+  error?.let {
+    AppBanner(
+        stringResource(it.messageResource()),
+        AppBannerTone.ERROR,
+        PurchaseBarcodeTestTags.ERROR,
+        Modifier.padding(top = Dimens.spacingXs))
+  }
 }
 
 internal fun PurchaseBarcodeError?.messageResource(): Int =

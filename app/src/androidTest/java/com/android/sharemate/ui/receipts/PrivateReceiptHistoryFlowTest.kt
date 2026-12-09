@@ -89,8 +89,10 @@ class PrivateReceiptHistoryFlowTest {
             sharedHousehold = false,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("Private receipt must not create a shared expense")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("Private receipt must not create a shared expense")
                 },
             receiptCloudRepository =
                 com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository(
@@ -145,8 +147,10 @@ class PrivateReceiptHistoryFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-              error("Private receipt has no shared expense")
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense = error("Private receipt has no shared expense")
 
           override suspend fun correctReceipt(correction: ReceiptCorrection) {
             corrections += correction
@@ -173,6 +177,7 @@ class PrivateReceiptHistoryFlowTest {
       compose.onAllNodesWithTag(ReceiptDashboardTestTags.card(id)).fetchSemanticsNodes().size == 1
     }
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(id)).performClick()
+    compose.reviewFromDetailIfShown()
     compose
         .onNodeWithTag(StagingTestTags.TOTAL)
         .assertIsDisplayed()
@@ -203,6 +208,7 @@ class PrivateReceiptHistoryFlowTest {
       assertNull(store.pendingCorrection(owner, home, id))
     }
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(id)).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose
         .onNodeWithTag(StagingTestTags.TOTAL)
@@ -211,6 +217,8 @@ class PrivateReceiptHistoryFlowTest {
   }
 
   private object UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 

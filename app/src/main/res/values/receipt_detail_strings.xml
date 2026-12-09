@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
+<resources>
+    <!-- Payer of a saved receipt, in its summary line. -->
+    <string name="receipt_detail_paid_by">Paid by %1$s</string>
+    <!-- How many members share a saved receipt, in its summary line. -->
+    <plurals name="receipt_detail_shared_with">
+        <item quantity="one">shared with %1$d</item>
+        <item quantity="other">shared with %1$d</item>
+    </plurals>
+    <!-- Quantity and price of an item of a saved receipt. -->
+    <string name="receipt_detail_item_subtitle">Qty %1$d · %2$s</string>
+    <!-- The user's share of a saved receipt, last line of its totals. -->
+    <string name="receipt_detail_your_share">Your share</string>
+</resources>

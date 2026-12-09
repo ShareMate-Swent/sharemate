@@ -72,7 +72,8 @@ data class InventorySaveState(
 /**
  * Saves one reviewed receipt for a fixed authenticated session/household. Observation belongs to
  * this navigation-entry ViewModel and is cancelled on teardown; SDK writes continue independently.
- * The durable store and Firestore queue recover the operation when this owner is recreated.
+ * Expense recording may outlive this screen, but only the originating sign-in can send it. The
+ * durable store and Firestore queue recover the operation when this owner is recreated.
  */
 class InventorySaveViewModel(
     private val repository: ItemRepository,
@@ -86,6 +87,7 @@ class InventorySaveViewModel(
 ) : ViewModel() {
   /** Where expense attempts run; by default they end with this ViewModel. */
   private val recordings = recordings ?: ExpenseRecordings(viewModelScope)
+  private val isExpenseSessionCurrent = this.recordings.sessionGuard(userId)
   private val mutableState = MutableStateFlow(InventorySaveState())
   /** Current operation and its retained reviewed rows; server confirmation alone marks success. */
   val state = mutableState.asStateFlow()
@@ -156,7 +158,7 @@ class InventorySaveViewModel(
 
   /** Revalidate the live member selection before retaining an immutable purchase. */
   fun confirmPurchase(purchase: ReviewedPurchase, members: Map<String, String>): Boolean {
-    if (expenses == null) return false
+    if (expenses == null || purchase.paidBy != userId) return false
     val review =
         PurchaseReview.forUser(userId, members)
             .copy(paidBy = purchase.paidBy, participants = purchase.shares.keys)
@@ -419,6 +421,7 @@ class InventorySaveViewModel(
             else InventorySavePhase.PENDING,
             confirmed)
     if (confirmed.expenseProgress == ExpenseProgress.CONFIRMED ||
+        confirmed.ownerId != userId ||
         expenses == null ||
         (confirmed.expenseProgress == ExpenseProgress.REJECTED && !retryRejected))
         return
@@ -427,12 +430,12 @@ class InventorySaveViewModel(
         viewModelScope.launch {
           var retained = confirmed
           var backoff = 5_000L
-          while (generation == token) {
+          while (generation == token && isExpenseSessionCurrent()) {
             val attempt = retained
             // The attempt runs in [recordings], so leaving the screen cannot cancel it.
             retained =
                 recordings.start(attempt.id) { recordExpense(attempt, expenses, token) }.await()
-            if (generation != token) return@launch
+            if (generation != token || !isExpenseSessionCurrent()) return@launch
             // A joined attempt may come from a screen that was left: publish its outcome here.
             if (retained.expenseProgress == ExpenseProgress.CONFIRMED) {
               mutableState.value = InventorySaveState(InventorySavePhase.CONFIRMED, retained)
@@ -461,14 +464,18 @@ class InventorySaveViewModel(
     return try {
       // Persist inventory confirmation and uncertainty before crossing the remote boundary.
       store.save(retained)
-      if (generation != token) return retained
-      check(expenses.recordExpense(checkNotNull(retained.expense)) == retained.expense)
+      if (generation != token || !isExpenseSessionCurrent()) return retained
+      check(
+          expenses.recordExpense(checkNotNull(retained.expense), retained.ownerId) ==
+              retained.expense)
       retained = retained.withProgress(true, ExpenseProgress.CONFIRMED)
       store.save(retained)
       retained
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (failure: Exception) {
+      // A failure after sign-out cannot establish that the original account was refused.
+      if (!isExpenseSessionCurrent()) return retained
       val progress =
           if (failure is ExpenseRejectedException) ExpenseProgress.REJECTED
           else ExpenseProgress.UNKNOWN

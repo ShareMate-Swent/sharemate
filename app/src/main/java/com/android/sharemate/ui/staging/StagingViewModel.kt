@@ -147,7 +147,9 @@ class StagingViewModel(
       state.copy(
           purchase =
               state.purchase?.let {
-                if (initialize) PurchaseReview.forUser(it.currentUserId, members)
+                if (initialize)
+                    PurchaseReview.forUser(it.currentUserId, members)
+                        .copy(fixedPayer = it.fixedPayer)
                 else it.withMembers(members).copy(membersAvailable = true)
               })
     }
@@ -158,7 +160,8 @@ class StagingViewModel(
       state.copy(
           purchase =
               state.purchase?.let {
-                if (userId in it.members) it.copy(paidBy = userId, membershipChanged = false)
+                if (!it.fixedPayer && userId in it.members)
+                    it.copy(paidBy = userId, membershipChanged = false)
                 else it
               })
     }
@@ -319,6 +322,19 @@ class StagingViewModel(
           items = state.items.filterNot { it.id == itemId },
           draft = state.draft?.takeIf { it.itemId != itemId },
       )
+    }
+  }
+
+  /**
+   * Puts back [item], removed by [deleteItem], at [index], or last if the list got shorter since.
+   * Does nothing if an item with its ID is in the list already, so a second undo adds no copy.
+   */
+  fun restoreItem(item: StagedItem, index: Int) {
+    updateRows { state ->
+      if (state.items.any { it.id == item.id }) state
+      else
+          state.copy(
+              items = state.items.toMutableList().apply { add(index.coerceIn(0, size), item) })
     }
   }
 

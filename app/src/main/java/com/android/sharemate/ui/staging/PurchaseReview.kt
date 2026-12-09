@@ -45,6 +45,7 @@ data class PurchaseReview(
     val membershipChanged: Boolean = false,
     val currentUserId: String? = null,
     val membersAvailable: Boolean = true,
+    val fixedPayer: Boolean = false,
 ) {
   fun withMembers(current: Map<String, String>): PurchaseReview =
       copy(
@@ -87,7 +88,6 @@ data class PurchaseReview(
   }
 
   companion object {
-    // Matches the deployed recordExpense contract.
     const val MAX_PURCHASE_CENTS = FinanceAmounts.MAX_EXPENSE_CENTS
 
     fun forUser(currentUserId: String?, members: Map<String, String>): PurchaseReview =

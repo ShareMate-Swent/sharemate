@@ -28,16 +28,6 @@ function bucket() {
   return storageBucket;
 }
 
-exports.recordSettlement = onCall({ region: SETTLEMENT_REGION }, (request) => {
-  const { recordSettlement } = require("./settlements");
-  return recordSettlement(database(), request.auth?.uid, request.data);
-});
-
-exports.recordExpense = onCall({ region: SETTLEMENT_REGION }, (request) => {
-  const { recordExpense } = require("./expenses");
-  return recordExpense(database(), request.auth?.uid, request.data);
-});
-
 exports.recordManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const { recordManualDebt } = require("./expenses");
   return recordManualDebt(database(), request.auth?.uid, request.data);
@@ -49,6 +39,10 @@ exports.changeManualDebt = onCall({ region: SETTLEMENT_REGION }, (request) => {
 
 exports.correctReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   return require("./receipt-corrections").correctReceipt(database(), request.auth?.uid, request.data);
+});
+exports.recoverLegacyReceiptExpenseV1 = onCall({ region: SETTLEMENT_REGION }, (request) => {
+  const { recoverLegacyReceiptExpense } = require("./expenses");
+  return recoverLegacyReceiptExpense(database(), request.auth?.uid, request.data);
 });
 exports.deleteReceipt = onCall({ region: SETTLEMENT_REGION }, (request) => {
   const firestore = database();

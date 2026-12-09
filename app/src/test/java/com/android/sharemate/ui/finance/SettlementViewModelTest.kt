@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.SavedStateHandle
@@ -6,6 +7,7 @@ import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.auth.*
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.*
+import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -78,13 +80,23 @@ class SettlementViewModelTest {
       saved: SavedStateHandle = SavedStateHandle(),
       household: Household? = home,
       profiles: com.android.sharemate.model.profile.UserProfileRepository? = null,
+      expenseChanges: ExpenseChangesViewModel? = null,
+      owner: ViewModelStore = store,
   ): SettlementViewModel {
     `when`(households.getHousehold("home")).thenReturn(household)
     return SettlementViewModel(
-            repository, households, auth, "home", "alice", saved, dispatcher, profiles) {
+            repository,
+            households,
+            auth,
+            "home",
+            "alice",
+            saved,
+            dispatcher,
+            profiles,
+            expenseChanges) {
               "operation-${nextOperation++}"
             }
-        .also { store.put("vm${store.keys().size}", it) }
+        .also { owner.put("vm${owner.keys().size}", it) }
   }
 
   private fun snapshot(vararg payments: Settlement) =
@@ -105,6 +117,94 @@ class SettlementViewModelTest {
 
   private fun remaining(vm: SettlementViewModel) =
       ready(vm).summary.netBalancesCents.getValue("bob")
+
+  @Test
+  fun expenseControlsOnlyExposeEligiblePayerRecords() = runTest {
+    val changes = mock(ExpenseChangesRepository::class.java)
+    val owned = directExpense("owned")
+    val uncreated = directExpense("uncreated", createdAt = null)
+    val otherPayer = directExpense("other", paidBy = "bob")
+    val debtorAuthored =
+        SharedExpense.fromParticipants(
+            "debtor-authored",
+            "home",
+            "alice",
+            100,
+            listOf("bob"),
+            authorId = "bob",
+            createdAt = Instant.EPOCH)
+    val debt = directExpense("${FinanceFields.MANUAL_DEBT_ID_PREFIX}debt")
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home",
+            listOf(owned, uncreated, otherPayer, debtorAuthored, debt, expense),
+            emptyList())
+    val vm = create(expenseChanges = ExpenseChangesViewModel(changes))
+    val withoutWriter = create()
+    advanceUntilIdle()
+
+    assertEquals(listOf(owned), vm.managedExpenses.first().map { it.record })
+    assertTrue(withoutWriter.managedExpenses.first().isEmpty())
+    val void = ExpenseChange.SetVoided(true)
+    for (ineligible in listOf(uncreated, otherPayer, debt, expense, directExpense("stale"))) {
+      assertFalse(vm.changeExpense(ineligible, void))
+    }
+    assertFalse(vm.changeExpense(debtorAuthored, void))
+    assertFalse(withoutWriter.changeExpense(owned, void))
+    assertFalse(vm.changeExpense(owned, ExpenseChange.Edit(150, setOf("outsider"))))
+    verifyNoInteractions(changes)
+  }
+
+  @Test
+  fun expenseFeedbackTracksLocalAndFirestorePendingWritesAndRejection() = runTest {
+    val changes = mock(ExpenseChangesRepository::class.java)
+    val owned = directExpense("owned")
+    val initial = HouseholdFinanceSnapshot("home", listOf(owned), emptyList())
+    val change = ExpenseChange.SetVoided(true)
+    val first = CompletableDeferred<Result<Unit>>()
+    val retry = CompletableDeferred<Result<Unit>>()
+    `when`(changes.queueChange(owned, change)).thenReturn(first, retry)
+    val invalid = ExpenseChange.Edit(0, setOf("alice", "bob"))
+    `when`(changes.queueChange(owned, invalid)).thenThrow(IllegalArgumentException())
+    ledger.value = initial
+    val feedback = ExpenseChangesViewModel(changes).also { store.put("expenseFeedback", it) }
+    val entry = ViewModelStore()
+    val vm = create(expenseChanges = feedback, owner = entry)
+    advanceUntilIdle()
+
+    assertFalse(vm.changeExpense(owned, invalid))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home", listOf(owned), emptyList(), pendingExpenseIds = setOf(owned.id))
+    advanceUntilIdle()
+    assertEquals(ExpenseFeedback.PENDING, vm.managedExpenses.first().single().feedback)
+    assertFalse(vm.changeExpense(owned, change))
+    ledger.value = initial
+    advanceUntilIdle()
+    assertTrue(vm.changeExpense(owned, change))
+    assertEquals(ExpenseFeedback.PENDING, vm.managedExpenses.first().single().feedback)
+    assertFalse(vm.changeExpense(owned, change))
+
+    entry.clear()
+    first.complete(Result.failure(IllegalStateException("denied")))
+    val reopened = create(expenseChanges = feedback)
+    advanceUntilIdle()
+    assertEquals(ExpenseFeedback.REJECTED, reopened.managedExpenses.first().single().feedback)
+    assertTrue(reopened.changeExpense(owned, change))
+
+    retry.complete(Result.success(Unit))
+    advanceUntilIdle()
+    assertNull(reopened.managedExpenses.first().single().feedback)
+    verify(changes, times(2)).queueChange(owned, change)
+  }
+
+  private fun directExpense(
+      id: String,
+      paidBy: String = "alice",
+      createdAt: Instant? = Instant.EPOCH
+  ) =
+      SharedExpense.fromParticipants(
+          id, "home", paidBy, 100, listOf("alice", "bob"), createdAt = createdAt)
 
   @Test
   fun controlsOnlyIncludeManualDebtsTheSignedInMemberSubmittedOnEitherSide() = runTest {
@@ -292,6 +392,23 @@ class SettlementViewModelTest {
   }
 
   @Test
+  fun readyStateCarriesTheNonBlankProfilePhotosOfTheMembers() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                listOf(
+                    com.android.sharemate.model.profile.UserProfile(
+                        "bob", "Bob", photoUrl = "https://photos/bob.jpg"),
+                    com.android.sharemate.model.profile.UserProfile(
+                        "alice", "Alice", photoUrl = " "))))
+    val vm = create(profiles = profiles)
+    advanceUntilIdle()
+    assertEquals(mapOf("bob" to "https://photos/bob.jpg"), ready(vm).memberPhotos)
+    assertEquals(mapOf("bob" to "Bob", "alice" to "Alice"), ready(vm).memberNames)
+  }
+
+  @Test
   fun missingProfilesDoNotHideFinancialDataAndSignOutClearsNames() = runTest {
     val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
     `when`(profiles.observeMembers("home"))
@@ -300,6 +417,7 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertEquals(1500L, remaining(vm))
     assertTrue(ready(vm).memberNames.isEmpty())
+    assertTrue(ready(vm).memberPhotos.isEmpty())
     session.value = null
     advanceUntilIdle()
     assertEquals(SettlementUiState.Unavailable, vm.state.value)
