@@ -83,6 +83,7 @@ class InventorySaveFlowTest {
       compose.onAllNodesWithTag("receipt_card_$id").fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithTag("receipt_card_$id").performClick()
+    compose.reviewFromDetailIfShown()
   }
 
   @Test

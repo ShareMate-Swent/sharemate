@@ -177,6 +177,7 @@ class PrivateReceiptHistoryFlowTest {
       compose.onAllNodesWithTag(ReceiptDashboardTestTags.card(id)).fetchSemanticsNodes().size == 1
     }
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(id)).performClick()
+    compose.reviewFromDetailIfShown()
     compose
         .onNodeWithTag(StagingTestTags.TOTAL)
         .assertIsDisplayed()
@@ -207,6 +208,7 @@ class PrivateReceiptHistoryFlowTest {
       assertNull(store.pendingCorrection(owner, home, id))
     }
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(id)).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose
         .onNodeWithTag(StagingTestTags.TOTAL)
