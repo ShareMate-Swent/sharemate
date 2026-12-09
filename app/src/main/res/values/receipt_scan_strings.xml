@@ -11,6 +11,7 @@
     <string name="receipt_unreadable_retake">Retake photo</string>
     <string name="receipt_unreadable_gallery">Choose another photo</string>
     <string name="receipt_unreadable_manual">Add items by hand</string>
+    <string name="receipt_scan_save_failed">Could not save this receipt on this device. Try again.</string>
     <string name="receipt_reviewed">Review complete. Items have not been saved to the fridge yet.</string>
     <string name="receipts_title">Receipts</string>
     <string name="receipt_status_draft">Draft</string>

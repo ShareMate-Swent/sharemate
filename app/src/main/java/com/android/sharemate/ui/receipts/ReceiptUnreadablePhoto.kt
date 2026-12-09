@@ -51,6 +51,7 @@ import com.android.sharemate.ui.photo.PhotoPage
 import com.android.sharemate.ui.photo.PhotoPickerState
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
+import com.android.sharemate.ui.photo.photoFailureMessage
 import com.android.sharemate.ui.photo.rememberCameraPermission
 import com.android.sharemate.ui.photo.rememberPhotoGalleryLauncher
 import com.android.sharemate.ui.theme.Dimens
@@ -67,6 +68,8 @@ object ReceiptUnreadableTestTags {
   const val GALLERY = "receipt_unreadable_gallery"
   /** Keeps the photo and opens the review with no items, to add them by hand. */
   const val MANUAL = "receipt_unreadable_manual"
+  /** Why another photo or saving the draft failed, when one did. */
+  const val ERROR = "receipt_unreadable_error"
 }
 
 /** Sizes of the "Unreadable photo" screen. */
@@ -78,30 +81,35 @@ private object ReceiptUnreadableLayout {
 }
 
 /**
- * Whether the receipt photo picker in [state] shows a photo the scan could not read. It stays true
+ * Whether the receipt photo picker in [state] shows a photo the scan could not read: its
+ * confirmation failed, but not because the photo could not be saved ([saveFailed]). It stays true
  * while the user acts on it (adding the items by hand makes the picker busy and clears its failure)
  * and across recreation, until another photo is chosen or the picker leaves the preview.
  */
 @Composable
-internal fun rememberUnreadablePhoto(state: PhotoPickerState): Boolean {
+internal fun rememberUnreadablePhoto(state: PhotoPickerState, saveFailed: Boolean): Boolean {
   val uri = state.selection?.uri
+  val readFailed = state.confirmationFailed && !saveFailed
   var unreadableUri by rememberSaveable { mutableStateOf<String?>(null) }
-  LaunchedEffect(state.confirmationFailed, uri) {
-    if (state.confirmationFailed) unreadableUri = uri
-  }
+  LaunchedEffect(readFailed, uri) { if (readFailed) unreadableUri = uri }
   return state.visible &&
       state.page == PhotoPage.PREVIEW &&
       uri != null &&
-      (state.confirmationFailed || uri == unreadableUri)
+      (readFailed || uri == unreadableUri)
 }
 
 /**
  * The "Unreadable photo" screen, shown when the scan of [photo]'s preview found no items: the user
  * can retake the photo, choose another one, or go on with [onAddByHand]. Back drops the photo and
- * closes the picker.
+ * closes the picker. A photo that could not be taken or imported shows why, and so does a draft
+ * that could not be saved ([saveFailed]).
  */
 @Composable
-internal fun ReceiptUnreadablePhoto(photo: PhotoPickerViewModel, onAddByHand: () -> Unit) {
+internal fun ReceiptUnreadablePhoto(
+    photo: PhotoPickerViewModel,
+    saveFailed: Boolean,
+    onAddByHand: () -> Unit
+) {
   val state by photo.state.collectAsStateWithLifecycle()
   val permission =
       rememberCameraPermission(onGranted = photo::showCamera, onFailure = photo::reportFailure)
@@ -114,6 +122,15 @@ internal fun ReceiptUnreadablePhoto(photo: PhotoPickerViewModel, onAddByHand: ()
         ReceiptUnreadableContent(
             photoUri = state.selection?.uri,
             busy = state.busy,
+            error =
+                when {
+                  state.busy -> null
+                  state.confirmationFailed && saveFailed ->
+                      stringResource(R.string.receipt_scan_save_failed)
+                  // The scan's own failure is this screen; any other is a photo that failed.
+                  state.failed && !state.confirmationFailed -> photoFailureMessage(state, null)
+                  else -> null
+                },
             onBack = photo::reset,
             onRetake = permission.request,
             onChooseAnother = openGallery,
@@ -124,13 +141,14 @@ internal fun ReceiptUnreadablePhoto(photo: PhotoPickerViewModel, onAddByHand: ()
 
 /**
  * What the "Unreadable photo" screen shows: the receipt header and steps, the unread [photoUri],
- * why it failed and what to do, then the three ways on. While [busy], a progress bar shows and the
- * actions are off.
+ * why it failed and what to do, the [error] of the last action if any, then the three ways on.
+ * While [busy], a progress bar shows and the actions are off.
  */
 @Composable
 internal fun ReceiptUnreadableContent(
     photoUri: String?,
     busy: Boolean,
+    error: String? = null,
     onBack: () -> Unit,
     onRetake: () -> Unit,
     onChooseAnother: () -> Unit,
@@ -189,6 +207,13 @@ internal fun ReceiptUnreadableContent(
               if (busy) {
                 LinearProgressIndicator(
                     Modifier.fillMaxWidth().testTag(PhotoPickerTestTags.LOADING))
+              }
+              error?.let {
+                Text(
+                    it,
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag(ReceiptUnreadableTestTags.ERROR))
               }
               permissionNotice()
               AppPrimaryButton(

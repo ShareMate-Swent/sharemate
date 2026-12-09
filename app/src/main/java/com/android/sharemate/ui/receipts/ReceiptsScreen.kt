@@ -730,17 +730,34 @@ internal fun ReceiptHistoryFlow(
   // A photo the scan could not read gets its own screen, whose manual path saves the photo as a
   // draft with no items and opens its review.
   val photoState by photo.state.collectAsStateWithLifecycle()
-  val unreadable = rememberUnreadablePhoto(photoState)
+  // Whether the last confirmation read the photo but could not save it: a save failure, which the
+  // "Unreadable photo" screen must not report as an unreadable receipt.
+  var scanSaveFailed by rememberSaveable { mutableStateOf(false) }
+  val retain: suspend (String, List<StagedItem>) -> Unit = { uri, items ->
+    try {
+      history.retainScan(uri, items)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      scanSaveFailed = true
+      throw failure
+    }
+  }
+  val unreadable = rememberUnreadablePhoto(photoState, scanSaveFailed)
   if (photoState.visible && photoState.page == PhotoPage.SOURCE) ReceiptScanSheet(photo, onPurchase)
   else if (unreadable)
-      ReceiptUnreadablePhoto(photo) {
-        photo.confirm { selection -> history.retainScan(selection.uri, emptyList()) }
+      ReceiptUnreadablePhoto(photo, scanSaveFailed) {
+        scanSaveFailed = false
+        photo.confirm { selection -> retain(selection.uri, emptyList()) }
       }
   else
       PhotoPickerDialog(
           photo,
           labels = receiptPhotoLabels,
-          confirmationError = stringResource(R.string.receipt_unreadable),
+          confirmationError =
+              stringResource(
+                  if (scanSaveFailed) R.string.receipt_scan_save_failed
+                  else R.string.receipt_unreadable),
           onSaveDraft = { selection ->
             val items =
                 try {
@@ -754,7 +771,8 @@ internal fun ReceiptHistoryFlow(
             history.addDraft(selection.uri, items)
           },
           onImageConfirmed = { selection ->
-            scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
+            scanSaveFailed = false
+            scan.read(selection.uri) { items -> retain(selection.uri, items) }
           })
   expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }
