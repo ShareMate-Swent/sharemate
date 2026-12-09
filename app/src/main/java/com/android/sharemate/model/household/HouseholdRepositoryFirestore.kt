@@ -7,11 +7,14 @@ package com.android.sharemate.model.household
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.WriteBatch
 import java.util.Date
 import kotlinx.coroutines.CancellationException
@@ -157,36 +160,58 @@ class HouseholdRepositoryFirestore(
   override suspend fun leaveHousehold(userId: String) {
     require(userId.isNotBlank()) { "User ID must not be blank" }
 
+    // Read from the server: offline this fails at once, and the answer is never a stale cache.
     val memberships =
         firestore
             .collection(FirestoreCollections.HOUSEHOLDS)
             .whereArrayContains(HouseholdFields.MEMBER_IDS, userId)
-            .get()
+            .get(Source.SERVER)
             .await()
-    if (memberships.documents.any {
-      it.getString(HouseholdFields.TYPE) == FridgeType.PRIVATE.name
-    }) {
-      throw PrivateHouseholdLeaveException()
+    if (memberships.documents.any { it.isPrivate() }) throw PrivateHouseholdLeaveException()
+
+    // A transaction needs the server and queues nothing: if the connection is lost, it fails
+    // instead of leaving a write that would run later without the user knowing.
+    try {
+      firestore
+          .runTransaction { transaction -> removeMembership(transaction, memberships, userId) }
+          .await()
+    } catch (failure: FirebaseFirestoreException) {
+      throw failure.cause as? PrivateHouseholdLeaveException ?: failure
     }
+  }
+
+  /**
+   * Re-reads what the transaction changes, then removes [userId] from the households that still
+   * list them and unlinks their profile. Repeating it after it succeeded writes nothing.
+   */
+  private fun removeMembership(
+      transaction: Transaction,
+      memberships: QuerySnapshot,
+      userId: String
+  ) {
+    val households = memberships.documents.map { transaction.get(it.reference) }
+    if (households.any { it.isPrivate() }) throw PrivateHouseholdLeaveException()
     val userReference = firestore.collection(FirestoreCollections.USERS).document(userId)
     // memberIds is the source of truth, but a profile can still point at a household that no
     // longer lists the user; clear that copy too so both sides agree after leaving.
-    val hasStaleProfileLink = userReference.get().await().contains(HOUSEHOLD_ID_FIELD)
-    if (memberships.isEmpty && !hasStaleProfileLink) return
+    val hasStaleProfileLink = transaction.get(userReference).contains(HOUSEHOLD_ID_FIELD)
+    val joined = households.filter { it.lists(userId) }
+    if (joined.isEmpty() && !hasStaleProfileLink) return
 
-    val batch = firestore.batch()
-    memberships.documents.forEach {
-      batch.update(it.reference, HouseholdFields.MEMBER_IDS, FieldValue.arrayRemove(userId))
+    joined.forEach {
+      transaction.update(it.reference, HouseholdFields.MEMBER_IDS, FieldValue.arrayRemove(userId))
     }
-    batch
-        .set(
-            userReference,
-            mapOf(
-                HOUSEHOLD_ID_FIELD to FieldValue.delete(), JOIN_CODE_FIELD to FieldValue.delete()),
-            SetOptions.merge())
-        .commit()
-        .await()
+    transaction.set(
+        userReference,
+        mapOf(HOUSEHOLD_ID_FIELD to FieldValue.delete(), JOIN_CODE_FIELD to FieldValue.delete()),
+        SetOptions.merge())
   }
+
+  private fun DocumentSnapshot.isPrivate() =
+      getString(HouseholdFields.TYPE) == FridgeType.PRIVATE.name
+
+  private fun DocumentSnapshot.lists(userId: String) =
+      (get(HouseholdFields.MEMBER_IDS) as? List<*>)?.contains(userId) == true
 
   override suspend fun getHousehold(householdId: String): Household? {
     val snapshot =

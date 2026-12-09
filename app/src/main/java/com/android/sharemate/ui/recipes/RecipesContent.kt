@@ -34,6 +34,7 @@ import com.android.sharemate.R
 import com.android.sharemate.model.recipes.RecipeFailureReason
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
+import java.util.concurrent.TimeUnit
 
 /**
  * Stateless presentation: the caller owns request state and retry; no data source is created here.
@@ -217,8 +218,6 @@ object RecipesTestTags {
   fun imageRetry(id: String) = "recipe_image_retry_$id"
 }
 
-private const val MILLIS_PER_SECOND = 1_000L
-
 /** Rounds an outstanding cooldown up so the countdown never displays zero too early. */
 internal fun recipeRetrySeconds(millis: Long): Long =
-    if (millis <= 0L) 0L else 1L + (millis - 1L) / MILLIS_PER_SECOND
+    if (millis <= 0L) 0L else 1L + TimeUnit.MILLISECONDS.toSeconds(millis - 1L)

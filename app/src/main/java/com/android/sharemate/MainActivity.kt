@@ -57,6 +57,7 @@ import com.android.sharemate.model.chat.AndroidPendingFridgeActivityStore
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
+import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
@@ -69,6 +70,7 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.model.household.LeaveHouseholdAction
 import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
 import com.android.sharemate.model.image.CommonsFoodImageRepository
@@ -123,6 +125,7 @@ import com.android.sharemate.ui.chat.ChatScreen
 import com.android.sharemate.ui.chat.ChatSendFailures
 import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BalancesRoute
+import com.android.sharemate.ui.finance.ExpenseChangesViewModel
 import com.android.sharemate.ui.finance.canViewBalances
 import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
@@ -331,6 +334,10 @@ open class MainActivity : ComponentActivity() {
     return FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
   }
 
+  private val expenseChanges by lazy {
+    FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+  }
+
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
   /** Creates the repository that deletes a private household on the server. */
   protected open fun createPrivateHouseholdDeletionRepository():
@@ -468,6 +475,16 @@ open class MainActivity : ComponentActivity() {
                 household,
                 onMembershipChanged,
                 onHouseholdDeleted ->
+              val manualDebtOwner = LocalViewModelStoreOwner.current
+              val expenseFeedback =
+                  if (household.canViewBalances(session.uid)) {
+                    viewModel<ExpenseChangesViewModel>(
+                        key = "expense_changes_${session.uid}_${household.id}",
+                        factory =
+                            viewModelFactory {
+                              initializer { ExpenseChangesViewModel(expenseChanges) }
+                            })
+                  } else null
               val navController = rememberNavController()
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
@@ -647,6 +664,9 @@ open class MainActivity : ComponentActivity() {
                     screen<AppRoutes.Balances> {
                       val context = LocalContext.current
                       val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
+                      val creditorExpenses = remember {
+                        FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+                      }
                       BalancesRoute(
                           financeRepository,
                           householdRepository,
@@ -654,7 +674,10 @@ open class MainActivity : ComponentActivity() {
                           household,
                           session.uid,
                           profileRepository,
+                          creditorExpenses = creditorExpenses,
                           manualDebts = manualDebts,
+                          manualDebtOwner = manualDebtOwner,
+                          expenseChanges = expenseFeedback,
                           onBack = { navController.leave(AppRoutes.Balances) })
                     }
                   }
@@ -725,9 +748,11 @@ open class MainActivity : ComponentActivity() {
                               factory =
                                   viewModelFactory {
                                     initializer {
-                                      LeaveHouseholdViewModel(householdRepository, authRepository) {
-                                        fridgeImageCache.purgeHousehold(it, household.id)
-                                      }
+                                      LeaveHouseholdViewModel(
+                                          LeaveHouseholdAction(householdRepository),
+                                          authRepository) {
+                                            fridgeImageCache.purgeHousehold(it, household.id)
+                                          }
                                     }
                                   })
                       val deleteViewModel: DeletePrivateHouseholdViewModel =

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
 import androidx.compose.foundation.clickable
@@ -111,6 +112,8 @@ fun AppCardSlice(
  * @param onClickLabel What a tap does, read by screen readers instead of a generic "activate".
  * @param titleColor The color of the title, for example the error color of a destructive row; by
  *   default the title keeps its style color.
+ * @param enabled Whether the tap does anything. A disabled row is announced as disabled; the caller
+ *   must say why with a visible text, never leave it silent.
  * @param titleMaxLines Lines the title may use before it is cut. A label that must stay readable
  *   with a large font can wrap, for example to two lines.
  * @param subtitleMaxLines Lines the subtitle may use before it is cut.
@@ -127,6 +130,7 @@ fun AppListRow(
     subtitleModifier: Modifier = Modifier,
     onClickLabel: String? = null,
     titleColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
     titleMaxLines: Int = ComponentLayout.SINGLE_LINE,
     subtitleMaxLines: Int = ComponentLayout.SINGLE_LINE,
 ) {
@@ -137,7 +141,10 @@ fun AppListRow(
               .then(
                   if (onClick != null) {
                     Modifier.clickable(
-                        onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+                        enabled = enabled,
+                        onClickLabel = onClickLabel,
+                        role = Role.Button,
+                        onClick = onClick)
                   } else {
                     Modifier
                   })

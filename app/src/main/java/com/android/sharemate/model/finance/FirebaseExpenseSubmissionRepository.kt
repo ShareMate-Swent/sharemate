@@ -71,14 +71,23 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                               ID to correction.original.id,
                               HOUSEHOLD_ID to correction.original.householdId))
             }
-    val response = functions.getHttpsCallable("correctReceipt").call(payload).await().data
+    val callable = functions.getHttpsCallable(FinanceFunctions.CORRECT_RECEIPT)
+    val response = callable.call(payload).await().data
     check(response == mapOf(FinanceFields.OPERATION_ID to correction.operationId)) {
       "Unexpected correction response"
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense =
-      submitExpense(expense, submitterId, FinanceFunctions.RECORD_EXPENSE)
+  /**
+   * Recovers a pre-upgrade receipt for the account that queued it. An unavailable recovery endpoint
+   * or unconfigured rollout leaves the journal pending for a later sync.
+   */
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
+    val response = callFinance(FinanceFunctions.RECOVER_LEGACY_RECEIPT_EXPENSE, payload)
+    check(response == payload) { "Unexpected receipt recovery response" }
+    return expense
+  }
 
   /**
    * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
@@ -132,7 +141,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
       }
 
   companion object {
-    /** Production receipt writes use Firestore; the callable remains for legacy recovery. */
+    /** Uses direct receipt writes and the receipt service for legacy recovery. */
     internal fun forReceipts(
         firestore: com.google.firebase.firestore.FirebaseFirestore,
         auth: com.google.firebase.auth.FirebaseAuth,

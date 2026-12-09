@@ -41,6 +41,7 @@ import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
+import com.android.sharemate.ui.components.AppDropdownField
 import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
@@ -136,12 +137,15 @@ internal fun ManualDebtAction(
     dialogs: ManualDebtDialogState,
 ) {
   val status by model.state.collectAsStateWithLifecycle()
+  val creditorDebtConfirmed by model.creditorDebtConfirmed.collectAsStateWithLifecycle(false)
   val enabled = model.canWrite()
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     val feedback =
         when (status) {
           ManualDebtStatus.SAVING -> R.string.manual_debt_saving
           ManualDebtStatus.PENDING -> R.string.manual_debt_pending
+          ManualDebtStatus.RECORDED ->
+              R.string.manual_debt_recorded.takeIf { creditorDebtConfirmed }
           ManualDebtStatus.FAILED -> R.string.manual_debt_queue_failed
           else -> null
         }
@@ -546,7 +550,6 @@ private fun ReviewCard(
  * Single choice of the member the user owes, from [recipients], each with their photo from
  * [photos]; [onSelect] gets the chosen ID.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreditorDropdown(
     recipients: Map<String, String>,
@@ -554,30 +557,15 @@ private fun CreditorDropdown(
     selectedId: String?,
     onSelect: (String) -> Unit
 ) {
-  var expanded by remember { mutableStateOf(false) }
-  ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-    OutlinedTextField(
-        value = recipients[selectedId].orEmpty(),
-        onValueChange = {},
-        readOnly = true,
-        singleLine = true,
-        label = { Text(stringResource(ManualDebtDirection.I_OWE.memberLabel)) },
-        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-        modifier = Modifier.fillMaxWidth().menuAnchor().testTag(ManualDebtTestTags.RECIPIENT))
-    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      recipients.entries
-          .sortedBy { it.value }
-          .forEach { (id, name) ->
-            DropdownMenuItem(
-                text = { Text(name) },
-                leadingIcon = { SmallMemberAvatar(id, photos[id]) },
-                onClick = {
-                  onSelect(id)
-                  expanded = false
-                })
-          }
-    }
-  }
+  AppDropdownField(
+      options = recipients.entries.sortedBy { it.value }.map { it.key },
+      selected = selectedId,
+      value = recipients[selectedId].orEmpty(),
+      optionLabel = { recipients[it].orEmpty() },
+      onSelect = onSelect,
+      fieldTag = ManualDebtTestTags.RECIPIENT,
+      label = stringResource(ManualDebtDirection.I_OWE.memberLabel),
+      optionLeadingIcon = { SmallMemberAvatar(it, photos[it]) })
 }
 
 /**

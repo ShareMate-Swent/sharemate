@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.household
 
 import com.android.sharemate.model.FirestoreCollections
@@ -8,6 +9,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -41,7 +44,7 @@ class HouseholdPrivateLeaveTest {
   private fun assertPrivateLeaveRejected(documents: List<DocumentSnapshot>) {
     `when`(firestore.collection(FirestoreCollections.HOUSEHOLDS)).thenReturn(households)
     `when`(households.whereArrayContains("memberIds", "owner")).thenReturn(query)
-    `when`(query.get()).thenReturn(Tasks.forResult(snapshot))
+    `when`(query.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
     `when`(snapshot.documents).thenReturn(documents)
     `when`(privateFridge.getString("type")).thenReturn("PRIVATE")
 
@@ -50,5 +53,6 @@ class HouseholdPrivateLeaveTest {
     }
     verify(firestore, never()).collection(FirestoreCollections.USERS)
     verify(firestore, never()).batch()
+    verify(firestore, never()).runTransaction(any<Transaction.Function<Unit>>())
   }
 }

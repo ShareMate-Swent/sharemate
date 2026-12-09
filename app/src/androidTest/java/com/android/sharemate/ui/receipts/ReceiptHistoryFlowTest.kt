@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
@@ -76,6 +77,14 @@ class ReceiptHistoryFlowTest {
   fun configureFirebaseBeforeOpeningHistory() {
     FirebaseEmulator.auth
     FirebaseEmulator.firestore
+  }
+
+  /** Checks that the "Scan purchase receipt" sheet is open, then closes it with system Back. */
+  private fun closeScanSheet() {
+    compose.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertIsDisplayed()
+    Espresso.pressBack()
+    compose.waitForIdle()
+    compose.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertDoesNotExist()
   }
 
   @Test
@@ -226,8 +235,7 @@ class ReceiptHistoryFlowTest {
     compose
         .onNodeWithText(compose.activity.getString(R.string.scan_receipt), substring = true)
         .performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
-    compose.onNodeWithTag("receipt_back").performClick()
+    closeScanSheet()
     compose.onNodeWithTag(com.android.sharemate.ui.finance.BalancesTestTags.ENTRY).performClick()
     compose.runOnIdle { assertTrue(balancesOpened[0]) }
     waitForBalance(compose.activity.getString(R.string.receipt_balance_settled))
@@ -281,15 +289,14 @@ class ReceiptHistoryFlowTest {
     }
     compose.onNodeWithText(compose.activity.getString(R.string.scan_receipt)).assertIsDisplayed()
     compose.runOnIdle { requested.value = true }
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
+    closeScanSheet()
     compose.runOnIdle {
       assertEquals(1, handled)
       assertEquals(1, cancelled)
     }
     // The receipts screen's own scan button is not the add button: no way back to report.
     compose.onNodeWithText(compose.activity.getString(R.string.scan_receipt)).performClick()
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).performClick()
+    closeScanSheet()
     compose.runOnIdle { assertEquals(1, cancelled) }
   }
 
@@ -325,8 +332,7 @@ class ReceiptHistoryFlowTest {
 
     // The add button asks for a scan while the receipt's details are open.
     compose.runOnIdle { requested.value = true }
-    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(PhotoPickerTestTags.CANCEL).assertDoesNotExist()
+    closeScanSheet()
     // Opened on Receipts itself: the details are still open.
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed()
     compose.runOnIdle { assertEquals(1, cancelled) }
@@ -920,7 +926,7 @@ class ReceiptHistoryFlowTest {
     val fixture = WorkflowFixture(draft = true, seed = false)
     val scanLabel = compose.activity.getString(R.string.scan_receipt)
     compose.onNodeWithText(scanLabel).performClick()
-    compose.onNodeWithTag("receipt_back").performClick()
+    closeScanSheet()
     compose.onNodeWithText("No receipts yet").assertIsDisplayed()
     compose.onNodeWithTag("receipt_save_draft").assertDoesNotExist()
     val directory = File(compose.activity.cacheDir, "test-fixtures").apply { mkdirs() }

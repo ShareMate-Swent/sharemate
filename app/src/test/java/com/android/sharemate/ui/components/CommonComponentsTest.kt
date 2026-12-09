@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
 import androidx.activity.ComponentActivity
@@ -182,6 +183,21 @@ class CommonComponentsTest {
     compose.onNodeWithTag("row").assertHasClickAction().performClick()
     compose.onNodeWithTag("static").assertHasNoClickAction()
     assertEquals(listOf("row"), calls)
+  }
+
+  @Test
+  fun aDisabledListRowIsAnnouncedAsDisabledAndIgnoresTaps() {
+    show {
+      AppListRow(
+          title = "Leave",
+          onClick = { calls += "row" },
+          enabled = false,
+          modifier = Modifier.testTag("row"))
+    }
+
+    compose.onNodeWithTag("row").assertIsNotEnabled().performClick()
+
+    assertEquals(emptyList<String>(), calls)
   }
 
   @Test

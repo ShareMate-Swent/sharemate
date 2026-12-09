@@ -68,27 +68,38 @@ internal constructor(
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
-        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) {
-          // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
-          val fresh = snapshot()
-          val names = fresh.map { it.ingredient.name }.recipeRequestNames()
-          coroutineContext.ensureActive()
-          if (names.isEmpty()) RecipeRequestResult.EmptyInventory
-          else {
-            val response = request(names)
-            coroutineContext.ensureActive()
-            try {
-              RecipeRequestResult.Success(withExpiryPriority(decode(response), fresh))
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (_: Exception) {
-              RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
-            }
-          }
-        }
+        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) { suggestFreshRecipes() }
       } catch (timeout: TimeoutCancellationException) {
         coroutineContext.ensureActive()
         RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
+      }
+
+  private suspend fun suggestFreshRecipes(): RecipeRequestResult =
+      try {
+        // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
+        val fresh = snapshot()
+        val names = fresh.map { it.ingredient.name }.recipeRequestNames()
+        val expiringRequestNames = fresh.expiringRequestNames()
+        // Every qualifying stock contributes its request name, even when names are deduplicated.
+        val expiringByIndex = names.map { it in expiringRequestNames }
+        val legacyExpiringNames =
+            expiringRequestNames
+                .map(::normalizeRecipeIngredientName)
+                .filter { it.isNotEmpty() }
+                .toSet()
+        coroutineContext.ensureActive()
+        if (names.isEmpty()) RecipeRequestResult.EmptyInventory
+        else {
+          val response = request(names)
+          coroutineContext.ensureActive()
+          try {
+            RecipeRequestResult.Success(decode(response, expiringByIndex, legacyExpiringNames))
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+          }
+        }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
@@ -96,7 +107,11 @@ internal constructor(
         RecipeRequestResult.Failure(firebaseRecipeFailure(failure))
       }
 
-  private fun decode(response: Any?): List<RecipeSuggestion> {
+  private fun decode(
+      response: Any?,
+      expiringByIndex: List<Boolean>,
+      legacyExpiringNames: Set<String>,
+  ): List<RecipeSuggestion> {
     val rows =
         (response as? Map<*, *>)?.get("recipes") as? List<*> ?: error("Invalid recipe response")
     require(rows.size <= RECIPE_RESULT_LIMIT)
@@ -116,7 +131,20 @@ internal constructor(
           val missingNames = decodeMissingNames(row, missingCount)
           val matchingCount = count(row["matchingIngredientCount"])
           val used = decodeUsedIngredients(row, id, matchingCount)
-          RecipeSuggestion(id, title, image, matchingCount, missingCount, missingNames, used)
+          val indexes =
+              matchedIngredientIndexesV1(row["matchedIngredientIndexesV1"], expiringByIndex.size)
+          val usesExpiringIngredients =
+              indexes?.any { expiringByIndex[it] }
+                  ?: used.any { normalizeRecipeIngredientName(it.name) in legacyExpiringNames }
+          RecipeSuggestion(
+              id,
+              title,
+              image,
+              matchingCount,
+              missingCount,
+              missingNames,
+              used,
+              usesExpiringIngredients)
         }
     require(recipes.map { it.id }.distinct().size == recipes.size)
     return recipes
@@ -176,23 +204,11 @@ internal constructor(
   }
 }
 
-private fun withExpiryPriority(
-    recipes: List<RecipeSuggestion>,
-    snapshot: List<IngredientWithExpiry>,
-): List<RecipeSuggestion> {
-  val expiringNames =
-      snapshot
-          .asSequence()
-          .filter {
-            it.status == IngredientExpiryStatus.EXPIRED ||
-                it.status == IngredientExpiryStatus.EXPIRES_SOON
-          }
-          .map { normalizeRecipeIngredientName(it.ingredient.name) }
-          .filter { it.isNotEmpty() }
-          .toSet()
-  return recipes.map { recipe ->
-    recipe.copy(
-        usesExpiringIngredients =
-            recipe.usedIngredients.any { normalizeRecipeIngredientName(it.name) in expiringNames })
-  }
-}
+private fun List<IngredientWithExpiry>.expiringRequestNames(): Set<String> =
+    asSequence()
+        .filter {
+          it.status == IngredientExpiryStatus.EXPIRED ||
+              it.status == IngredientExpiryStatus.EXPIRES_SOON
+        }
+        .map { it.ingredient.name }
+        .toSet()
