@@ -6,14 +6,15 @@ import androidx.compose.ui.unit.dp
 
 /** Sizes used only by the Settings screen. Shared sizes live in `Dimens`. */
 internal object SettingsLayout {
-  val horizontalPadding = 20.dp
-  val sectionSpacing = 28.dp
-  val cardCornerRadius = 24.dp
   val cardIconBoxSize = 44.dp
   val cardIconBoxCornerRadius = 12.dp
-  val avatarSize = 72.dp
-  val avatarIconSize = 40.dp
   val dialogProgressSize = 24.dp
+
+  /** Size of the profile photo in the profile card of Settings. */
+  val profileAvatarSize = 56.dp
+
+  /** Icon size of the placeholder avatar in the profile card of Settings. */
+  val profileAvatarIconSize = 28.dp
 
   // Edit profile page.
   /** Size of the profile photo on the Edit profile page. */

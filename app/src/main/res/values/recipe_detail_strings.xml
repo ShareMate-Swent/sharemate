@@ -12,12 +12,5 @@
     <string name="recipe_detail_source">Open original recipe</string>
     <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
     <string name="recipe_detail_retry">Retry details</string>
-    <string name="recipe_detail_authentication">Sign in again to view recipe details.</string>
-    <string name="recipe_detail_access">You no longer have access to this household.</string>
     <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
-    <string name="recipe_detail_offline">You are offline. Connect to load this recipe.</string>
-    <string name="recipe_detail_quota">The recipe detail limit has been reached. Try again later.</string>
-    <string name="recipe_detail_configuration">Recipe details are not available yet.</string>
-    <string name="recipe_detail_malformed">Recipe details could not be read. Please try again.</string>
-    <string name="recipe_detail_service">Recipe details could not be loaded. Please try again.</string>
 </resources>

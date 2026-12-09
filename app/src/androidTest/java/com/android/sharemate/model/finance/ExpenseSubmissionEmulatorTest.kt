@@ -2,15 +2,26 @@
 package com.android.sharemate.model.finance
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.model.item.ExpenseProgress
+import com.android.sharemate.model.item.InventorySubmission
+import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
+import com.android.sharemate.model.staging.ReceiptSynchronization
+import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.utils.FirebaseEmulator
-import com.google.firebase.FirebaseApp
+import com.android.sharemate.utils.emulatorItemRepository
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,44 +34,68 @@ class ExpenseSubmissionEmulatorTest {
   @After fun clearAfter() = FirebaseEmulator.clear()
 
   @Test
-  fun expenseRoundTripAndReplayPreservePayload() = runBlocking {
+  fun restartRecoversOneLegacyChargeAndPreservesExistingInventory() = runBlocking {
     withTimeout(60_000) {
+      val owner = FirebaseEmulator.signInAs("expense-owner")
+      val firestore = FirebaseEmulator.firestore
+      val households = HouseholdRepositoryFirestore(firestore)
+      val home = households.createHousehold("Legacy purchase", owner)
       val payer = FirebaseEmulator.signInAs("expense-payer")
-      seedHousehold(payer)
+      households.joinHousehold(home.inviteCode, payer)
+      FirebaseEmulator.signInAs("expense-owner")
       val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
       functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
-      val repository = FirebaseExpenseSubmissionRepository(functions)
+      val repository =
+          FirebaseExpenseSubmissionRepository.forReceipts(
+              firestore, FirebaseEmulator.auth, functions)
       val expense =
           SharedExpense(
-              "sdk-retry",
-              "expense-sdk",
+              UUID.randomUUID().toString(),
+              home.id,
               payer,
               100_000_000L,
-              mapOf(payer to 0L, "bob" to 100_000_000L))
-      assertEquals(expense, repository.recordExpense(expense))
-      assertEquals(expense, repository.recordExpense(expense))
-    }
-  }
-
-  private fun seedHousehold(payer: String) {
-    val project = FirebaseApp.getInstance().options.projectId
-    val connection =
-        URL(
-                "http://${FirebaseEmulator.HOST}:${FirebaseEmulator.FIRESTORE_PORT}/v1/projects/$project/databases/(default)/documents/households/expense-sdk")
-            .openConnection() as HttpURLConnection
-    try {
-      connection.connectTimeout = 10_000
-      connection.readTimeout = 10_000
-      connection.requestMethod = "PATCH"
-      connection.setRequestProperty("Authorization", "Bearer owner")
-      connection.setRequestProperty("Content-Type", "application/json")
-      connection.doOutput = true
-      val body =
-          """{"fields":{"type":{"stringValue":"SHARED"},"memberIds":{"arrayValue":{"values":[{"stringValue":"$payer"},{"stringValue":"bob"}]}}}}"""
-      connection.outputStream.use { it.write(body.toByteArray()) }
-      assertEquals(200, connection.responseCode)
-    } finally {
-      connection.disconnect()
+              mapOf(owner to 100_000_000L, payer to 0L))
+      val receipt =
+          InventorySubmission(
+              expense.id,
+              owner,
+              expense.householdId,
+              listOf(
+                  StagedItem("fixture", "Legacy purchase", priceCents = expense.totalAmountCents)),
+              expense = expense)
+      val items = emulatorItemRepository(firestore)
+      val inventory = items.addItems(receipt) as ItemWrite.Queued
+      inventory.confirmation.await().getOrThrow()
+      FirebaseEmulator.seedDocument(
+          "financeOperations",
+          "legacyReceiptRecovery",
+          mapOf("inventoryCreatedBeforeMillis" to 4_102_444_800_000L))
+      val inventoryPath = "users/$owner/inventorySubmissions/${receipt.id}"
+      val originalInventory = FirebaseEmulator.documentFields(inventoryPath)
+      assertNotNull(originalInventory)
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      AndroidInventorySubmissionStore(context, scheduleSync = false)
+          .save(receipt.withProgress(true, ExpenseProgress.UNKNOWN))
+      val restarted = AndroidInventorySubmissionStore(context, scheduleSync = false)
+      val sync = ReceiptSynchronization(restarted, items, repository) {}
+      repeat(2) { assertTrue(sync.synchronize(owner, home.id, receipt.id, owner, false)) }
+      assertEquals(
+          ExpenseProgress.CONFIRMED,
+          restarted.loadById(owner, home.id, receipt.id)?.expenseProgress)
+      assertEquals(
+          originalInventory.toString(), FirebaseEmulator.documentFields(inventoryPath).toString())
+      val ledger =
+          firestore
+              .collection("households")
+              .document(home.id)
+              .collection("expenses")
+              .get(Source.SERVER)
+              .await()
+              .documents
+              .single()
+      assertEquals(expense.id, ledger.id)
+      assertEquals(expense.paidBy, ledger.getString("paidBy"))
+      assertEquals(expense.shares, ledger.get("shares"))
     }
   }
 }

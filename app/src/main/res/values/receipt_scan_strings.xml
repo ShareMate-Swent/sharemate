@@ -1,11 +1,17 @@
 <resources>
     <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+    <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
     <string name="scan_receipt">Scan a receipt</string>
     <string name="receipt_scan_purchase">Scan purchase receipt</string>
     <string name="receipt_photo_choose">Take a clear photo of the entire receipt or choose one from your gallery.</string>
     <string name="receipt_photo_preview">Selected receipt photo</string>
     <string name="receipt_unreadable">We couldn\'t read this receipt. Take a clearer photo or choose another image.</string>
-    <string name="receipt_reviewed">Review complete. Items have not been saved to the fridge yet.</string>
+    <string name="receipt_unreadable_title">Couldn\'t read this receipt</string>
+    <string name="receipt_unreadable_hint">Make sure the whole receipt is flat, well lit and in focus. You can also add the items yourself.</string>
+    <string name="receipt_unreadable_retake">Retake photo</string>
+    <string name="receipt_unreadable_gallery">Choose another photo</string>
+    <string name="receipt_unreadable_manual">Add items by hand</string>
+    <string name="receipt_scan_save_failed">Could not save this receipt on this device. Try again.</string>
     <string name="receipts_title">Receipts</string>
     <string name="receipt_status_draft">Draft</string>
     <string name="receipt_status_saved">Saved</string>

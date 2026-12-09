@@ -21,6 +21,10 @@ internal object ComponentLayout {
   val listRowVerticalPadding = 12.dp
   /** Space between the title and subtitle of a list row. */
   val listRowTextSpacing = 2.dp
+  /** Lines of text shown by default; longer text is cut with an ellipsis. */
+  const val SINGLE_LINE = 1
+  /** Lines for text that must stay readable with a large font, such as the label of a row. */
+  const val WRAPPED_LINES = 2
   /** Height of the floating navigation bar. */
   val navBarHeight = 64.dp
   /** Horizontal padding inside the navigation bar. */

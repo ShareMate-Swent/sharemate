@@ -7,6 +7,7 @@ package com.android.sharemate.model.item
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.text.TextLimits
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -22,6 +23,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -41,9 +43,12 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+
+private const val ITEM_ID = "item-1"
 
 class FirebaseItemRepositoryTest {
 
@@ -101,7 +106,7 @@ class FirebaseItemRepositoryTest {
     firestore = mock(FirebaseFirestore::class.java)
     collection = mock(CollectionReference::class.java)
     `when`(firestore.collection(FirestoreCollections.ITEMS)).thenReturn(collection)
-    repository = FirebaseItemRepository(firestore)
+    repository = FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Suppress("UNCHECKED_CAST")
@@ -301,7 +306,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+        `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forResult(null))
 
         val result =
             repository.addItem(
@@ -309,15 +314,15 @@ class FirebaseItemRepositoryTest {
 
         assertEquals("generated-id", (result as ItemAdd.Queued).itemId)
 
-        val captor = ArgumentCaptor.forClass(Item::class.java)
-        verify(document).set(captor.capture())
-
-        val savedItem = captor.value
-        assertEquals("generated-id", savedItem.id)
-        assertEquals("Banana", savedItem.name)
-        assertEquals("user-1", savedItem.ownerId)
-        assertEquals("house-1", savedItem.householdId)
-        assertEquals(ItemSharing.PERSONAL, savedItem.sharing)
+        verify(document)
+            .set(
+                storedItem(
+                    id = "generated-id",
+                    name = "Banana",
+                    ownerId = "user-1",
+                    householdId = "house-1",
+                    quantity = 1,
+                    sharing = ItemSharing.PERSONAL))
       }
 
   @Test
@@ -326,7 +331,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenThrow(RuntimeException("Firestore error"))
+        `when`(document.set(any(Map::class.java))).thenThrow(RuntimeException("Firestore error"))
 
         val result =
             repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
@@ -339,7 +344,7 @@ class FirebaseItemRepositoryTest {
     `when`(collection.document()).thenReturn(document)
     `when`(document.id).thenReturn("generated-id")
     val source = TaskCompletionSource<Void>()
-    `when`(document.set(any(Item::class.java))).thenReturn(source.task)
+    `when`(document.set(any(Map::class.java))).thenReturn(source.task)
 
     val add =
         repository.addItem(Item(name = "Apple", ownerId = "user-1", householdId = "house-1"))
@@ -357,7 +362,7 @@ class FirebaseItemRepositoryTest {
     val document = mock(DocumentReference::class.java)
     `when`(collection.document()).thenThrow(refusal).thenReturn(document)
     `when`(document.id).thenReturn("generated-id")
-    `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forException(refusal))
+    `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forException(refusal))
     val item = Item(name = "Apple", ownerId = "user-1", householdId = "house-1")
 
     assertSame(refusal, (repository.addItem(item) as ItemAdd.Rejected).cause)
@@ -385,6 +390,68 @@ class FirebaseItemRepositoryTest {
     assertNotNull(item)
     assertNull(item?.statusChangedAt)
   }
+
+  @Test
+  fun readItemFromServer_readsTheServerAndReportsTheDocument() =
+      runBlocking<Unit> {
+        val cases =
+            listOf(
+                (true to "ACTIVE") to ItemServerRead.Found(ItemStatus.ACTIVE),
+                (true to "EATEN") to ItemServerRead.Found(ItemStatus.EATEN),
+                (true to "DISCARDED") to ItemServerRead.Found(ItemStatus.DISCARDED),
+                (true to "ARCHIVED") to ItemServerRead.Found(null),
+                (false to null) to ItemServerRead.Missing)
+
+        for ((document, expected) in cases) {
+          val doc = serverDocument(exists = document.first, status = document.second)
+
+          assertEquals(expected, repository.readItemFromServer(ITEM_ID))
+          verify(doc, times(1)).get(Source.SERVER)
+        }
+      }
+
+  @Test
+  fun readItemFromServer_mapsOnlyAPermissionDenialToAccessDenied() =
+      runBlocking<Unit> {
+        val denied =
+            FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        val offline =
+            FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+
+        val deniedDoc = serverFailure(denied)
+        assertEquals(ItemServerRead.AccessDenied, repository.readItemFromServer(ITEM_ID))
+        val offlineDoc = serverFailure(offline)
+        assertEquals(ItemServerRead.Failed(offline), repository.readItemFromServer(ITEM_ID))
+
+        // A failed read is never retried.
+        verify(deniedDoc, times(1)).get(Source.SERVER)
+        verify(offlineDoc, times(1)).get(Source.SERVER)
+      }
+
+  @Test
+  fun readItemFromServer_reportsAnyOtherErrorAsFailedWithoutThrowing() =
+      runBlocking<Unit> {
+        val failure = IllegalArgumentException("Invalid document id")
+        `when`(collection.document(ITEM_ID)).thenThrow(failure)
+
+        assertEquals(ItemServerRead.Failed(failure), repository.readItemFromServer(ITEM_ID))
+      }
+
+  private fun serverDocument(exists: Boolean, status: String?): DocumentReference {
+    val snapshot = mock(DocumentSnapshot::class.java)
+    `when`(snapshot.exists()).thenReturn(exists)
+    `when`(snapshot.get(ItemFields.STATUS)).thenReturn(status)
+    return stubServerRead(Tasks.forResult(snapshot))
+  }
+
+  private fun serverFailure(failure: Exception): DocumentReference =
+      stubServerRead(Tasks.forException(failure))
+
+  private fun stubServerRead(task: Task<DocumentSnapshot>): DocumentReference =
+      mock(DocumentReference::class.java).also {
+        `when`(collection.document(ITEM_ID)).thenReturn(it)
+        `when`(it.get(Source.SERVER)).thenReturn(task)
+      }
 
   private fun itemSnapshot(): DocumentSnapshot =
       mock(DocumentSnapshot::class.java).stubRequiredItemFields().also { doc ->
@@ -480,7 +547,7 @@ class FirebaseItemRepositoryTest {
         val document = mock(DocumentReference::class.java)
         `when`(collection.document()).thenReturn(document)
         `when`(document.id).thenReturn("generated-id")
-        `when`(document.set(any(Item::class.java))).thenReturn(Tasks.forResult(null))
+        `when`(document.set(any(Map::class.java))).thenReturn(Tasks.forResult(null))
         val name = "n".repeat(TextLimits.ITEM_NAME)
 
         val id =

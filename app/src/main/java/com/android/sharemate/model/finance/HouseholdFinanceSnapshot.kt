@@ -14,9 +14,22 @@ class HouseholdFinanceSnapshot(
     settlements: List<Settlement>,
     /** False for cached/pending data, including an empty cache whose server ledger is unknown. */
     val isSynced: Boolean = true,
+    invalidRecordPaths: List<String> = emptyList(),
+    pendingSettlementIds: Set<String> = emptySet(),
+    /** True when an expense or settlement write contributes to provisional balances. */
+    val hasPendingWrites: Boolean = pendingSettlementIds.isNotEmpty(),
+    pendingExpenseIds: Set<String> = emptySet(),
 ) {
   val expenses: List<SharedExpense> = Collections.unmodifiableList(ArrayList(expenses))
   val settlements: List<Settlement> = Collections.unmodifiableList(ArrayList(settlements))
+  /** Invalid entries excluded from balances, named as `expenses/id` or `settlements/id`. */
+  val invalidRecordPaths: List<String> = Collections.unmodifiableList(ArrayList(invalidRecordPaths))
+
+  /** Expense document IDs whose local changes the server has not acknowledged. */
+  val pendingExpenseIds: Set<String> = Collections.unmodifiableSet(HashSet(pendingExpenseIds))
+
+  /** Settlement document IDs whose local changes the server has not acknowledged. */
+  val pendingSettlementIds: Set<String> = Collections.unmodifiableSet(HashSet(pendingSettlementIds))
 
   init {
     require(householdId.isNotBlank()) { "Household ID must not be blank" }
@@ -37,12 +50,25 @@ class HouseholdFinanceSnapshot(
           householdId == other.householdId &&
           expenses == other.expenses &&
           settlements == other.settlements &&
-          isSynced == other.isSynced
+          isSynced == other.isSynced &&
+          invalidRecordPaths == other.invalidRecordPaths &&
+          pendingExpenseIds == other.pendingExpenseIds &&
+          pendingSettlementIds == other.pendingSettlementIds &&
+          hasPendingWrites == other.hasPendingWrites
 
-  override fun hashCode(): Int =
-      31 * (31 * (31 * householdId.hashCode() + expenses.hashCode()) + settlements.hashCode()) +
-          isSynced.hashCode()
+  override fun hashCode(): Int {
+    var result = householdId.hashCode()
+    result = 31 * result + expenses.hashCode()
+    result = 31 * result + settlements.hashCode()
+    result = 31 * result + isSynced.hashCode()
+    result = 31 * result + invalidRecordPaths.hashCode()
+    result = 31 * result + pendingExpenseIds.hashCode()
+    result = 31 * result + pendingSettlementIds.hashCode()
+    return 31 * result + hasPendingWrites.hashCode()
+  }
 
   override fun toString(): String =
-      "HouseholdFinanceSnapshot(householdId=$householdId, expenses=$expenses, settlements=$settlements, isSynced=$isSynced)"
+      "HouseholdFinanceSnapshot(householdId=$householdId, expenses=$expenses, " +
+          "settlements=$settlements, isSynced=$isSynced, invalidRecordPaths=$invalidRecordPaths, " +
+          "pendingSettlementIds=$pendingSettlementIds, hasPendingWrites=$hasPendingWrites)"
 }

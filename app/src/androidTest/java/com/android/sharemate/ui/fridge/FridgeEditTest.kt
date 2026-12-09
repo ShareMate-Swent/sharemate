@@ -34,8 +34,11 @@ import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.item.fullItemEdit
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
@@ -77,6 +80,7 @@ class FridgeEditTest {
     val vm =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             "user",
             "household",
             FoodImageSelector(imageRepository),
@@ -295,7 +299,7 @@ class FridgeEditTest {
     cancel()
     compose.onNodeWithText("Milk").assertIsDisplayed()
     compose
-        .onNodeWithTag(C.Tag.fridge_edit_sync_error)
+        .onNodeWithTag(C.Tag.fridge_refusal_notice)
         .assertIsDisplayed()
         .assertTextEquals(compose.activity.getString(R.string.fridge_edit_sync_failed, "Cheese"))
     compose.runOnIdle {
@@ -305,6 +309,8 @@ class FridgeEditTest {
   }
 
   private class EditRepository : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val items = MutableStateFlow<List<Item>>(emptyList())
     val edits = mutableListOf<Pair<String, ItemEdit>>()
     var editFailure: Exception? = null
@@ -350,11 +356,6 @@ class FridgeEditTest {
     override fun addItem(item: Item): ItemAdd = error("Editing must never add an item")
 
     override fun deleteItemQueued(itemId: String) = error("Unexpected deletion")
-
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
 
     override fun setItemStatus(itemId: String, status: ItemStatus) =
         error("Unexpected status change")

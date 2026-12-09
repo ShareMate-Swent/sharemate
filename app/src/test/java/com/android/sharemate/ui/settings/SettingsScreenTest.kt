@@ -8,10 +8,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,13 +26,21 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.model.sync.SyncStatus
+import com.android.sharemate.ui.components.ComponentLayout
+import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
+import com.android.sharemate.ui.navigation.NavigationTestTags
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +73,8 @@ class SettingsScreenTest {
           memberCount = 3,
           inviteCode = "K7XM4P")
 
+  private var syncStatus by mutableStateOf<SyncStatus>(SyncStatus.Online)
+
   private fun showSettings(
       state: LeaveHouseholdUiState = LeaveHouseholdUiState(),
       settings: SettingsUiState = googleState,
@@ -70,20 +82,22 @@ class SettingsScreenTest {
     leaveState = state
     composeTestRule.setContent {
       var current by remember { mutableStateOf(settings) }
-      MaterialTheme {
-        SettingsScreen(
-            state = current,
-            leaveState = leaveState,
-            onLeaveHousehold = { leaveRequests++ },
-            onCancelLeave = { cancels++ },
-            onConfirmLeave = { confirms++ },
-            onLeft = { leftCalls++ },
-            onShowMembers = { memberListOpens++ },
-            onSwitchGoogleAccount = { switches++ },
-            onOpenNotificationSettings = { notificationSettingsOpens++ },
-            onEditProfile = { editProfileOpens++ },
-            onSignOut = { signOuts++ },
-            onBack = { backs++ })
+      CompositionLocalProvider(LocalSyncStatus provides syncStatus) {
+        MaterialTheme {
+          SettingsScreen(
+              state = current,
+              leaveState = leaveState,
+              onLeaveHousehold = { leaveRequests++ },
+              onCancelLeave = { cancels++ },
+              onConfirmLeave = { confirms++ },
+              onLeft = { leftCalls++ },
+              onShowMembers = { memberListOpens++ },
+              onSwitchGoogleAccount = { switches++ },
+              onOpenNotificationSettings = { notificationSettingsOpens++ },
+              onEditProfile = { editProfileOpens++ },
+              onSignOut = { signOuts++ },
+              onBack = { backs++ })
+        }
       }
     }
   }
@@ -94,10 +108,33 @@ class SettingsScreenTest {
 
     composeTestRule
         .onNodeWithTag(SettingsTestTags.EDIT_PROFILE)
-        .assertTextEquals(text(R.string.edit_profile_title))
+        .assertContentDescriptionEquals(text(R.string.edit_profile_title))
+        .assertTouchTargetIsAtLeastTheMinimum()
         .performClick()
 
     assertEquals(1, editProfileOpens)
+  }
+
+  @Test
+  fun theMembersRowNamesWhatATapDoesForScreenReaders() {
+    showSettings()
+
+    val row = composeTestRule.onNodeWithTag(SettingsTestTags.SHOW_MEMBERS).fetchSemanticsNode()
+
+    assertEquals(text(R.string.settings_show_members), row.config[SemanticsActions.OnClick].label)
+  }
+
+  @Test
+  fun theTitleIsTheOneOfThePageAndTheProfileCardShowsTheAccount() {
+    showSettings()
+
+    composeTestRule
+        .onNodeWithTag(NavigationTestTags.PAGE_CONTENT)
+        .assertTextEquals(text(R.string.settings_title))
+    composeTestRule.onNodeWithTag(SettingsTestTags.PROFILE_NAME).assertTextEquals("Alex Morgan")
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PROFILE_EMAIL)
+        .assertTextEquals("alex.morgan@example.com")
   }
 
   @Test
@@ -398,6 +435,135 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun offlineTheLeaveRowIsDisabledAndSaysWhy() {
+    syncStatus = SyncStatus.Offline
+    showSettings()
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE)
+        .assertTextEquals(text(R.string.leave_household_offline))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).performScrollTo().performClick()
+    assertEquals(0, leaveRequests)
+  }
+
+  @Test
+  fun onlineTheLeaveRowIsEnabledWithoutAnExplanation() {
+    syncStatus = SyncStatus.Online
+    showSettings()
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun syncingWithAConnectionKeepsTheLeaveRowEnabled() {
+    syncStatus = SyncStatus.Syncing
+    showSettings()
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun theLeaveRowFollowsTheConnectionBackAndForth() {
+    showSettings()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsEnabled()
+
+    syncStatus = SyncStatus.Offline
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertIsDisplayed()
+
+    syncStatus = SyncStatus.Online
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun offlinePrivateHouseholdKeepsItsOwnDeletionPath() {
+    syncStatus = SyncStatus.Offline
+    showSettings(settings = googleState.copy(fridgeType = FridgeType.PRIVATE))
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_HOUSEHOLD).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun offlineTheConfirmationCannotLeaveButCanBeCancelled() {
+    syncStatus = SyncStatus.Offline
+    showSettings(LeaveHouseholdUiState(isConfirming = true))
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CONFIRM).assertIsNotEnabled()
+    composeTestRule
+        .onNode(
+            hasTestTag(SettingsTestTags.LEAVE_OFFLINE) and
+                hasAnyAncestor(hasTestTag(SettingsTestTags.LEAVE_DIALOG)))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CANCEL).assertIsEnabled().performClick()
+    assertEquals(1, cancels)
+    assertEquals(0, confirms)
+  }
+
+  @Test
+  fun offlineTheExplanationReplacesTheFailureMessage() {
+    syncStatus = SyncStatus.Offline
+    showSettings(
+        LeaveHouseholdUiState(isConfirming = true, error = LeaveHouseholdError.LEAVE_FAILED))
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_ERROR).assertDoesNotExist()
+    composeTestRule
+        .onNode(
+            hasTestTag(SettingsTestTags.LEAVE_OFFLINE) and
+                hasAnyAncestor(hasTestTag(SettingsTestTags.LEAVE_DIALOG)))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CONFIRM).assertIsNotEnabled()
+  }
+
+  @Test
+  fun onlineAfterAFailureTheConfirmationOffersARetryAndTheFailureMessage() {
+    showSettings(
+        LeaveHouseholdUiState(isConfirming = true, error = LeaveHouseholdError.LEAVE_FAILED))
+
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.LEAVE_ERROR)
+        .assertTextEquals(text(R.string.leave_household_failed))
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CONFIRM).assertIsEnabled().performClick()
+    composeTestRule.onNode(hasTestTag(SettingsTestTags.LEAVE_OFFLINE)).assertDoesNotExist()
+    assertEquals(1, confirms)
+  }
+
+  @Test
+  fun reconnectingEnablesTheConfirmation() {
+    syncStatus = SyncStatus.Offline
+    showSettings(LeaveHouseholdUiState(isConfirming = true))
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CONFIRM).assertIsNotEnabled()
+
+    syncStatus = SyncStatus.Online
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_CONFIRM).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun offlineAPrivateRefusalKeepsItsOwnMessage() {
+    syncStatus = SyncStatus.Offline
+    showSettings(
+        LeaveHouseholdUiState(isConfirming = true, error = LeaveHouseholdError.PRIVATE_HOUSEHOLD))
+
+    composeTestRule
+        .onNode(
+            hasTestTag(SettingsTestTags.LEAVE_OFFLINE) and
+                hasAnyAncestor(hasTestTag(SettingsTestTags.LEAVE_DIALOG)))
+        .assertDoesNotExist()
+    composeTestRule
+        .onNode(
+            hasText(text(R.string.leave_private_household_blocked)) and
+                hasAnyAncestor(hasTestTag(SettingsTestTags.LEAVE_DIALOG)))
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun confirmationNamesTheHouseholdAndOffersCancelAndLeave() {
     showSettings(LeaveHouseholdUiState(isConfirming = true))
 
@@ -467,5 +633,29 @@ class SettingsScreenTest {
 
     assertEquals(1, leftCalls)
     composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun theHouseholdNameAndTheNotificationEntryMayUseTwoLines() {
+    showSettings()
+
+    listOf(
+            googleState.householdName,
+            text(R.string.notification_settings_entry_title),
+            text(R.string.notification_settings_entry_description))
+        .forEach { label ->
+          assertEquals(
+              label, ComponentLayout.WRAPPED_LINES, textLayoutOf(label).layoutInput.maxLines)
+        }
+  }
+
+  /** The text layout of the text node showing [label], to check how many lines it may use. */
+  private fun textLayoutOf(label: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+    return layouts.single()
   }
 }

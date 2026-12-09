@@ -71,14 +71,23 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                               ID to correction.original.id,
                               HOUSEHOLD_ID to correction.original.householdId))
             }
-    val response = functions.getHttpsCallable("correctReceipt").call(payload).await().data
+    val callable = functions.getHttpsCallable(FinanceFunctions.CORRECT_RECEIPT)
+    val response = callable.call(payload).await().data
     check(response == mapOf(FinanceFields.OPERATION_ID to correction.operationId)) {
       "Unexpected correction response"
     }
   }
 
-  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-      submitExpense(expense, FinanceFunctions.RECORD_EXPENSE)
+  /**
+   * Recovers a pre-upgrade receipt for the account that queued it. An unavailable recovery endpoint
+   * or unconfigured rollout leaves the journal pending for a later sync.
+   */
+  override suspend fun recordExpense(expense: SharedExpense, submitterId: String): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
+    val response = callFinance(FinanceFunctions.RECOVER_LEGACY_RECEIPT_EXPENSE, payload)
+    check(response == payload) { "Unexpected receipt recovery response" }
+    return expense
+  }
 
   /**
    * Sends a manual debt queued by [submitterId]. The server rejects it unless the authenticated
@@ -87,13 +96,7 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
   internal suspend fun recordManualDebt(
       expense: SharedExpense,
       submitterId: String
-  ): SharedExpense {
-    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
-    check(callFinance(FinanceFunctions.RECORD_MANUAL_DEBT, payload) == payload) {
-      "Unexpected expense response"
-    }
-    return expense
-  }
+  ): SharedExpense = submitExpense(expense, submitterId, FinanceFunctions.RECORD_MANUAL_DEBT)
 
   /** Confirms a queued change using the same original snapshot and operation ID on every retry. */
   internal suspend fun changeManualDebt(change: ManualDebtChange) {
@@ -109,8 +112,12 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
     }
   }
 
-  private suspend fun submitExpense(expense: SharedExpense, function: String): SharedExpense {
-    val payload = expensePayload(expense)
+  private suspend fun submitExpense(
+      expense: SharedExpense,
+      submitterId: String,
+      function: String,
+  ): SharedExpense {
+    val payload = expensePayload(expense) + (SUBMITTER_ID to submitterId)
     check(callFinance(function, payload) == payload) { "Unexpected expense response" }
     return expense
   }
@@ -134,6 +141,15 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
       }
 
   companion object {
+    /** Uses direct receipt writes and the receipt service for legacy recovery. */
+    internal fun forReceipts(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        auth: com.google.firebase.auth.FirebaseAuth,
+        functions: FirebaseFunctions,
+    ): ExpenseSubmissionRepository =
+        FirestoreReceiptExpenseRepository(
+            firestore, { auth.currentUser?.uid }, FirebaseExpenseSubmissionRepository(functions))
+
     /** Region hosting the financial callables. */
     const val REGION = FinanceCallablePolicy.REGION
   }

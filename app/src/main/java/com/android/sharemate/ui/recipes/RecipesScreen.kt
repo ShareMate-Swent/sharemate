@@ -29,9 +29,13 @@ fun RecipesScreen(
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isDemo: Boolean = false,
+    onBackToFridge: () -> Unit,
+    onSignIn: () -> Unit,
+    onAccess: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val selectedOption by viewModel.selectedOption.collectAsStateWithLifecycle()
+  val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
   Column(modifier.fillMaxSize()) {
     if (isDemo) {
       Text(
@@ -45,10 +49,15 @@ fun RecipesScreen(
     Box(Modifier.weight(1f)) {
       RecipesContent(
           state = state,
-          onRequestRecipes = viewModel::requestRecipes,
           selectedOption = selectedOption,
           onOptionSelected = viewModel::selectOption,
-          onRecipeSelected = onRecipeSelected)
+          onRetry = viewModel::retry,
+          onSuggestRecipes = viewModel::requestRecipes,
+          onRecipeSelected = onRecipeSelected,
+          remainingMillis = remaining,
+          onBackToFridge = onBackToFridge,
+          onSignIn = onSignIn,
+          onAccess = onAccess)
     }
   }
 }

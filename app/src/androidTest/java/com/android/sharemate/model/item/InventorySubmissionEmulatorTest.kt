@@ -9,6 +9,7 @@ import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -28,7 +29,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InventorySubmissionEmulatorTest {
   private val firestore = FirebaseEmulator.firestore
-  private val repository = FirebaseItemRepository(firestore)
+  private val repository = emulatorItemRepository(firestore)
   private val households = HouseholdRepositoryFirestore(firestore)
   private lateinit var owner: String
   private val rows =
@@ -153,15 +154,19 @@ class InventorySubmissionEmulatorTest {
     val raw = firestore.batch()
     raw.set(
         item(invalid, 0),
-        Item(id = invalid.itemId(0), name = "Valid", ownerId = owner, householdId = home.id))
+        newItemData(
+            Item(id = invalid.itemId(0), name = "Valid", ownerId = owner, householdId = home.id),
+            owner))
     raw.set(
         item(invalid, 1),
-        Item(
-            id = invalid.itemId(1),
-            name = "Invalid",
-            ownerId = owner,
-            householdId = home.id,
-            quantity = 0))
+        newItemData(
+            Item(
+                id = invalid.itemId(1),
+                name = "Invalid",
+                ownerId = owner,
+                householdId = home.id,
+                quantity = 0),
+            owner))
     raw.set(marker(invalid), data(invalid))
     assertDenied { raw.commit().await() }
     assertFalse(item(invalid, 0).get(Source.SERVER).await().exists())
@@ -250,7 +255,7 @@ class InventorySubmissionEmulatorTest {
               home.id,
               listOf(rows.first(), rows.last().copy(includedInExpense = false)))
       db.disableNetwork().await()
-      FirebaseItemRepository(db).addItems(submitted)
+      emulatorItemRepository(db).addItems(submitted)
       awaitLocalItem(db.collection(FirestoreCollections.ITEMS).document(submitted.itemId(0)))
       db.terminate().await()
       db =
@@ -258,7 +263,7 @@ class InventorySubmissionEmulatorTest {
             useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FIRESTORE_PORT)
           }
       db.disableNetwork().await()
-      val recovered = FirebaseItemRepository(db)
+      val recovered = emulatorItemRepository(db)
       assertEquals(
           InventorySubmissionStatus.PENDING,
           withTimeout(TIMEOUT) { recovered.observeSubmission(submitted).first() })

@@ -16,6 +16,7 @@ import com.android.sharemate.ui.household.HouseholdChoiceTestTags
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.signedInAttribution
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.runBlocking
@@ -102,7 +103,11 @@ class PrivateHouseholdDeletionFlowTest {
             HOUSEHOLD_ID_FIELD to household.id,
             "storeName" to "Shop",
             "totalAmountCents" to 100L)
-    Tasks.await(firestore.collection(FirestoreCollections.ITEMS).document(ITEM_ID).set(item))
+    Tasks.await(
+        firestore
+            .collection(FirestoreCollections.ITEMS)
+            .document(ITEM_ID)
+            .set(item + signedInAttribution()))
     Tasks.await(
         firestore.collection(FirestoreCollections.RECEIPTS).document(RECEIPT_ID).set(receipt))
     FirebaseEmulator.seedStorageObject(

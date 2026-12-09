@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import android.graphics.Bitmap
@@ -34,11 +35,13 @@ import com.android.sharemate.model.image.AndroidTemporaryPhotoStore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
+import com.android.sharemate.model.receipt.AndroidReceiptPhotoStore
 import com.android.sharemate.model.receipt.ReceiptLine
 import com.android.sharemate.model.receipt.ReceiptParser
 import com.android.sharemate.model.receipt.ReceiptReader
@@ -52,11 +55,13 @@ import com.android.sharemate.ui.fridge.FridgeUiState
 import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +72,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -123,7 +129,9 @@ class ReceiptToFridgeE2ETest {
           compose.onNodeWithTag(StagingTestTags.item("0")).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Oat milk")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-          compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+          // Rows are deleted from their "Edit item" dialog.
+          compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+          compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
           compose.onNodeWithTag(StagingTestTags.ADD).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Coffee")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsNotEnabled()
@@ -158,23 +166,48 @@ class ReceiptToFridgeE2ETest {
             .joinHousehold(household.inviteCode, member.uid)
       }
       val memberItems =
-          FirebaseItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
+          emulatorItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
       val context = compose.activity
       val ownerFridge = createOwnerFridge(ownerId, household.id)
       val store = AndroidInventorySubmissionStore(context)
       val photo = PhotoPickerViewModel(AndroidTemporaryPhotoStore(context), SavedStateHandle())
-      val save =
-          InventorySaveViewModel(FirebaseItemRepository(firestore), store, ownerId, household.id)
+      val ownerItems = emulatorItemRepository(firestore)
+      val history =
+          ReceiptHistoryViewModel(
+              ownerItems,
+              store,
+              AndroidReceiptPhotoStore(context),
+              ownerId,
+              household.id,
+              expenses = UnusedReceiptExpenses,
+              synchronization =
+                  ReceiptHistorySync(store, UnusedReceiptCloud, ownerId, household.id),
+              now = System::currentTimeMillis)
       compose.runOnIdle {
         models.put("ownerFridge", ownerFridge)
         models.put("photo", photo)
-        models.put("save", save)
+        models.put("history", history)
       }
+      // The only receipt of this new household: the draft of the scan, then its saved version.
+      fun scanned() = history.receipts.value.singleOrNull()
       compose.setContent {
         MaterialTheme {
           when (screen.value) {
             Screen.OWNER_FRIDGE -> FridgeScreen(ownerFridge)
-            Screen.RECEIPTS -> ReceiptScanFlow(photo, reader, save)
+            Screen.RECEIPTS ->
+                ReceiptHistoryFlow(
+                    photo,
+                    reader,
+                    history,
+                    sharedHousehold = true,
+                    showBalances = false,
+                    onOpenBalances = {},
+                    onPurchase = null,
+                    itemRepository = ownerItems,
+                    expenseRepository = null,
+                    userId = ownerId,
+                    householdId = household.id,
+                    purchaseReview = null)
             Screen.MEMBER_FRIDGE -> {
               val items by memberItems.collectAsState(emptyList())
               FridgeScreen(
@@ -187,7 +220,6 @@ class ReceiptToFridgeE2ETest {
       }
       GroceryScanFixtures(context).use { addSharedBarcodeItem(it.barcode(), ownerFridge) }
       compose.runOnIdle { screen.value = Screen.RECEIPTS }
-      compose.waitUntil(TIMEOUT) { save.state.value.canStartScan }
       compose.onNodeWithText(context.getString(R.string.scan_receipt)).performClick()
       compose.runOnIdle {
         photo.capture { uri ->
@@ -198,16 +230,17 @@ class ReceiptToFridgeE2ETest {
         photo.state.value.selection?.uri != null && !photo.state.value.busy
       }
       compose.onNodeWithTag(PhotoPickerTestTags.CONFIRM).performScrollTo().performClick()
-      compose.waitUntil(TIMEOUT) { save.state.value.submission?.draft == true }
-      verifyDraft(checkNotNull(save.state.value.submission).items)
+      compose.waitUntil(TIMEOUT) { scanned()?.submission?.draft == true }
+      verifyDraft(checkNotNull(scanned()).submission.items)
       editReview()
       compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsEnabled().performClick()
-      compose.waitUntil(TIMEOUT) { save.state.value.phase == InventorySavePhase.CONFIRMED }
-      compose.onNodeWithText(context.getString(R.string.inventory_save_success)).assertIsDisplayed()
-      compose.onNodeWithText(context.getString(R.string.staging_title)).performClick()
-      compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
+      compose.waitUntil(TIMEOUT) { scanned()?.phase == InventorySavePhase.CONFIRMED }
+      // Saving goes back to the receipt history.
+      compose.onNodeWithText(context.getString(R.string.scan_receipt)).assertIsDisplayed()
 
-      val savedRows = checkNotNull(save.state.value.submission).items
+      val saved = checkNotNull(scanned()).submission
+      assertFalse(saved.draft)
+      val savedRows = saved.items
       verifySavedRows(savedRows)
       val expected = savedRows.map { it.name to it.quantity } + (OLIVE_OIL_NAME to 1)
       val visible = runBlocking {
@@ -250,7 +283,9 @@ class ReceiptToFridgeE2ETest {
           override suspend fun searchByTitle(title: String) = FoodImageSearchResult.NotFound
         }
     return FridgeViewModel(
-        itemRepository = FirebaseItemRepository(firestore),
+        itemRepository = emulatorItemRepository(firestore),
+        refusalExplainer =
+            RefusedWriteExplainer(emulatorItemRepository(firestore), REFUSAL_READ_TIMEOUT_MS),
         userId = ownerId,
         householdId = householdId,
         fridgeType = FridgeType.SHARED,
@@ -265,8 +300,8 @@ class ReceiptToFridgeE2ETest {
   }
 
   private fun addSharedBarcodeItem(image: Uri, fridge: FridgeViewModel) {
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
-    compose.onNodeWithTag("barcode_photo_open").performScrollTo().performClick()
+    // The add button's barcode option: the camera opens first, the form fills in behind it.
+    compose.runOnIdle { fridge.openAddItemDialog(AddItemMethod.BARCODE) }
     compose.runOnUiThread { compose.activity.galleryImage = image }
     compose.onNodeWithTag(PhotoPickerTestTags.GALLERY).performScrollTo().performClick()
     compose.waitUntil(TIMEOUT) {

@@ -9,7 +9,6 @@ import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -17,6 +16,7 @@ import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -60,8 +60,9 @@ class BarcodePurchaseEmulatorTest {
         val members = mapOf(alice to "Alice", bob to "Bob")
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
-        val expenses = FirebaseExpenseSubmissionRepository(functions)
-        val items = FirebaseItemRepository(db)
+        val expenses =
+            FirebaseExpenseSubmissionRepository.forReceipts(db, FirebaseEmulator.auth, functions)
+        val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
                 InstrumentationRegistry.getInstrumentation().targetContext)
@@ -117,7 +118,8 @@ class BarcodePurchaseEmulatorTest {
               }
             }
         val confirmed = save.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("barcode-purchase-bob")
         val inventory = items.getFridgeItems(home.id, bob).first { it.size == 2 }
@@ -125,14 +127,19 @@ class BarcodePurchaseEmulatorTest {
             setOf(confirmed.itemId(0), confirmed.itemId(1)), inventory.map { it.id }.toSet())
         assertEquals(setOf("Edited milk", "Catalog milk"), inventory.map { it.name }.toSet())
         assertEquals(2, inventory.single { it.name == "Edited milk" }.quantity)
-        val ledger =
-            FirestoreHouseholdFinanceRepository(db, FirebaseSettlementRepository(functions))
+        val ledger = FirestoreHouseholdFinanceRepository(db, FirestoreSettlementRepository(db))
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {
               it.isSynced && it.expenses.isNotEmpty()
             }
-        assertEquals(listOf(confirmed.expense), snapshot.expenses)
-        assertEquals(reviewed.totalCents, snapshot.expenses.single().totalAmountCents)
+        val savedExpense = snapshot.expenses.single()
+        assertEquals(confirmed.id, savedExpense.id)
+        assertEquals(home.id, savedExpense.householdId)
+        assertEquals(alice, savedExpense.paidBy)
+        assertEquals(alice, savedExpense.authorId)
+        assertEquals(confirmed.expense?.shares, savedExpense.shares)
+        assertNotNull(savedExpense.createdAt)
+        assertEquals(reviewed.totalCents, savedExpense.totalAmountCents)
         assertEquals(
             -sharedCents / 2,
             BalanceCalculator.calculate(snapshot, listOf(alice, bob)).netBalancesCents[bob])

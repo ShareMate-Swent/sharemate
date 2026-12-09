@@ -3,7 +3,6 @@
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
-// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.foundation.background
@@ -31,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -76,7 +76,6 @@ fun FridgeScreen(
     expiryStatuses: Map<String, ExpiryStatus>,
     onBarcodeDetected: suspend (String) -> Unit,
     modifier: Modifier = Modifier,
-    onAddItem: (() -> Unit)? = null,
     onDismissAddItem: () -> Unit = {},
     onNameChange: (String) -> Unit = {},
     onCategoryChange: (ItemCategory?) -> Unit = {},
@@ -96,7 +95,7 @@ fun FridgeScreen(
     onEditItem: ((String) -> Unit)? = null,
     onQuantityChange: (String) -> Unit = {},
     onSharingChange: (ItemSharing) -> Unit = {},
-    onDismissEditSyncError: (FridgeEditSyncError) -> Unit = {},
+    onDismissRefusalNotice: (FridgeRefusalNotice) -> Unit = {},
     onDismissCreationSyncError: (FridgeCreationSyncError) -> Unit = {},
     onStatusChange: ((String, ItemStatus) -> Unit)? = null,
     onDismissStatusError: (FridgeStatusError) -> Unit = {},
@@ -128,20 +127,20 @@ fun FridgeScreen(
         onSortOrderChange = onSortOrderChange,
         onCategoryFilterChange = onCategoryFilterChange,
         onOwnerFilterChange = onOwnerFilterChange,
-        onAddItem = onAddItem,
-        isSaving = uiState.isSaving,
         hasItems = activeItems.isNotEmpty(),
         showOwnerFilter = isShared,
     )
 
-    uiState.editSyncError?.let { error ->
-      SyncErrorNotice(
-          error,
-          stringResource(R.string.fridge_edit_sync_failed, error.itemName),
-          C.Tag.fridge_edit_sync_error,
-          uiState.isAddItemDialogOpen) {
-            onDismissEditSyncError(error)
-          }
+    uiState.refusalNotices.forEach { notice ->
+      key(notice) {
+        SyncErrorNotice(
+            notice,
+            stringResource(notice.reason.messageRes, notice.names),
+            C.Tag.fridge_refusal_notice,
+            uiState.isAddItemDialogOpen) {
+              onDismissRefusalNotice(notice)
+            }
+      }
     }
     uiState.creationSyncError?.let { error ->
       SyncErrorNotice(
@@ -175,10 +174,7 @@ fun FridgeScreen(
         }
       }
       Text(
-          stringResource(
-              if (error.isSyncFailure) R.string.fridge_status_sync_failed
-              else R.string.fridge_status_failed,
-              error.itemName),
+          stringResource(R.string.fridge_status_failed, error.itemName),
           color = MaterialTheme.colorScheme.error,
           modifier =
               Modifier.padding(horizontal = Dimens.screenHorizontalPadding)
@@ -444,7 +440,6 @@ fun FridgeScreen(
       uiState = uiState.copy(items = visibleItems),
       expiryStatuses = expiryStatuses,
       pendingItemIndicators = viewModel.pendingItemIndicators,
-      onAddItem = viewModel::openAddItemDialog,
       onDismissAddItem = viewModel::dismissAddItemDialog,
       onNameChange = viewModel::updateName,
       onCategoryChange = viewModel::updateCategory,
@@ -455,7 +450,7 @@ fun FridgeScreen(
       onEditItem = viewModel::openEditItemDialog,
       onQuantityChange = viewModel::updateQuantity,
       onSharingChange = viewModel::updateSharing,
-      onDismissEditSyncError = viewModel::dismissEditSyncError,
+      onDismissRefusalNotice = viewModel::dismissRefusalNotice,
       onDismissCreationSyncError = viewModel::dismissCreationSyncError,
       onStatusChange = viewModel::setItemStatus,
       onDismissStatusError = viewModel::dismissStatusError,

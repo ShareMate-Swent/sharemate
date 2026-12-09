@@ -17,14 +17,15 @@ object C {
     const val fridge_title = "fridge_title"
     const val fridge_type = "fridge_type"
     const val fridge_empty = "fridge_empty"
-    const val fridge_add_item = "fridge_add_item"
     const val fridge_add_dialog = "fridge_add_dialog"
     const val fridge_sharing_selector = "fridge_sharing_selector"
     const val fridge_sharing_shared = "fridge_sharing_shared"
     const val fridge_sharing_personal = "fridge_sharing_personal"
     const val fridge_name_input = "fridge_name_input"
     const val fridge_quantity_input = "fridge_quantity_input"
-    const val fridge_edit_sync_error = "fridge_edit_sync_error"
+
+    /** A notice naming the items whose edit or status write the server refused, and why. */
+    const val fridge_refusal_notice = "fridge_refusal_notice"
 
     /** The explanation shown instead of the photo button while the device is offline. */
     const val personal_photo_offline = "personal_photo_offline"
@@ -47,6 +48,9 @@ object C {
     const val fridge_save_item = "fridge_save_item"
     const val fridge_cancel_item = "fridge_cancel_item"
     const val fridge_form_error = "fridge_form_error"
+
+    /** The "Edited by" line of the edit dialog. */
+    const val fridge_edited_by = "fridge_edited_by"
     const val fridge_inventory_error = "fridge_inventory_error"
     const val fridge_filter_category_all = "fridge_filter_category_all"
     const val fridge_filter_owner_all = "fridge_filter_owner_all"

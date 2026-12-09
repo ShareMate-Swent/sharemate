@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import android.graphics.Bitmap
@@ -47,15 +48,12 @@ import org.robolectric.annotation.Config
 class ReceiptScanRecreationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+  /**
+   * A read still running when the activity is recreated opens the review once with its products,
+   * and the review does not open again after the next recreation.
+   */
   @Test
-  fun pendingReadNavigatesWithItsProductsAfterActivityRecreation() =
-      assertReviewAfterRecreation(useHistory = false)
-
-  @Test
-  fun historyScanOpensTheReviewOnceAcrossActivityRecreations() =
-      assertReviewAfterRecreation(useHistory = true)
-
-  private fun assertReviewAfterRecreation(useHistory: Boolean) {
+  fun historyScanOpensTheReviewOnceAcrossActivityRecreations() {
     val firstActivity = compose.activity
     val file = File.createTempFile("receipt-recreation", ".png", firstActivity.cacheDir)
     val result = CompletableDeferred<List<ReceiptItem>>()
@@ -91,43 +89,39 @@ class ReceiptScanRecreationTest {
                       initializer { PhotoPickerViewModel(store, SavedStateHandle()) }
                     })
         MaterialTheme {
-          if (useHistory) {
-            val history: ReceiptHistoryViewModel =
-                viewModel(
-                    factory =
-                        viewModelFactory {
-                          initializer {
-                            val historyStore =
-                                AndroidInventorySubmissionStore(context, Dispatchers.Main.immediate)
-                            ReceiptHistoryViewModel(
-                                itemRepository,
-                                historyStore,
-                                AndroidReceiptPhotoStore(context, Dispatchers.Main.immediate),
-                                "owner",
-                                "home",
-                                expenses = mock(ExpenseSubmissionRepository::class.java),
-                                synchronization =
-                                    ReceiptHistorySync(
-                                        historyStore, EmptyReceiptCloud, "owner", "home"),
-                                now = { 0L })
-                          }
-                        })
-            ReceiptHistoryFlow(
-                photo,
-                reader,
-                history,
-                sharedHousehold = false,
-                showBalances = false,
-                onOpenBalances = {},
-                onPurchase = null,
-                itemRepository = itemRepository,
-                expenseRepository = null,
-                userId = "owner",
-                householdId = "home",
-                purchaseReview = null)
-          } else {
-            ReceiptScanFlow(photo, reader = reader)
-          }
+          val history: ReceiptHistoryViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          val historyStore =
+                              AndroidInventorySubmissionStore(context, Dispatchers.Main.immediate)
+                          ReceiptHistoryViewModel(
+                              itemRepository,
+                              historyStore,
+                              AndroidReceiptPhotoStore(context, Dispatchers.Main.immediate),
+                              "owner",
+                              "home",
+                              expenses = mock(ExpenseSubmissionRepository::class.java),
+                              synchronization =
+                                  ReceiptHistorySync(
+                                      historyStore, EmptyReceiptCloud, "owner", "home"),
+                              now = { 0L })
+                        }
+                      })
+          ReceiptHistoryFlow(
+              photo,
+              reader,
+              history,
+              sharedHousehold = false,
+              showBalances = false,
+              onOpenBalances = {},
+              onPurchase = null,
+              itemRepository = itemRepository,
+              expenseRepository = null,
+              userId = "owner",
+              householdId = "home",
+              purchaseReview = null)
         }
       }
       fun recreateActivity() {
@@ -169,14 +163,12 @@ class ReceiptScanRecreationTest {
       compose
           .onNodeWithText(compose.activity.getString(R.string.staging_price, "3.10"))
           .assertIsDisplayed()
-      if (useHistory) {
-        compose.onNodeWithTag(StagingTestTags.BACK).performClick()
-        compose.onNodeWithTag(ReceiptDashboardTestTags.SAVE_DRAFT).performClick()
-        compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST).assertIsDisplayed()
-        recreateActivity()
-        compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST).assertIsDisplayed()
-        compose.onNodeWithTag(StagingTestTags.LIST).assertDoesNotExist()
-      }
+      compose.onNodeWithTag(StagingTestTags.BACK).performClick()
+      compose.onNodeWithTag(ReceiptDashboardTestTags.SAVE_DRAFT).performClick()
+      compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST).assertIsDisplayed()
+      recreateActivity()
+      compose.onNodeWithTag(ReceiptDashboardTestTags.HISTORY_LIST).assertIsDisplayed()
+      compose.onNodeWithTag(StagingTestTags.LIST).assertDoesNotExist()
       assertEquals(1, reads)
     } finally {
       result.cancel()

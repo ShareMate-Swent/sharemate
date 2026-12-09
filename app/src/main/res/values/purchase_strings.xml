@@ -3,7 +3,6 @@
     <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
     <string name="purchase_total">Receipt total: %1$s</string>
     <string name="purchase_shared_subtotal">Shared subtotal: %1$s</string>
-    <string name="purchase_personal_subtotal">Personal subtotal: %1$s</string>
     <string name="purchase_total_unavailable">Unavailable</string>
     <string name="purchase_share_row_cost">Share cost</string>
     <string name="purchase_share_named_row_cost">Share cost for %1$s</string>
@@ -21,6 +20,4 @@
     <string name="purchase_invalid_participants">Select participants from the current household members.</string>
     <string name="purchase_membership_changed">Household membership changed. Review the payer and participants, then select them again.</string>
     <string name="purchase_barcode_start">Start barcode purchase</string>
-    <string name="purchase_barcode_add">Scan another product barcode</string>
-    <string name="purchase_barcode_price_hint">Enter the actual line total for each product before sharing the cost. You can also add products manually.</string>
 </resources>

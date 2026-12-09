@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.*
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.android.sharemate.model.finance.ExpenseRejectedException
+import com.android.sharemate.model.finance.ExpenseRejectionReason
 import com.android.sharemate.model.item.InventorySubmission
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
@@ -101,6 +103,17 @@ class ReceiptSyncWorkerTest {
   }
 
   @Test
+  fun explicitExpenseRejectionFailsWithoutRetry() = runTest {
+    assertEquals(
+        ListenableWorker.Result.failure(),
+        worker { _, _, _, _, _ ->
+              throw ExpenseRejectedException(
+                  ExpenseRejectionReason.PermissionDenied, IllegalStateException())
+            }
+            .doWork())
+  }
+
+  @Test
   fun defaultWorkerBacksUpTheDurableDraftAndEnqueuesNetworkConstrainedWork() = runBlocking {
     val auth = mock(FirebaseAuth::class.java)
     val user = mock(FirebaseUser::class.java)
@@ -140,7 +153,13 @@ class ReceiptSyncWorkerTest {
                     .build()
                     .doWork())
             verify(db).runTransaction<Any?>(any())
-            ReceiptSyncWorker.enqueue(context, receipt)
+            `when`(user.uid).thenReturn("another-account")
+            AndroidInventorySubmissionStore(
+                    context,
+                    dispatcher = Dispatchers.Unconfined,
+                    scheduleSync = true,
+                    viewerId = "owner")
+                .save(receipt)
             `when`(auth.currentUser).thenReturn(null)
             ReceiptSyncWorker.enqueue(context, receipt, delete = true, replace = false)
             val requests = org.mockito.ArgumentCaptor.forClass(OneTimeWorkRequest::class.java)
@@ -149,6 +168,7 @@ class ReceiptSyncWorkerTest {
                     eq("receipt-sync-owner-$id"),
                     eq(ExistingWorkPolicy.REPLACE),
                     requests.capture())
+            assertEquals("owner", requests.value.workSpec.input.getString("actor"))
             verify(manager)
                 .enqueueUniqueWork(
                     eq("receipt-sync-owner-$id"), eq(ExistingWorkPolicy.KEEP), requests.capture())

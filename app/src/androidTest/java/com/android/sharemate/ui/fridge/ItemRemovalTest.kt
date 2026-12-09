@@ -29,9 +29,12 @@ import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
@@ -202,6 +205,7 @@ class ItemRemovalTest {
     val viewModel =
         FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             "test-user",
             "test-household",
             FoodImageSelector(imageRepository),
@@ -237,6 +241,8 @@ class ItemRemovalTest {
   }
 
   private class TestItemRepository(initialItems: List<Item>) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val items = MutableStateFlow(initialItems)
     val deletedIds = mutableListOf<String>()
     var emitOnDelete = true
@@ -271,11 +277,6 @@ class ItemRemovalTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("Not used in this test")
-
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Not used in this test")

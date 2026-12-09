@@ -7,7 +7,6 @@ package com.android.sharemate.ui.fridge
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -37,12 +36,16 @@ import com.android.sharemate.model.item.ItemEdit
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemServerRead
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import java.util.Date
@@ -67,7 +70,7 @@ class FridgeScreenTest {
   @Test
   fun compactToolbarCreatesAnItemAndShowsItsQuantityInTheList() {
     showScreen(emptyList())
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
+    compose.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     compose.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
     compose.onNodeWithTag(C.Tag.fridge_quantity_input).performTextReplacement("2")
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
@@ -107,7 +110,10 @@ class FridgeScreenTest {
       repository.confirmations.first().complete(Result.failure(IllegalStateException("Denied")))
     }
     item("carrot").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(C.Tag.fridge_status_error).assertIsDisplayed()
+    // The refusal is explained by one server read; this repository's read fails, so the generic
+    // one.
+    compose.waitUntil { viewModel.uiState.value.refusalNotices.isNotEmpty() }
+    compose.onNodeWithTag(C.Tag.fridge_refusal_notice).assertIsDisplayed()
     compose.runOnIdle {
       assertEquals(
           ItemStatus.DISCARDED, viewModel.uiState.value.items.first { it.id == "banana" }.status)
@@ -205,8 +211,10 @@ class FridgeScreenTest {
     openSort(R.string.fridge_sort_expiration_date)
     compose.onNodeWithText(compose.activity.getString(R.string.fridge_sort_name)).performClick()
     compose.runOnIdle { assertEquals(FridgeSortOrder.NAME, viewModel.sortOrder.value) }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsEnabled().performClick()
-    compose.onNodeWithTag(C.Tag.fridge_add_dialog).assertIsDisplayed()
+    // Items are added from the bottom bar "+", not from the fridge screen (#635).
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_add_item))
+        .assertDoesNotExist()
   }
 
   private fun showScreen(items: List<Item> = inventory) {
@@ -219,6 +227,7 @@ class FridgeScreenTest {
       viewModel =
           FridgeViewModel(
               repository,
+              RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
               "alice",
               "household",
               FoodImageSelector(imageRepository),
@@ -274,6 +283,8 @@ class FridgeScreenTest {
   }
 
   private class ScreenItemRepository(items: List<Item>) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val inventory = MutableStateFlow(items)
     val statusChanges = mutableListOf<Pair<String, ItemStatus>>()
     val confirmations = mutableListOf<CompletableDeferred<Result<Unit>>>()
@@ -300,11 +311,6 @@ class FridgeScreenTest {
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
         error("Not used in this test")
-
-    override fun setItemSharing(
-        itemId: String,
-        sharing: com.android.sharemate.model.item.ItemSharing,
-    ): ItemWrite = error("Sharing updates are not used in this test")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite {
       statusChanges += itemId to status

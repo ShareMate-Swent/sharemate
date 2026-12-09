@@ -3,19 +3,22 @@
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -24,101 +27,160 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import coil.ImageLoader
 import coil.imageLoader
 import com.android.sharemate.R
+import com.android.sharemate.model.recipes.RecipeFailureReason
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
+import java.util.concurrent.TimeUnit
 
 /**
- * Stateless presentation: the caller owns request state and requests; no data source is created
- * here.
+ * Stateless presentation: the caller owns request state and retry; no data source is created here.
  *
- * @param onRequestRecipes Asks for new suggestions, from the Suggest Recipes button or a retry.
+ * @param onSuggestRecipes Asks for new suggestions from the Suggest Recipes button.
  * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
 @Composable
 fun RecipesContent(
     state: RecipesUiState,
-    onRequestRecipes: () -> Unit,
+    onRetry: () -> Unit,
+    onSuggestRecipes: () -> Unit,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
+    remainingMillis: Long = 0,
+    onBackToFridge: () -> Unit,
+    onSignIn: () -> Unit,
+    onAccess: () -> Unit,
 ) {
-  val loadingDescription = stringResource(R.string.recipes_loading)
+  val previews = state as? RecipesUiState.Previews
+  val listTag =
+      if (state.liveResult?.recipes?.isNotEmpty() == true || previews != null) RecipesTestTags.LIST
+      else RecipesTestTags.STATUS_LIST
+  val success = state.liveResult
+  val error = state.recoveryError
   Column(
       modifier
           .fillMaxSize()
           .padding(
               horizontal = Dimens.screenHorizontalPadding, vertical = Dimens.screenVerticalPadding),
-      verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
+      verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
         Text(
             stringResource(R.string.recipes_title),
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT).semantics { heading() })
         AppPrimaryButton(
             text = stringResource(R.string.recipes_suggest),
-            onClick = onRequestRecipes,
-            enabled = state != RecipesUiState.Loading,
+            onClick = onSuggestRecipes,
+            enabled =
+                state !is RecipesUiState.Loading &&
+                    state !is RecipesUiState.Refreshing &&
+                    remainingMillis == 0L,
             modifier = Modifier.testTag(RecipesTestTags.SUGGEST))
-        if (state is RecipesUiState.Success) {
+        if (success != null) {
           RecipeOptionsBar(selectedOption, onOptionSelected)
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-          when (state) {
-            RecipesUiState.Idle ->
-                Text(
-                    stringResource(R.string.recipes_idle),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag(RecipesTestTags.IDLE))
-            RecipesUiState.Loading ->
-                CircularProgressIndicator(
-                    modifier =
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+          val bannerHeight = maxHeight / 2
+          Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = bannerHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+                  if (state is RecipesUiState.Loading || state is RecipesUiState.Refreshing) {
+                    val label = stringResource(R.string.recipes_loading)
+                    CircularProgressIndicator(
                         Modifier.testTag(RecipesTestTags.LOADING).semantics {
-                          contentDescription = loadingDescription
+                          contentDescription = label
+                          liveRegion = LiveRegionMode.Polite
                         })
-            is RecipesUiState.Error ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-                      Text(
-                          stringResource(
-                              when (state.reason) {
-                                RecipesErrorReason.OFFLINE -> R.string.recipes_offline
-                                RecipesErrorReason.SERVICE -> R.string.recipes_error
-                              }),
-                          textAlign = TextAlign.Center,
-                          color = MaterialTheme.colorScheme.error,
-                          modifier =
-                              Modifier.testTag(RecipesTestTags.ERROR).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                              })
+                  }
+                  if (state == RecipesUiState.Idle)
+                      RecipeStatus(R.string.recipes_idle, RecipesTestTags.IDLE)
+                  if (state == RecipesUiState.EmptyInventory)
+                      RecipeStatus(
+                          R.string.recipes_empty_inventory, RecipesTestTags.EMPTY_INVENTORY)
+                  if (success != null && state !is RecipesUiState.Success)
+                      Text(stringResource(R.string.recipes_previous_content))
+                  if (previews != null)
+                      RecipeStatus(
+                          if (previews.offline) R.string.recipes_offline_previews
+                          else R.string.recipes_saved_previews,
+                          RecipesTestTags.PREVIEWS)
+                  val time = success?.retrievedAtMillis ?: previews?.snapshot?.retrievedAtMillis
+                  time?.let {
+                    Text(
+                        stringResource(R.string.recipes_loaded_at, recipeDisplayTime(it)),
+                        Modifier.testTag(RecipesTestTags.RETRIEVED_AT))
+                  }
+                  if (success?.recipes?.isEmpty() == true)
+                      RecipeStatus(R.string.recipes_no_matches, RecipesTestTags.EMPTY)
+                  if (previews != null) {
+                    Text(stringResource(R.string.recipes_preview_limitations))
+                    if (previews.snapshot.recipes.isEmpty())
+                        RecipeStatus(R.string.recipes_empty_previews, RecipesTestTags.EMPTY)
+                    if (!previews.offline && error == null) {
+                      val seconds = recipeRetrySeconds(remainingMillis)
+                      if (seconds > 0) Text(stringResource(R.string.recipes_wait, seconds))
                       TextButton(
-                          onClick = onRequestRecipes,
+                          onClick = onRetry,
+                          enabled = remainingMillis == 0L,
                           modifier = Modifier.testTag(RecipesTestTags.RETRY)) {
-                            Text(stringResource(R.string.recipes_retry))
+                            Text(stringResource(R.string.recipes_refresh))
                           }
                     }
-            is RecipesUiState.Success ->
-                if (state.recipes.isEmpty()) {
-                  Text(
-                      stringResource(R.string.recipes_empty),
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier.testTag(RecipesTestTags.EMPTY))
-                } else {
-                  LazyColumn(
-                      modifier = Modifier.fillMaxSize().testTag(RecipesTestTags.LIST),
-                      verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
-                        items(state.recipes, key = { it.id }) { recipe ->
-                          RecipeCard(
-                              recipe,
-                              onClick = { onRecipeSelected(recipe.id) },
-                              imageLoader = imageLoader)
+                  }
+                  if (error != null) {
+                    if (error.reason == RecipeFailureReason.OFFLINE && previews == null)
+                        Text(stringResource(R.string.recipes_no_previews))
+                    RecipeFailureContent(
+                        error,
+                        remainingMillis,
+                        onRetry,
+                        onSignIn,
+                        onAccess,
+                        RecipesTestTags.ERROR,
+                        RecipesTestTags.RETRY)
+                  }
+                  TextButton(onBackToFridge, Modifier.testTag(RecipesTestTags.BACK_TO_FRIDGE)) {
+                    Text(stringResource(R.string.recipes_back_fridge))
+                  }
+                }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag(listTag),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
+                  if (success != null)
+                      items(success.recipes, key = { it.id }) { recipe ->
+                        RecipeCard(
+                            recipe, { onRecipeSelected(recipe.id) }, imageLoader = imageLoader)
+                      }
+                  if (previews != null)
+                      items(previews.snapshot.recipes, key = { it.id }) { recipe ->
+                        val label = stringResource(R.string.recipe_detail_open, recipe.title)
+                        val card =
+                            Modifier.fillMaxWidth()
+                                .testTag(RecipesTestTags.card(recipe.id))
+                                .semantics { onClick(label, null) }
+                        Card(onClick = { onRecipeSelected(recipe.id) }, modifier = card) {
+                          RecipeImage(
+                              recipe.title,
+                              recipe.id,
+                              recipe.imageUrl,
+                              imageLoader,
+                              allowRetry = false,
+                              allowDiskCache = false,
+                              allowNetwork = false)
+                          val title =
+                              Modifier.padding(Dimens.cardPadding)
+                                  .testTag(RecipesTestTags.title(recipe.id))
+                          Text(recipe.title, title, style = MaterialTheme.typography.titleMedium)
                         }
                       }
                 }
@@ -127,10 +189,14 @@ fun RecipesContent(
       }
 }
 
+@Composable
+private fun RecipeStatus(label: Int, tag: String) =
+    Text(stringResource(label), Modifier.testTag(tag))
+
 /** Stable status tags and ID-based tags for cards and their individual accessible elements. */
 object RecipesTestTags {
   const val IDLE = "recipes_idle"
-  /** Button that asks for new suggestions; disabled while a request is loading. */
+  /** Button that asks for new suggestions; disabled while a request runs or a retry waits. */
   const val SUGGEST = "recipes_suggest"
   const val DEMO_NOTICE = "recipes_demo_notice"
   const val LOADING = "recipes_loading"
@@ -138,6 +204,16 @@ object RecipesTestTags {
   const val ERROR = "recipes_error"
   const val RETRY = "recipes_retry"
   const val LIST = "recipes_list"
+  /** Empty fridge feedback before a provider request. */
+  const val EMPTY_INVENTORY = "recipes_empty_inventory"
+  /** Time at which live or cached content was retrieved. */
+  const val RETRIEVED_AT = "recipes_retrieved_at"
+  /** Indicates the list contains metadata previews. */
+  const val PREVIEWS = "recipes_previews"
+  /** Return to the fridge action. */
+  const val BACK_TO_FRIDGE = "recipes_back_fridge"
+  /** List container when only status feedback is displayed. */
+  const val STATUS_LIST = "recipe_status_list"
 
   fun card(id: String) = "recipe_card_$id"
 
@@ -147,7 +223,6 @@ object RecipesTestTags {
 
   fun missing(id: String) = "recipe_missing_$id"
 
-  /** Names displayed directly on the card, separate from its missing-ingredient count. */
   fun missingNames(id: String) = "recipe_missing_names_$id"
 
   fun image(id: String) = "recipe_image_$id"
@@ -156,3 +231,7 @@ object RecipesTestTags {
 
   fun imageRetry(id: String) = "recipe_image_retry_$id"
 }
+
+/** Rounds an outstanding cooldown up so the countdown never displays zero too early. */
+internal fun recipeRetrySeconds(millis: Long): Long =
+    if (millis <= 0L) 0L else 1L + TimeUnit.MILLISECONDS.toSeconds(millis - 1L)

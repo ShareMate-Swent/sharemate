@@ -111,6 +111,13 @@ class FirebaseAuthRepository(
   }
 }
 
+/** Captures the current sign-in for work that can outlive the calling screen. */
+internal fun FirebaseAuth.captureSessionGuard(expectedUid: String): () -> Boolean {
+  val user = currentUser?.takeIf { it.uid == expectedUid }
+  // A new sign-in can have the same UID, so compare the captured user instance.
+  return { user != null && currentUser === user }
+}
+
 /** Blank profile values are treated as missing so the UI can fall back to the email. */
 internal fun FirebaseUser.toAuthSession(): AuthSession {
   val providerIds = providerData.map { it.providerId }

@@ -1,6 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+import org.gradle.api.file.FileSystemOperations
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.jetbrainsKotlinAndroid)
@@ -113,6 +116,7 @@ android {
                 // Robolectric keeps every theme created by test activities and dialogs for the
                 // whole run, which outgrows the default 512 MB test worker heap.
                 it.maxHeapSize = "2g"
+                if (System.getenv("GITHUB_ACTIONS") == "true") it.testLogging.events("started")
             }
         }
     }
@@ -134,6 +138,34 @@ android {
         res.setSrcDirs(emptyList<File>())
         resources.setSrcDirs(emptyList<File>())
     }
+}
+
+abstract class CopyFoodCatalog @Inject constructor(
+    private val fileSystem: FileSystemOperations
+) : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val catalogFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copyCatalog() {
+        fileSystem.sync {
+            from(catalogFile)
+            into(outputDirectory)
+        }
+    }
+}
+
+val copyFoodCatalog = tasks.register<CopyFoodCatalog>("copyFoodCatalog") {
+    catalogFile.set(rootProject.layout.projectDirectory.file("functions/catalog/foods-v1.json"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/assets/foodCatalog"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(copyFoodCatalog, CopyFoodCatalog::outputDirectory)
 }
 
 sonar {

@@ -38,12 +38,13 @@ class CompactReceiptEditTest {
     }
     val personalToggle = composeTestRule.onNodeWithTag(StagingTestTags.costSharing("personal"))
     personalToggle.assertIsOn().performClick().assertIsOff()
-    assertTotal(StagingTestTags.RECEIPT_TOTAL, R.string.purchase_total, "30.00")
-    assertTotal(StagingTestTags.PERSONAL_SUBTOTAL, R.string.purchase_personal_subtotal, "12.00")
-    assertTotal(StagingTestTags.TOTAL, R.string.purchase_shared_subtotal, "18.00")
+    assertTotal(StagingTestTags.RECEIPT_TOTAL, R.string.receipt_total, "30.00")
+    assertTotal(StagingTestTags.PERSONAL_SUBTOTAL, R.string.receipt_personal_subtotal, "12.00")
+    assertTotal(StagingTestTags.TOTAL, R.string.receipt_shared_subtotal, "18.00")
 
     val confirm = composeTestRule.onNodeWithTag(StagingTestTags.CONFIRM)
-    confirm.performScrollTo().performClick()
+    // Continue is pinned under the scrolling page.
+    confirm.performClick()
     composeTestRule.onNodeWithTag(StagingTestTags.participant("alice")).performClick()
     composeTestRule.onNodeWithTag(StagingTestTags.participant("bob")).performClick()
     val share = composeTestRule.activity.getString(R.string.staging_price, "9.00")
@@ -54,9 +55,8 @@ class CompactReceiptEditTest {
     composeTestRule.onNodeWithTag(StagingTestTags.BACK).performClick()
     personalToggle.assertIsOff()
     composeTestRule.onNodeWithTag(StagingTestTags.costSharing("shared")).performClick()
-    assertTotal(StagingTestTags.TOTAL, R.string.purchase_shared_subtotal, "0.00")
+    assertTotal(StagingTestTags.TOTAL, R.string.receipt_shared_subtotal, "0.00")
     confirm
-        .performScrollTo()
         .assertTextEquals(composeTestRule.activity.getString(R.string.purchase_save_inventory_only))
         .performClick()
     composeTestRule.runOnIdle {
@@ -67,7 +67,10 @@ class CompactReceiptEditTest {
   private fun assertTotal(tag: String, label: Int, price: String) {
     val activity = composeTestRule.activity
     val amount = activity.getString(R.string.staging_price, price)
-    composeTestRule.onNodeWithTag(tag).assertTextEquals(activity.getString(label, amount))
+    // The subtotals card shows the label and the amount side by side.
+    composeTestRule
+        .onNodeWithTag(tag)
+        .assertTextEquals(activity.getString(label), amount, includeEditableText = false)
   }
 
   @Test
@@ -118,7 +121,9 @@ class CompactReceiptEditTest {
       assertEquals(StagedItem("milk", "Oat milk", 3, 450), vm.state.value.items.single())
       assertEquals(450L, vm.state.value.purchasePreview?.totalCents)
     }
-    composeTestRule.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    // Rows are deleted from their "Edit item" dialog.
+    composeTestRule.onNodeWithTag(StagingTestTags.item("milk")).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
     composeTestRule.runOnIdle { assertEquals(0, vm.state.value.items.size) }
     composeTestRule.onNodeWithTag(StagingTestTags.ADD).performClick()
     composeTestRule.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Apples")

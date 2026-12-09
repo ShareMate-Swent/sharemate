@@ -158,8 +158,8 @@ internal object ShareMateBrandColors {
 
 /**
  * Colors that carry a meaning across features, so screens do not hardcode them: an item that
- * [expired], one [expiringSoon], one still [fresh], and the [shared] or [personal] ownership of an
- * item.
+ * [expired], one [expiringSoon], one still [fresh], the [shared] or [personal] ownership of an
+ * item, and an [error], a value that is missing or wrong, such as an item without a price.
  */
 @Immutable
 data class StatusColors(
@@ -168,6 +168,7 @@ data class StatusColors(
     val fresh: StatusColor,
     val shared: StatusColor,
     val personal: StatusColor,
+    val error: StatusColor,
 )
 
 /** Status colors built from a [palette], light or dark. */
@@ -179,6 +180,7 @@ internal fun statusColorsOf(palette: Palette): StatusColors =
           fresh = StatusColor(greenContainer, greenContent),
           shared = StatusColor(blueContainer, blueContent),
           personal = StatusColor(amberContainer, amberContent),
+          error = StatusColor(redContainer, redContent),
       )
     }
 

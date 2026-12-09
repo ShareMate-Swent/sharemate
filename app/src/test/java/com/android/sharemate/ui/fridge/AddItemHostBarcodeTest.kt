@@ -26,6 +26,8 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.FakeItemRepository
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -85,6 +87,7 @@ class AddItemHostBarcodeTest {
     viewModel =
         FridgeViewModel(
             FakeItemRepository(),
+            RefusedWriteExplainer(FakeItemRepository(), REFUSAL_READ_TIMEOUT_MS),
             "user",
             "household",
             FoodImageSelector(
