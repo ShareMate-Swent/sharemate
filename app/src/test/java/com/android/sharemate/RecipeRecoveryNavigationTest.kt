@@ -2,6 +2,7 @@
 package com.android.sharemate
 
 import android.content.ComponentName
+import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -80,7 +81,8 @@ class RecipeRecoveryNavigationTest {
 
   private fun request() {
     compose.waitUntil(5000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+      shadowOf(Looper.getMainLooper()).idle()
+      firebase.observedHouseholds.isNotEmpty()
     }
     compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
   }
@@ -201,7 +203,10 @@ class RecipeRecoveryNavigationTest {
       firebase.setHousehold("trusted-student-id", "other-home")
       householdGate().refresh()
     }
-    compose.waitUntil(5000) { !prefs.contains("snapshot") }
+    compose.waitUntil(5000) {
+      shadowOf(Looper.getMainLooper()).idle()
+      firebase.observedHouseholds.lastOrNull() == "other-home" && !prefs.contains("snapshot")
+    }
     compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
     compose.onNodeWithTag(RecipesTestTags.PREVIEWS).assertDoesNotExist()
     assertEquals(1, RecoveryFixture.suggestions)
