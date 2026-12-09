@@ -2,24 +2,13 @@
 package com.android.sharemate.ui.fridge
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.android.sharemate.R
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.components.AppDropdownField
 
 /** The translated name of the category. */
 @StringRes
@@ -48,7 +37,6 @@ internal fun ItemCategory?.labelOrNoneRes(): Int = this?.labelRes() ?: R.string.
  * @param enabled Whether the field can be opened.
  * @param modifier Applied to the field.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CategoryPicker(
     selected: ItemCategory?,
@@ -56,31 +44,15 @@ internal fun CategoryPicker(
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-  ExposedDropdownMenuBox(
-      expanded = expanded && enabled,
-      onExpandedChange = { if (enabled) expanded = it },
-      modifier = modifier) {
-        OutlinedTextField(
-            value = stringResource(selected.labelOrNoneRes()),
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            singleLine = true,
-            label = { Text(stringResource(R.string.fridge_item_category_optional)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.fillMaxWidth().menuAnchor().testTag(C.Tag.fridge_category_input))
-        ExposedDropdownMenu(
-            expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-              (listOf(null) + ItemCategory.entries).forEach { category ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(category.labelOrNoneRes())) },
-                    onClick = {
-                      onSelect(category)
-                      expanded = false
-                    },
-                    modifier = Modifier.testTag(C.Tag.fridgeCategoryOption(category)))
-              }
-            }
-      }
+  AppDropdownField(
+      options = listOf(null) + ItemCategory.entries,
+      selected = selected,
+      value = stringResource(selected.labelOrNoneRes()),
+      optionLabel = { stringResource(it.labelOrNoneRes()) },
+      onSelect = onSelect,
+      fieldTag = C.Tag.fridge_category_input,
+      modifier = modifier,
+      enabled = enabled,
+      label = stringResource(R.string.fridge_item_category_optional),
+      optionTag = { C.Tag.fridgeCategoryOption(it) })
 }

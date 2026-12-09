@@ -8,31 +8,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
+import com.android.sharemate.ui.components.AppDropdownField
 import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.profile.ProfileAvatar
 import com.android.sharemate.ui.theme.Dimens
@@ -131,7 +121,6 @@ internal fun PurchaseReviewContent(
  * "Paid by" as a read-only field that opens the list of [members]; each option is tagged
  * [StagingTestTags.payer] and reports whether it is the current payer.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PayerDropdown(
     members: Map<String, String>,
@@ -139,29 +128,15 @@ private fun PayerDropdown(
     onPayer: (String) -> Unit,
     enabled: Boolean,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-  ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it && enabled }) {
-    OutlinedTextField(
-        value = members[paidBy].orEmpty(),
-        onValueChange = {},
-        readOnly = true,
-        enabled = enabled,
-        singleLine = true,
-        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-        modifier = Modifier.fillMaxWidth().menuAnchor().testTag(StagingTestTags.PAYER))
-    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      members.forEach { (uid, name) ->
-        DropdownMenuItem(
-            text = { Text(name) },
-            onClick = {
-              onPayer(uid)
-              expanded = false
-            },
-            modifier =
-                Modifier.testTag(StagingTestTags.payer(uid)).semantics { selected = uid == paidBy })
-      }
-    }
-  }
+  AppDropdownField(
+      options = members.keys.toList(),
+      selected = paidBy,
+      value = members[paidBy].orEmpty(),
+      optionLabel = { members[it].orEmpty() },
+      onSelect = onPayer,
+      fieldTag = StagingTestTags.PAYER,
+      enabled = enabled,
+      optionTag = { StagingTestTags.payer(it) })
 }
 
 @Composable
