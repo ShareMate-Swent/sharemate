@@ -70,6 +70,7 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.model.household.LeaveHouseholdAction
 import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
 import com.android.sharemate.model.image.CommonsFoodImageRepository
@@ -732,9 +733,11 @@ open class MainActivity : ComponentActivity() {
                               factory =
                                   viewModelFactory {
                                     initializer {
-                                      LeaveHouseholdViewModel(householdRepository, authRepository) {
-                                        fridgeImageCache.purgeHousehold(it, household.id)
-                                      }
+                                      LeaveHouseholdViewModel(
+                                          LeaveHouseholdAction(householdRepository),
+                                          authRepository) {
+                                            fridgeImageCache.purgeHousehold(it, household.id)
+                                          }
                                     }
                                   })
                       val deleteViewModel: DeletePrivateHouseholdViewModel =

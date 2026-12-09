@@ -59,6 +59,9 @@ interface HouseholdRepository {
    * households can be joined again with the same code. When no household lists the user, only a
    * stale household reference left on their profile is cleared; without one, nothing is written.
    *
+   * It needs the server: implementations must fail when the device is offline instead of queueing a
+   * write that would run later, and leaving twice must be harmless.
+   *
    * @throws IllegalArgumentException if [userId] is blank.
    * @throws PrivateHouseholdLeaveException if the user belongs to a private fridge. Nothing is
    *   changed, including any shared memberships or the profile link.
