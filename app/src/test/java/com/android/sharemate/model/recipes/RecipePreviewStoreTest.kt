@@ -285,7 +285,8 @@ class RecipePreviewStoreTest {
 
   @Test
   fun malformedDiskPayloadsAreEvictedAndNullImagesRoundTrip() = runTest {
-    val store = SharedPreferencesRecipePreviews(context).bind("alice", "home")
+    val store =
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
     val prefs = context.getSharedPreferences("recipe-previews", Context.MODE_PRIVATE)
     val withoutImage = saved.copy(recipes = listOf(RecipePreview("12", "Rice", null)))
     store.write(withoutImage)
