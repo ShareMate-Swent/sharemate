@@ -305,6 +305,7 @@ internal fun ReceiptHistoryFlow(
           online = online,
           syncFailed = syncFailed,
           onBack = onBack,
+          onRetrySync = history::retrySync,
       )
     }
     composable(RECEIPT_DETAIL_ROUTE) { entry ->

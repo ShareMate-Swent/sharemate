@@ -117,13 +117,14 @@ private enum class ReceiptFilter(val label: Int, val empty: Int, val emptyHint: 
  * @param error Whether the last receipt change could not be saved; shows a banner with Retry.
  * @param onScan Starts a new receipt scan.
  * @param onBalances Opens the Balances screen.
- * @param onRetry Reloads the receipts, from the Retry of the edit error or sync error banner.
+ * @param onRetry Reloads the receipts, from the Retry of the edit error banner.
  * @param onOpen Opens the receipt with this id.
  * @param onPurchase Starts a barcode purchase, when it is offered here.
  * @param balance The user's net balance in cents, or null while it is unknown.
  * @param online Whether the device is online, or null when unknown; changes the pending badge.
  * @param syncFailed Whether receipt updates from the household are unavailable.
  * @param onBack Leaves Receipts from the back arrow of the header; null hides the arrow.
+ * @param onRetrySync Retries the failed sync operations, from the Retry of the sync error banner.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -140,6 +141,7 @@ internal fun ReceiptDashboard(
     online: Boolean? = null,
     syncFailed: Boolean = false,
     onBack: (() -> Unit)? = null,
+    onRetrySync: () -> Unit = {},
 ) {
   var filterIndex by rememberSaveable { mutableIntStateOf(0) }
   var limit by rememberSaveable { mutableIntStateOf(RECEIPT_PAGE_SIZE) }
@@ -157,7 +159,7 @@ internal fun ReceiptDashboard(
           action =
               AppBannerAction(
                   stringResource(R.string.receipt_sync_retry),
-                  onRetry,
+                  onRetrySync,
                   ReceiptDashboardTestTags.SYNC_RETRY),
           modifier =
               Modifier.padding(

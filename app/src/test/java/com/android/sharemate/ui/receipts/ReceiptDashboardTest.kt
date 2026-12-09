@@ -483,17 +483,29 @@ class ReceiptDashboardTest {
   @Test
   @Config(qualifiers = "en-rUS")
   fun syncErrorBannerRetriesFromInsideTheBanner() {
-    var retries = 0
+    var reloads = 0
+    var syncRetries = 0
     compose.setContent {
       ShareMateTheme(darkTheme = false) {
         ReceiptDashboard(
-            emptyList(), false, false, {}, {}, { retries++ }, {}, null, syncFailed = true)
+            emptyList(),
+            false,
+            false,
+            {},
+            {},
+            { reloads++ },
+            {},
+            null,
+            syncFailed = true,
+            onRetrySync = { syncRetries++ })
       }
     }
     compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).assertDoesNotExist()
     compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).assertTextEquals("Retry")
     compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).performClick()
-    assertEquals(1, retries)
+    // The sync Retry retries the sync, not the local reload of the edit error banner.
+    assertEquals(1, syncRetries)
+    assertEquals(0, reloads)
   }
 
   @Test
@@ -521,7 +533,7 @@ class ReceiptDashboardTest {
             Triple(
                 0,
                 "No receipts yet",
-                "Scan a receipt to keep it here and add its items to the fridge."),
+                "Your scanned receipts show up here, and their items go to the fridge."),
             Triple(1, "No saved receipts yet", "Receipts show up here once their items are saved."),
             Triple(2, "No drafts yet", "Receipts you leave before saving wait here."))
         .forEach { (filter, title, hint) ->
