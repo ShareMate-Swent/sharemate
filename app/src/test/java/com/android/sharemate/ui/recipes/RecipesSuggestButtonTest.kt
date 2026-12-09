@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.model.recipes.RecipeFailure
+import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipePreview
+import com.android.sharemate.model.recipes.RecipePreviewSnapshot
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeUiState
@@ -16,16 +20,22 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The Suggest Recipes action lives on the Recipes page, not on the fridge screen (#634). */
+/**
+ * The Suggest Recipes action lives on the Recipes page, not on the fridge screen (#634). When it is
+ * enabled is the ViewModel's rule, covered by [RecipesSuggestAvailabilityTest].
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "en-rUS-w360dp-h800dp")
 class RecipesSuggestButtonTest {
   @get:Rule val compose = createComposeRule()
   private val state = mutableStateOf<RecipesUiState>(RecipesUiState.Idle)
-  private val remaining = mutableStateOf(0L)
+  private val canSuggest = mutableStateOf(true)
   private var suggestions = 0
   private var retries = 0
   private val soup = RecipeCardData("soup", "Soup", null, 1, 0)
+  private val previews =
+      RecipesUiState.Previews(
+          RecipePreviewSnapshot(listOf(RecipePreview("12", "Rice", null)), 1000L), offline = false)
   private val button
     get() = compose.onNodeWithTag(RecipesTestTags.SUGGEST)
 
@@ -38,16 +48,16 @@ class RecipesSuggestButtonTest {
             selectedOption = null,
             onOptionSelected = {},
             onRecipeSelected = {},
-            remainingMillis = remaining.value,
             onBackToFridge = {},
             onSignIn = {},
             onAccess = {},
-            onSuggestRecipes = { suggestions++ })
+            onSuggestRecipes = { suggestions++ },
+            canSuggestRecipes = canSuggest.value)
       }
     }
   }
 
-  private fun show(value: RecipesUiState) = compose.runOnIdle { state.value = value }
+  private fun failure(reason: RecipeFailureReason) = RecipesUiState.Error(RecipeFailure(reason))
 
   @Test
   fun idlePageOffersTheButtonAndNoLongerPointsToTheFridge() {
@@ -65,54 +75,50 @@ class RecipesSuggestButtonTest {
   }
 
   @Test
-  fun buttonAsksAgainFromEveryFinishedState() {
+  fun buttonFollowsTheViewModelRuleInEveryState() {
     render()
-    val finished =
+    val states =
         listOf(
+            RecipesUiState.Loading,
             RecipesUiState.EmptyInventory,
             RecipesUiState.Success(listOf(soup), 1L),
             RecipesUiState.Success(emptyList()),
-            RecipesUiState.Error(RecipesErrorReason.OFFLINE),
-            RecipesUiState.Error(RecipesErrorReason.SERVICE),
+            RecipesUiState.Refreshing(RecipesUiState.Success(listOf(soup), 1L)),
+            previews,
+            failure(RecipeFailureReason.OFFLINE),
+            failure(RecipeFailureReason.SERVICE),
+            failure(RecipeFailureReason.AUTHENTICATION),
+            failure(RecipeFailureReason.ACCESS),
         )
-    for ((index, value) in finished.withIndex()) {
-      show(value)
-      button.assertIsDisplayed().assertIsEnabled().performClick()
-      compose.runOnIdle { assertEquals("after $value", index + 1, suggestions) }
+    for (value in states) {
+      compose.runOnIdle {
+        state.value = value
+        canSuggest.value = false
+      }
+      button.assertIsDisplayed().assertIsNotEnabled().performClick()
+      compose.runOnIdle {
+        assertEquals("disabled in $value", 0, suggestions)
+        canSuggest.value = true
+      }
+      button.assertIsEnabled().performClick()
+      compose.runOnIdle {
+        assertEquals("enabled in $value", 1, suggestions)
+        suggestions = 0
+      }
     }
     compose.runOnIdle { assertEquals(0, retries) }
   }
 
   @Test
-  fun buttonIsDisabledWhileARequestRunsSoADoubleTapSendsNothingMore() {
+  fun authenticationAndAccessFailuresKeepTheirOwnWayOut() {
+    canSuggest.value = false
+    state.value = failure(RecipeFailureReason.AUTHENTICATION)
     render()
-    for (running in
-        listOf(
-            RecipesUiState.Loading,
-            RecipesUiState.Refreshing(RecipesUiState.Success(listOf(soup), 1L)))) {
-      show(running)
-      button.assertIsDisplayed().assertIsNotEnabled()
-      button.performClick()
-      button.performClick()
-    }
-    compose.runOnIdle { assertEquals(0, suggestions) }
-    show(RecipesUiState.Success(listOf(soup), 1L))
-    button.assertIsEnabled().performClick()
-    compose.runOnIdle { assertEquals(1, suggestions) }
-  }
-
-  @Test
-  fun buttonWaitsForTheRetryCooldownAndUnlocksAtZero() {
-    state.value = RecipesUiState.Error(RecipesErrorReason.SERVICE)
-    remaining.value = 1L
-    render()
-    button.assertIsNotEnabled().performClick()
-    compose.runOnIdle {
-      assertEquals(0, suggestions)
-      remaining.value = 0L
-    }
-    button.assertIsEnabled().performClick()
-    compose.runOnIdle { assertEquals(1, suggestions) }
+    button.assertIsNotEnabled()
+    compose.onNodeWithTag(RecipeDetailTags.RECOVER_AUTH).performScrollTo().assertIsEnabled()
+    compose.runOnIdle { state.value = failure(RecipeFailureReason.ACCESS) }
+    button.assertIsNotEnabled()
+    compose.onNodeWithTag(RecipeDetailTags.RECOVER_ACCESS).performScrollTo().assertIsEnabled()
   }
 
   @Test

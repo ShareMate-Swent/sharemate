@@ -110,7 +110,8 @@ class RecipeOptionsBarTest {
             onBackToFridge = {},
             onSignIn = {},
             onAccess = {},
-            onSuggestRecipes = {})
+            onSuggestRecipes = {},
+            canSuggestRecipes = true)
       }
     }
     for ((value, tag) in

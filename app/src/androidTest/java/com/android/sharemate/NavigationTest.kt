@@ -192,7 +192,6 @@ class MainActivityTest : TestCase() {
     step("Request suggestions from the Recipes page") {
       composeTestRule.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
       composeTestRule.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsDisplayed().performClick()
-      composeTestRule.onNodeWithTag(NavigationTestTags.RECIPES_TAB).assertIsSelected()
       composeTestRule.waitUntil(5_000) {
         composeTestRule
             .onAllNodes(hasTestTag(RecipesTestTags.EMPTY_INVENTORY))

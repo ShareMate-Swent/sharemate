@@ -110,7 +110,7 @@ class RecipeRequestNavigationTest {
     tab(NavigationTestTags.RECIPES_TAB)
     assertCalls(0)
     request()
-    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).assertIsSelected()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsNotEnabled()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
     assertCalls(1)
     compose.runOnIdle {

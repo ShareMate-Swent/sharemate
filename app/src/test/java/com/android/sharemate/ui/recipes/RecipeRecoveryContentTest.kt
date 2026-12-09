@@ -43,7 +43,8 @@ class RecipeRecoveryContentTest {
               onBackToFridge = { backs++ },
               onSignIn = { auth++ },
               onAccess = { access++ },
-              onSuggestRecipes = {})
+              onSuggestRecipes = {},
+              canSuggestRecipes = true)
         }
       }
     }

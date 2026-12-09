@@ -36,6 +36,7 @@ fun RecipesScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val selectedOption by viewModel.selectedOption.collectAsStateWithLifecycle()
   val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
+  val canSuggest by viewModel.canRequestRecipes.collectAsStateWithLifecycle()
   Column(modifier.fillMaxSize()) {
     if (isDemo) {
       Text(
@@ -53,6 +54,7 @@ fun RecipesScreen(
           onOptionSelected = viewModel::selectOption,
           onRetry = viewModel::retry,
           onSuggestRecipes = viewModel::requestRecipes,
+          canSuggestRecipes = canSuggest,
           onRecipeSelected = onRecipeSelected,
           remainingMillis = remaining,
           onBackToFridge = onBackToFridge,

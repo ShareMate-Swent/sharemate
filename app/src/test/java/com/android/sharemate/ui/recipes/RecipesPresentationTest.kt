@@ -108,6 +108,7 @@ class RecipesPresentationTest {
             onSignIn = { recoveries++ },
             onAccess = { recoveries++ },
             onSuggestRecipes = {},
+            canSuggestRecipes = true,
         )
       }
     }
