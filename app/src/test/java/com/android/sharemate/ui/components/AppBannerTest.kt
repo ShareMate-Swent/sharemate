@@ -5,6 +5,8 @@ package com.android.sharemate.ui.components
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,6 +16,8 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import com.android.sharemate.ui.theme.Dimens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -81,6 +85,59 @@ class AppBannerTest {
     assertTrue("Retry is not after the message", button.left >= message.right)
     retry.performClick()
     assertEquals(1, clicks)
+  }
+
+  @Test
+  @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+  fun aLongMessageWithAnActionKeepsTheBannerPaddingAtTwiceTheFontSize() {
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+        MaterialTheme {
+          AppBanner(
+              message = "Receipt updates from your household are unavailable right now.",
+              tone = AppBannerTone.ERROR,
+              testTag = "message",
+              action = AppBannerAction("Retry", {}, "retry"))
+        }
+      }
+    }
+
+    val banner =
+        composeTestRule
+            .onNode(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .getBoundsInRoot()
+    val message = composeTestRule.onNodeWithTag("message").getBoundsInRoot()
+    assertTrue(
+        "message wraps, ${(message.bottom - message.top)}",
+        (message.bottom - message.top) > Dimens.minTouchTarget)
+    assertTrue("cramped at the top", message.top - banner.top >= Dimens.spacingM)
+    assertTrue("cramped at the bottom", banner.bottom - message.bottom >= Dimens.spacingM)
+  }
+
+  @Test
+  fun aShortMessageWithAnActionKeepsTheBannerCompact() {
+    composeTestRule.setContent {
+      MaterialTheme {
+        AppBanner(
+            message = "Offline",
+            tone = AppBannerTone.ERROR,
+            testTag = "message",
+            action = AppBannerAction("Retry", {}, "retry"))
+      }
+    }
+
+    val banner =
+        composeTestRule
+            .onNode(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .getBoundsInRoot()
+    val message = composeTestRule.onNodeWithTag("message").getBoundsInRoot()
+    val padded = (message.bottom - message.top) + Dimens.spacingM * 2
+    val expected = if (padded > Dimens.minTouchTarget) padded else Dimens.minTouchTarget
+    // The padded message or the button's touch target sets the height, with nothing on top.
+    assertEquals(expected.value, (banner.bottom - banner.top).value, 1f)
   }
 
   @Test

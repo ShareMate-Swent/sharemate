@@ -76,15 +76,11 @@ fun AppBanner(
       modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
   ) {
     Row(
-        // The action's touch target already gives the row its height, so less padding around it.
+        // With an action the message carries the vertical padding, so a short message does not
+        // add it on top of the button's touch target and a long one keeps its breathing room.
         modifier =
             if (action == null) Modifier.padding(Dimens.spacingM)
-            else
-                Modifier.padding(
-                    start = Dimens.spacingM,
-                    top = Dimens.spacingXxs,
-                    end = Dimens.spacingXxs,
-                    bottom = Dimens.spacingXxs),
+            else Modifier.padding(start = Dimens.spacingM, end = Dimens.spacingXxs),
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -99,7 +95,10 @@ fun AppBanner(
           style = MaterialTheme.typography.bodySmall,
           color = look.content,
           // With an action the message takes the free width, so the button sits at the end.
-          modifier = (if (action != null) Modifier.weight(1f) else Modifier).testTag(testTag),
+          modifier =
+              (if (action != null) Modifier.weight(1f).padding(vertical = Dimens.spacingM)
+                  else Modifier)
+                  .testTag(testTag),
       )
       if (action != null) {
         TextButton(
