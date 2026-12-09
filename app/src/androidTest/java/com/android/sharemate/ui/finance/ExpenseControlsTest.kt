@@ -87,6 +87,8 @@ class ExpenseControlsTest {
         .assertIsDisplayed()
     label(R.string.expense_edit).performClick()
     val amount = compose.onNode(hasSetTextAction())
+    amount.performTextReplacement("1")
+    amount.assertTextContains("1")
     amount.performTextReplacement("1.20")
     compose.runOnIdle { record = expense(total = 150) }
     amount.performTextReplacement("1,0")

@@ -135,12 +135,18 @@ private fun ExpenseEditDialog(
   var amountInput by rememberSaveable(expense.id) { mutableStateOf<String?>(null) }
   var amountBeforeEditing by rememberSaveable(expense.id) { mutableLongStateOf(0L) }
   var participantSelection by rememberSaveable(expense.id) { mutableStateOf<List<String>?>(null) }
+  val inputCents = amountInput?.let { FinanceAmounts.parseCents(it.replace(',', '.')) }
+  // Keep the user's text while typing the same amount, but follow the ledger once it changes.
+  val draft =
+      amountInput.takeUnless {
+        inputCents == amountBeforeEditing && inputCents != expense.totalAmountCents
+      }
   val amount =
-      amountInput
+      draft
           ?: BigDecimal.valueOf(expense.totalAmountCents, FinanceAmounts.DECIMAL_SCALE)
               .toPlainString()
   val participants = participantSelection?.toSet() ?: original
-  val cents = FinanceAmounts.parseCents(amount.replace(',', '.'))
+  val cents = if (draft == null) expense.totalAmountCents else inputCents
   val changedAmount = cents?.takeUnless { it == expense.totalAmountCents }
   val changedParticipants = participants.takeUnless { it == original }
   val valid =
@@ -157,12 +163,12 @@ private fun ExpenseEditDialog(
           OutlinedTextField(
               value = amount,
               onValueChange = { input ->
-                if (amountInput == null) amountBeforeEditing = expense.totalAmountCents
-                val inputCents = FinanceAmounts.parseCents(input.replace(',', '.'))
-                amountInput =
-                    input.takeUnless {
-                      inputCents == amountBeforeEditing || inputCents == expense.totalAmountCents
-                    }
+                if (draft == null ||
+                    FinanceAmounts.parseCents(input.replace(',', '.')) ==
+                        expense.totalAmountCents) {
+                  amountBeforeEditing = expense.totalAmountCents
+                }
+                amountInput = input
               },
               singleLine = true,
               label = { Text(stringResource(R.string.settlement_amount)) },
