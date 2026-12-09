@@ -271,7 +271,8 @@ class InventorySaveFlowTest {
         .performScrollTo()
         .assertTextContains(compose.activity.getString(R.string.household_members_you))
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
-    compose.onNodeWithTag("purchase_members_retry").performScrollTo().performClick()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose.onNodeWithTag("purchase_members_retry").assertIsDisplayed().performClick()
     compose.onNodeWithTag("staging_confirm_purchase").assertIsNotEnabled()
     compose.onNodeWithTag("staging_participant_bob").performScrollTo().assertIsOn()
     compose.runOnIdle { updates.trySend(listOf(UserProfile("owner"), UserProfile("bob"))) }
@@ -402,7 +403,8 @@ class InventorySaveFlowTest {
     compose.waitUntil(TIMEOUT) {
       compose.onAllNodesWithTag("purchase_members_retry").fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("purchase_members_retry").performScrollTo().performClick()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose.onNodeWithTag("purchase_members_retry").assertIsDisplayed().performClick()
     compose.onNodeWithTag("purchase_members_retry").assertDoesNotExist()
     compose.runOnIdle { assertEquals(2, attempts) }
   }

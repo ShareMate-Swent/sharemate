@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -57,16 +56,15 @@ internal fun ReceiptPhotoButton(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
       ?.let {
         val colors = MaterialTheme.colorScheme
-        val description = stringResource(R.string.receipt_view_receipt_description)
         Surface(
             onClick = { onExpand(it) },
             shape = MaterialTheme.shapes.large,
             color = colors.surface,
             modifier =
+                // No description of its own: screen readers and voice control use the visible
+                // "View receipt" and its hint.
                 Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.VIEW_PHOTO).semantics(
-                    mergeDescendants = true) {
-                      contentDescription = description
-                    }) {
+                    mergeDescendants = true) {}) {
               Row(
                   Modifier.padding(Dimens.spacingS),
                   horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),

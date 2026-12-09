@@ -7,10 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
@@ -586,22 +584,23 @@ internal fun ReceiptHistoryFlow(
             },
             previewContent = {
               // The label sits above the field, then the photo strip, as in the mockup.
-              Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
-                Text(
-                    stringResource(R.string.receipt_title_label),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium)
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = {
-                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
-                    },
-                    placeholder = { Text(stringResource(R.string.receipt_title_example)) },
-                    singleLine = true,
-                    readOnly =
-                        baseChanged || savingReview || purchaseState?.correctionPending == true,
-                    modifier = Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.TITLE))
-                Spacer(Modifier.height(Dimens.spacingS))
+              Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
+                  Text(
+                      stringResource(R.string.receipt_title_label),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      style = MaterialTheme.typography.labelMedium)
+                  OutlinedTextField(
+                      value = title,
+                      onValueChange = {
+                        titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                      },
+                      placeholder = { Text(stringResource(R.string.receipt_title_example)) },
+                      singleLine = true,
+                      readOnly =
+                          baseChanged || savingReview || purchaseState?.correctionPending == true,
+                      modifier = Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.TITLE))
+                }
                 ReceiptPhotoButton(receipt.details?.photoUri) { expandedPhotoUri = it }
               }
             },
@@ -615,33 +614,16 @@ internal fun ReceiptHistoryFlow(
                         R.string.receipt_restored_edits_discarded
                     else -> null
                   }
-              notice?.let {
-                AppBanner(
-                    stringResource(it),
-                    AppBannerTone.WARNING,
-                    ReceiptHistoryTestTags.NOTICE,
-                    Modifier.padding(vertical = Dimens.spacingXs))
-              }
-              if (sharingBlocked) {
-                AppBanner(
-                    stringResource(R.string.receipt_only_owner_restore_charge),
-                    AppBannerTone.ERROR,
-                    ReceiptHistoryTestTags.OWNER_ONLY,
-                    Modifier.padding(vertical = Dimens.spacingXs))
-              }
+              ReceiptReviewNotices(
+                  notice,
+                  ownerOnly = sharingBlocked,
+                  saved = submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED)
               if (membersFailed) {
                 androidx.compose.material3.TextButton(
                     onClick = onRetryMembers,
                     modifier = Modifier.testTag("purchase_members_retry")) {
                       Text(stringResource(R.string.receipt_retry_members))
                     }
-              }
-              if (submittedHere && purchaseState?.phase == InventorySavePhase.CONFIRMED) {
-                AppBanner(
-                    stringResource(R.string.receipt_status_saved),
-                    AppBannerTone.INFO,
-                    ReceiptHistoryTestTags.SAVED,
-                    Modifier.padding(vertical = Dimens.spacingXs))
               }
               ReceiptSyncFeedback(
                   purchaseState,

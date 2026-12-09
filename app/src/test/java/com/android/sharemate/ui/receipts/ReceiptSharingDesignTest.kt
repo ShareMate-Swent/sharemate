@@ -2,11 +2,14 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,16 +17,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.android.sharemate.R
 import com.android.sharemate.model.staging.StagedItem
-import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.staging.PurchasePreview
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.PurchaseReviewContent
 import com.android.sharemate.ui.staging.PurchaseReviewError
+import com.android.sharemate.ui.staging.ReceiptTotals
 import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.ui.theme.ShareMateTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,13 +127,77 @@ class ReceiptSharingDesignTest {
   }
 
   @Test
-  fun saveMessagesGetTheToneOfTheirOutcome() {
-    assertEquals(AppBannerTone.INFO, saveFeedbackTone(R.string.purchase_save_success))
-    assertEquals(AppBannerTone.INFO, saveFeedbackTone(R.string.receipt_sync_saving))
-    assertEquals(AppBannerTone.ERROR, saveFeedbackTone(R.string.purchase_save_rejected))
-    assertEquals(AppBannerTone.ERROR, saveFeedbackTone(R.string.receipt_save_changes_failed))
-    assertEquals(AppBannerTone.WARNING, saveFeedbackTone(R.string.purchase_save_pending))
-    assertEquals(AppBannerTone.WARNING, saveFeedbackTone(R.string.inventory_save_shared_only))
+  fun saveFeedbackStaysVisibleAboveConfirmPurchaseOnALongMemberList() {
+    val members = (1..30).associate { "m$it" to "Member $it" }
+    val model =
+        StagingViewModel(
+            listOf(StagedItem("milk", "Milk", 1, 3000)),
+            PurchaseReview.forUser("m1", members).copy(participants = members.keys))
+    compose.setContent {
+      ShareMateTheme {
+        StagingScreen(
+            model,
+            onConfirm = {},
+            onBack = {},
+            onConfirmPurchase = {},
+            separateSharingStep = true,
+            statusContent = {
+              InventorySaveFeedback(InventorySaveState(InventorySavePhase.FAILED), true) {}
+            })
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    // Shown without scrolling, right above the pinned button, outside the scrolling page.
+    val status = compose.onNodeWithTag(InventorySaveTestTags.STATUS).assertIsDisplayed()
+    val button = compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsDisplayed()
+    assertTrue(status.getUnclippedBoundsInRoot().bottom <= button.getUnclippedBoundsInRoot().top)
+    compose.onNodeWithTag(StagingTestTags.share("m30")).assertIsNotDisplayed()
+  }
+
+  @Test
+  fun yourCostIsZeroWhenTheUserDoesNotShareAndHiddenWithoutAValidTotal() {
+    val preview = mutableStateOf(PurchasePreview(1000, mapOf("b" to 1000L)))
+    compose.setContent {
+      ShareMateTheme {
+        PurchaseReviewContent(
+            preview.value,
+            review.copy(currentUserId = "a", participants = setOf("b")),
+            onPayer = {},
+            onParticipant = {},
+            enabled = true,
+            totals = ReceiptTotals(1000, 1000, 0))
+      }
+    }
+    compose
+        .onNodeWithTag(StagingTestTags.YOUR_COST)
+        .assertTextEquals("Your cost", "0.00 CHF", includeEditableText = false)
+
+    compose.runOnIdle {
+      preview.value =
+          PurchasePreview(1000, mapOf("b" to 1000L), PurchaseReviewError.NO_PARTICIPANTS)
+    }
+    compose.onNodeWithTag(StagingTestTags.YOUR_COST).assertDoesNotExist()
+
+    compose.runOnIdle {
+      preview.value = PurchasePreview(null, error = PurchaseReviewError.MISSING_PRICE)
+    }
+    compose.onNodeWithTag(StagingTestTags.YOUR_COST).assertDoesNotExist()
+  }
+
+  @Test
+  fun yourCostIsHiddenWhenTheTotalIsUnknownWithoutAnError() {
+    compose.setContent {
+      ShareMateTheme {
+        PurchaseReviewContent(
+            PurchasePreview(null),
+            review.copy(currentUserId = "a"),
+            onPayer = {},
+            onParticipant = {},
+            enabled = true,
+            totals = ReceiptTotals(1000, 1000, 0))
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.YOUR_COST).assertDoesNotExist()
   }
 
   @Test

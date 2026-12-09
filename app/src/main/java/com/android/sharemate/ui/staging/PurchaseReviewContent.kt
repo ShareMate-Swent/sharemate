@@ -91,7 +91,7 @@ internal fun PurchaseReviewContent(
                         ProfileAvatar(
                             photoUrl = memberPhotos[uid],
                             size = PurchaseReviewLayout.avatarSize,
-                            iconSize = PurchaseReviewLayout.avatarIconSize,
+                            iconSize = Dimens.iconSmall,
                             contentDescription = null,
                             photoTestTag = StagingTestTags.avatar(uid),
                             placeholderTestTag = StagingTestTags.avatarPlaceholder(uid),
@@ -199,7 +199,4 @@ internal fun receiptCost(cents: Long?): String =
 internal object PurchaseReviewLayout {
   /** Diameter of a member's photo, as in the mockup. */
   val avatarSize = 32.dp
-
-  /** Size of the placeholder icon inside [avatarSize]. */
-  val avatarIconSize = 18.dp
 }

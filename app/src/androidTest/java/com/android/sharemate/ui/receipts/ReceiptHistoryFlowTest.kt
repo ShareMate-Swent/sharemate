@@ -526,7 +526,11 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    // Pinned above "Confirm purchase": shown without scrolling.
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
     compose.onNodeWithTag(StagingTestTags.PAYER).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.participant(fixture.viewer)).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.PURCHASE_ERROR).assertDoesNotExist()
@@ -548,7 +552,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
-    compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(ReceiptHistoryTestTags.OWNER_ONLY)
+        .assertIsDisplayed()
+        .assertTextEquals(message)
     compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsNotEnabled()
     assertEquals(0, fixture.corrected)
     assertNull(fixture.retained().expense)

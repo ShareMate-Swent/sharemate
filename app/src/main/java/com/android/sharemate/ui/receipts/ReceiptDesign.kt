@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +60,43 @@ internal fun ReceiptExitDialog(
       })
 }
 
+/**
+ * Banners of a retained receipt under review, above its save feedback: the [notice] warning (the
+ * receipt changed elsewhere, or restored edits were discarded), an error when only the owner can
+ * restore its shared charge ([ownerOnly]), and a confirmation once a correction is [saved].
+ */
+@Composable
+internal fun ReceiptReviewNotices(@StringRes notice: Int?, ownerOnly: Boolean, saved: Boolean) {
+  val padding = Modifier.padding(vertical = Dimens.spacingXs)
+  notice?.let {
+    AppBanner(stringResource(it), AppBannerTone.WARNING, ReceiptHistoryTestTags.NOTICE, padding)
+  }
+  if (ownerOnly) {
+    AppBanner(
+        stringResource(R.string.receipt_only_owner_restore_charge),
+        AppBannerTone.ERROR,
+        ReceiptHistoryTestTags.OWNER_ONLY,
+        padding)
+  }
+  if (saved) {
+    AppBanner(
+        stringResource(R.string.receipt_status_saved),
+        AppBannerTone.INFO,
+        ReceiptHistoryTestTags.SAVED,
+        padding)
+  }
+}
+
+/**
+ * Save state of a retained receipt as a banner: an error when its changes could not be saved, a
+ * warning while it is pending, information while it saves. A Retry button follows, except while the
+ * receipt is loading or saving, when retrying would only start the same save twice.
+ *
+ * @param state Save state of the receipt's purchase, if it has one.
+ * @param fallback Phase of the receipt itself, used when there is no [state].
+ * @param editFailed Whether the last change to the receipt could not be saved.
+ * @param onRetry Called by the Retry button.
+ */
 @Composable
 internal fun ReceiptSyncFeedback(
     state: InventorySaveState?,

@@ -204,9 +204,10 @@ fun StagingScreen(
                       totals = state.receiptTotals,
                       memberPhotos = memberPhotos)
                 }
-                // Save feedback scrolls with the page, so a long message never hides it.
-                statusContent()
               }
+          // The save feedback stays pinned right above "Confirm purchase", so the result of a
+          // tap shows even when the member list is longer than the screen.
+          statusContent()
           Spacer(Modifier.height(Dimens.spacingM))
           if (!savedPurchase)
               ConfirmPurchaseButton(
