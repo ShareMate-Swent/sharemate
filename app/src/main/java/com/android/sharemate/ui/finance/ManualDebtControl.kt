@@ -237,26 +237,30 @@ internal fun ManualDebtDialogs(
         members,
         amount,
         direction ->
-      if (model.submit(members, amount, direction, memberNames(members, recipients)))
-          dialogs.opened = false
+      model.submit(members, amount, direction, memberNames(members, recipients))
     }
   }
-  ownDebts
-      .firstOrNull { it.id == dialogs.editing }
-      ?.let { debt ->
-        key(debt) {
-          ManualDebtDialog(
-              recipients,
-              enabled,
-              { dialogs.editing = null },
-              debt,
-              model.directionOf(debt),
-              photos) { members, amount, _ ->
-                if (model.correct(debt, members, amount, memberNames(members, recipients)))
-                    dialogs.editing = null
-              }
-        }
-      }
+  // A saved correction changes the debt at once: the sheet keeps the debt it edited while it
+  // slides down, instead of reopening with the new one.
+  var corrected by remember { mutableStateOf<SharedExpense?>(null) }
+  (corrected ?: ownDebts.firstOrNull { it.id == dialogs.editing })?.let { debt ->
+    key(debt) {
+      ManualDebtDialog(
+          recipients,
+          enabled,
+          {
+            corrected = null
+            dialogs.editing = null
+          },
+          debt,
+          model.directionOf(debt),
+          photos) { members, amount, _ ->
+            model.correct(debt, members, amount, memberNames(members, recipients)).also {
+              if (it) corrected = debt
+            }
+          }
+    }
+  }
   ownDebts
       .firstOrNull { it.id == dialogs.deleting }
       ?.let { debt ->
@@ -334,7 +338,9 @@ private fun debtDescription(
  * members it showed; if one of them leaves [recipients], the form reopens instead of saving a
  * different split. [original] edits that debt, on the user's [originalDirection]: it seeds the
  * form, fixes the direction and is shown beside the correction. [enabled] gates saving and
- * [onDismiss] closes the form. [photos] are shown next to the members to choose from.
+ * [onDismiss] closes the form, once it has slid down. [onConfirm] returns whether the debt was
+ * saved: the form then closes; otherwise it stays on the review. [photos] are shown next to the
+ * members to choose from.
  */
 @Composable
 internal fun ManualDebtDialog(
@@ -344,7 +350,7 @@ internal fun ManualDebtDialog(
     original: SharedExpense? = null,
     originalDirection: ManualDebtDirection = ManualDebtDirection.I_OWE,
     photos: Map<String, String> = emptyMap(),
-    onConfirm: (Set<String>, Long, ManualDebtDirection) -> Unit,
+    onConfirm: (Set<String>, Long, ManualDebtDirection) -> Boolean,
 ) {
   val originalMembers = original?.membersFor(originalDirection)
   var direction by rememberSaveable { mutableStateOf(originalDirection) }
@@ -396,7 +402,6 @@ internal fun ManualDebtDialog(
               }),
       onDismiss = onDismiss,
       secondaryLabel = stringResource(if (review != null) R.string.back else R.string.cancel),
-      onSecondary = { if (review != null) reviewed = null else onDismiss() },
       primaryLabel =
           stringResource(
               if (review != null) R.string.manual_debt_save else R.string.manual_debt_review),
@@ -407,7 +412,10 @@ internal fun ManualDebtDialog(
           if (review != null) ManualDebtTestTags.CONFIRM else ManualDebtTestTags.REVIEW,
       onPrimary = {
         if (review != null && cents != null) onConfirm(review, cents, direction)
-        else reviewed = members.toList()
+        else {
+          reviewed = members.toList()
+          false
+        }
       },
       onStepBack = backToForm.takeIf { review != null }) {
         if (review != null && cents != null) {

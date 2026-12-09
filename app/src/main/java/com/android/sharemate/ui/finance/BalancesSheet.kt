@@ -18,9 +18,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.android.sharemate.ui.components.AppPrimaryButton
@@ -33,19 +35,24 @@ import kotlinx.coroutines.launch
  * action side by side. It opens fully expanded; the content scrolls while the actions stay pinned
  * below it, reachable with the keyboard open.
  *
- * On a second step ([onStepBack] given), nothing the user typed is thrown away: system Back calls
- * [onStepBack] and slides the sheet back up, and a swipe or a tap outside the sheet is ignored.
+ * Every way of closing slides the sheet down before [onDismiss] runs, once: a swipe, a tap outside,
+ * system Back, the secondary action on the first step, and a primary action that returns true.
+ * While the sheet slides down, its actions are disabled, so a double tap saves only once.
+ *
+ * On a second step ([onStepBack] given), nothing the user typed is thrown away: system Back and the
+ * secondary action call [onStepBack], system Back slides the sheet back up, and a swipe or a tap
+ * outside the sheet is ignored.
  *
  * @param title The sheet's heading.
- * @param onDismiss Called when the user presses Back, swipes the sheet away or taps outside it, on
- *   the first step.
- * @param onStepBack Returns to the previous step on system Back; null on the first step.
+ * @param onDismiss Called once the sheet has slid down.
+ * @param onStepBack Returns to the previous step on system Back and on the secondary action; null
+ *   on the first step, where the secondary action closes the sheet.
  * @param secondaryLabel The label of the secondary action, such as Cancel or Back.
- * @param onSecondary Called by the secondary action.
  * @param primaryLabel The label of the primary action.
  * @param primaryEnabled Whether the primary action can be tapped.
  * @param primaryTestTag Test tag of the primary action.
- * @param onPrimary Called by the primary action.
+ * @param onPrimary Called by the primary action; returns true to close the sheet, for example once
+ *   the form was saved, and false to keep it open, for example when the save failed.
  * @param content The form or review between the title and the actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,15 +61,15 @@ internal fun BalancesSheet(
     title: String,
     onDismiss: () -> Unit,
     secondaryLabel: String,
-    onSecondary: () -> Unit,
     primaryLabel: String,
     primaryEnabled: Boolean,
     primaryTestTag: String,
-    onPrimary: () -> Unit,
+    onPrimary: () -> Boolean,
     onStepBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val stepBack by rememberUpdatedState(onStepBack)
+  val dismiss by rememberUpdatedState(onDismiss)
   // A swipe and a tap outside ask to hide the sheet first: vetoed on a second step. One stable
   // lambda, because the sheet state is remembered with it as a key.
   val keepOnSecondStep = remember {
@@ -72,12 +79,29 @@ internal fun BalancesSheet(
       rememberModalBottomSheetState(
           skipPartiallyExpanded = true, confirmValueChange = keepOnSecondStep)
   val scope = rememberCoroutineScope()
+  // Whether an action closes the sheet; it then ignores further actions and steps.
+  var closing by remember { mutableStateOf(false) }
+  var dismissed by remember { mutableStateOf(false) }
+  // Calls onDismiss once, even if Back or a swipe also ends the slide down.
+  val finish = {
+    if (!dismissed) {
+      dismissed = true
+      dismiss()
+    }
+  }
+  // Slides the sheet down, then lets the caller take it out of composition.
+  val close = {
+    if (!closing) {
+      closing = true
+      scope.launch { sheetState.hide() }.invokeOnCompletion { finish() }
+    }
+  }
   ModalBottomSheet(
       // System Back hides the sheet without asking, then lands here: on a second step, go back
       // and show the sheet again, since a hidden sheet would stay on screen and block it.
       onDismissRequest = {
         val back = stepBack
-        if (back == null) onDismiss()
+        if (back == null || closing) finish()
         else {
           back()
           scope.launch { sheetState.show() }
@@ -104,11 +128,15 @@ internal fun BalancesSheet(
               }
           Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
             AppSecondaryButton(
-                text = secondaryLabel, onClick = onSecondary, modifier = Modifier.weight(1f))
+                text = secondaryLabel,
+                onClick = { if (!closing) onStepBack?.invoke() ?: close() },
+                enabled = !closing,
+                modifier = Modifier.weight(1f))
             AppPrimaryButton(
                 text = primaryLabel,
-                onClick = onPrimary,
-                enabled = primaryEnabled,
+                // Checked here too: a second tap can land before the disabled button is drawn.
+                onClick = { if (!closing && onPrimary()) close() },
+                enabled = primaryEnabled && !closing,
                 modifier = Modifier.weight(1f).testTag(primaryTestTag))
           }
         }
