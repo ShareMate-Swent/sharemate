@@ -76,7 +76,15 @@ fun AppBanner(
       modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
   ) {
     Row(
-        modifier = Modifier.padding(Dimens.spacingM),
+        // The action's touch target already gives the row its height, so less padding around it.
+        modifier =
+            if (action == null) Modifier.padding(Dimens.spacingM)
+            else
+                Modifier.padding(
+                    start = Dimens.spacingM,
+                    top = Dimens.spacingXxs,
+                    end = Dimens.spacingXxs,
+                    bottom = Dimens.spacingXxs),
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
         verticalAlignment = Alignment.CenterVertically,
     ) {
