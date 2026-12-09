@@ -57,6 +57,7 @@ import com.android.sharemate.model.chat.AndroidPendingFridgeActivityStore
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.FirebaseChatRepository
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
+import com.android.sharemate.model.finance.FirestoreDirectExpenseRepository
 import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
 import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
@@ -121,6 +122,7 @@ import com.android.sharemate.ui.chat.ChatScreen
 import com.android.sharemate.ui.chat.ChatSendFailures
 import com.android.sharemate.ui.chat.ChatViewModel
 import com.android.sharemate.ui.finance.BalancesRoute
+import com.android.sharemate.ui.finance.ExpenseChangesViewModel
 import com.android.sharemate.ui.finance.canViewBalances
 import com.android.sharemate.ui.finance.message
 import com.android.sharemate.ui.fridge.AddItemHost
@@ -327,6 +329,10 @@ open class MainActivity : ComponentActivity() {
     return FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
   }
 
+  private val expenseChanges by lazy {
+    FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+  }
+
   private val financeRepository by lazy { createHouseholdFinanceRepository() }
   /** Creates the repository that deletes a private household on the server. */
   protected open fun createPrivateHouseholdDeletionRepository():
@@ -464,6 +470,15 @@ open class MainActivity : ComponentActivity() {
                 household,
                 onMembershipChanged,
                 onHouseholdDeleted ->
+              val expenseFeedback =
+                  if (household.canViewBalances(session.uid)) {
+                    viewModel<ExpenseChangesViewModel>(
+                        key = "expense_changes_${session.uid}_${household.id}",
+                        factory =
+                            viewModelFactory {
+                              initializer { ExpenseChangesViewModel(expenseChanges) }
+                            })
+                  } else null
               val navController = rememberNavController()
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
@@ -646,6 +661,7 @@ open class MainActivity : ComponentActivity() {
                           session.uid,
                           profileRepository,
                           manualDebts = manualDebts,
+                          expenseChanges = expenseFeedback,
                           onBack = { navController.leave(AppRoutes.Balances) })
                     }
                   }

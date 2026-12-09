@@ -49,6 +49,8 @@ internal fun SettlementBalances(
     onSetVoided: (Settlement, Boolean) -> Unit,
     manualDebtAction: (@Composable () -> Unit)? = null,
     manualDebtList: (@Composable () -> Unit)? = null,
+    expenseControls: (@Composable () -> Unit)? = null,
+    expenseChangeRejected: Boolean = false,
 ) {
   var recipient by rememberSaveable { mutableStateOf<String?>(null) }
   val ready = state as? SettlementUiState.Ready
@@ -86,19 +88,28 @@ internal fun SettlementBalances(
       onRetry,
       onSettle = if (canSettle) ({ recipient = it.creditorId }) else null,
       onBack = onBack,
-      actions = manualDebtAction,
+      actions =
+          if (manualDebtAction != null || expenseControls != null) {
+            {
+              Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
+                manualDebtAction?.invoke()
+                expenseControls?.invoke()
+              }
+            }
+          } else null,
       footer = manualDebtList,
       canSettleDebt = { it.creditorId in ready?.recipientIds.orEmpty() },
       settlementHistory = ready?.let { { settlementHistory(it, onSetVoided) } },
       feedback =
-          if (syncMessage != null || feedbackMessage != null) {
+          if (syncMessage != null || feedbackMessage != null || expenseChangeRejected) {
             {
               SettlementFeedback(
                   syncMessage,
                   feedbackMessage,
                   failed,
                   phase == SettlementPhase.FAILED,
-                  onRetrySettlement)
+                  onRetrySettlement,
+                  expenseChangeRejected)
             }
           } else null)
   val debt =
@@ -137,6 +148,7 @@ private fun SettlementFeedback(
     failed: Boolean,
     canRetry: Boolean,
     onRetrySettlement: () -> Unit,
+    expenseChangeRejected: Boolean,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     if (syncMessage != null) {
@@ -148,6 +160,13 @@ private fun SettlementFeedback(
           if (failed) AppBannerTone.ERROR else AppBannerTone.INFO,
           BalancesTestTags.SETTLEMENT_STATUS,
           Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (expenseChangeRejected) {
+      Text(
+          stringResource(R.string.expense_change_rejected),
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodyLarge)
     }
     if (canRetry) {
       AppPrimaryButton(text = stringResource(R.string.household_retry), onClick = onRetrySettlement)
