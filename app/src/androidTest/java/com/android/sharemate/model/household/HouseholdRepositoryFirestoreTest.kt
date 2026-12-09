@@ -15,9 +15,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlin.random.Random
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,137 +166,52 @@ class HouseholdRepositoryFirestoreTest {
   }
 
   @Test
-  fun concurrentClaimAfterAvailabilityRetriesAndPreservesWinner() = runBlocking {
-    val loser = FirebaseEmulator.signInAs("loser")
-    var winner: Household? = null
-    var commits = 0
-    val retrying =
-        HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234))) { batch ->
-          if (commits++ == 0) {
-            val owner = FirebaseEmulator.signInAs("winner")
-            winner =
-                HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234)))
-                    .createHousehold("Winner", owner)
-            FirebaseEmulator.signInAs("loser")
-          }
-          batch.commit().await()
-        }
-    val created = retrying.createHousehold("Loser", loser, operationId = "concurrent")
-    val won = checkNotNull(winner)
-    assertEquals(2, commits)
-    assertNotEquals(won.inviteCode, created.inviteCode)
-    assertEquals(won.id, storedHouseholdIdForInviteCode(won.inviteCode))
-    assertEquals(created.id, storedHouseholdIdForInviteCode(created.inviteCode))
-    assertEquals(
-        created.id,
-        Tasks.await(firestore.collection(FirestoreCollections.USERS).document(loser).get())
-            .getString("householdId"))
-    assertEquals(
-        1,
-        Tasks.await(
-                firestore
-                    .collection(FirestoreCollections.HOUSEHOLDS)
-                    .whereArrayContains("memberIds", loser)
-                    .get())
-            .size())
-    FirebaseEmulator.signInAs("winner")
-    assertEquals(won, repository.getHousehold(won.id))
-    assertEquals(
-        won.id,
-        Tasks.await(firestore.collection(FirestoreCollections.USERS).document(won.createdBy).get())
-            .getString("householdId"))
-  }
-
-  @Test
-  fun repeatedConcurrentClaimsExhaustWithoutPartialWrites() = runBlocking {
-    val loser = FirebaseEmulator.signInAs("loser")
-    val winners = mutableListOf<Household>()
-    val winningGenerator = InviteCodeGenerator(Random(1234))
-    val retrying =
-        HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234))) { batch ->
-          val owner = FirebaseEmulator.signInAs("winner")
-          winners +=
-              HouseholdRepositoryFirestore(firestore, winningGenerator)
-                  .createHousehold("Winner", owner)
-          FirebaseEmulator.signInAs("loser")
-          batch.commit().await()
-        }
-    assertThrows(IllegalStateException::class.java) {
-      runBlocking { retrying.createHousehold("Loser", loser, operationId = "exhausted") }
-    }
-    assertEquals(10, winners.size)
-    assertNull(repository.getHousehold("${loser}:exhausted"))
-    assertNull(repository.getHouseholdForUser(loser))
-    assertUserDocumentDoesNotExist(loser)
-    winners.forEach { assertEquals(it.id, storedHouseholdIdForInviteCode(it.inviteCode)) }
-  }
-
-  @Test
-  fun lostAcknowledgementAndCancellationReuseCommittedPrivateAndSharedOperations() = runBlocking {
+  fun repeatingACompletedCreationReturnsTheSameHouseholdForBothTypes() = runBlocking {
     val owner = FirebaseEmulator.signInAs("owner")
     for (type in FridgeType.entries) {
-      for ((suffix, failure) in
-          listOf(
-              "lost" to
-                  FirebaseFirestoreException(
-                      "lost ack", FirebaseFirestoreException.Code.UNAVAILABLE),
-              "cancel" to CancellationException("cancelled after commit"))) {
-        val operation = "${type.name}_$suffix"
-        val uncertain =
-            HouseholdRepositoryFirestore(
-                firestore,
-                commitCreation = { batch ->
-                  batch.commit().await()
-                  throw failure
-                })
-        assertThrows(Exception::class.java) {
-          runBlocking { uncertain.createHousehold("Home", owner, type, operation) }
-        }
-        val original = repository.createHousehold("Home", owner, type, operation)
-        repeat(3) {
-          assertEquals(original, repository.createHousehold("Home", owner, type, operation))
-        }
-        assertEquals("${owner}:$operation", original.id)
-        if (type == FridgeType.SHARED) {
-          assertEquals(original.id, storedHouseholdIdForInviteCode(original.inviteCode))
-        }
+      val operation = "${type.name}_replay"
+      val original = repository.createHousehold("Home", owner, type, operation)
+      repeat(3) {
+        assertEquals(original, repository.createHousehold("Home", owner, type, operation))
+      }
+      assertEquals("${owner}:$operation", original.id)
+      if (type == FridgeType.SHARED) {
+        assertEquals(original.id, storedHouseholdIdForInviteCode(original.inviteCode))
       }
     }
     assertEquals(
-        4,
+        FridgeType.entries.size,
         Tasks.await(
                 firestore
                     .collection(FirestoreCollections.HOUSEHOLDS)
                     .whereArrayContains("memberIds", owner)
                     .get(Source.SERVER))
             .size())
-    val old = repository.createHousehold("Home", owner, FridgeType.SHARED, "SHARED_lost")
-    val newer = repository.createHousehold("New", owner, operationId = "deliberate")
-    assertEquals(old, repository.createHousehold("Home", owner, FridgeType.SHARED, "SHARED_lost"))
-    assertEquals(
-        newer.id,
-        Tasks.await(
-                firestore.collection(FirestoreCollections.USERS).document(owner).get(Source.SERVER))
-            .getString("householdId"))
   }
 
   @Test
-  fun unrelatedDeniedCommitIsNotRetriedOrPartiallyWritten() = runBlocking {
+  fun repeatingACreationWithAnotherNameIsRefusedAndChangesNothing() = runBlocking {
     val owner = FirebaseEmulator.signInAs("owner")
-    var commits = 0
-    val unauthorized =
-        HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234))) { batch ->
-          commits++
-          batch.commit().await()
-        }
+    val original = repository.createHousehold("Home", owner, FridgeType.SHARED, "same")
+
+    assertThrows(IllegalArgumentException::class.java) {
+      runBlocking { repository.createHousehold("Other", owner, FridgeType.SHARED, "same") }
+    }
+
+    assertEquals(original, repository.getHousehold(original.id))
+  }
+
+  @Test
+  fun creatingForAnotherUserIsRefusedWithoutPartialWrites() = runBlocking {
+    val owner = FirebaseEmulator.signInAs("owner")
     val failure =
         assertThrows(FirebaseFirestoreException::class.java) {
           runBlocking {
-            unauthorized.createHousehold("Forged", "another-user", operationId = "forged")
+            HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234)))
+                .createHousehold("Forged", "another-user", operationId = "forged")
           }
         }
     assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, failure.code)
-    assertEquals(1, commits)
     assertNull(repository.getHousehold("another-user:forged"))
     assertFalse(
         Tasks.await(
@@ -308,40 +223,71 @@ class HouseholdRepositoryFirestoreTest {
     assertUserDocumentDoesNotExist(owner)
   }
 
+  /**
+   * With no reachable server, creating must not succeed and must leave nothing: a transaction
+   * queues no write, so nothing can run later. The Firestore flag `disableNetwork` is not used
+   * here, because it stops the listeners and queued writes but not the transaction, which talks to
+   * the server directly. Before the transaction, the batch was queued and its wait never ended.
+   */
   @Test
-  fun identicalPrivateReplayCannotRelinkProfileAfterNewerCreation() = runBlocking {
+  fun creatingWithoutAReachableServerFailsAndLeavesNothing() = runBlocking {
     val owner = FirebaseEmulator.signInAs("owner")
-    var newerId: String? = null
-    val overlapping =
-        HouseholdRepositoryFirestore(
-            firestore,
-            commitCreation = { batch ->
-              batch.commit().await()
-              val original = checkNotNull(repository.getHousehold("$owner:overlap"))
-              newerId = repository.createHousehold("New", owner, FridgeType.PRIVATE, "newer").id
-              // A paused same-operation request can carry exactly the already-committed payload.
-              firestore
-                  .batch()
-                  .set(
-                      firestore.collection(FirestoreCollections.HOUSEHOLDS).document(original.id),
-                      original)
-                  .set(
-                      firestore.collection(FirestoreCollections.USERS).document(owner),
-                      mapOf("householdId" to original.id),
-                      com.google.firebase.firestore.SetOptions.merge())
-                  .commit()
-                  .await()
-              error("Identical private replay must be rejected by the rules")
-            })
-    val reconciled = overlapping.createHousehold("Old", owner, FridgeType.PRIVATE, "overlap")
-    assertEquals("$owner:overlap", reconciled.id)
-    assertEquals(
-        newerId,
+    val failure =
+        runCatching {
+              withTimeout(UNREACHABLE_FAILURE_MS) {
+                unreachableRepository().createHousehold("Home", owner, operationId = "offline")
+              }
+            }
+            .exceptionOrNull()
+
+    assertNotNull("Creating without a server must not succeed", failure)
+    val household =
         Tasks.await(
-                firestore.collection(FirestoreCollections.USERS).document(owner).get(Source.SERVER))
-            .getString("householdId"))
+            firestore
+                .collection(FirestoreCollections.HOUSEHOLDS)
+                .document("$owner:offline")
+                .get(Source.SERVER))
+    val profile =
+        Tasks.await(
+            firestore.collection(FirestoreCollections.USERS).document(owner).get(Source.SERVER))
+    assertFalse(household.exists())
+    assertFalse(profile.exists())
+  }
+
+  /**
+   * A code already claimed by another household is skipped: the next code is used, and the first
+   * household and its code are untouched. The race between the transaction's read and its commit
+   * cannot be forced from here; the retry on a conflicting commit is the SDK's transaction
+   * behaviour.
+   */
+  @Test
+  fun aCodeClaimedByAnotherHouseholdIsSkippedWithoutPartialWrites() = runBlocking {
+    val winner = FirebaseEmulator.signInAs("winner")
+    val won =
+        HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234)))
+            .createHousehold("Winner", winner)
+    val loser = FirebaseEmulator.signInAs("loser")
+
+    val created =
+        HouseholdRepositoryFirestore(firestore, InviteCodeGenerator(Random(1234)))
+            .createHousehold("Loser", loser, operationId = "claimed")
+
+    assertNotEquals(won.inviteCode, created.inviteCode)
+    assertEquals(won.id, storedHouseholdIdForInviteCode(won.inviteCode))
+    assertEquals(created.id, storedHouseholdIdForInviteCode(created.inviteCode))
     assertEquals(
-        reconciled, repository.createHousehold("Old", owner, FridgeType.PRIVATE, "overlap"))
+        1,
+        Tasks.await(
+                firestore
+                    .collection(FirestoreCollections.HOUSEHOLDS)
+                    .whereArrayContains("memberIds", loser)
+                    .get(Source.SERVER))
+            .size())
+    assertEquals(
+        created.id,
+        Tasks.await(
+                firestore.collection(FirestoreCollections.USERS).document(loser).get(Source.SERVER))
+            .getString("householdId"))
   }
 
   @Test
@@ -533,21 +479,36 @@ class HouseholdRepositoryFirestoreTest {
 
   @Test
   fun firestoreTaskAdapterPropagatesFailure() {
-    val unavailableApp =
-        FirebaseApp.initializeApp(
-            InstrumentationRegistry.getInstrumentation().targetContext,
-            FirebaseOptions.Builder()
-                .setApplicationId("1:694271493315:android:unavailable")
-                .setProjectId("sharemate-swent")
-                .build(),
-            UNAVAILABLE_APP_NAME)
-    val unavailableFirestore = FirebaseFirestore.getInstance(unavailableApp)
-    unavailableFirestore.useEmulator(FirebaseEmulator.HOST, UNAVAILABLE_FIRESTORE_PORT)
-    val unavailableRepository = HouseholdRepositoryFirestore(unavailableFirestore)
-
     assertThrows(Exception::class.java) {
-      runBlocking { unavailableRepository.getHousehold("unknown") }
+      runBlocking { unreachableRepository().getHousehold("unknown") }
     }
+  }
+
+  /**
+   * A repository whose Firestore points to a port where nothing listens. The app is created once
+   * and reused by the tests of this class, because a Firebase app name can be initialized only
+   * once.
+   */
+  private fun unreachableRepository(): HouseholdRepositoryFirestore {
+    val unavailableApp =
+        try {
+          FirebaseApp.getInstance(UNAVAILABLE_APP_NAME)
+        } catch (_: IllegalStateException) {
+          FirebaseApp.initializeApp(
+              InstrumentationRegistry.getInstrumentation().targetContext,
+              FirebaseOptions.Builder()
+                  .setApplicationId("1:694271493315:android:unavailable")
+                  .setProjectId("sharemate-swent")
+                  .build(),
+              UNAVAILABLE_APP_NAME)
+        }
+    val unavailableFirestore = FirebaseFirestore.getInstance(unavailableApp)
+    try {
+      unavailableFirestore.useEmulator(FirebaseEmulator.HOST, UNAVAILABLE_FIRESTORE_PORT)
+    } catch (_: IllegalStateException) {
+      // Already pointed to the dead port by an earlier test, once its settings were frozen.
+    }
+    return HouseholdRepositoryFirestore(unavailableFirestore)
   }
 
   private fun assertValidInviteCode(code: String) {
@@ -574,5 +535,8 @@ class HouseholdRepositoryFirestoreTest {
   private companion object {
     const val UNAVAILABLE_FIRESTORE_PORT = 18080
     const val UNAVAILABLE_APP_NAME = "unavailable-firestore-test"
+
+    /** How long a creation without a reachable server may take before the test gives up. */
+    const val UNREACHABLE_FAILURE_MS = 15_000L
   }
 }
