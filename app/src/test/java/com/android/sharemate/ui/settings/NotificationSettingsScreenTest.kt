@@ -370,4 +370,27 @@ class NotificationSettingsScreenTest {
     tag(NotificationSettingsTestTags.sectionSwitch(NotificationSection.CHAT)).assertIsOff()
     composeTestRule.onNodeWithTag(NotificationSettingsTestTags.LOAD_ERROR).assertIsDisplayed()
   }
+
+  @Test
+  fun theRepeatSwitchesAreNamedForScreenReaders() {
+    show(preferences())
+
+    tag(NotificationSettingsTestTags.SOON_REPEAT_SWITCH)
+        .assertContentDescriptionEquals(string(R.string.notification_settings_soon_repeat))
+    tag(NotificationSettingsTestTags.EXPIRED_REPEAT_SWITCH)
+        .assertContentDescriptionEquals(string(R.string.notification_settings_expired_repeat))
+  }
+
+  @Test
+  fun theTitleMayUseTwoLinesWithALargeFont() {
+    show()
+
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.TITLE).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, layouts.single().layoutInput.maxLines)
+  }
 }

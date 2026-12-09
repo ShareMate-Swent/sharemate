@@ -85,10 +85,7 @@ fun AppCardSlice(
       modifier = modifier.fillMaxWidth(),
   ) {
     Column(Modifier.padding(horizontal = Dimens.spacingM)) {
-      if (!first)
-          HorizontalDivider(
-              color = MaterialTheme.colorScheme.outlineVariant,
-              modifier = Modifier.testTag(AppCardSliceTestTags.DIVIDER))
+      if (!first) AppRowDivider(Modifier.testTag(AppCardSliceTestTags.DIVIDER))
       content()
     }
   }
@@ -168,8 +165,12 @@ fun AppListRow(
   }
 }
 
-/** The line between two rows of an [AppCard]. */
+/**
+ * The line between two rows of an [AppCard].
+ *
+ * @param modifier Applied to the line.
+ */
 @Composable
-fun AppRowDivider() {
-  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+fun AppRowDivider(modifier: Modifier = Modifier) {
+  HorizontalDivider(modifier = modifier, color = MaterialTheme.colorScheme.outlineVariant)
 }

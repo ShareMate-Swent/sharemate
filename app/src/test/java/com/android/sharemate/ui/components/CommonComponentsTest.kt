@@ -473,4 +473,40 @@ class CommonComponentsTest {
       assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).layoutInput.maxLines)
     }
   }
+
+  @Test
+  fun backHeaderCutsItsTitleAfterOneLineByDefault() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"))
+    }
+
+    assertEquals(ComponentLayout.SINGLE_LINE, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun backHeaderGivesItsTitleTheLinesItIsAskedFor() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun rowDividerAppliesItsModifier() {
+    show { AppRowDivider(Modifier.testTag("line")) }
+
+    compose.onNodeWithTag("line").assertExists()
+  }
 }

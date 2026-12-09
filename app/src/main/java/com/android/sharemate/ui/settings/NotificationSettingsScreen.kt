@@ -67,7 +67,7 @@ object NotificationSettingsTestTags {
   const val BACK = "notification_settings_back"
   /** The title of the screen. */
   const val TITLE = "notification_settings_title"
-  /** The card about the phone's notification permission. */
+  /** The phone status block: the banner about the notification permission and its button. */
   const val SYSTEM_CARD = "notification_settings_system_card"
   /** The text telling whether the phone allows notifications. */
   const val SYSTEM_STATUS = "notification_settings_system_status"
@@ -158,6 +158,7 @@ fun NotificationSettingsScreen(
             backTestTag = NotificationSettingsTestTags.BACK,
             backContentDescription = stringResource(R.string.notification_settings_back),
             titleModifier = Modifier.testTag(NotificationSettingsTestTags.TITLE),
+            titleMaxLines = ComponentLayout.WRAPPED_LINES,
         )
         SystemPermissionStatus(isSystemAllowed, onOpenSystemSettings)
         if (state.loadFailed) LoadFailure(onRetryLoad)
@@ -273,14 +274,12 @@ private fun NotificationSectionCard(
         titleMaxLines = ComponentLayout.WRAPPED_LINES,
         subtitleMaxLines = ComponentLayout.WRAPPED_LINES,
         trailing = {
-          SectionControls(
-              section = section,
-              title = title,
-              expanded = expanded,
-              allEnabled = enabledCount > 0,
-              onToggleExpanded = { expanded = !expanded },
-              onChange = onChange,
-          )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            if (types.size > 1) {
+              SectionExpander(section, title, expanded) { expanded = !expanded }
+            }
+            SectionSwitch(section, title, enabledCount > 0) { onChange(types, it) }
+          }
         },
     )
     if (expanded) {
@@ -292,38 +291,42 @@ private fun NotificationSectionCard(
   }
 }
 
-/** The expand arrow, for a section with several types, and the master switch of the section. */
+/** The arrow that shows or hides the switch of each type of [section]. */
 @Composable
-private fun SectionControls(
+private fun SectionExpander(
     section: NotificationSection,
     title: String,
     expanded: Boolean,
-    allEnabled: Boolean,
-    onToggleExpanded: () -> Unit,
-    onChange: (Set<AppNotificationType>, Boolean) -> Unit,
+    onToggle: () -> Unit,
 ) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    if (section.items.size > 1) {
-      IconButton(
-          onClick = onToggleExpanded,
-          modifier = Modifier.testTag(NotificationSettingsTestTags.sectionExpand(section))) {
-            Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription =
-                    stringResource(
-                        if (expanded) R.string.notification_settings_collapse_section
-                        else R.string.notification_settings_expand_section,
-                        title))
-          }
-    }
-    Switch(
-        checked = allEnabled,
-        onCheckedChange = { onChange(section.items.keys, it) },
-        modifier =
-            Modifier.testTag(NotificationSettingsTestTags.sectionSwitch(section)).semantics {
-              contentDescription = title
-            })
-  }
+  IconButton(
+      onClick = onToggle,
+      modifier = Modifier.testTag(NotificationSettingsTestTags.sectionExpand(section))) {
+        Icon(
+            if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            contentDescription =
+                stringResource(
+                    if (expanded) R.string.notification_settings_collapse_section
+                    else R.string.notification_settings_expand_section,
+                    title))
+      }
+}
+
+/** The master switch of [section], named by its [title] for screen readers. */
+@Composable
+private fun SectionSwitch(
+    section: NotificationSection,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+  Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier =
+          Modifier.testTag(NotificationSettingsTestTags.sectionSwitch(section)).semantics {
+            contentDescription = title
+          })
 }
 
 /** A row with the switch of one notification type. */
@@ -450,7 +453,7 @@ private fun RepeatSetting(
               onCheckedChange = { on ->
                 onChange(if (on) ExpirationPreferences.DEFAULT_REPEAT_DAYS else null)
               },
-              modifier = Modifier.testTag(switchTag))
+              modifier = Modifier.testTag(switchTag).semantics { contentDescription = label })
         },
     )
     if (value != null) {
