@@ -39,7 +39,7 @@ The four questions of the course are answered here: who wins on the same field (
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
 - `lastEditedBy` and `lastEditedAt` are set by every change a user makes: creating an item (manually or from a receipt), the form, the status and the sharing. They are written in the same `create` or `update()` as the change, with the caller's uid and `serverTimestamp()`. The image-only update (the automatic lookup and the personal photo) is not an edit and does not set them, and neither does a deletion. With nobody signed in, the app sends nothing and reports the write as rejected. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
 - `lastEditedAt` and `statusChangedAt` are two fields with two purposes. `statusChangedAt` is written only by a status change, to refuse a repeated status; `lastEditedAt` is written by every user change, to say who touched the item last. A status change writes both, each checked against `request.time`.
-- After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
+- The edit dialog of an item shows "Edited by <member>" with the absolute date and time (device language and time zone); the fridge card does not. The attribution is per item, not per field: it says who touched the item last, not which field. The current user reads "you". A member whose name is not available (a former member, or a name not loaded) reads "a former member", never a raw identifier. While the write is pending, the time shown is the estimated one. An author without a time is shown without it. Items saved before these fields existed, or without an author, show nothing.
 - The app does not detect or announce overwrites beyond this.
 
 ### 2.3 Quantity
@@ -159,7 +159,7 @@ Validated on the server, never trusted from the client:
 | The read that explains a refused item write fails or does not answer within 5 seconds | The generic message of that write is shown; the read is not retried |
 | Item write from an app older than the attribution (no `lastEditedBy`, `lastEditedAt`) | Refused by the rules like any refusal: *rejected*, the generic message of that write, no retry. The app must be updated |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
-| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
+| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value, and its "Edited by" attribution in the edit dialog |
 | Leave a household when the connection is lost during the action | The transaction fails or the 10 s bound ends it: `leave_household_failed`, the dialog can be dismissed, nothing is queued, so the user never leaves later without knowing. If the server committed after the bound, or only the reply was lost, the user may have left although a failure is shown; trying again is harmless. Limits: the cached fridge photos of that household are purged only when the leave is reported as done, so they stay on the device until the next sign-out |
 | Offline right after leaving a household | A transaction does not update the local cache, which still lists the user as a member. `LeftHouseholdFilter` remembers the household that was left, and a lookup answered by the cache that returns it is treated as "no household", so the create/join screen is shown and the fridge is not reopened. A lookup answered by the server is never filtered, and joining or creating the household again forgets it. Limit: the memory lives in the process only; if the app is killed and restarted offline, the cache can show the household until the connection returns |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
@@ -255,10 +255,6 @@ cutoff, and callable retirement.
 | Only the creditor records a debt | Removes the debtor flow (#557) and its corrections (#568), both already delivered |
 
 ## 9. Known gaps (to align with this policy)
-
-**Items**
-
-- The screens do not show "Edited by <member>" yet (#537).
 
 **Finance rollout**
 

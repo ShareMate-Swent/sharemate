@@ -92,12 +92,15 @@ import com.android.sharemate.model.profile.ProfilePhotoRepository
 import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
+import com.android.sharemate.model.receipt.ReceiptMembershipObserver
 import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
+import com.android.sharemate.model.recipes.RecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeRepository
+import com.android.sharemate.model.recipes.SharedPreferencesRecipePreviews
 import com.android.sharemate.model.sync.MonitoredItemRepository
 import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.model.sync.isOnline
@@ -188,7 +191,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
@@ -218,7 +223,10 @@ open class MainActivity : ComponentActivity() {
         registrar = pushTokenRegistrar,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         cleanupTimeoutMillis = PUSH_TOKEN_CLEANUP_TIMEOUT_MILLIS,
-        beforeSignOut = { fridgeImageCache.purgeAccount(it) })
+        beforeSignOut = {
+          recipePreviews.invalidate().join()
+          fridgeImageCache.purgeAccount(it)
+        })
   }
   private val householdRepository: HouseholdRepository by lazy {
     val lifecycle = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
@@ -282,6 +290,22 @@ open class MainActivity : ComponentActivity() {
         lazy { FirebaseMessaging.getInstance() })
   }
 
+  private val recipePreviews by lazy { SharedPreferencesRecipePreviews(applicationContext) }
+  /** Recipes share the application's connectivity state. Tests can supply a controlled flow. */
+  protected open fun recipeConnectivity(): Flow<Boolean?> =
+      syncStatusHost.syncStatusMonitor.state.map { it.isOnline }
+
+  private val recipeNetwork by lazy { recipeConnectivity() }
+
+  /** Observes only authoritative membership for recipe and receipt cache invalidation. */
+  protected open fun observeCacheMembership(userId: String): Flow<Set<String>> =
+      ReceiptMembershipObserver(FirebaseFirestore.getInstance()).observe(userId)
+
+  protected open fun createRecipePreviewStore(
+      userId: String,
+      householdId: String
+  ): RecipePreviewStore = recipePreviews.bind(userId, householdId)
+
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
   protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
     val ingredients = RecipeIngredientProvider(itemRepository)
@@ -320,6 +344,7 @@ open class MainActivity : ComponentActivity() {
               initializer {
                 RecipesViewModel(
                     createRecipeRepository(session.uid, household.id),
+                    previews = createRecipePreviewStore(session.uid, household.id),
                     presentation = RecipePresentation())
               }
             })
@@ -428,12 +453,14 @@ open class MainActivity : ComponentActivity() {
     }
     lifecycleScope.launch {
       authRepository.session.collectLatest { session ->
+        recipePreviews.sessionChanged(session?.uid).join()
         if (session != null) {
           val cache = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
-          com.android.sharemate.model.receipt
-              .ReceiptMembershipObserver(FirebaseFirestore.getInstance())
-              .observe(session.uid)
-              .onEach { homes -> cache.reconcile(session.uid, homes) }
+          observeCacheMembership(session.uid)
+              .onEach { homes ->
+                recipePreviews.membershipChanged(session.uid, homes).join()
+                cache.reconcile(session.uid, homes)
+              }
               .retryWhen { _, _ ->
                 delay(5_000)
                 true
@@ -484,6 +511,7 @@ open class MainActivity : ComponentActivity() {
                             })
                   } else null
               val navController = rememberNavController()
+              val recipeOnline by recipeNetwork.collectAsStateWithLifecycle(initialValue = null)
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
                 deepLinkIntent?.let {
@@ -575,6 +603,9 @@ open class MainActivity : ComponentActivity() {
                       val fridgeViewModel = fridgeViewModel(entry, session, household)
                       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val recipes = recipesViewModel(navController, entry, session, household)
+                        LaunchedEffect(recipes, recipeOnline) {
+                          recipes.connectivityChanged(recipeOnline)
+                        }
                         FridgeScreen(
                             viewModel = fridgeViewModel,
                             onSuggestRecipes = {
@@ -597,8 +628,17 @@ open class MainActivity : ComponentActivity() {
                   tabGraph(TopLevelDestination.RECIPES) {
                     screen<AppRoutes.Recipes> { entry ->
                       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val recipes = recipesViewModel(navController, entry, session, household)
+                        LaunchedEffect(recipes, recipeOnline) {
+                          recipes.connectivityChanged(recipeOnline)
+                        }
                         RecipesScreen(
-                            recipesViewModel(navController, entry, session, household),
+                            recipes,
+                            onBackToFridge = {
+                              navController.selectTab(TopLevelDestination.FRIDGE)
+                            },
+                            onSignIn = authViewModel::signOut,
+                            onAccess = onMembershipChanged,
                             onRecipeSelected = { id ->
                               recipeDetailRoute(id)?.let { route ->
                                 navController.navigate(route) { launchSingleTop = true }
@@ -608,6 +648,7 @@ open class MainActivity : ComponentActivity() {
                     }
                     screen<AppRoutes.RecipeDetail> { entry ->
                       val route = entry.toRoute<AppRoutes.RecipeDetail>()
+                      val suggestions = recipesViewModel(navController, entry, session, household)
                       val detail: RecipeDetailViewModel =
                           viewModel(
                               viewModelStoreOwner = entry,
@@ -615,15 +656,32 @@ open class MainActivity : ComponentActivity() {
                               factory =
                                   viewModelFactory {
                                     initializer {
+                                      val store =
+                                          createRecipePreviewStore(session.uid, household.id)
                                       RecipeDetailViewModel(
-                                          createRecipeDetailRepository(session.uid, household.id))
+                                          createRecipeDetailRepository(session.uid, household.id),
+                                          invalidations = store.invalidations,
+                                          invalidatePreviews = { reason ->
+                                            suggestions.accessRevoked(reason)
+                                            store.clear()
+                                          })
                                     }
                                   })
-                      LaunchedEffect(detail, route.id) { detail.open(route.id) }
+                      LaunchedEffect(detail, route.id) {
+                        detail.connectivityChanged(recipeOnline)
+                        detail.open(route.id)
+                      }
+                      LaunchedEffect(detail, recipeOnline) {
+                        detail.connectivityChanged(recipeOnline)
+                      }
                       DisposableEffect(detail) {
                         onDispose { if (!isChangingConfigurations) detail.leave() }
                       }
-                      RecipeDetailScreen(detail, onBack = { navController.leave(route) })
+                      RecipeDetailScreen(
+                          detail,
+                          onBack = { navController.leave(route) },
+                          onSignIn = authViewModel::signOut,
+                          onAccess = onMembershipChanged)
                     }
                   }
                   tabGraph(TopLevelDestination.RECEIPTS) {

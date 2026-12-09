@@ -146,6 +146,7 @@ internal constructor(context: Context, private val identity: RecipePreviewIdenti
                 }
               } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                Log.w("RecipePreviews", "Preview cache read failed")
                 bestEffortPreview {
                   if (preferences.all[SCOPE] == scope)
                       check(preferences.edit().remove(SNAPSHOT).commit())

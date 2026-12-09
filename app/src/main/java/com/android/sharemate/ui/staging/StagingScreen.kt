@@ -704,29 +704,40 @@ private fun ReceiptDeleteActions(onDeleteReceipt: (() -> Unit)?) {
         }
   }
   if (confirmOpen)
-      AlertDialog(
-          modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
-          onDismissRequest = { confirmOpen = false },
-          title = { Text(stringResource(R.string.receipt_delete_receipt)) },
-          text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
-          confirmButton = {
-            Button(
-                onClick = {
-                  confirmOpen = false
-                  onDeleteReceipt()
-                },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError)) {
-                  Text(stringResource(R.string.receipt_delete_confirm))
-                }
+      ReceiptDeleteDialog(
+          onConfirm = {
+            confirmOpen = false
+            onDeleteReceipt()
           },
-          dismissButton = {
-            TextButton(onClick = { confirmOpen = false }) {
-              Text(stringResource(R.string.receipt_cancel))
+          onDismiss = { confirmOpen = false })
+}
+
+/**
+ * Asks the receipt owner to confirm the deletion of a receipt, with a red Delete button.
+ *
+ * @param onConfirm Called when the user confirms; the caller closes the dialog.
+ * @param onDismiss Called on Cancel or when the dialog is dismissed.
+ */
+@Composable
+internal fun ReceiptDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
+      onDismissRequest = onDismiss,
+      title = { Text(stringResource(R.string.receipt_delete_receipt)) },
+      text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
+      confirmButton = {
+        Button(
+            onClick = onConfirm,
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError)) {
+              Text(stringResource(R.string.receipt_delete_confirm))
             }
-          })
+      },
+      dismissButton = {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.receipt_cancel)) }
+      })
 }
 
 // Section keys are integers, distinct from the String identifiers of reviewed rows.

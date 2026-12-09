@@ -2,7 +2,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const fixtures = require("../docs/recipes/ingredient-normalization-v1.fixtures.json");
-const lexicon = require("./ingredient-lexicon");
+const { foods: legacyRecipeFoods } = require("../docs/recipes/ingredient-lexicon-v1.snapshot.json");
+const { foods } = require("./catalog/foods-v1.json");
 const {
   createIngredientNormalizer, exactIngredientKey, normalizeBatch,
 } = require("./ingredient-normalizer");
@@ -46,14 +47,56 @@ for (const fixture of fixtures.queryCases) {
 }
 
 test("the seed uses unique stable keys and safe English search names", () => {
-  assert.ok(lexicon.length >= 30 && lexicon.length <= 50);
-  assert.equal(new Set(lexicon.map(({ ingredientKey }) => ingredientKey)).size, lexicon.length);
-  for (const { ingredientKey, searchName, aliases } of lexicon) {
+  assert.equal(new Set(foods.map(({ ingredientKey }) => ingredientKey)).size, foods.length);
+  for (const { ingredientKey, searchName, aliases } of foods) {
     assert.match(ingredientKey, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    if (searchName == null) continue;
     assert.match(searchName, /^[a-z][a-z -]{0,79}$/);
     assert.equal(exactIngredientKey(searchName), ingredientKey);
     assert.ok(aliases.length > 0);
   }
+});
+
+test("recipe fields match the 44-entry lexicon shipped by PR #622", () => {
+  const recipes = foods.filter(({ searchName }) => searchName != null)
+    .map(({ ingredientKey, searchName, aliases }) => ({ ingredientKey, searchName, aliases }));
+  assert.deepEqual(recipes, legacyRecipeFoods);
+});
+
+test("pilot fridge aliases preserve exact and fuzzy recipe behavior", async () => {
+  const names = ["chips salee", "beurre non salé", "beurre au sel", "beurre doux", "beurre salé"];
+  assert.deepEqual(names.map(exactIngredientKey), [
+    null, null, null, "unsalted-butter", "salted-butter",
+  ]);
+  assert.deepEqual(await normalizeBatch(items(...names)), [
+    resolved(0, "potato-chips", "potato chips"),
+    unknown(1), unknown(2),
+    resolved(3, "unsalted-butter", "unsalted butter"),
+    resolved(4, "salted-butter", "salted butter"),
+  ]);
+});
+
+test("fridge aliases and fridge-only entries cannot enter the recipe candidate set", async () => {
+  const typo = "pommee de tterrre";
+  const calls = [];
+  const normalizer = createIngredientNormalizer({
+    lexicon: [
+      ...foods,
+      { ...entry("recipe-test", "millet"), fridgeAliases: [typo, "long blue grain"] },
+      { ingredientKey: "fridge-test", aliases: [typo], fridgeAliases: ["purple grain"] },
+    ],
+    proposer: async (rows) => {
+      calls.push(...rows);
+      return [{ index: 0, ingredientKey: "potato" }];
+    },
+  });
+
+  const names = [typo, "long blue grain", "purple grain"];
+  assert.deepEqual(names.map(normalizer.exactIngredientKey), [null, null, null]);
+  assert.deepEqual(await normalizer.normalizeBatch(items(...names)), [
+    resolved(0, "potato"), unknown(1), unknown(2),
+  ]);
+  assert.deepEqual(calls, [{ index: 0, name: typo, candidateKeys: ["potato"] }]);
 });
 
 test("exact keys fold case, accents and whitespace and keep ambiguous aliases unresolved", async () => {

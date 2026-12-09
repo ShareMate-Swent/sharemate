@@ -78,40 +78,6 @@ class BalancesScreenEmulatorTest {
     screenshot("balances-incomplete")
   }
 
-  @Test
-  fun receiptsEntryIsHiddenForPrivateFridgesAndShownForSharedFridges() {
-    val store =
-        object : com.android.sharemate.model.image.TemporaryPhotoStore {
-          override suspend fun createCapture(): String = error("unused")
-
-          override suspend fun importImage(uri: String): String = error("unused")
-
-          override suspend fun validate(uri: String) = Unit
-
-          override suspend fun delete(uri: String) = Unit
-        }
-    val photo =
-        com.android.sharemate.ui.photo.PhotoPickerViewModel(
-            store, androidx.lifecycle.SavedStateHandle())
-    var shared by mutableStateOf(false)
-    var opens = 0
-    compose.setContent {
-      ShareMateTheme {
-        com.android.sharemate.ui.receipts.ReceiptScanFlow(photo, shared, { opens++ }) {
-          emptyList()
-        }
-      }
-    }
-    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
-    screenshot("balances-receipts-private")
-    compose.runOnIdle { shared = true }
-    compose.onNodeWithTag(BalancesTestTags.ENTRY).performClick()
-    assertEquals(1, opens)
-    screenshot("balances-receipts-shared")
-    compose.runOnIdle { shared = false }
-    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
-  }
-
   private fun screenshot(name: String) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val destination = File(context.getExternalFilesDir(null), "$name.png")

@@ -308,7 +308,7 @@ private fun ReceiptRow(
  * failed, was refused or could not be verified.
  */
 @Composable
-private fun badgeColors(receipt: RetainedReceipt): StatusColor {
+internal fun badgeColors(receipt: RetainedReceipt): StatusColor {
   val status = ShareMateTheme.statusColors
   return when (receiptBadgeLabel(receipt, online = null)) {
     R.string.receipt_status_saved -> status.fresh

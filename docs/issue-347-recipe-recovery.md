@@ -149,9 +149,9 @@ fully offline cannot be detected; the UI must not claim current authorization or
 current inventory matching. A known denial immediately invalidates cached content.
 
 Previews show their retrieval time and warn they may not match the current fridge.
-Image URLs are stored, but preview cards use a fallback image: opening previews or
-reconnecting does not silently fetch CDN/provider content. Live recipe images disable
-disk caching. Reconnection only updates local state; refresh remains explicit.
+Preview cards may reuse images already in memory and show a fallback when the image
+is unavailable. Preview requests disable disk and network access. Live recipe images
+also disable disk caching. Reconnection only updates local state; refresh remains explicit.
 In the separately tested options integration, title sorting works locally from exempt
 titles; expiry sorting is disabled for previews because the required data is absent.
 The selected option is retained for subsequent live results in the same graph,
