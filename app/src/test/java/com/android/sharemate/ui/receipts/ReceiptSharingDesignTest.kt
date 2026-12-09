@@ -2,19 +2,26 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.PurchasePreview
@@ -155,6 +162,32 @@ class ReceiptSharingDesignTest {
   }
 
   @Test
+  fun aTallSaveFeedbackIsCappedSoConfirmPurchaseAndTheHeaderStayOnScreen() {
+    val members = (1..30).associate { "m$it" to "Member $it" }
+    val model =
+        StagingViewModel(
+            listOf(StagedItem("milk", "Milk", 1, 3000)),
+            PurchaseReview.forUser("m1", members).copy(participants = members.keys))
+    compose.setContent {
+      ShareMateTheme {
+        StagingScreen(
+            model,
+            onConfirm = {},
+            onBack = {},
+            onConfirmPurchase = {},
+            separateSharingStep = true,
+            statusContent = { Box(Modifier.fillMaxWidth().height(600.dp).testTag(TALL_STATUS)) })
+      }
+    }
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.BACK).assertIsDisplayed()
+    // Only the top of the 600dp feedback shows; the rest scrolls inside the capped area.
+    val shown = compose.onNodeWithTag(TALL_STATUS).getBoundsInRoot()
+    assertTrue(shown.bottom - shown.top <= 160.dp)
+  }
+
+  @Test
   fun yourCostIsZeroWhenTheUserDoesNotShareAndHiddenWithoutAValidTotal() {
     val preview = mutableStateOf(PurchasePreview(1000, mapOf("b" to 1000L)))
     compose.setContent {
@@ -226,5 +259,9 @@ class ReceiptSharingDesignTest {
     compose
         .onNodeWithTag(ReceiptDashboardTestTags.EXIT_ERROR)
         .assertTextEquals(compose.activity.getString(R.string.receipt_exit_failed))
+  }
+
+  private companion object {
+    const val TALL_STATUS = "tall_status"
   }
 }

@@ -206,8 +206,13 @@ fun StagingScreen(
                 }
               }
           // The save feedback stays pinned right above "Confirm purchase", so the result of a
-          // tap shows even when the member list is longer than the screen.
-          statusContent()
+          // tap shows even when the member list is longer than the screen. Capped, and
+          // scrolling inside, so several banners never push the button off a small screen.
+          Column(
+              Modifier.heightIn(max = StagingLayout.StatusMaxHeight)
+                  .verticalScroll(rememberScrollState())) {
+                statusContent()
+              }
           Spacer(Modifier.height(Dimens.spacingM))
           if (!savedPurchase)
               ConfirmPurchaseButton(
@@ -507,6 +512,12 @@ private fun CompactReview(
 private object StagingLayout {
   /** Height of a line of the subtotals card, from the mockup. */
   val CostRowHeight = 31.dp
+
+  /**
+   * Tallest the save feedback pinned above "Confirm purchase" may grow, so the member list keeps
+   * some room on a small screen; longer feedback scrolls inside it.
+   */
+  val StatusMaxHeight = 160.dp
 }
 
 @Composable
