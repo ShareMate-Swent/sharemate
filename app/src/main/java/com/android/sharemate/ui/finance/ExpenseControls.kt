@@ -24,6 +24,8 @@ import com.android.sharemate.model.finance.ExpenseChange
 import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.SharedExpense
 import java.math.BigDecimal
+import java.text.DateFormat
+import java.util.Date
 
 internal enum class ExpenseFeedback {
   PENDING,
@@ -73,6 +75,21 @@ internal fun ExpenseControls(
                 stringResource(
                     if (isVoided) R.string.expense_voided_amount else R.string.expense_amount_label,
                     amount))
+            expense.createdAt?.let { timestamp ->
+              val dateFormat =
+                  DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
+              Text(
+                  dateFormat.format(Date.from(timestamp)),
+                  style = MaterialTheme.typography.bodySmall)
+            }
+            val unknownMember = stringResource(R.string.balances_unknown_member)
+            val participants =
+                expense.participants.orEmpty().joinToString { id ->
+                  entry.memberNames[id] ?: unknownMember
+                }
+            Text(
+                stringResource(R.string.expense_participants_label, participants),
+                style = MaterialTheme.typography.bodySmall)
             val feedback =
                 when (entry.feedback) {
                   ExpenseFeedback.PENDING -> R.string.expense_change_pending
@@ -116,6 +133,7 @@ private fun ExpenseEditDialog(
   val expense = entry.record
   val original = expense.participants.orEmpty().toSet()
   var amountInput by rememberSaveable(expense.id) { mutableStateOf<String?>(null) }
+  var amountBeforeEditing by rememberSaveable(expense.id) { mutableLongStateOf(0L) }
   var participantSelection by rememberSaveable(expense.id) { mutableStateOf<List<String>?>(null) }
   val amount =
       amountInput
@@ -138,7 +156,14 @@ private fun ExpenseEditDialog(
         Column(Modifier.verticalScroll(rememberScrollState())) {
           OutlinedTextField(
               value = amount,
-              onValueChange = { amountInput = it },
+              onValueChange = { input ->
+                if (amountInput == null) amountBeforeEditing = expense.totalAmountCents
+                val inputCents = FinanceAmounts.parseCents(input.replace(',', '.'))
+                amountInput =
+                    input.takeUnless {
+                      inputCents == amountBeforeEditing || inputCents == expense.totalAmountCents
+                    }
+              },
               singleLine = true,
               label = { Text(stringResource(R.string.settlement_amount)) },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))

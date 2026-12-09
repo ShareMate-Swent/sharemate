@@ -48,6 +48,7 @@ fun BalancesRoute(
                 }
               })
   val expenses by model.managedExpenses.collectAsStateWithLifecycle(emptyList())
+  val expenseFeedback = expenseChanges?.feedback?.collectAsStateWithLifecycle()?.value.orEmpty()
   val state by model.state.collectAsStateWithLifecycle()
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
   val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
@@ -74,7 +75,7 @@ fun BalancesRoute(
       model::retrySettlement,
       onBack,
       onSetVoided = model::setSettlementVoided,
-      expenseChangeRejected = expenses.any { it.feedback == ExpenseFeedback.REJECTED },
+      expenseChangeRejected = expenseFeedback.containsValue(ExpenseFeedback.REJECTED),
       expenseControls =
           if (state is SettlementUiState.Ready && expenses.isNotEmpty()) {
             { ExpenseControls(expenses, model::changeExpense) }
