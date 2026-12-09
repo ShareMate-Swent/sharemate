@@ -106,7 +106,10 @@ class InventorySaveFlowTest {
     val recorded = CompletableDeferred<SharedExpense>()
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense {
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense {
             recorded.complete(expense)
             return expense
           }
@@ -181,8 +184,10 @@ class InventorySaveFlowTest {
             true,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("No submission")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("No submission")
                 },
             profileRepository = repository,
             receiptCloudRepository = UnusedReceiptCloud)
@@ -245,8 +250,10 @@ class InventorySaveFlowTest {
             true,
             expenseRepository =
                 object : ExpenseSubmissionRepository {
-                  override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-                      error("No submission")
+                  override suspend fun recordExpense(
+                      expense: SharedExpense,
+                      submitterId: String
+                  ): SharedExpense = error("No submission")
                 },
             profileRepository = profiles,
             receiptCloudRepository = UnusedReceiptCloud)
@@ -360,7 +367,7 @@ class InventorySaveFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense) =
+          override suspend fun recordExpense(expense: SharedExpense, submitterId: String) =
               error("No submission expected")
         }
     val submission =
@@ -406,8 +413,10 @@ class InventorySaveFlowTest {
         }
     val expenses =
         object : ExpenseSubmissionRepository {
-          override suspend fun recordExpense(expense: SharedExpense): SharedExpense =
-              error("No purchase expected")
+          override suspend fun recordExpense(
+              expense: SharedExpense,
+              submitterId: String
+          ): SharedExpense = error("No purchase expected")
         }
     compose.setContent {
       MaterialTheme {
@@ -480,19 +489,19 @@ class InventorySaveFlowTest {
     compose.setContent {
       MaterialTheme { ReceiptScanFlow(photo, ReceiptReader { error("No scan") }, save) }
     }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertDoesNotExist()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertDoesNotExist()
     compose.onNodeWithText(compose.activity.getString(R.string.staging_title)).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsNotEnabled()
     compose.onNodeWithTag(InventorySaveTestTags.RETRY).performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_set_aside").performScrollTo().performClick()
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.SET_ASIDE).performScrollTo().performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsEnabled()
     compose.runOnIdle {
       assertEquals(listOf(retained), archived)
       assertEquals(null, active)
     }
     compose.runOnIdle { assertTrue(save.confirm(listOf(StagedItem("bread", "Bread", 1, 200)))) }
-    compose.onNodeWithTag("purchase_recover_deferred").assertIsNotEnabled()
+    compose.onNodeWithTag(InventorySaveTestTags.RECOVER_DEFERRED).assertIsNotEnabled()
     compose.runOnIdle { assertEquals(listOf(retained), archived) }
   }
 
@@ -737,7 +746,9 @@ class InventorySaveFlowTest {
       compose.onNodeWithTag(StagedItemEditTestTags.QUANTITY).performTextReplacement("3")
       compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("7.20")
       compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-      compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+      // Rows are deleted from their "Edit item" dialog.
+      compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+      compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
 
       val addButton =
           compose
@@ -783,6 +794,8 @@ class InventorySaveFlowTest {
           MutableStateFlow(InventorySubmissionStatus.PENDING),
       val ack: CompletableDeferred<Result<Unit>> = CompletableDeferred(),
   ) : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     val calls = mutableListOf<InventorySubmission>()
 
     override fun addItems(submission: InventorySubmission): ItemWrite {
@@ -807,9 +820,6 @@ class InventorySaveFlowTest {
     ): ItemImageUpdateResult = error("Unexpected image update")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("Unexpected edit")
-
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("Unexpected sharing update")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("Unexpected status update")

@@ -1,11 +1,14 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const FIELDS = ["id", "householdId", "paidBy", "totalAmountCents", "shares"];
+// Account that queued the expense; never stored, only matched against the caller.
+const SUBMITTER_ID = "submitterId";
 const MAX_EXPENSE_CENTS = 100_000_000n;
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
   EXPENSES, EXPENSE_SUBMISSIONS, INVENTORY_SUBMISSIONS, INCLUDED_IN_EXPENSE, LAST_EXPENSE_ID,
-  MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
+  MANUAL_DEBT_DELETIONS, MANUAL_DEBT_PREFIX, RECEIPT_DELETIONS, USERS, isId } = require("./finance-common");
 
 function cents(value, positive = false) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) return null;
@@ -54,14 +57,35 @@ function sharedSubtotal(rows) {
   return total;
 }
 
-async function recordExpense(db, uid, request, manual = false) {
+/**
+ * A manual debt's debtors are its shares, each positive, and never the creditor (`paidBy`). The
+ * creditor may record what one or more members owe them (only when [allowCreditor]); a debtor
+ * records only their own debt to one creditor. parseExpense already checks the shares' total.
+ */
+function isOwnManualDebt(expense, uid, allowCreditor) {
+  const debtors = Object.keys(expense.shares);
+  if (debtors.length === 0 || debtors.includes(expense.paidBy) ||
+      !debtors.every((debtor) => expense.shares[debtor] > 0n)) return false;
+  return (allowCreditor && expense.paidBy === uid) || (debtors.length === 1 && debtors[0] === uid);
+}
+
+async function recordExpense(db, uid, request, manual = false, allowCreditor = false) {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to record an expense.");
-  const expense = parseExpense(request);
+  let payload = request;
+  // Older receipt clients omit this field. New clients bind the request to the queued owner.
+  if (!manual && request && Object.hasOwn(request, SUBMITTER_ID)) {
+    const { [SUBMITTER_ID]: submitter, ...fields } = request;
+    if (!isId(submitter)) throw new HttpsError("invalid-argument", "Invalid submitter.");
+    // The original account can still retry, so report a retryable session failure.
+    if (submitter !== uid)
+      throw new HttpsError("aborted", "The receipt was queued by another account.");
+    payload = fields;
+  }
+  const expense = parseExpense(payload);
   if (!expense || expense.id.startsWith(MANUAL_DEBT_PREFIX) !== manual)
     throw new HttpsError("invalid-argument", "Invalid expense.");
-  if (manual && (expense.paidBy === uid || Object.keys(expense.shares).length !== 1 ||
-      expense.shares[uid] !== expense.totalAmountCents)) {
-    throw new HttpsError("permission-denied", "Record only your own debt to another member.");
+  if (manual && !isOwnManualDebt(expense, uid, allowCreditor)) {
+    throw new HttpsError("permission-denied", "Record only a debt between you and another member.");
   }
   const household = db.collection(HOUSEHOLDS).doc(expense.householdId);
   const document = household.collection(EXPENSES).doc(expense.id);
@@ -90,6 +114,8 @@ async function recordExpense(db, uid, request, manual = false) {
       }
       if ((await transaction.get(household.collection(EXPENSE_SUBMISSIONS).doc(expense.id))).data())
         throw new HttpsError("already-exists", "Receipt charge must be restored by correction.");
+      if (manual && (await transaction.get(household.collection(MANUAL_DEBT_DELETIONS).doc(expense.id))).exists)
+        throw new HttpsError("already-exists", "This debt ID was deleted.");
       if (![expense.paidBy, ...Object.keys(expense.shares)].every((id) =>
         parent.memberIds.includes(id))) {
         throw new HttpsError("permission-denied", "Payer and participants must be current members.");
@@ -117,8 +143,23 @@ async function recordExpense(db, uid, request, manual = false) {
   return request;
 }
 
-function recordManualDebt(db, uid, request) {
-  return recordExpense(db, uid, request, true);
+/**
+ * Records a manual debt. Current apps send the account that queued it as `submitterId`; it must be
+ * the caller, so a token fetched after an account switch cannot record the debt as the other
+ * party. Requests without it come from older apps, which only queued debts as the debtor.
+ */
+async function recordManualDebt(db, uid, request) {
+  if (!request || typeof request !== "object" || Array.isArray(request) ||
+      !Object.hasOwn(request, SUBMITTER_ID)) {
+    return recordExpense(db, uid, request, true);
+  }
+  const { [SUBMITTER_ID]: submitter, ...expense } = request;
+  if (uid && submitter !== uid)
+    throw new HttpsError("permission-denied", "The debt was queued by another account.");
+  await recordExpense(db, uid, expense, true, true);
+  return request;
 }
 
-module.exports = { recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal };
+module.exports = {
+  isOwnManualDebt, recordExpense, recordManualDebt, parseExpense, sameExpense, sharedSubtotal,
+};

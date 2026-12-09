@@ -186,6 +186,8 @@ class BarcodePurchaseJournalFlowTest {
   }
 
   private class UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 
@@ -205,9 +207,6 @@ class BarcodePurchaseJournalFlowTest {
     ): ItemImageUpdateResult = error("unexpected write")
 
     override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite = error("unexpected write")
-
-    override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-        error("unexpected write")
 
     override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
         error("unexpected write")

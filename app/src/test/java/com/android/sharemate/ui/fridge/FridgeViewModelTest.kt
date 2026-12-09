@@ -45,6 +45,9 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusalReason
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -249,7 +252,7 @@ class FridgeViewModelTest {
         vm.uiState.value.items)
     assertTrue(repository.deletedItemIds.isEmpty())
     assertTrue(repository.edits.isEmpty())
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
   }
 
@@ -267,10 +270,7 @@ class FridgeViewModelTest {
         assertEquals(listOf(milk), vm.uiState.value.items)
         assertTrue(vm.uiState.value.pendingStatusIds.isEmpty())
         assertEquals(failure !is CancellationException, vm.uiState.value.statusError != null)
-        vm.uiState.value.statusError?.let {
-          assertFalse(it.isSyncFailure)
-          vm.dismissStatusError(it)
-        }
+        vm.uiState.value.statusError?.let { vm.dismissStatusError(it) }
         repository.statusFailure = null
         repository.statusException = null
         vm.setItemStatus(milk.id, ItemStatus.EATEN)
@@ -934,8 +934,8 @@ class FridgeViewModelTest {
     runCurrent()
     second.complete(Result.failure(IOException("Newer rejection")))
     runCurrent()
-    val error = vm.uiState.value.statusError!!
-    assertTrue(error.isSyncFailure)
+    val notice = vm.uiState.value.refusalNotices.single()
+    assertEquals(RefusalReason.STATUS_NOT_SYNCED, notice.reason)
     assertEquals(ItemStatus.DISCARDED, vm.uiState.value.items.single().status)
     repository.emitItems(listOf(milk.copy(name = "Newer values")))
     runCurrent()
@@ -947,9 +947,9 @@ class FridgeViewModelTest {
     assertEquals("Newer values", vm.uiState.value.items.single().name)
     assertEquals("Unsaved draft", vm.uiState.value.itemName)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
-    assertSame(error, vm.uiState.value.statusError)
-    vm.dismissStatusError(error)
-    assertNull(vm.uiState.value.statusError)
+    assertSame(notice, vm.uiState.value.refusalNotices.single())
+    vm.dismissRefusalNotice(notice)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
@@ -1029,8 +1029,8 @@ class FridgeViewModelTest {
     first.complete(Result.failure(IOException("Milk rejected")))
     runCurrent()
 
-    assertEquals(milk.name, vm.uiState.value.statusError?.itemName)
-    assertTrue(vm.uiState.value.statusError!!.isSyncFailure)
+    assertEquals(listOf(milk.name), vm.uiState.value.refusalNotices.single().itemNames)
+    assertEquals(RefusalReason.STATUS_NOT_SYNCED, vm.uiState.value.refusalNotices.single().reason)
     assertEquals(
         listOf(milk.copy(status = ItemStatus.EATEN), bread.copy(status = ItemStatus.DISCARDED)),
         vm.uiState.value.items)
@@ -1152,7 +1152,7 @@ class FridgeViewModelTest {
     assertEquals(listOf(personal, shared.copy(name = "Sourdough")), vm.uiState.value.items)
     // Editing a shared item must not leak its sharing into the next creation.
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
   }
 
@@ -1274,15 +1274,17 @@ class FridgeViewModelTest {
     second.complete(Result.failure(IOException("Permission denied")))
     runCurrent()
     assertEquals(listOf(milk), vm.uiState.value.items)
-    assertEquals("New draft", vm.uiState.value.editSyncError?.itemName)
+    val notice = vm.uiState.value.refusalNotices.single()
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, notice.reason)
+    assertEquals(listOf("New draft"), notice.itemNames)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
     assertEquals("Unsaved draft", vm.uiState.value.itemName)
-    vm.dismissEditSyncError(vm.uiState.value.editSyncError!!)
-    assertNull(vm.uiState.value.editSyncError)
+    vm.dismissRefusalNotice(notice)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
-  fun olderRejectionNeverOverwritesNewerEditOrClearsNewerError() = runTest {
+  fun olderRejectionNeverOverwritesNewerEditAndIsNamedOnceInTheNotice() = runTest {
     repository.emitItems(listOf(milk))
     val first = CompletableDeferred<Result<Unit>>()
     val second = CompletableDeferred<Result<Unit>>()
@@ -1297,13 +1299,14 @@ class FridgeViewModelTest {
     }
     second.complete(Result.failure(IOException("Newer rejection")))
     runCurrent()
-    val error = vm.uiState.value.editSyncError!!
+    val newer = vm.uiState.value.refusalNotices.single()
     first.completeExceptionally(IOException("Older rejection"))
     runCurrent()
     assertEquals("Edit 1", vm.uiState.value.items.single().name)
-    assertEquals("Edit 0", vm.uiState.value.editSyncError?.itemName)
-    vm.dismissEditSyncError(error)
-    assertEquals("Edit 0", vm.uiState.value.editSyncError?.itemName)
+    // The same item, refused twice for the same reason, is named once.
+    assertEquals(listOf("Edit 1"), vm.uiState.value.refusalNotices.single().itemNames)
+    vm.dismissRefusalNotice(newer)
+    assertEquals(listOf("Edit 1"), vm.uiState.value.refusalNotices.single().itemNames)
   }
 
   @Test
@@ -1386,11 +1389,11 @@ class FridgeViewModelTest {
     runCurrent()
     viewModelStore.clear()
     runCurrent()
-    assertNull(vm.uiState.value.editSyncError)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
     assertFalse(confirmation.isCancelled)
     assertTrue(confirmation.complete(Result.failure(IOException("Rejected after clear"))))
     runCurrent()
-    assertNull(vm.uiState.value.editSyncError)
+    assertTrue(vm.uiState.value.refusalNotices.isEmpty())
   }
 
   @Test
@@ -1457,7 +1460,7 @@ class FridgeViewModelTest {
   fun barcodeScanStoresDetectedValueAndReportsUnreadableImages() = runTest {
     val uri = "content://images/barcode"
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     barcodeScanner.result = BarcodeScanResult.Found(" 0123456789012 ")
 
     vm.scanBarcodeImage(uri)
@@ -1496,7 +1499,7 @@ class FridgeViewModelTest {
     vm.dismissAddItemDialog()
     val result = CompletableDeferred<BarcodeScanResult>()
     barcodeScanner.gate = result
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage(uri)
     runCurrent()
     assertTrue(vm.uiState.value.isScanningBarcode)
@@ -1517,7 +1520,7 @@ class FridgeViewModelTest {
     val scannerGate = CompletableDeferred<BarcodeScanResult>()
     barcodeScanner.gate = scannerGate
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage("content://images/barcode")
     runCurrent()
     val scanJob = vm.viewModelScope.coroutineContext.job.children.last()
@@ -1537,7 +1540,7 @@ class FridgeViewModelTest {
     barcodeScanner.gate = oldScan
     barcodeScanner.ignoreCancellationUris += "content://images/old-barcode"
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage("content://images/old-barcode")
     runCurrent()
 
@@ -1545,7 +1548,7 @@ class FridgeViewModelTest {
     assertFalse(vm.uiState.value.isAddItemDialogOpen)
     assertFalse(vm.uiState.value.isScanningBarcode)
 
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("New item")
     barcodeScanner.gate = newScan
     vm.scanBarcodeImage("content://images/new-barcode")
@@ -1571,7 +1574,7 @@ class FridgeViewModelTest {
     val oldScan = CompletableDeferred<BarcodeScanResult>()
     barcodeScanner.gate = oldScan
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage("content://images/old-barcode")
     runCurrent()
 
@@ -1582,7 +1585,7 @@ class FridgeViewModelTest {
     assertFalse(vm.uiState.value.isScanningBarcode)
 
     barcodeScanner.gate = CompletableDeferred()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage("content://images/new-barcode")
     runCurrent()
 
@@ -1597,7 +1600,7 @@ class FridgeViewModelTest {
   fun clearingViewModelCancelsTheActiveBarcodeScan() = runTest {
     barcodeScanner.gate = CompletableDeferred()
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.scanBarcodeImage("content://images/barcode")
     runCurrent()
 
@@ -1953,7 +1956,7 @@ class FridgeViewModelTest {
     repository.emitItems(listOf(milk))
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Cheese")
     viewModel.requestRemoval(milk.id)
     viewModel.confirmRemoval()
@@ -2027,14 +2030,6 @@ class FridgeViewModelTest {
     }
     vm.addButtonSaveHandled()
     assertFalse(vm.uiState.value.addButtonItemSaved)
-
-    // The fridge's own form does not ask to open the fridge.
-    vm.openAddItemDialog()
-    vm.updateName("Bread")
-    vm.saveItem()
-    runCurrent()
-    assertEquals(listOf("Milk", "Bread"), repository.addedItems.map { it.name })
-    assertFalse(vm.uiState.value.addButtonItemSaved)
   }
 
   private fun TestScope.loaded(vararg items: Item): FridgeViewModel {
@@ -2061,6 +2056,7 @@ class FridgeViewModelTest {
   ): FridgeViewModel =
       FridgeViewModel(
               items,
+              RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
               "test-user",
               householdId,
               imageSelector,
@@ -2249,6 +2245,7 @@ class FridgeViewModelTest {
     assertThrows(IllegalArgumentException::class.java) {
       FridgeViewModel(
           repository,
+          RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
           " ",
           "test-household",
           imageSelector,
@@ -2265,6 +2262,7 @@ class FridgeViewModelTest {
     assertThrows(IllegalArgumentException::class.java) {
       FridgeViewModel(
           repository,
+          RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
           "test-user",
           "",
           imageSelector,
@@ -2335,7 +2333,7 @@ class FridgeViewModelTest {
   fun newItemsArePersonalAndSearchForAnImage() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.saveItem()
     runCurrent()
@@ -2364,7 +2362,7 @@ class FridgeViewModelTest {
     val viewModel = viewModel(fridgeType = FridgeType.SHARED)
     runCurrent()
     assertEquals(FridgeType.SHARED, viewModel.uiState.value.fridgeType)
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateSharing(ItemSharing.SHARED)
     assertEquals(ItemSharing.SHARED, viewModel.uiState.value.itemSharing)
@@ -2375,7 +2373,7 @@ class FridgeViewModelTest {
     assertEquals(ItemSharing.SHARED, saved.sharing)
     assertTrue(saved.isShared)
     // The choice does not leak into the next item.
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals(ItemSharing.PERSONAL, viewModel.uiState.value.itemSharing)
   }
 
@@ -2383,10 +2381,10 @@ class FridgeViewModelTest {
   fun sharingChoiceIsResetWhenTheDialogIsDismissed() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateSharing(ItemSharing.SHARED)
     viewModel.dismissAddItemDialog()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
 
     assertEquals(ItemSharing.PERSONAL, viewModel.uiState.value.itemSharing)
   }
@@ -2396,7 +2394,7 @@ class FridgeViewModelTest {
     val viewModel = viewModel(fridgeType = FridgeType.PRIVATE)
     runCurrent()
     assertEquals(FridgeType.PRIVATE, viewModel.uiState.value.fridgeType)
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateSharing(ItemSharing.SHARED)
     assertEquals(ItemSharing.PERSONAL, viewModel.uiState.value.itemSharing)
@@ -2410,7 +2408,7 @@ class FridgeViewModelTest {
   fun savingUsesExplicitContextAndTrimsOptionalValues() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("  Milk  ")
     viewModel.updateCategory(ItemCategory.DAIRY)
     viewModel.updateExpirationDate("  2026-10-12  ")
@@ -2436,7 +2434,7 @@ class FridgeViewModelTest {
   fun omittedCategoryAndExpirationAreNull() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Bread")
     viewModel.updateCategory(null)
     viewModel.updateExpirationDate(" ")
@@ -2452,7 +2450,7 @@ class FridgeViewModelTest {
   fun blankNameDoesNotWrite() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName(" \t ")
     viewModel.saveItem()
     runCurrent()
@@ -2467,7 +2465,7 @@ class FridgeViewModelTest {
   fun invalidDateFormatsAndImpossibleDatesDoNotWrite() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     listOf("2026-02-30", "2026-13-01", "2026-2-01", "12/10/2026", "not a date").forEach { date ->
       viewModel.updateExpirationDate(date)
@@ -2483,7 +2481,7 @@ class FridgeViewModelTest {
   fun validPastLeapDateIsAcceptedWithoutExpirationLogic() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateExpirationDate("2024-02-29")
     viewModel.saveItem()
@@ -2498,7 +2496,7 @@ class FridgeViewModelTest {
   fun cancelClearsTheDraftWithoutWriting() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateCategory(ItemCategory.DAIRY)
     viewModel.updateExpirationDate("2026-10-12")
@@ -2515,12 +2513,12 @@ class FridgeViewModelTest {
   fun addQuantityDefaultsToOneAndCancelResetsTheDraft() = runTest {
     val vm = viewModel()
     runCurrent()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals("1", vm.uiState.value.itemQuantity)
     vm.updateQuantity("4")
     vm.dismissAddItemDialog()
     assertTrue(repository.addedItems.isEmpty())
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals("1", vm.uiState.value.itemQuantity)
     vm.updateName("Milk")
     vm.saveItem()
@@ -2535,7 +2533,7 @@ class FridgeViewModelTest {
     val vm = viewModel()
     runCurrent()
     listOf("2", " 12 ", ItemQuantity.MAX.toString()).forEach { input ->
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       assertEquals("1", vm.uiState.value.itemQuantity)
       vm.updateName("Milk")
       vm.updateQuantity(input)
@@ -2553,7 +2551,7 @@ class FridgeViewModelTest {
   fun invalidAddQuantitiesKeepTheDraftWithoutSubmitting() = runTest {
     val vm = viewModel()
     runCurrent()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     listOf("", " ", "abc", "1.5", "0", "-1", "10000", "2147483648", "999999999999999999999")
         .forEach { input ->
@@ -2576,7 +2574,7 @@ class FridgeViewModelTest {
     repository.returnNullOnAdd = true
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateQuantity("3")
     viewModel.saveItem()
@@ -2605,7 +2603,7 @@ class FridgeViewModelTest {
     repository.addFailure = IOException("Write failed")
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateQuantity("5")
     viewModel.saveItem()
@@ -2629,7 +2627,7 @@ class FridgeViewModelTest {
     repository.addConfirmation = CompletableDeferred()
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.updateQuantity("6")
     viewModel.saveItem()
@@ -2647,7 +2645,7 @@ class FridgeViewModelTest {
   fun inventoryUpdatesPreserveAnOpenDraft() = runTest {
     val viewModel = viewModel()
     runCurrent()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     val incoming =
         Item(id = "incoming", name = "Bread", ownerId = "test-user", householdId = "test-household")
@@ -2773,14 +2771,14 @@ class FridgeViewModelTest {
   fun addFormDefaultsToNoCategoryAndSavesThePickedOne() = runTest {
     val vm = viewModel()
     runCurrent()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertNull(vm.uiState.value.itemCategory)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
     assertNull(repository.addedItems.single().category)
 
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertNull(vm.uiState.value.itemCategory)
     vm.updateName("Apple")
     vm.updateCategory(ItemCategory.FRUITS)
@@ -2895,7 +2893,7 @@ class FridgeViewModelTest {
     imageRepository.gate = searchGate
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
     val viewModel = viewModel()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("  Milk  ")
     viewModel.saveItem()
     runCurrent()
@@ -2948,7 +2946,7 @@ class FridgeViewModelTest {
 
   private fun TestScope.assertSavesWithoutImage(expectedAttempts: Int = 1) {
     val viewModel = viewModel()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.saveItem()
     runCurrent()
@@ -2972,7 +2970,7 @@ class FridgeViewModelTest {
     imageRepository.gate = gate
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
@@ -3008,7 +3006,7 @@ class FridgeViewModelTest {
   fun transientLookupFailureIsRetriedAfterCreationAndEventuallyUpdatesTheImage() = runTest {
     imageRepository.result = FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.HTTP, 504)
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("tacos")
     vm.saveItem()
     runCurrent()
@@ -3031,7 +3029,7 @@ class FridgeViewModelTest {
   fun clearingSessionDuringRetryDelayPreventsAnyFurtherLookupOrWrite() = runTest {
     imageRepository.result = FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.NETWORK)
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("tacos")
     vm.saveItem()
     runCurrent()
@@ -3053,7 +3051,7 @@ class FridgeViewModelTest {
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
     repository.addConfirmation = saveGate
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
@@ -3086,7 +3084,7 @@ class FridgeViewModelTest {
     runCurrent()
     refusals.forEachIndexed { index, refusal ->
       repository.addConfirmation = refusal
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName(listOf("Bread", "Eggs")[index])
       vm.saveItem()
       runCurrent()
@@ -3100,12 +3098,12 @@ class FridgeViewModelTest {
     runCurrent()
 
     assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
-    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    assertEquals(listOf("Cheese"), vm.uiState.value.refusalNotices.single().itemNames)
     vm.dismissCreationSyncError(first)
     assertEquals("Bread, Eggs", vm.uiState.value.creationSyncError?.itemNames)
     vm.dismissCreationSyncError(vm.uiState.value.creationSyncError!!)
     assertNull(vm.uiState.value.creationSyncError)
-    assertEquals("Cheese", vm.uiState.value.editSyncError?.itemName)
+    assertEquals(listOf("Cheese"), vm.uiState.value.refusalNotices.single().itemNames)
   }
 
   @Test
@@ -3115,7 +3113,7 @@ class FridgeViewModelTest {
     imageRepository.gate = gate
     imageRepository.failure = cancellation
     val viewModel = viewModel()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.saveItem()
     runCurrent()
@@ -3143,7 +3141,7 @@ class FridgeViewModelTest {
     val gate = CompletableDeferred<Unit>()
     imageRepository.gate = gate
     val viewModel = viewModel()
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     viewModel.saveItem()
     runCurrent()
@@ -3183,6 +3181,7 @@ class FridgeViewModelTest {
     val vm =
         FridgeViewModel(
             delayedInventory,
+            RefusedWriteExplainer(delayedInventory, REFUSAL_READ_TIMEOUT_MS),
             "test-user",
             "test-household",
             imageSelector,
@@ -3196,7 +3195,7 @@ class FridgeViewModelTest {
             pseudoRepository = testPseudoRepository(),
         )
     viewModelStore.put("fridge", vm)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
@@ -3213,7 +3212,7 @@ class FridgeViewModelTest {
   fun failedCreationNeverStartsAnImageLookup() = runTest {
     repository.returnNullOnAdd = true
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
@@ -3230,11 +3229,11 @@ class FridgeViewModelTest {
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
     repository.imageUpdateFailure = IOException("Image write denied")
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("New draft")
     gate.complete(Unit)
     runCurrent()
@@ -3252,7 +3251,7 @@ class FridgeViewModelTest {
       imageRepository.gate = gate
       imageRepository.result = FoodImageSearchResult.Found(remoteImage())
       val vm = viewModel()
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName("Milk")
       vm.saveItem()
       runCurrent()
@@ -3283,7 +3282,7 @@ class FridgeViewModelTest {
     imageRepository.ignoreCancellation = true
     imageRepository.result = FoodImageSearchResult.Found(remoteImage())
     val vm = viewModel()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.saveItem()
     runCurrent()

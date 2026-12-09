@@ -67,7 +67,7 @@ internal object ProfileEntryTestTags {
  * The app's bottom bar: the main tabs around a central add button, which opens the ways to add an
  * item ([AddItemSheet]).
  *
- * @param currentRoute The open screen, which decides the selected tab.
+ * @param selected The tab shown as selected: the one that holds the open screen.
  * @param tabs The tabs to show, in order: [TopLevelDestination.bottomBarFor] the household's fridge
  *   type, so a private fridge has no chat tab.
  * @param onSelect Called with the tab the user tapped.
@@ -76,7 +76,7 @@ internal object ProfileEntryTestTags {
  */
 @Composable
 internal fun AppBottomBar(
-    currentRoute: String?,
+    selected: TopLevelDestination?,
     tabs: List<TopLevelDestination>,
     onSelect: (TopLevelDestination) -> Unit,
     onAdd: () -> Unit,
@@ -87,7 +87,7 @@ internal fun AppBottomBar(
         FloatingNavItem(
             label = stringResource(destination.labelRes),
             icon = destination.icon(),
-            selected = destination.isSelected(currentRoute),
+            selected = destination == selected,
             testTag = destination.testTag,
             onClick = { onSelect(destination) })
       }

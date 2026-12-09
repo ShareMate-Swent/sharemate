@@ -14,6 +14,7 @@ import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -66,6 +67,7 @@ class ItemSharingFormTest {
         }
     return FridgeViewModel(
             repository,
+            RefusedWriteExplainer(repository, REFUSAL_READ_TIMEOUT_MS),
             "owner",
             household,
             FoodImageSelector(images),
@@ -87,7 +89,7 @@ class ItemSharingFormTest {
   @Test
   fun addSelectionIsDraftAndCancelRestoresPersonalDefault() = runTest {
     val vm = vm()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertTrue(vm.uiState.value.showSharingSelector)
     assertTrue(vm.uiState.value.canChangeSharing)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
@@ -95,7 +97,7 @@ class ItemSharingFormTest {
     assertTrue(repository.addedItems.isEmpty())
     assertTrue(repository.edits.isEmpty())
     vm.dismissAddItemDialog()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
   }
 
@@ -103,7 +105,7 @@ class ItemSharingFormTest {
   fun creationPersistsBothChoicesWithAuthenticatedOwnerAndHousehold() = runTest {
     val vm = vm()
     for ((index, sharing) in ItemSharing.values().withIndex()) {
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName(" Milk ")
       vm.updateSharing(sharing)
       vm.saveItem()
@@ -194,7 +196,7 @@ class ItemSharingFormTest {
       runCurrent()
       assertEquals(FieldEdit.Unchanged, repository.edits.last().second.sharing)
       assertEquals(ItemSharing.PERSONAL, vm.uiState.value.items.single().sharing)
-      vm.openAddItemDialog()
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
       vm.updateName("Bread")
       vm.updateSharing(ItemSharing.PERSONAL)
       vm.saveItem()
@@ -247,7 +249,7 @@ class ItemSharingFormTest {
   @Test
   fun failedCreationRetainsSelectionForRetry() = runTest {
     val vm = vm()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.updateSharing(ItemSharing.PERSONAL)
     repository.returnNullOnAdd = true
@@ -274,11 +276,11 @@ class ItemSharingFormTest {
     assertFalse(vm.uiState.value.isAddItemDialogOpen)
     assertFalse(vm.uiState.value.isSaving)
     assertFalse(repository.editConfirmation!!.isCompleted)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateSharing(ItemSharing.PERSONAL)
     repository.editConfirmation!!.complete(Result.failure(IllegalStateException("Denied")))
     runCurrent()
-    assertNotNull(vm.uiState.value.editSyncError)
+    assertEquals(RefusalReason.EDIT_NOT_SYNCED, vm.uiState.value.refusalNotices.single().reason)
     assertTrue(vm.uiState.value.isAddItemDialogOpen)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
   }
@@ -288,7 +290,7 @@ class ItemSharingFormTest {
     val vm = vm()
     vm.updateSharing(ItemSharing.SHARED)
     assertEquals(ItemSharing.PERSONAL, vm.uiState.value.itemSharing)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateName("Milk")
     vm.updateSharing(ItemSharing.PERSONAL)
     repository.addConfirmation = CompletableDeferred()
@@ -305,7 +307,7 @@ class ItemSharingFormTest {
   fun barcodeResultsPreserveTheSelectedSharingDraft() = runTest {
     barcodeResult = BarcodeScanResult.Found("123456789")
     val vm = vm()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateSharing(ItemSharing.PERSONAL)
     vm.scanBarcodeImage("content://photos/barcode")
     runCurrent()
@@ -327,7 +329,7 @@ class ItemSharingFormTest {
                   override suspend fun lookupByBarcode(barcode: String) =
                       ProductLookupResult.Found(ProductDetails(barcode, "Milk", "Farm"))
                 })
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
     vm.updateSharing(ItemSharing.PERSONAL)
     vm.confirmBarcodeImage("content://photos/barcode")
     assertEquals("Milk — Farm", vm.uiState.value.itemName)

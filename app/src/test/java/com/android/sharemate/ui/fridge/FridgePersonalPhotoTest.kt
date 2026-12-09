@@ -10,11 +10,14 @@ import com.android.sharemate.model.image.*
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.ItemImage
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.PhotoSource
 import java.io.File
@@ -98,6 +101,7 @@ class FridgePersonalPhotoTest {
     viewModel =
         FridgeViewModel(
             items,
+            RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
             "owner",
             "home",
             selector,
@@ -128,7 +132,7 @@ class FridgePersonalPhotoTest {
   }
 
   private fun TestScope.selectPhoto() {
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     controller.select("content://gallery/selected")
     runCurrent()
@@ -192,7 +196,7 @@ class FridgePersonalPhotoTest {
 
   @Test
   fun cameraConfirmationWaitsForCopyBeforeSourceCleanupAndItemSave() = runTest {
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Milk")
     val source = temporary.newFile()
     val uri = "file://${source.path}"
@@ -347,7 +351,7 @@ class FridgePersonalPhotoTest {
     assertNull(controller.draft.value.file)
     assertTrue(items.addedItems.isEmpty())
     assertEquals(0, uploaded)
-    viewModel.openAddItemDialog()
+    viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     assertEquals(ItemSharing.PERSONAL, viewModel.uiState.value.itemSharing)
   }
 

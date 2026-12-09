@@ -59,10 +59,15 @@ fun AppPrimaryButton(
 /**
  * A secondary action: a full-width button on the surface color with a light shadow.
  *
+ * While [loading] the label is replaced by a progress indicator and the button cannot be tapped, so
+ * a slow action is not started twice.
+ *
  * @param text The button's label.
  * @param onClick Called when the button is tapped.
  * @param modifier Applied to the button.
  * @param enabled Whether the button can be tapped.
+ * @param loading Whether the action is running.
+ * @param loadingTestTag Test tag of the progress indicator shown while [loading].
  */
 @Composable
 fun AppSecondaryButton(
@@ -70,10 +75,13 @@ fun AppSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
+    loadingTestTag: String? = null,
 ) {
+  val progressTag = if (loadingTestTag == null) Modifier else Modifier.testTag(loadingTestTag)
   Button(
       onClick = onClick,
-      enabled = enabled,
+      enabled = enabled && !loading,
       shape = MaterialTheme.shapes.medium,
       colors =
           ButtonDefaults.buttonColors(
@@ -87,6 +95,14 @@ fun AppSecondaryButton(
               .height(Dimens.buttonHeight)
               .shadow(ComponentLayout.secondaryButtonElevation, MaterialTheme.shapes.medium),
   ) {
-    SingleLineText(text, MaterialTheme.typography.labelLarge)
+    if (loading) {
+      CircularProgressIndicator(
+          modifier = Modifier.size(Dimens.progressSize).then(progressTag),
+          color = LocalContentColor.current,
+          strokeWidth = Dimens.progressStrokeWidth,
+      )
+    } else {
+      SingleLineText(text, MaterialTheme.typography.labelLarge)
+    }
   }
 }

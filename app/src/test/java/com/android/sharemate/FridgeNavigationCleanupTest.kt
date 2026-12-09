@@ -9,6 +9,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
+import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.navigation.TopLevelDestination
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +24,7 @@ class FridgeNavigationCleanupTest {
   @Test
   fun missingFridgeEntryStillClearsSavedNavigationWithoutThrowing() {
     prepareGraph()
-    `when`(controller.getBackStackEntry(TopLevelDestination.FRIDGE.route))
+    `when`(controller.getBackStackEntry(AppRoutes.Fridge))
         .thenThrow(IllegalArgumentException("Fridge is no longer on the back stack"))
 
     clearFridgeNavigation(controller)
@@ -39,7 +40,7 @@ class FridgeNavigationCleanupTest {
     val store = ViewModelStore()
     val viewModel = RecordingViewModel()
     store.put("fridge", viewModel)
-    `when`(controller.getBackStackEntry(TopLevelDestination.FRIDGE.route)).thenReturn(entry)
+    `when`(controller.getBackStackEntry(AppRoutes.Fridge)).thenReturn(entry)
     `when`(entry.lifecycle).thenReturn(lifecycle)
     `when`(lifecycle.currentState).thenReturn(Lifecycle.State.CREATED)
     `when`(entry.viewModelStore).thenReturn(store)
@@ -54,12 +55,12 @@ class FridgeNavigationCleanupTest {
   @Test
   fun privateFridgeGraphWithoutChatSkipsTheChatRoute() {
     prepareGraph(missing = TopLevelDestination.CHAT)
-    `when`(controller.getBackStackEntry(TopLevelDestination.FRIDGE.route))
+    `when`(controller.getBackStackEntry(AppRoutes.Fridge))
         .thenThrow(IllegalArgumentException("Fridge is no longer on the back stack"))
 
     clearFridgeNavigation(controller)
 
-    verify(controller, never()).clearBackStack(TopLevelDestination.CHAT.route)
+    verify(controller, never()).clearBackStack(TopLevelDestination.CHAT.graph)
     verifyNavigationCleared(missing = TopLevelDestination.CHAT)
   }
 
@@ -68,14 +69,14 @@ class FridgeNavigationCleanupTest {
     `when`(graph.id).thenReturn(42)
     TopLevelDestination.entries
         .filter { it != missing }
-        .forEach { `when`(graph.findNode(it.route)).thenReturn(mock(NavDestination::class.java)) }
+        .forEach { `when`(graph.findNode(it.graph)).thenReturn(mock(NavDestination::class.java)) }
     `when`(controller.graph).thenReturn(graph)
   }
 
   private fun verifyNavigationCleared(missing: TopLevelDestination? = null) {
     TopLevelDestination.entries
         .filter { it != missing }
-        .forEach { verify(controller).clearBackStack(it.route) }
+        .forEach { verify(controller).clearBackStack(it.graph) }
     verify(controller).popBackStack(42, true)
   }
 

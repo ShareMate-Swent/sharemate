@@ -7,7 +7,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.notifications.push.CurrentUserIdProvider
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
+import com.android.sharemate.utils.signedInAttribution
+import com.android.sharemate.utils.updateAttributed
+import com.android.sharemate.utils.withoutAttribution
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
@@ -42,10 +47,13 @@ import org.junit.runner.RunWith
 /**
  * Real SDK persistence and rules tests; requires Auth and Firestore emulators from firebase.json.
  */
+/** Author sent by the client that is signed out, so the rules, not the app, refuse its write. */
+private const val SIGNED_OUT_AUTHOR = "signed-out-author"
+
 @RunWith(AndroidJUnit4::class)
 class FirebaseItemRepositoryEmulatorTest {
   private val firestore = FirebaseEmulator.firestore
-  private val repository = FirebaseItemRepository(firestore)
+  private val repository = emulatorItemRepository(firestore)
   private lateinit var owner: String
   private lateinit var homeId: String
 
@@ -163,7 +171,7 @@ class FirebaseItemRepositoryEmulatorTest {
             status = ItemStatus.EATEN)
     val id = idOf(repository.addItem(original))
     val doc = document(id)
-    await(doc.update("extraMetadata", mapOf("barcode" to "12345678")))
+    await(doc.updateAttributed("extraMetadata", mapOf("barcode" to "12345678")))
     val before = await(doc.get(Source.SERVER)).data!!
 
     assertEquals(
@@ -171,7 +179,8 @@ class FirebaseItemRepositoryEmulatorTest {
 
     val after = await(doc.get(Source.SERVER))
     assertEquals(before - "image", after.data!! - "image")
-    assertEquals(original.copy(id = id, image = lookupImage), after.toItemOrNull())
+    assertEquals(
+        original.copy(id = id, image = lookupImage), after.toItemOrNull().withoutAttribution())
   }
 
   @Test
@@ -261,16 +270,17 @@ class FirebaseItemRepositoryEmulatorTest {
             householdId = homeId)
     val id = idOf(repository.addItem(original))
     val doc = document(id)
-    assertEquals(original.copy(id = id), await(doc.get(Source.SERVER)).toItemOrNull())
+    assertEquals(
+        original.copy(id = id), await(doc.get(Source.SERVER)).toItemOrNull().withoutAttribution())
     // Metadata belongs to other features and must survive ordinary item edits.
     adminPatch(id, JSONObject().put("imageUrl", field("stringValue", "https://example.org/milk")))
-    await(doc.update("imageUrl", "https://example.org/milk"))
+    await(doc.updateAttributed("imageUrl", "https://example.org/milk"))
     confirm(repository.updateItem(id, fullItemEdit(" Oat milk ", 2, null, null)))
     val edited =
         original.copy(
             id = id, name = "Oat milk", quantity = 2, category = null, expirationDate = null)
     val snapshot = await(doc.get(Source.SERVER))
-    assertEquals(edited, snapshot.toItemOrNull())
+    assertEquals(edited, snapshot.toItemOrNull().withoutAttribution())
     assertEquals("https://example.org/milk", snapshot.getString("imageUrl"))
     assertEquals(owner, snapshot.getString("ownerId"))
     assertEquals(homeId, snapshot.getString("householdId"))
@@ -278,12 +288,14 @@ class FirebaseItemRepositoryEmulatorTest {
     confirm(repository.updateItem(id, fullItemEdit("Oat milk", 2, ItemCategory.DAIRY, newExpiry)))
     val dated = edited.copy(category = ItemCategory.DAIRY, expirationDate = newExpiry)
     val datedSnapshot = await(doc.get(Source.SERVER))
-    assertEquals(dated, datedSnapshot.toItemOrNull())
+    assertEquals(dated, datedSnapshot.toItemOrNull().withoutAttribution())
     assertEquals("https://example.org/milk", datedSnapshot.getString("imageUrl"))
     confirm(repository.setItemStatus(id, ItemStatus.EATEN))
     val eaten = await(doc.get(Source.SERVER)).toItemOrNull()
     assertNotNull(eaten?.statusChangedAt)
-    assertEquals(dated.copy(status = ItemStatus.EATEN), eaten?.copy(statusChangedAt = null))
+    assertEquals(
+        dated.copy(status = ItemStatus.EATEN),
+        eaten?.copy(statusChangedAt = null).withoutAttribution())
     val read =
         withTimeout(10_000) {
           repository.getFridgeItems(homeId, owner).first { items ->
@@ -354,14 +366,14 @@ class FirebaseItemRepositoryEmulatorTest {
     val id = idOf(repository.addItem(Item(name = "Apple", ownerId = owner, householdId = homeId)))
     val doc = document(id)
     for (quantity in listOf(0, -1, 1.5, "2", 2_147_483_648L)) {
-      assertDenied(doc.update("quantity", quantity))
+      assertDenied(doc.updateAttributed("quantity", quantity))
     }
     for (status in listOf("UNKNOWN", "eaten", 4, null)) {
-      assertDenied(doc.update("status", status))
+      assertDenied(doc.updateAttributed("status", status))
     }
-    assertDenied(doc.update("ownerId", "another-user"))
-    assertDenied(doc.update("householdId", "another-household"))
-    assertDenied(doc.update("name", ""))
+    assertDenied(doc.updateAttributed("ownerId", "another-user"))
+    assertDenied(doc.updateAttributed("householdId", "another-household"))
+    assertDenied(doc.updateAttributed("name", ""))
     assertTrue(
         repository.updateItem(id, fullItemEdit("Apple", 0, null, null)) is ItemWrite.Rejected)
     // Refused before submission, so the rules are never asked.
@@ -371,7 +383,10 @@ class FirebaseItemRepositoryEmulatorTest {
             is ItemAdd.Rejected)
     assertDenied(
         document("invalid")
-            .set(Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId)))
+            .set(
+                newItemData(
+                    Item(name = "Apple", ownerId = owner, quantity = -1, householdId = homeId),
+                    owner)))
     assertEquals(1, await(doc.get(Source.SERVER)).toItemOrNull()?.quantity)
     assertEquals(ItemStatus.ACTIVE, await(doc.get(Source.SERVER)).toItemOrNull()?.status)
   }
@@ -422,8 +437,8 @@ class FirebaseItemRepositoryEmulatorTest {
         assertDenied(document(personalId).get(Source.SERVER))
         assertWriteDenied(repository.updateItem(personalId, fullItemEdit("Stolen", 1, null, null)))
         assertWriteDenied(repository.deleteItemQueued(personalId))
-        assertDenied(document(sharedId).update("ownerId", member))
-        assertDenied(document(sharedId).update("householdId", null))
+        assertDenied(document(sharedId).updateAttributed("ownerId", member))
+        assertDenied(document(sharedId).updateAttributed("householdId", null))
         confirm(repository.setItemStatus(sharedId, ItemStatus.EATEN))
         FirebaseEmulator.signInAs("item-outsider")
         assertDenied(document(sharedId).get(Source.SERVER))
@@ -488,7 +503,9 @@ class FirebaseItemRepositoryEmulatorTest {
         withTimeout(10_000) {
           repository.getFridgeItems(privateHome.id, owner).first { it.isNotEmpty() }.map(Item::id)
         })
-    assertWriteDenied(repository.setItemSharing(personalId, ItemSharing.SHARED))
+    assertWriteDenied(
+        repository.updateItem(
+            personalId, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.SHARED))))
     assertEquals(
         ItemSharing.PERSONAL,
         await(document(personalId).get(Source.SERVER)).toItemOrNull()?.sharing)
@@ -538,8 +555,8 @@ class FirebaseItemRepositoryEmulatorTest {
       assertNotNull(local.statusChangedAt)
       assertNotNull(synchronized.toItemOrNull()?.statusChangedAt)
       assertEquals(
-          local.copy(statusChangedAt = null),
-          synchronized.toItemOrNull()?.copy(statusChangedAt = null))
+          local.copy(statusChangedAt = null).withoutAttribution(),
+          synchronized.toItemOrNull()?.copy(statusChangedAt = null).withoutAttribution())
       assertFalse(synchronized.metadata.hasPendingWrites())
     } finally {
       await(firestore.enableNetwork())
@@ -602,13 +619,15 @@ class FirebaseItemRepositoryEmulatorTest {
       val created = await(doc.get(Source.SERVER))
       assertEquals(sharing.name, created.getString("sharing"))
       assertFalse(created.contains("shared"))
-      assertEquals(original.copy(id = id), created.toItemOrNull())
+      assertEquals(original.copy(id = id), created.toItemOrNull().withoutAttribution())
       for (next in listOf(ItemSharing.PERSONAL, ItemSharing.SHARED)) {
-        await(doc.update("shared", true))
-        confirm(repository.setItemSharing(id, next))
+        await(doc.updateAttributed("shared", true))
+        confirm(repository.updateItem(id, ItemEdit(sharing = FieldEdit.Changed(next))))
         val transitioned = await(doc.get(Source.SERVER))
         assertFalse(transitioned.contains("shared"))
-        assertEquals(original.copy(id = id, sharing = next), transitioned.toItemOrNull())
+        assertEquals(
+            original.copy(id = id, sharing = next),
+            transitioned.toItemOrNull().withoutAttribution())
       }
       confirm(repository.updateItem(id, fullItemEdit("Updated", 2, null, null)))
       confirm(repository.setItemStatus(id, ItemStatus.EATEN))
@@ -636,7 +655,8 @@ class FirebaseItemRepositoryEmulatorTest {
     households.joinHousehold(home.inviteCode, member)
     // A personal item of someone else can be neither read nor changed by a member.
     assertDenied(document(id).get(Source.SERVER))
-    assertWriteDenied(repository.setItemSharing(id, ItemSharing.SHARED))
+    assertWriteDenied(
+        repository.updateItem(id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.SHARED))))
     assertWriteDenied(repository.updateItem(id, fullItemEdit("Member edit", 2, null, null)))
     assertWriteDenied(repository.setItemStatus(id, ItemStatus.EATEN))
     assertWriteDenied(repository.deleteItemQueued(id))
@@ -650,21 +670,23 @@ class FirebaseItemRepositoryEmulatorTest {
 
     // Once the owner shares it, the member sees and edits it, but still cannot change its sharing.
     FirebaseEmulator.signInAs("item-owner")
-    confirm(repository.setItemSharing(id, ItemSharing.SHARED))
+    confirm(repository.updateItem(id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.SHARED))))
     FirebaseEmulator.signInAs("sharing-member")
     assertTrue(
         withTimeout(10_000) {
               repository.getFridgeItems(home.id, member).first { it.any { item -> item.id == id } }
             }
             .any { it.id == id })
-    assertWriteDenied(repository.setItemSharing(id, ItemSharing.PERSONAL))
+    assertWriteDenied(
+        repository.updateItem(id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
     val deniedSnapshot = await(document(id).get(Source.SERVER))
     assertEquals("SHARED", deniedSnapshot.getString("sharing"))
     assertEquals(owner, deniedSnapshot.getString("ownerId"))
     assertEquals(home.id, deniedSnapshot.getString("householdId"))
-    assertDenied(document(id).update("sharing", com.google.firebase.firestore.FieldValue.delete()))
-    assertDenied(document(id).update("ownerId", member))
-    assertDenied(document(id).update("householdId", null))
+    assertDenied(
+        document(id).updateAttributed("sharing", com.google.firebase.firestore.FieldValue.delete()))
+    assertDenied(document(id).updateAttributed("ownerId", member))
+    assertDenied(document(id).updateAttributed("householdId", null))
     // Ordinary member edits are allowed without changing sharing or associations.
     confirm(repository.updateItem(id, fullItemEdit("Member edit", 2, null, null)))
     assertEquals(
@@ -674,7 +696,7 @@ class FirebaseItemRepositoryEmulatorTest {
     // member's listener keeps its own identity: the item disappears when the owner makes it
     // personal again, and comes back when it is shared again.
     FirebaseEmulator.secondClientAs("item-owner").use { ownerClient ->
-      val ownerRepository = FirebaseItemRepository(ownerClient.firestore)
+      val ownerRepository = emulatorItemRepository(ownerClient.firestore)
       val seen = MutableStateFlow<List<Item>?>(null)
       val collector =
           launch(Dispatchers.IO) {
@@ -682,10 +704,14 @@ class FirebaseItemRepositoryEmulatorTest {
           }
       try {
         withTimeout(10_000) { seen.first { items -> items?.any { it.id == id } == true } }
-        confirm(ownerRepository.setItemSharing(id, ItemSharing.PERSONAL))
+        confirm(
+            ownerRepository.updateItem(
+                id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
         withTimeout(10_000) { seen.first { items -> items != null && items.none { it.id == id } } }
         assertDenied(document(id).get(Source.SERVER))
-        confirm(ownerRepository.setItemSharing(id, ItemSharing.SHARED))
+        confirm(
+            ownerRepository.updateItem(
+                id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.SHARED))))
         withTimeout(10_000) { seen.first { items -> items?.any { it.id == id } == true } }
       } finally {
         collector.cancel()
@@ -694,7 +720,8 @@ class FirebaseItemRepositoryEmulatorTest {
 
     FirebaseEmulator.signInAs("sharing-outsider")
     assertDenied(document(id).get(Source.SERVER))
-    assertWriteDenied(repository.setItemSharing(id, ItemSharing.PERSONAL))
+    assertWriteDenied(
+        repository.updateItem(id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
     FirebaseEmulator.signOut()
     assertNull(FirebaseEmulator.auth.currentUser)
     // A write during sign-out can still enter the previous user's mutation queue. Use an
@@ -711,7 +738,8 @@ class FirebaseItemRepositoryEmulatorTest {
     try {
       assertNull(signedOutAuth.currentUser)
       assertWriteDenied(
-          FirebaseItemRepository(signedOutFirestore).setItemSharing(id, ItemSharing.PERSONAL))
+          FirebaseItemRepository(signedOutFirestore, CurrentUserIdProvider { SIGNED_OUT_AUTHOR })
+              .updateItem(id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
     } finally {
       await(signedOutFirestore.terminate())
       signedOutApp.delete()
@@ -730,27 +758,37 @@ class FirebaseItemRepositoryEmulatorTest {
             "quantity" to 1,
             "status" to "ACTIVE",
             "sharing" to "SHARED")
-    await(doc.set(stored))
+    await(doc.set(stored + signedInAttribution()))
     assertEquals(ItemSharing.SHARED, await(doc.get(Source.SERVER)).toItemOrNull()!!.sharing)
     for (bad in listOf(null, "INVALID", 1L, true)) {
-      assertDenied(doc.update("sharing", bad))
-      assertDenied(document("invalid-sharing").set(stored + ("sharing" to bad)))
+      assertDenied(doc.updateAttributed("sharing", bad))
+      assertDenied(
+          document("invalid-sharing").set(stored + signedInAttribution() + ("sharing" to bad)))
     }
     val member = FirebaseEmulator.signInAs("sharing-item-member")
     HouseholdRepositoryFirestore(firestore).joinHousehold(home.inviteCode, member)
-    assertWriteDenied(repository.setItemSharing(doc.id, ItemSharing.PERSONAL))
+    assertWriteDenied(
+        repository.updateItem(doc.id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
     FirebaseEmulator.signInAs("item-owner")
-    confirm(repository.setItemSharing(doc.id, ItemSharing.PERSONAL))
+    confirm(
+        repository.updateItem(doc.id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.PERSONAL))))
     assertEquals(home.id, await(doc.get(Source.SERVER)).getString("householdId"))
     // A household the member never joined stands in for "not visible to other members".
     val elsewhere = HouseholdRepositoryFirestore(firestore).createHousehold("Elsewhere", owner)
     val otherHouseholdItem = document("other-household-sharing")
     await(
         otherHouseholdItem.set(
-            Item(name = "Not visible to the member", ownerId = owner, householdId = elsewhere.id)))
+            newItemData(
+                Item(
+                    name = "Not visible to the member",
+                    ownerId = owner,
+                    householdId = elsewhere.id),
+                owner)))
     assertEquals(
         ItemSharing.PERSONAL, await(otherHouseholdItem.get(Source.SERVER)).toItemOrNull()!!.sharing)
-    confirm(repository.setItemSharing(otherHouseholdItem.id, ItemSharing.SHARED))
+    confirm(
+        repository.updateItem(
+            otherHouseholdItem.id, ItemEdit(sharing = FieldEdit.Changed(ItemSharing.SHARED))))
     assertEquals(
         elsewhere.id, await(otherHouseholdItem.get(Source.SERVER)).getString("householdId"))
     FirebaseEmulator.signInAs("sharing-item-member")
@@ -769,7 +807,7 @@ class FirebaseItemRepositoryEmulatorTest {
               image = ItemImage(reference = "content://photos/milk"),
               sharing = sharing)
       val id = idOf(repository.addItem(original))
-      await(document(id).update("shared", sharing == ItemSharing.SHARED))
+      await(document(id).updateAttributed("shared", sharing == ItemSharing.SHARED))
       val next = if (sharing == ItemSharing.SHARED) ItemSharing.PERSONAL else ItemSharing.SHARED
       confirm(
           repository.updateItem(id, fullItemEdit("Oat milk", 3, ItemCategory.DAIRY, null, next)))
@@ -781,7 +819,7 @@ class FirebaseItemRepositoryEmulatorTest {
               quantity = 3,
               category = ItemCategory.DAIRY,
               sharing = next),
-          stored.toItemOrNull())
+          stored.toItemOrNull().withoutAttribution())
       assertFalse(stored.contains("shared"))
     }
   }
@@ -798,18 +836,18 @@ class FirebaseItemRepositoryEmulatorTest {
             sharing = ItemSharing.SHARED,
             image = ItemImage(reference = "content://photos/milk"))
     val id = idOf(repository.addItem(original))
-    await(document(id).update("shared", true))
+    await(document(id).updateAttributed("shared", true))
     val member = FirebaseEmulator.signInAs("atomic-edit-member")
     households.joinHousehold(home.inviteCode, member)
     assertWriteDenied(
         repository.updateItem(id, fullItemEdit("Rejected", 9, null, null, ItemSharing.PERSONAL)))
     val rejected = await(document(id).get(Source.SERVER))
-    assertEquals(original.copy(id = id), rejected.toItemOrNull())
+    assertEquals(original.copy(id = id), rejected.toItemOrNull().withoutAttribution())
     assertEquals(true, rejected.getBoolean("shared"))
     confirm(repository.updateItem(id, fullItemEdit("Member edit", 2, null, null)))
     assertEquals(
         original.copy(id = id, name = "Member edit", quantity = 2),
-        await(document(id).get(Source.SERVER)).toItemOrNull())
+        await(document(id).get(Source.SERVER)).toItemOrNull().withoutAttribution())
   }
 
   @Test
@@ -834,12 +872,14 @@ class FirebaseItemRepositoryEmulatorTest {
       assertEquals(
           original.copy(
               id = id, name = "Offline milk", quantity = 4, sharing = ItemSharing.PERSONAL),
-          cached.toItemOrNull())
+          cached.toItemOrNull().withoutAttribution())
       assertTrue(cached.metadata.hasPendingWrites())
       assertFalse(write.confirmation.isCompleted)
       await(firestore.enableNetwork())
       confirm(write)
-      assertEquals(cached.toItemOrNull(), await(document(id).get(Source.SERVER)).toItemOrNull())
+      assertEquals(
+          cached.toItemOrNull().withoutAttribution(),
+          await(document(id).get(Source.SERVER)).toItemOrNull().withoutAttribution())
     } finally {
       await(firestore.enableNetwork())
     }

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import android.graphics.Bitmap
@@ -83,7 +84,13 @@ class BarcodePurchaseFlowTest {
       }
       compose.onNodeWithTag(PurchaseBarcodeTestTags.START).performClick()
       fun openScan() {
-        compose.onNodeWithTag(PurchaseBarcodeTestTags.ADD).performScrollTo().performClick()
+        // The barcode scanner is the "Scan barcode" button next to "Add item".
+        compose
+            .onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
       }
       fun confirmPhoto() {
         compose.runOnIdle { photo.select("fixture://milk") }

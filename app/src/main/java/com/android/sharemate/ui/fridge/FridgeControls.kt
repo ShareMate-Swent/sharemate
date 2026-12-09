@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +58,7 @@ internal fun ownerFallbackCodes(ownerIds: Collection<String>): Map<String, Strin
       .toMap()
 }
 
-/** Displays inventory filters and the manual add action. */
+/** Displays inventory filters; items are added from the bottom bar "+" button. */
 @Composable
 internal fun FridgeControls(
     sortOrder: FridgeSortOrder?,
@@ -70,8 +69,6 @@ internal fun FridgeControls(
     onSortOrderChange: ((FridgeSortOrder) -> Unit)?,
     onCategoryFilterChange: ((ItemCategory?) -> Unit)?,
     onOwnerFilterChange: ((String?) -> Unit)?,
-    onAddItem: (() -> Unit)?,
-    isSaving: Boolean,
     hasItems: Boolean,
     showOwnerFilter: Boolean,
 ) {
@@ -130,13 +127,6 @@ internal fun FridgeControls(
         OwnerControl(
             selectedOwnerId, owners, onOwnerFilterChange, Modifier.weight(1f, fill = false))
       }
-    }
-    TextButton(
-        onClick = { onAddItem?.invoke() },
-        enabled = onAddItem != null && !isSaving,
-        modifier = Modifier.testTag(C.Tag.fridge_add_item),
-    ) {
-      Text(stringResource(R.string.fridge_add_item))
     }
   }
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,13 +25,19 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.ui.components.ComponentLayout
+import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
+import com.android.sharemate.ui.navigation.NavigationTestTags
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -94,10 +101,33 @@ class SettingsScreenTest {
 
     composeTestRule
         .onNodeWithTag(SettingsTestTags.EDIT_PROFILE)
-        .assertTextEquals(text(R.string.edit_profile_title))
+        .assertContentDescriptionEquals(text(R.string.edit_profile_title))
+        .assertTouchTargetIsAtLeastTheMinimum()
         .performClick()
 
     assertEquals(1, editProfileOpens)
+  }
+
+  @Test
+  fun theMembersRowNamesWhatATapDoesForScreenReaders() {
+    showSettings()
+
+    val row = composeTestRule.onNodeWithTag(SettingsTestTags.SHOW_MEMBERS).fetchSemanticsNode()
+
+    assertEquals(text(R.string.settings_show_members), row.config[SemanticsActions.OnClick].label)
+  }
+
+  @Test
+  fun theTitleIsTheOneOfThePageAndTheProfileCardShowsTheAccount() {
+    showSettings()
+
+    composeTestRule
+        .onNodeWithTag(NavigationTestTags.PAGE_CONTENT)
+        .assertTextEquals(text(R.string.settings_title))
+    composeTestRule.onNodeWithTag(SettingsTestTags.PROFILE_NAME).assertTextEquals("Alex Morgan")
+    composeTestRule
+        .onNodeWithTag(SettingsTestTags.PROFILE_EMAIL)
+        .assertTextEquals("alex.morgan@example.com")
   }
 
   @Test
@@ -467,5 +497,29 @@ class SettingsScreenTest {
 
     assertEquals(1, leftCalls)
     composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun theHouseholdNameAndTheNotificationEntryMayUseTwoLines() {
+    showSettings()
+
+    listOf(
+            googleState.householdName,
+            text(R.string.notification_settings_entry_title),
+            text(R.string.notification_settings_entry_description))
+        .forEach { label ->
+          assertEquals(
+              label, ComponentLayout.WRAPPED_LINES, textLayoutOf(label).layoutInput.maxLines)
+        }
+  }
+
+  /** The text layout of the text node showing [label], to check how many lines it may use. */
+  private fun textLayoutOf(label: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+    return layouts.single()
   }
 }

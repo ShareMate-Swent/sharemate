@@ -20,6 +20,11 @@ import java.util.Date
  * @property statusChangedAt When the status last changed, set by the server; null for an item whose
  *   status never changed or was saved before this field existed. The rules refuse a second status
  *   change carrying a new value, so only the first terminal status wins.
+ * @property lastEditedBy Id of the member whose write changed the item last, set from the caller's
+ *   uid; null for an item saved before this field existed or changed only by a server job. Never
+ *   serialized from the model.
+ * @property lastEditedAt When that write reached the server (an estimate while it is pending); null
+ *   under the same conditions as [lastEditedBy].
  * @property sharing Whether the item is visible to the whole household ([ItemSharing.SHARED]) or
  *   only to its owner ([ItemSharing.PERSONAL], the default).
  */
@@ -36,6 +41,10 @@ data class Item(
     val status: ItemStatus = ItemStatus.ACTIVE,
     /** Read-only: written by [FirebaseItemRepository.setItemStatus] alone, never serialized. */
     @get:Exclude val statusChangedAt: Date? = null,
+    /** Read-only: written by the repository writers alone, never serialized. */
+    @get:Exclude val lastEditedBy: String? = null,
+    /** Read-only: written by the repository writers alone, never serialized. */
+    @get:Exclude val lastEditedAt: Date? = null,
     /** Items are private to their owner unless explicitly shared. */
     val sharing: ItemSharing = ItemSharing.PERSONAL,
 ) {

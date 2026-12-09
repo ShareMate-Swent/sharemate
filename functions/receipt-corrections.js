@@ -38,6 +38,33 @@ const sameRows = (a, b) => Array.isArray(a) && a.length === b.length && a.every(
   hasRowFields(r) && r.id === b[i].id && r.name === b[i].name &&
   r.quantity === b[i].quantity && r.priceCents === b[i].priceCents &&
   (r[INCLUDED_IN_EXPENSE] ?? true) === (b[i][INCLUDED_IN_EXPENSE] ?? true));
+// Compare the current direct ledger to the submitted receipt allocation.
+function sameReceiptExpense(ledger, expense) {
+  if (!Array.isArray(ledger.participants)) return sameExpense(ledger, expense);
+  const ids = [...ledger.participants].sort();
+  if (ids.length === 0) return false;
+  const count = BigInt(ids.length);
+  const shares = Object.fromEntries(ids.map((id, index) => [
+    id, ledger.totalAmountCents / count + (BigInt(index) < ledger.totalAmountCents % count ? 1n : 0n),
+  ]));
+  const { id, householdId, paidBy, totalAmountCents } = ledger;
+  return sameExpense({ id, householdId, paidBy, totalAmountCents, shares }, expense);
+}
+// Receipt metadata can be edited independently after the payer adjusts the ledger.
+function matchesSavedAllocation(backup, expense) {
+  if (!backup?.submission || !expense) return false;
+  try {
+    const saved = JSON.parse(backup.submission).expense;
+    const allocation = parseExpense({
+      id: expense.id, householdId: expense.householdId, paidBy: saved.paidBy,
+      totalAmountCents: String(saved.totalAmountCents),
+      shares: Object.fromEntries(Object.entries(saved.shares).map(([id, cents]) => [id, String(cents)])),
+    });
+    return allocation !== null && sameExpense(allocation, expense);
+  } catch {
+    return false;
+  }
+}
 const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value === "object"
   ? Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])])) : value;
 
@@ -102,13 +129,21 @@ async function correctReceipt(db, uid, request) {
         throw new HttpsError('permission-denied', 'Receipt ownership mismatch.');
       if (privateReceipt && (ledger || ownership))
         throw new HttpsError('failed-precondition', 'Private receipt has a shared expense.');
+      const directLedger = Array.isArray(ledger?.participants);
+      const updatesAllocation = Boolean(expense) !== Boolean(originalExpense) ||
+        (expense && originalExpense && !sameExpense(expense, originalExpense));
+      if (directLedger && updatesAllocation &&
+          (uid !== ledger.paidBy || ledger.voidedAt || (expense && expense.paidBy !== ledger.paidBy)))
+        throw new HttpsError("permission-denied", "Only the payer can change an active expense.");
+      const currentAllocation = ledger && originalExpense && sameReceiptExpense(ledger, originalExpense);
+      const receiptOnly = directLedger && !updatesAllocation && matchesSavedAllocation(backup, originalExpense);
       const removedExpense = ownership?.householdId === householdId && ownership.inventoryOnly === true;
       const sharedInventoryOnly = removedExpense && backup?.draft === false &&
         original.every(r => r[INCLUDED_IN_EXPENSE] === false);
       if (!current || current.ownerId !== ownerId || current.householdId !== householdId || current.id !== id ||
           (ownerId !== uid && (!ledger || !ownership) && !sharedInventoryOnly) ||
           !sameRows(current.rows, original) ||
-          (ledger && (!originalExpense || !sameExpense(ledger, originalExpense) || ownership?.householdId !== householdId)) ||
+          (ledger && ((!currentAllocation && !receiptOnly) || ownership?.householdId !== householdId)) ||
           (!ledger && ownership && (!removedExpense || originalExpense)))
         throw new HttpsError("failed-precondition", "Receipt changed or is still syncing. Refresh and retry.");
       if (inventoryOnly && (ledger || originalExpense) && uid !== current.ownerId)
@@ -157,11 +192,20 @@ async function correctReceipt(db, uid, request) {
         authorizeItem(stored.data);
         if (stored.data) writes.push(() => tx.delete(stored.ref));
       }
+      let replacementExpense = expense;
+      if (expense && directLedger && updatesAllocation) {
+        const { id, householdId, paidBy, totalAmountCents } = expense;
+        replacementExpense = { id, householdId, paidBy, totalAmountCents,
+          authorId: ledger.authorId, participants: Object.keys(expense.shares).sort(), createdAt: ledger.createdAt,
+          ...(ledger.voidedAt && { voidedAt: ledger.voidedAt }) };
+        if (!sameReceiptExpense(replacementExpense, expense))
+          throw new HttpsError("invalid-argument", "Invalid participant allocation.");
+      }
       writes.forEach(write => write());
       tx.set(marker, { id, ownerId, householdId, rows: revised });
       tx.set(linksRef, { links: nextLinks, title: request.title, revision: nextRevision });
       if (expense) {
-        tx.set(expenseRef, expense);
+        if (!directLedger || updatesAllocation) tx.set(expenseRef, replacementExpense);
         tx.set(expenseMarker, { householdId });
       } else if (ledger || originalExpense) {
         if (ledger) tx.delete(expenseRef);

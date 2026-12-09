@@ -79,7 +79,7 @@ class InventorySaveFeedbackTest {
           InventorySaveState(
               InventorySavePhase.PENDING, purchase.withProgress(true, ExpenseProgress.REJECTED))
     }
-    compose.onNodeWithTag("purchase_set_aside").performClick()
+    compose.onNodeWithTag(InventorySaveTestTags.SET_ASIDE).performClick()
     compose.runOnIdle {
       assertEquals(1, deferred)
       assertEquals(2, retries)

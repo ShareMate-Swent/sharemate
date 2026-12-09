@@ -4,45 +4,33 @@ package com.android.sharemate.ui.receipts
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.*
-import coil.compose.AsyncImage
 import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
-import com.android.sharemate.model.item.ExpenseProgress
-import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.product.ProductCatalogRepository
@@ -56,23 +44,15 @@ import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
-import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
-import com.android.sharemate.ui.household.HouseholdTopBar
-import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
 import com.android.sharemate.ui.photo.PhotoPickerDialog
-import com.android.sharemate.ui.photo.PhotoPickerLabels
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
-import com.android.sharemate.ui.photo.findActivity
 import com.android.sharemate.ui.photo.photoPickerViewModel
-import com.android.sharemate.ui.staging.PurchasePreview
 import com.android.sharemate.ui.staging.PurchaseReview
-import com.android.sharemate.ui.staging.PurchaseReviewContent
 import com.android.sharemate.ui.staging.SavedReceiptState
 import com.android.sharemate.ui.staging.StagingScreen
-import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
@@ -95,6 +75,8 @@ import kotlinx.coroutines.launch
  * @param onScanReceiptCancelled Called when the user leaves the requested scan's photo without
  *   confirming one, so the app can go back to where the user was. Returns whether the app leaves
  *   Receipts for that; if not, the screen shows again.
+ * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
+ *   leaving a receipt stops its recording until the sync worker replays it.
  */
 @Composable
 fun ReceiptsScreen(
@@ -113,6 +95,7 @@ fun ReceiptsScreen(
     scanReceiptRequested: Boolean = false,
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
       if (showBalances && financeRepository != null) {
@@ -220,6 +203,7 @@ fun ReceiptsScreen(
               expenseRepository.takeIf { !sharedHousehold || profileRepository != null },
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
+          expenseRecordings = expenseRecordings,
           userId = userId,
           householdId = householdId,
           purchaseReview =
@@ -237,13 +221,6 @@ fun ReceiptsScreen(
     }
   }
 }
-
-private val receiptPhotoLabels =
-    PhotoPickerLabels(
-        R.string.receipt_add_title,
-        R.string.receipt_photo_preview,
-        R.string.receipt_photo_choose,
-        receiptProgress = true)
 
 @Composable
 internal fun ReceiptHistoryFlow(
@@ -264,6 +241,7 @@ internal fun ReceiptHistoryFlow(
     onRetryMembers: () -> Unit = {},
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
+    expenseRecordings: ExpenseRecordings? = null,
 ) {
   val context = LocalContext.current.applicationContext
   val nav = rememberNavController()
@@ -289,27 +267,22 @@ internal fun ReceiptHistoryFlow(
   }
   NavHost(nav, startDestination = RECEIPTS_ROUTE) {
     composable(RECEIPTS_ROUTE) {
-      Column(Modifier.fillMaxSize()) {
-        if (syncFailed)
-            Text(
-                stringResource(R.string.receipt_sync_failed),
-                Modifier.testTag(ReceiptHistoryTestTags.SYNC_ERROR))
-        ReceiptDashboard(
-            receipts = receipts,
-            showBalances = showBalances,
-            balance = balance,
-            error = editFailed,
-            onScan = {
-              photo.reset()
-              photo.open()
-            },
-            onBalances = onOpenBalances,
-            onRetry = history::reload,
-            onOpen = { nav.navigate("receipt/$it") },
-            onPurchase = onPurchase,
-            online = online,
-        )
-      }
+      ReceiptDashboard(
+          receipts = receipts,
+          showBalances = showBalances,
+          balance = balance,
+          error = editFailed,
+          onScan = {
+            photo.reset()
+            photo.open()
+          },
+          onBalances = onOpenBalances,
+          onRetry = history::reload,
+          onOpen = { nav.navigate("receipt/$it") },
+          onPurchase = onPurchase,
+          online = online,
+          syncFailed = syncFailed,
+      )
     }
     composable("receipt/{id}?fresh={fresh}") { entry ->
       val id = entry.arguments?.getString("id")
@@ -366,7 +339,9 @@ internal fun ReceiptHistoryFlow(
                               canSave = true,
                               expenses = expenseRepository,
                               itemSharing =
-                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL)
+                                  if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
+                              // The list opens before the expense is recorded: keep recording.
+                              recordings = expenseRecordings)
                         }
                       })
             } else null
@@ -413,7 +388,7 @@ internal fun ReceiptHistoryFlow(
                             else
                                 purchaseReview?.let { review ->
                                   review.copy(
-                                      paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
+                                      fixedPayer = true,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
                         StagingViewModel(
@@ -582,58 +557,34 @@ internal fun ReceiptHistoryFlow(
                   }
                 },
             actionsEnabled = reviewEditable && barcodePhotoState?.busy != true,
+            onScanBarcode =
+                if (barcode != null && barcodePhoto != null) {
+                  {
+                    barcode.startScan()
+                    barcodePhoto.reset()
+                    barcodePhoto.open()
+                  }
+                } else null,
             itemActions = {
-              if (receipt.submission.draft && barcode != null && barcodePhoto != null) {
-                Text(stringResource(R.string.purchase_barcode_price_hint))
-                Button(
-                    enabled =
-                        reviewEditable &&
-                            stagingState.draft == null &&
-                            barcodePhotoState?.busy != true,
-                    modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                    onClick = {
-                      barcode.startScan()
-                      barcodePhoto.reset()
-                      barcodePhoto.open()
-                    }) {
-                      Text(stringResource(R.string.purchase_barcode_add))
-                    }
-                barcodeError?.let {
-                  Text(
-                      stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-                }
-              }
+              if (barcode != null && barcodePhoto != null) BarcodeErrorText(barcodeError)
             },
             previewContent = {
-              Column {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = {
-                      titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
-                    },
-                    label = { Text(stringResource(R.string.receipt_title_label)) },
-                    placeholder = { Text(stringResource(R.string.receipt_title_example)) },
-                    singleLine = true,
-                    readOnly =
-                        baseChanged || savingReview || purchaseState?.correctionPending == true,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(bottom = Dimens.spacingS)
-                            .testTag(ReceiptHistoryTestTags.TITLE))
-                receipt.details
-                    ?.photoUri
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { uri ->
-                      AsyncImage(
-                          model = uri,
-                          contentDescription = stringResource(R.string.receipt_photo_preview),
-                          modifier =
-                              Modifier.fillMaxWidth()
-                                  .height(ReceiptLayout.ReviewPhotoHeight)
-                                  .clickable { expandedPhotoUri = uri }
-                                  .testTag(ReceiptHistoryTestTags.PHOTO_PREVIEW))
-                    }
-              }
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.spacingS)) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = {
+                          titleEdit = ReceiptTitleEdit(initialRevision, initialTitle, it.take(80))
+                        },
+                        label = { Text(stringResource(R.string.receipt_title_label)) },
+                        placeholder = { Text(stringResource(R.string.receipt_title_example)) },
+                        singleLine = true,
+                        readOnly =
+                            baseChanged || savingReview || purchaseState?.correctionPending == true,
+                        modifier = Modifier.weight(1f).testTag(ReceiptHistoryTestTags.TITLE))
+                    ReceiptPhotoButton(receipt.details?.photoUri) { expandedPhotoUri = it }
+                  }
             },
             statusContent = {
               if (baseChanged && !submittedHere) {
@@ -793,23 +744,7 @@ internal fun ReceiptHistoryFlow(
       onImageConfirmed = { selection ->
         scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
       })
-  expandedPhotoUri?.let { uri ->
-    Dialog(
-        onDismissRequest = { expandedPhotoUri = null },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
-          Box(
-              Modifier.fillMaxSize()
-                  .background(MaterialTheme.colorScheme.scrim)
-                  .clickable { expandedPhotoUri = null }
-                  .testTag(ReceiptHistoryTestTags.PHOTO_EXPANDED)) {
-                AsyncImage(
-                    model = uri,
-                    contentDescription = stringResource(R.string.receipt_photo_preview),
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit)
-              }
-        }
-  }
+  expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }
 
 private data class ReceiptTitleEdit(
@@ -820,12 +755,6 @@ private data class ReceiptTitleEdit(
 
 /** Briefly shows the saved confirmation before returning to receipt history. */
 private const val RECEIPT_SUCCESS_MESSAGE_MILLIS = 900L
-
-/** Photo dimensions shared by retained receipt surfaces. */
-private object ReceiptLayout {
-  val CardPhotoHeight = 72.dp
-  val ReviewPhotoHeight = 160.dp
-}
 
 private fun InventorySavePhase.labelResource(): Int =
     when (this) {
@@ -841,368 +770,26 @@ object ReceiptHistoryTestTags {
   const val TITLE = "receipt_title"
   /** Household synchronization failure, displayed once above the receipt list. */
   const val SYNC_ERROR = "receipt_sync_error"
-  const val PHOTO_PREVIEW = "receipt_photo_preview"
+  /** Button that opens the retained receipt photo full screen; shown only when a photo exists. */
+  const val VIEW_PHOTO = "receipt_view_photo"
+  /** Full-screen viewer of the retained receipt photo; tapping it or going back closes it. */
   const val PHOTO_EXPANDED = "receipt_photo_expanded"
 }
 
-@Composable
-internal fun ReceiptScanFlow(
-    photo: PhotoPickerViewModel,
-    showBalances: Boolean = false,
-    onOpenBalances: () -> Unit = {},
-    reader: ReceiptReader
-) {
-  ReceiptScanFlow(photo, reader, null, showBalances = showBalances, onOpenBalances = onOpenBalances)
-}
-
-@Composable
-internal fun ReceiptScanFlow(
-    photo: PhotoPickerViewModel,
-    reader: ReceiptReader,
-    save: InventorySaveViewModel?,
-    sharedHousehold: Boolean = true,
-    showBalances: Boolean = false,
-    onOpenBalances: () -> Unit = {},
-    purchaseReview: PurchaseReview? = null,
-    barcode: PurchaseBarcodeViewModel? = null,
-    barcodePhoto: PhotoPickerViewModel? = null,
-) {
-  val nav = rememberNavController()
-  val scope = rememberCoroutineScope()
-  var openBarcode by rememberSaveable { mutableStateOf(false) }
-  val activity = LocalContext.current.findActivity()
-  DiscardPhotoOnDispose(photo)
-  DisposableEffect(barcode, barcodePhoto) {
-    onDispose {
-      if (activity?.isChangingConfigurations != true) {
-        barcode?.cancelScan()
-        barcodePhoto?.discard()
-      }
-    }
-  }
-  val scan: ReceiptScanViewModel =
-      viewModel(
-          factory =
-              viewModelFactory {
-                initializer { ReceiptScanViewModel(reader, createSavedStateHandle()) }
-              })
-
-  val reviewed by scan.reviewed.collectAsState()
-  val pending by scan.needsReview.collectAsState()
-  val deferred = save?.deferred?.collectAsStateWithLifecycle()?.value.orEmpty()
-  val saveState = save?.state?.collectAsStateWithLifecycle()?.value
-  LaunchedEffect(saveState?.submission?.id) {
-    saveState?.submission?.let { scan.confirm(it.items) }
-    if (saveState?.phase == InventorySavePhase.READY && saveState.submission == null) {
-      nav.popBackStack(RECEIPTS_ROUTE, false)
-    }
-  }
-  LaunchedEffect(pending) {
-    if (pending) {
-      nav.navigate(REVIEW_ROUTE) { launchSingleTop = true }
-      scan.reviewOpened()
-    }
-  }
-  NavHost(nav, startDestination = RECEIPTS_ROUTE) {
-    composable(RECEIPTS_ROUTE) {
-      Column(
-          modifier = Modifier.verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
-            Text(
-                stringResource(R.string.receipts_title),
-                modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.primary)
-            Button(
-                enabled = saveState?.canStartScan != false,
-                onClick = {
-                  photo.reset()
-                  photo.open()
-                }) {
-                  Text(stringResource(R.string.scan_receipt))
-                }
-            if (barcode != null && barcodePhoto != null) {
-              Button(
-                  enabled = sharedHousehold && saveState?.canStartScan != false,
-                  modifier = Modifier.testTag(PurchaseBarcodeTestTags.START),
-                  onClick = {
-                    scope.launch {
-                      try {
-                        val draft = saveState?.submission?.takeIf { it.draft }
-                        if (save == null || draft != null || save.beginNewScan(emptyList())) {
-                          scan.confirm(
-                              draft?.items
-                                  ?: if (save == null) scan.currentItems() else emptyList())
-                          openBarcode = true
-                          nav.navigate(REVIEW_ROUTE) { launchSingleTop = true }
-                        }
-                      } catch (cancelled: CancellationException) {
-                        throw cancelled
-                      } catch (_: Exception) {
-                        // The coordinator exposes journal failure through its recovery feedback.
-                      }
-                    }
-                  }) {
-                    Text(stringResource(R.string.purchase_barcode_start))
-                  }
-            }
-            deferred.forEach { retained ->
-              Button(
-                  onClick = { save?.recoverDeferred(retained.id) },
-                  enabled = saveState?.canStartScan == true && saveState.submission?.draft != true,
-                  modifier = Modifier.testTag("purchase_recover_deferred")) {
-                    Text(
-                        stringResource(
-                            R.string.purchase_recover_deferred,
-                            retained.items.joinToString { it.name }))
-                  }
-            }
-            if (reviewed && (save == null || saveState?.submission != null)) {
-              if (save == null) Text(stringResource(R.string.receipt_reviewed))
-              Button(onClick = { nav.navigate(REVIEW_ROUTE) }) {
-                Text(stringResource(R.string.staging_title))
-              }
-            }
-            if (showBalances) {
-              Button(
-                  onClick = onOpenBalances, modifier = Modifier.testTag(BalancesTestTags.ENTRY)) {
-                    Text(stringResource(R.string.balances_title))
-                  }
-            }
-            InventorySaveFeedback(
-                saveState,
-                sharedHousehold,
-                onRetry = { save?.retry() },
-                onSetAside = { save?.setAside() })
-          }
-      PhotoPickerDialog(
-          photo,
-          labels = receiptPhotoLabels,
-          confirmationError =
-              stringResource(
-                  if (saveState?.phase == InventorySavePhase.RECOVERY_FAILED)
-                      R.string.inventory_save_recovery_failed
-                  else R.string.receipt_unreadable),
-          onImageConfirmed = { selection ->
-            scan.read(selection.uri) { items -> if (save != null) check(save.beginNewScan(items)) }
-          })
-    }
-    composable(REVIEW_ROUTE) { entry ->
-      var retainingEdits by rememberSaveable { mutableStateOf(false) }
-      val recovering =
-          saveState?.let {
-            it.phase == InventorySavePhase.LOADING ||
-                (it.phase == InventorySavePhase.RECOVERY_FAILED && it.submission == null)
-          } == true
-      if (recovering) {
-        // SavedStateHandle may contain an older receipt than the durable journal. Do not create
-        // the editable review ViewModel until its authoritative payload has been recovered.
-        BackHandler(enabled = retainingEdits) {}
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-          HouseholdTopBar(
-              title = stringResource(R.string.staging_title),
-              onBack = { if (!retainingEdits) nav.popBackStack() },
-              backTestTag = StagingTestTags.BACK)
-          InventorySaveFeedback(
-              saveState,
-              sharedHousehold,
-              onRetry = { save?.retry() },
-              onSetAside = { save?.setAside() })
-        }
-        return@composable
-      }
-      val staging: StagingViewModel =
-          viewModel(
-              viewModelStoreOwner = entry,
-              key =
-                  "$REVIEW_MODEL_KEY:${saveState?.submission?.id ?: UNSUBMITTED_REVIEW}:${saveState?.submission?.expense != null}",
-              factory =
-                  viewModelFactory {
-                    initializer {
-                      StagingViewModel(
-                          saveState?.submission?.items ?: scan.currentItems(),
-                          purchaseReview.takeIf { saveState?.submission?.expense == null },
-                          createSavedStateHandle().takeIf { saveState?.canConfirm != false })
-                    }
-                  })
-      LaunchedEffect(staging, purchaseReview?.members, purchaseReview?.membersAvailable) {
-        purchaseReview?.let { staging.updatePurchaseMembers(it.members, it.membersAvailable) }
-      }
-      val stagingState by staging.state.collectAsStateWithLifecycle()
-      val barcodePhotoState = barcodePhoto?.state?.collectAsStateWithLifecycle()?.value
-      val barcodeError = barcode?.error?.collectAsStateWithLifecycle()?.value
-      LaunchedEffect(staging, barcode, barcodePhoto) {
-        if (openBarcode && barcode != null && barcodePhoto != null) {
-          openBarcode = false
-          barcode.startScan()
-          barcodePhoto.reset()
-          barcodePhoto.open()
-        }
-      }
-      val editable =
-          sharedHousehold &&
-              saveState?.canConfirm != false &&
-              (save == null || saveState?.submission != null)
-      val leaveReview: () -> Unit = leave@{
-        if (saveState?.phase == InventorySavePhase.SUBMITTING) return@leave
-        barcode?.cancelScan()
-        scope.launch {
-          try {
-            // Keep this entry's editable rows alive if writing the journal fails.
-            retainingEdits = true
-            if (!editable ||
-                save == null ||
-                saveState?.canStartScan != true ||
-                save.beginNewScan(stagingState.items)) {
-              scan.confirm(stagingState.items)
-              nav.popBackStack()
-            }
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            // Retain the editable rows until journal recovery succeeds.
-          }
-        }
-      }
-      BackHandler { leaveReview() }
-      if (barcode != null && barcodePhoto != null) {
-        BarcodePhotoPicker(
-            barcodePhoto,
-            confirmationError = stringResource(barcodeError.messageResource()),
-            onImageConfirmed = { uri ->
-              barcode.read(uri)?.let { item -> if (editable) staging.appendBarcode(item) }
-            },
-            onBarcodeDetected = { value ->
-              barcode.appendLiveBarcode(value, editable, staging::appendBarcode)
-            })
-      }
-      StagingScreen(
-          staging,
-          onConfirm = { confirmed ->
-            if (save == null || save.confirm(confirmed)) {
-              scan.confirm(confirmed)
-              nav.popBackStack()
-            }
-          },
-          onBack = leaveReview,
-          actionsEnabled = editable && barcodePhotoState?.busy != true,
-          separateSharingStep = true,
-          onConfirmPurchase =
-              purchaseReview?.let { review ->
-                { purchase ->
-                  if (review.membersAvailable &&
-                      save?.confirmPurchase(purchase, review.members) == true) {
-                    scan.confirm(purchase.items)
-                    nav.popBackStack()
-                  }
-                }
-              },
-          statusContent = {
-            if (barcode != null && barcodePhoto != null) {
-              Text(stringResource(R.string.purchase_barcode_price_hint))
-              Button(
-                  enabled =
-                      editable && stagingState.draft == null && barcodePhotoState?.busy != true,
-                  modifier = Modifier.testTag(PurchaseBarcodeTestTags.ADD),
-                  onClick = {
-                    barcode.startScan()
-                    barcodePhoto.reset()
-                    barcodePhoto.open()
-                  }) {
-                    Text(stringResource(R.string.purchase_barcode_add))
-                  }
-              barcodeError?.let {
-                Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error)
-              }
-            }
-            saveState?.submission?.expense?.let { expense ->
-              val names =
-                  (expense.shares.keys + expense.paidBy).associateWith {
-                    purchaseReview?.members?.get(it) ?: it
-                  }
-              PurchaseReviewContent(
-                  PurchasePreview(expense.totalAmountCents, expense.shares),
-                  PurchaseReview(names, expense.paidBy, expense.shares.keys),
-                  {},
-                  {},
-                  enabled = false)
-            }
-            InventorySaveFeedback(
-                saveState,
-                sharedHousehold,
-                onRetry = { save?.retry() },
-                onSetAside = { save?.setAside() })
-          })
-    }
-  }
-}
-
-/** Stable Compose test tags for the inventory save status and retry button. */
-object InventorySaveTestTags {
-  const val STATUS = "inventory_save_status"
-  const val RETRY = "inventory_save_retry"
-}
-
-@Composable
-internal fun InventorySaveFeedback(
-    state: InventorySaveState?,
-    sharedHousehold: Boolean,
-    onSetAside: () -> Unit = {},
-    onRetry: () -> Unit,
-) {
-  if (state?.phase == InventorySavePhase.PENDING &&
-      state.submission?.inventoryConfirmed == true &&
-      state.submission.expenseProgress == ExpenseProgress.REJECTED) {
-    Button(onClick = onSetAside, modifier = Modifier.testTag("purchase_set_aside")) {
-      Text(stringResource(R.string.purchase_set_aside))
-    }
-  }
-  val message =
-      when {
-        !sharedHousehold -> R.string.inventory_save_shared_only
-        state?.submission?.expense != null && state.submission.inventoryConfirmed ->
-            when (state.submission.expenseProgress) {
-              ExpenseProgress.CONFIRMED -> R.string.purchase_save_success
-              ExpenseProgress.REJECTED -> R.string.purchase_save_rejected
-              ExpenseProgress.UNKNOWN -> R.string.purchase_save_unknown
-              ExpenseProgress.QUEUED -> R.string.purchase_save_pending
-            }
-        state == null || state.phase == InventorySavePhase.READY -> null
-        state.phase == InventorySavePhase.LOADING -> R.string.inventory_save_loading
-        state.phase == InventorySavePhase.SUBMITTING -> R.string.inventory_save_submitting
-        state.phase == InventorySavePhase.PENDING -> R.string.inventory_save_pending
-        state.phase == InventorySavePhase.CONFIRMED -> R.string.inventory_save_success
-        state.phase == InventorySavePhase.RECOVERY_FAILED -> R.string.inventory_save_recovery_failed
-        else -> R.string.inventory_save_failed
-      }
-  message?.let {
-    Text(
-        stringResource(it, InventorySubmission.MAX_ITEMS),
-        Modifier.testTag(InventorySaveTestTags.STATUS))
-  }
-  if (state?.phase == InventorySavePhase.FAILED &&
-      state.submission != null &&
-      !state.invalidInput ||
-      state?.phase == InventorySavePhase.RECOVERY_FAILED ||
-      state?.submission?.expenseProgress in
-          setOf(ExpenseProgress.UNKNOWN, ExpenseProgress.REJECTED)) {
-    Button(onClick = onRetry, modifier = Modifier.testTag(InventorySaveTestTags.RETRY)) {
-      Text(stringResource(R.string.household_retry))
-    }
-  }
-}
-
-private const val RECEIPTS_ROUTE = "receipts"
-private const val REVIEW_ROUTE = "review"
-private const val REVIEW_MODEL_KEY = "receipt-review"
-private const val UNSUBMITTED_REVIEW = "unsubmitted"
+internal const val RECEIPTS_ROUTE = "receipts"
 
 object PurchaseBarcodeTestTags {
   const val START = "purchase_barcode_start"
   const val ADD = "purchase_barcode_add"
 }
 
-private fun PurchaseBarcodeError?.messageResource(): Int =
+/** Last barcode error, if any, shown right under the "Add item" button. */
+@Composable
+internal fun BarcodeErrorText(error: PurchaseBarcodeError?) {
+  error?.let { Text(stringResource(it.messageResource()), color = MaterialTheme.colorScheme.error) }
+}
+
+internal fun PurchaseBarcodeError?.messageResource(): Int =
     when (this) {
       PurchaseBarcodeError.UNREADABLE -> R.string.barcode_lookup_unreadable
       PurchaseBarcodeError.NOT_FOUND -> R.string.barcode_lookup_not_found

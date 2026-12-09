@@ -57,7 +57,7 @@ class ItemImageUpdateTest {
       val callback = it.getArgument<Transaction.Function<ItemImageUpdateResult>>(0)
       Tasks.forResult(callback.apply(transaction))
     }
-    repository = FirebaseItemRepository(firestore)
+    repository = FirebaseItemRepository(firestore, TEST_USER)
   }
 
   @Test
