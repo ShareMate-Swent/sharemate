@@ -34,6 +34,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -101,6 +104,9 @@ object StagingTestTags {
   fun item(id: String) = "staging_item_$id"
 
   fun delete(id: String) = "staging_delete_$id"
+
+  /** Holds the "Item deleted" snackbar of the review step, with its Undo action. */
+  const val DELETED_SNACKBAR = "staging_deleted_snackbar"
 
   fun costSharing(id: String) = "staging_share_cost_$id"
 
@@ -196,6 +202,7 @@ fun StagingScreen(
         state = state,
         onItemClick = { if (actionsEnabled) viewModel.startEditing(it) },
         onDeleteItem = { if (actionsEnabled) viewModel.deleteItem(it) },
+        onRestoreItem = { item, index -> if (actionsEnabled) viewModel.restoreItem(item, index) },
         onConfirm = {
           if (actionsEnabled || savedPurchase) {
             if (stagedPurchase) sharing = true else viewModel.confirmedItems()?.let(onConfirm)
@@ -250,7 +257,9 @@ fun StagingScreen(
 /**
  * Stateless content of [StagingScreen], so it can be tested and previewed with any state. A
  * [compactReview] is the receipt review step of the redesign; otherwise the plain list is shown.
- * [onScanBarcode] adds a "Scan barcode" button next to "Add item".
+ * [onScanBarcode] adds a "Scan barcode" button next to "Add item". In the review step, a row swiped
+ * to the right goes to [onDeleteItem], and the Undo of the snackbar that follows to [onRestoreItem]
+ * with the item and its former index; without [onRestoreItem], no snackbar shows.
  */
 @Composable
 fun StagingContent(
@@ -269,11 +278,13 @@ fun StagingContent(
     compactReview: Boolean = continueToSharing,
     onCostSharingChange: ((String, Boolean) -> Unit)? = null,
     onScanBarcode: (() -> Unit)? = null,
+    onRestoreItem: ((StagedItem, Int) -> Unit)? = null,
 ) {
   if (compactReview) {
     CompactReview(
         state,
         onItemClick,
+        ReviewDeletion(onDeleteItem, onRestoreItem),
         onConfirm,
         onBack,
         actionsEnabled,
@@ -385,12 +396,14 @@ fun StagingContent(
  * The receipt review step: one page that scrolls as a whole (header, progress, [previewContent],
  * the missing-price warning, the item card, the add actions and the subtotals), with Continue
  * pinned under it and any confirmation error pinned just above Continue. Continue stays disabled
- * while a shared item has no price.
+ * while a shared item has no price. A row swiped to the right is deleted through [deletion], with
+ * an "Item deleted" snackbar above Continue whose Undo puts it back.
  */
 @Composable
 private fun CompactReview(
     state: StagingUiState,
     onItemClick: (String) -> Unit,
+    deletion: ReviewDeletion,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
     actionsEnabled: Boolean,
@@ -405,6 +418,8 @@ private fun CompactReview(
 ) {
   val savedPurchase = savedReceipt.savedPurchase
   val totals = state.receiptTotals?.takeIf { state.items.isNotEmpty() }
+  val snackbar = remember { SnackbarHostState() }
+  val delete = rememberDeleteWithUndo(snackbar, deletion.onDelete, deletion.onRestore)
   Column(
       Modifier.fillMaxSize()
           .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -437,14 +452,20 @@ private fun CompactReview(
                     state.items.forEachIndexed { index, item ->
                       if (index > 0)
                           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                      CompactItemRow(
-                          item,
-                          onClick = { onItemClick(item.id) },
-                          enabled = actionsEnabled,
-                          onCostSharingChange =
-                              onCostSharingChange?.let { change ->
-                                { included -> change(item.id, included) }
-                              })
+                      // Keyed, so a deleted row's swipe never carries over to the next one.
+                      key(item.id) {
+                        SwipeToDeleteRow(
+                            item.name, actionsEnabled, onDelete = { delete(item, index) }) {
+                              CompactItemRow(
+                                  item,
+                                  onClick = { onItemClick(item.id) },
+                                  enabled = actionsEnabled,
+                                  onCostSharingChange =
+                                      onCostSharingChange?.let { change ->
+                                        { included -> change(item.id, included) }
+                                      })
+                            }
+                      }
                     }
                   }
               if (onAddItem != null && !savedPurchase) {
@@ -455,6 +476,7 @@ private fun CompactReview(
               if (totals != null) ReceiptCostSummary(totals)
               else state.totalCents?.let { PurchaseTotal(it) }
             }
+        SnackbarHost(snackbar, Modifier.testTag(StagingTestTags.DELETED_SNACKBAR))
         // Outside the scrolling page, so a refusal is seen right after tapping the button.
         if (!continueToSharing) {
           savedReceipt.confirmationError?.let {
@@ -480,6 +502,15 @@ private fun CompactReview(
         }
       }
 }
+
+/**
+ * How the review step deletes a row: [onDelete] with its ID, then [onRestore] with the item and its
+ * former index if the user taps Undo. Without [onRestore], deletions cannot be undone.
+ */
+private class ReviewDeletion(
+    val onDelete: (String) -> Unit,
+    val onRestore: ((StagedItem, Int) -> Unit)?,
+)
 
 private object StagingLayout {
   /** Height of a line of the subtotals card, from the mockup. */
@@ -768,7 +799,7 @@ private fun StagedItemCard(
 /**
  * A row of the compact review: the name with "Qty n · price" (or a red "No price" tag) under it,
  * and, when costs are shared, the Shared / Personal switch on the right. Tapping the row opens the
- * "Edit item" dialog, which also deletes it.
+ * "Edit item" dialog, which also deletes it; swiping it to the right deletes it too.
  */
 @Composable
 private fun CompactItemRow(

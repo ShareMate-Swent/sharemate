@@ -299,6 +299,19 @@ class StagingViewModel(
     }
   }
 
+  /**
+   * Puts back [item], removed by [deleteItem], at [index], or last if the list got shorter since.
+   * Does nothing if an item with its ID is in the list already, so a second undo adds no copy.
+   */
+  fun restoreItem(item: StagedItem, index: Int) {
+    updateRows { state ->
+      if (state.items.any { it.id == item.id }) state
+      else
+          state.copy(
+              items = state.items.toMutableList().apply { add(index.coerceIn(0, size), item) })
+    }
+  }
+
   /** The final list to save, or null when it cannot be confirmed yet. */
   fun confirmedItems(): List<StagedItem>? = state.value.takeIf { it.canConfirm }?.items
 
