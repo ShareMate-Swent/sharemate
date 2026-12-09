@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.notifications.AndroidNotificationPublisher
@@ -23,7 +24,7 @@ import com.android.sharemate.ui.chat.ChatTestTags
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AddItemSheetTestTags
 import com.android.sharemate.ui.navigation.NavigationTestTags
-import com.android.sharemate.ui.receipts.ReceiptDashboardTestTags
+import com.android.sharemate.ui.receipts.ReceiptScanSheetTestTags
 import com.android.sharemate.ui.recipes.RecipesTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
 import com.android.sharemate.utils.FirebaseEmulator
@@ -215,11 +216,12 @@ class MainActivityTest : TestCase() {
       composeTestRule
           .onNodeWithTag(AddItemSheetTestTags.option(AddItemMethod.RECEIPT))
           .performClick()
-      composeTestRule.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertIsDisplayed()
     }
     step("Cancel the photo") {
-      composeTestRule.onNodeWithTag(ReceiptDashboardTestTags.BACK).performClick()
-      composeTestRule.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertDoesNotExist()
+      Espresso.pressBack()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag(ReceiptScanSheetTestTags.SHEET).assertDoesNotExist()
       composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).assertIsSelected()
       composeTestRule.onNodeWithTag(ChatTestTags.SCREEN).assertIsDisplayed()
     }

@@ -116,6 +116,29 @@ class StagingViewModelTest {
     assertTrue(state.hasMissingPrices)
   }
 
+  @Test
+  fun restoreItemPutsADeletedItemBackAtItsIndexOnce() {
+    val eggs = StagedItem("eggs", "Eggs", 6, 420, includedInExpense = false)
+    val vm = viewModel(milk, eggs, bread)
+
+    vm.deleteItem("eggs")
+    vm.restoreItem(eggs, 1)
+    vm.restoreItem(eggs, 1)
+
+    assertEquals(listOf(milk, eggs, bread), vm.state.value.items)
+  }
+
+  @Test
+  fun restoreItemGoesLastWhenTheListGotShorter() {
+    val vm = viewModel(milk, bread)
+
+    vm.deleteItem("bread")
+    vm.deleteItem("milk")
+    vm.restoreItem(bread, 1)
+
+    assertEquals(listOf(bread), vm.state.value.items)
+  }
+
   @Test(expected = IllegalArgumentException::class)
   fun rejectsDuplicateIds() {
     viewModel(milk, milk.copy(name = "Other milk"))

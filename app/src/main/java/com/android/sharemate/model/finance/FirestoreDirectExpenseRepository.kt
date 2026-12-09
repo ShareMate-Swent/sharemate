@@ -15,7 +15,7 @@ import kotlinx.coroutines.tasks.await
  * timestamp, while updates must preserve the original timestamp.
  */
 class FirestoreDirectExpenseRepository(private val firestore: FirebaseFirestore) :
-    DirectExpenseRepository {
+    DirectExpenseRepository, ExpenseChangesRepository {
   private val recoveryMutex = Mutex()
 
   override fun queueNewExpense(expense: SharedExpense): ExpenseCreation.Queued {
@@ -36,6 +36,33 @@ class FirestoreDirectExpenseRepository(private val firestore: FirebaseFirestore)
           else -> reference.queueCreate(payload)
         }
       }
+
+  override fun queueChange(expense: SharedExpense, change: ExpenseChange) =
+      expenseReference(expense).update(change.payload(expense)).serverConfirmation()
+
+  private fun ExpenseChange.payload(expense: SharedExpense): Map<String, Any> {
+    require(expense.canChangeExpense(expense.paidBy))
+    return when (this) {
+      is ExpenseChange.Edit -> {
+        val amount = totalCents ?: expense.totalAmountCents
+        require(expense.voidedAt == null && amount <= FinanceAmounts.MAX_EXPENSE_CENTS)
+        EqualSplit.allocate(amount, participants ?: checkNotNull(expense.participants))
+        buildMap {
+          if (totalCents != null && totalCents != expense.totalAmountCents)
+              put(FinanceFields.TOTAL_AMOUNT_CENTS, totalCents)
+          if (participants != null && participants != expense.participants?.toSet())
+              put(FinanceFields.PARTICIPANTS, participants.sorted())
+          require(isNotEmpty())
+        }
+      }
+      is ExpenseChange.SetVoided -> {
+        require(voided == (expense.voidedAt == null))
+        mapOf(
+            FinanceFields.VOIDED_AT to
+                if (voided) FieldValue.serverTimestamp() else FieldValue.delete())
+      }
+    }
+  }
 
   private fun expenseReference(expense: SharedExpense): DocumentReference =
       firestore

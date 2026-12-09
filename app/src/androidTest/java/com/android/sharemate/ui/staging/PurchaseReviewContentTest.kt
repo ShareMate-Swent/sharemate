@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.staging
 
 import androidx.compose.material3.MaterialTheme
@@ -7,7 +8,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -61,7 +62,7 @@ class PurchaseReviewContentTest {
         )
       }
     }
-    compose.onNodeWithTag(StagingTestTags.payer("a")).assertIsNotEnabled()
+    compose.onNodeWithTag(StagingTestTags.PAYER).assertIsNotEnabled()
     compose.onNodeWithTag("staging_participant_a").assertIsNotEnabled()
   }
 
@@ -113,7 +114,15 @@ class PurchaseReviewContentTest {
         StagingScreen(vm, onConfirm = {}, onBack = {}, onConfirmPurchase = { confirmed = it })
       }
     }
-    visibleControl(StagingTestTags.payer("a")).performClick().assertIsSelected()
+    // "Paid by" is a dropdown: open it, pick the member, and the field names them ("You").
+    visibleControl(StagingTestTags.PAYER).performClick()
+    compose.onNodeWithTag(StagingTestTags.payer("a")).performClick()
+    compose
+        .onNodeWithTag(StagingTestTags.PAYER)
+        .assertTextContains(
+            InstrumentationRegistry.getInstrumentation()
+                .targetContext
+                .getString(R.string.household_members_you))
     visibleControl("staging_participant_a").performClick().assertIsOn()
     visibleControl(StagingTestTags.CONFIRM_PURCHASE).performClick()
     compose.runOnIdle {

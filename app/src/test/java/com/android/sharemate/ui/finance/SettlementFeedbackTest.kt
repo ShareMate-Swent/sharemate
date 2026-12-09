@@ -109,7 +109,12 @@ class SettlementFeedbackTest {
   fun settleUpWarnsAboutAnOverpaymentButStillAcceptsIt() {
     var paid: Long? = null
     compose.setContent {
-      MaterialTheme { SettleUpDialog(Debt("bob", "alice", 500), "Alice", {}) { paid = it } }
+      MaterialTheme {
+        SettleUpDialog(Debt("bob", "alice", 500), "Alice", {}) {
+          paid = it
+          false
+        }
+      }
     }
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_OVERPAY).assertDoesNotExist()
 

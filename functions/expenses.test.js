@@ -3,7 +3,9 @@
 const { before, after, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
+const { HOUSEHOLDS, EXPENSES, SETTLEMENTS, CREATED_AT, VOIDED_AT, SHARED_FRIDGE_TYPE } =
+  require("./finance-common");
 const { functions: emulator } = require("../firebase.json").emulators;
 const projectId = process.env.GCLOUD_PROJECT || "demo-sharemate";
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
@@ -16,6 +18,37 @@ const householdId = "expense-tests";
 const household = db.collection("households").doc(householdId);
 const expenses = household.collection("expenses");
 let author, payer, outsider;
+
+const COMMIT_METHOD = "POST";
+const JSON_MEDIA_TYPE = "application/json";
+const SERVER_REQUEST_TIME = "REQUEST_TIME";
+const HTTP_OK = 200;
+const RECORD_MANUAL_DEBT = "recordManualDebt";
+const RECORD_SETTLEMENT = "recordSettlement";
+const DIRECT_PAYMENT_ID = "direct-payment";
+async function recordDirectSettlement(payment, user) {
+  const database = `projects/${projectId}/databases/(default)`;
+  const document = db.collection(HOUSEHOLDS).doc(payment.householdId)
+    .collection(SETTLEMENTS).doc(payment.id);
+  const { amountCents, ...identifiers } = payment;
+  const fields = Object.fromEntries(Object.entries(identifiers).map(([field, stringValue]) =>
+    [field, { stringValue }]));
+  const response = await fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/${database}/documents:commit`,
+    {
+      method: COMMIT_METHOD,
+      headers: { authorization: `Bearer ${user.idToken}`, "content-type": JSON_MEDIA_TYPE },
+      body: JSON.stringify({ writes: [{
+        update: {
+          name: `${database}/documents/${document.path}`,
+          fields: { ...fields, amountCents: { integerValue: amountCents } },
+        },
+        updateTransforms: [{ fieldPath: CREATED_AT, setToServerValue: SERVER_REQUEST_TIME }],
+      }] }),
+    },
+  );
+  assert.equal(response.status, HTTP_OK, await response.text());
+}
 
 async function account() {
   const response = await fetch(
@@ -129,6 +162,40 @@ test("a member may record a different current payer with idempotent retries", as
   assert.deepEqual((await call(payload)).result, payload);
   assert.equal((await expenses.doc(payload.id).get()).get("paidBy"), payer.localId);
   assert.equal((await call(payload, payer)).error?.status, "ALREADY_EXISTS");
+});
+
+test("legacy recovery enforces the trusted inventory cutoff", async () => {
+  const receipts = db.collection("users").doc(author.localId).collection("inventorySubmissions");
+  const config = db.doc("financeOperations/legacyReceiptRecovery");
+  const endpoint = "recoverLegacyReceiptExpenseV1";
+  const payload = (id) => purchase(id, { paidBy: payer.localId, submitterId: author.localId });
+  const marker = (id) => ({ id, ownerId: author.localId, householdId, rows: [{ priceCents: 1000n }] });
+  const oldId = "recover-before-cutoff";
+  const lateId = "recover-after-cutoff";
+  const oldWrite = await receipts.doc(oldId).create(marker(oldId));
+  assert.equal((await call(payload(oldId), author, endpoint)).error?.status, "ABORTED");
+
+  const cutoff = oldWrite.writeTime.toMillis() + 1;
+  await config.set({ inventoryCreatedBeforeMillis: cutoff });
+  try {
+    const lateWrite = await receipts.doc(lateId).create(marker(lateId));
+    assert.ok(lateWrite.writeTime.toMillis() >= cutoff);
+    const configUrl = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${config.path}`;
+    const forgedCutoff = await fetch(configUrl, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${author.idToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ fields: { inventoryCreatedBeforeMillis: { integerValue: String(cutoff + 100000) } } }),
+    });
+    assert.equal(forgedCutoff.status, 403);
+    assert.equal((await call(payload(lateId), author, endpoint)).error?.status, "FAILED_PRECONDITION");
+    assert.equal((await expenses.doc(lateId).get()).exists, false);
+    assert.deepEqual((await receipts.doc(lateId).get()).data(), marker(lateId));
+
+    assert.deepEqual((await call(payload(oldId), author, endpoint)).result, payload(oldId));
+    assert.equal((await expenses.doc(oldId).get()).get("paidBy"), payer.localId);
+  } finally {
+    await config.delete();
+  }
 });
 
 test("preserves bounded exact cents, accepts zero shares and lets payer consume no share", async () => {
@@ -371,6 +438,45 @@ test("manual debts can change after older payments and freeze after later paymen
   assert.deepEqual((await remove(later)).result, { operationId: later.id });
   assert.equal((await home.collection("expenses").get()).size, 1);
   assert.equal((await home.collection("settlements").get()).size, 1);
+
+  const afterLegacyPayment = create("manual-debt-after-legacy-payment");
+  assert.deepEqual((await call(afterLegacyPayment, author, RECORD_MANUAL_DEBT)).result, afterLegacyPayment);
+  await recordDirectSettlement({ ...payment, id: DIRECT_PAYMENT_ID }, author);
+  assert.equal((await remove(afterLegacyPayment)).error?.status, "FAILED_PRECONDITION");
+  assert.ok((await home.collection(EXPENSES).doc(afterLegacyPayment.id).get()).exists);
+});
+
+test("an older client settles the remaining debt after a direct payment", async () => {
+  const home = db.collection(HOUSEHOLDS).doc("mixed-settlement-history");
+  await home.set({ type: SHARED_FRIDGE_TYPE, memberIds: [author.localId, payer.localId] });
+  const debt = purchase("manual-debt-mixed-history", {
+    householdId: home.id, paidBy: payer.localId, shares: { [author.localId]: "1000" },
+  });
+  assert.deepEqual((await call(debt, author, RECORD_MANUAL_DEBT)).result, debt);
+  const payment = (id, amountCents) => ({ id, householdId: home.id, payerId: author.localId,
+    recipientId: payer.localId, amountCents });
+  const pay = (request) => call(request, author, RECORD_SETTLEMENT);
+  const legacyPayment = payment("legacy-payment", "100");
+  assert.deepEqual((await pay(legacyPayment)).result, legacyPayment);
+
+  const direct = payment(DIRECT_PAYMENT_ID, "400");
+  await recordDirectSettlement(direct, author);
+  const history = home.collection(SETTLEMENTS);
+  assert.ok((await history.doc(direct.id).get()).get(CREATED_AT) instanceof Timestamp);
+  const voided = payment("voided-payment", "200");
+  await recordDirectSettlement(voided, author);
+  await history.doc(voided.id).update({ [VOIDED_AT]: Timestamp.now() });
+
+  const overpayment = payment("overpayment", "501");
+  assert.equal((await pay(overpayment)).error?.message, "The settlement exceeds the outstanding debt.");
+  assert.equal((await history.doc(overpayment.id).get()).exists, false);
+  const remainder = payment("remaining-debt", "500");
+  assert.deepEqual((await pay(remainder)).result, remainder);
+  assert.deepEqual((await pay(remainder)).result, remainder);
+  assert.equal((await history.get()).size, 4);
+
+  await history.doc(direct.id).update({ [CREATED_AT]: "invalid" });
+  assert.equal((await pay(payment("invalid-history", "1"))).error?.message, "Invalid household ledger.");
 });
 
 test("a switched account in the same household cannot send the original account's receipt", async () => {

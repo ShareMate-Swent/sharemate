@@ -3,7 +3,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const { HOUSEHOLDS, FINANCE_METADATA, SETTLEMENT_REVISION, SHARED_FRIDGE_TYPE,
-  EXPENSES, SETTLEMENTS, LAST_SETTLEMENT_ID, LATEST_SETTLEMENT, RECORDED_AT, MAX_CENTS, isId } = require("./finance-common");
+  EXPENSES, SETTLEMENTS, LAST_SETTLEMENT_ID, LATEST_SETTLEMENT, RECORDED_AT,
+  CREATED_AT, VOIDED_AT, MAX_CENTS, isId } = require("./finance-common");
 const INVALID_SETTLEMENT_CODE = "invalid-argument";
 const INVALID_SETTLEMENT_MESSAGE = "Invalid settlement.";
 const settlementFields = ["id", "householdId", "payerId", "recipientId", "amountCents"];
@@ -73,6 +74,18 @@ function applyExpense(nets, document, householdId) {
   add(nets, expense.paidBy, expense.totalAmountCents);
 }
 
+function applySettlement(nets, document, householdId) {
+  const { [CREATED_AT]: createdAt, [VOIDED_AT]: voidedAt, ...payment } = document.data();
+  // A legacy payment has no creation timestamp. A direct payment has a server timestamp.
+  requireLedger(validSettlement(payment) && payment.id === document.id &&
+    payment.householdId === householdId &&
+    (createdAt === undefined || createdAt instanceof Timestamp) &&
+    (voidedAt == null || voidedAt instanceof Timestamp));
+  if (voidedAt != null) return;
+  add(nets, payment.payerId, payment.amountCents);
+  add(nets, payment.recipientId, -payment.amountCents);
+}
+
 // Match debtor and creditor intervals in the same lexical order as BalanceCalculator.
 function debtLimit(nets, payerId, recipientId) {
   let debit = 0n;
@@ -136,14 +149,7 @@ async function recordSettlement(db, uid, request) {
       const history = await transaction.get(settlements);
       const nets = new Map();
       for (const document of expenses.docs) applyExpense(nets, document, payment.householdId);
-      for (const document of history.docs) {
-        const previous = document.data();
-        requireLedger(validSettlement(previous) && previous.id === document.id &&
-          previous.householdId === payment.householdId);
-        const amount = previous.amountCents;
-        add(nets, previous.payerId, amount);
-        add(nets, previous.recipientId, -amount);
-      }
+      for (const document of history.docs) applySettlement(nets, document, payment.householdId);
       if (payment.amountCents > debtLimit(nets, uid, payment.recipientId)) {
         throw new HttpsError("failed-precondition", "The settlement exceeds the outstanding debt.");
       }

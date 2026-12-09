@@ -101,6 +101,7 @@ class SettlementViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val calculationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: UserProfileRepository? = null,
+    private val expenseChanges: ExpenseChangesViewModel? = null,
     private val operationId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
   private data class Ledger(
@@ -142,6 +143,42 @@ class SettlementViewModel(
             records?.names.orEmpty().filterKeys { it != userId && it in records?.members.orEmpty() }
           }
           .distinctUntilChanged()
+
+  /** Payer controls and feedback for the currently authorized ledger. */
+  internal val managedExpenses =
+      combine(ledger, expenseChanges?.feedback ?: flowOf(emptyMap())) { records, changes ->
+        records
+            ?.takeIf { expenseChanges != null }
+            ?.let { current ->
+              current.snapshot.expenses
+                  .filter { it.canChangeExpense(userId) }
+                  .map { expense ->
+                    val status =
+                        if (expense.id in current.snapshot.pendingExpenseIds)
+                            ExpenseFeedback.PENDING
+                        else changes[expense.id]
+                    ManagedExpense(
+                        expense, current.members.associateWith { current.names[it] }, status)
+                  }
+            }
+            .orEmpty()
+      }
+
+  /**
+   * Queues changes to a current, eligible ledger record. Returns false for stale or invalid input.
+   */
+  internal fun changeExpense(expense: SharedExpense, change: ExpenseChange): Boolean {
+    val repository = expenseChanges ?: return false
+    val current = ledger.value ?: return false
+    if (!expense.canChangeExpense(userId) ||
+        expense !in current.snapshot.expenses ||
+        expense.id in current.snapshot.pendingExpenseIds ||
+        repository.feedback.value[expense.id] == ExpenseFeedback.PENDING)
+        return false
+    val participants = (change as? ExpenseChange.Edit)?.participants
+    if (participants != null && !current.members.containsAll(participants)) return false
+    return repository.queue(expense, change)
+  }
 
   /** Single-debtor entries submitted by this user, including entries hidden by netting. */
   internal val ownManualDebts =

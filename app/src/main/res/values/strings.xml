@@ -245,6 +245,7 @@
     <string name="delete_household_failed">Could not finish deleting the household. Check your connection and try again.</string>
     <string name="leave_household_message">You will no longer see %1$s\'s fridge. The other members keep the household and its items. You can join again with the invite code.</string>
     <string name="leave_household_failed">Could not leave the household. Check your connection and try again.</string>
+    <string name="leave_household_offline">You are offline. Leaving a household needs a connection: reconnect to leave.</string>
     <string name="leave_household_no_session">Your session has ended. Sign in again to leave the household.</string>
     <string name="leave">Leave</string>
     <string name="cancel">Cancel</string>
@@ -258,6 +259,8 @@
     <string name="staging_no_price">No price</string>
     <string name="staging_confirm">Confirm</string>
     <string name="staging_delete_item">Delete %1$s</string>
+    <string name="staging_item_deleted">Item deleted</string>
+    <string name="staging_undo_delete">Undo</string>
     <string name="staging_price_label">Line total</string>
     <string name="staging_currency">CHF</string>
     <string name="staging_price_hint">Required, e.g. 3.50</string>
@@ -410,12 +413,12 @@
     <string name="manual_debt_review">Review debt</string>
     <string name="manual_debt_save">Save debt</string>
     <string name="manual_debt_saving">Saving the debt request on this device…</string>
-    <string name="manual_debt_pending">Debt request queued. Balances update after it syncs.</string>
+    <string name="manual_debt_pending">Debt pending sync.</string>
     <string name="manual_debt_recorded">Debt request synced.</string>
     <string name="manual_debt_failed">Debt for %1$s (%2$s) could not be confirmed. Check Balances before retrying.</string>
     <string name="manual_debt_former_member">Former member</string>
     <string name="manual_debt_conflict">Debt for %1$s (%2$s) could not be changed. It was updated or a later payment locked it.</string>
-    <string name="manual_debt_queue_failed">Could not save the debt request on this device.</string>
+    <string name="manual_debt_queue_failed">Could not save the debt.</string>
     <string name="manual_debt_own">Manual debts you entered</string>
     <string name="manual_debt_correction_policy">You can change a debt until a later household payment is recorded.</string>
     <string name="manual_debt_edit">Edit</string>
@@ -423,4 +426,14 @@
     <string name="manual_debt_edit_title">Edit debt</string>
     <string name="manual_debt_delete_title">Delete this debt?</string>
     <string name="manual_debt_change_summary">Original: %1$s\nUpdated: %2$s</string>
+    <string name="expenses_manage">Manage my expenses</string>
+    <string name="expense_amount_label">Expense of %1$s</string>
+    <string name="expense_voided_amount">Voided expense of %1$s</string>
+    <string name="expense_participants_label">Participants: %1$s</string>
+    <string name="expense_edit">Edit expense</string>
+    <string name="expense_void">Void expense</string>
+    <string name="expense_restore">Restore expense</string>
+    <string name="expense_save">Save expense</string>
+    <string name="expense_change_pending">Expense change pending sync</string>
+    <string name="expense_change_rejected">Could not save the expense change. Check Balances before trying again.</string>
 </resources>

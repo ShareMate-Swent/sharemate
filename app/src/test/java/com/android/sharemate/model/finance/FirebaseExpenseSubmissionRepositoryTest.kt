@@ -291,7 +291,7 @@ class FirebaseExpenseSubmissionRepositoryTest {
       )
 
   init {
-    `when`(functions.getHttpsCallable("recordExpense")).thenReturn(callable)
+    `when`(functions.getHttpsCallable("recoverLegacyReceiptExpenseV1")).thenReturn(callable)
   }
 
   private val receiptPayload = payload + ("submitterId" to "member")

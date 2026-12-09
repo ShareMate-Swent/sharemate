@@ -4,7 +4,9 @@ package com.android.sharemate.model.recipes
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
+import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -306,6 +308,64 @@ class FirebaseRecipeRepositoryTest {
     }
     verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
     verify(callable).call(mapOf("householdId" to "other", "ingredients" to listOf("milk")))
+  }
+
+  /** Valid indexes use all visible stocks for a deduplicated name and preserve response order. */
+  @Test
+  fun productionAdapterUsesAuthoritativeIndexesWithoutExtraCallsOrWrites() = runTest {
+    val items = mock(ItemRepository::class.java)
+    val preferences = mock(ExpirationPreferencesRepository::class.java)
+    val functions = mock(FirebaseFunctions::class.java)
+    val callable = mock(HttpsCallableReference::class.java)
+    val pomes = Item(id = "fresh", name = "Pomes", ownerId = "alice", householdId = "home")
+    val expired =
+        pomes.copy(
+            id = "expired",
+            name = " POMES ",
+            expirationDate = ExpirationDates.toDate(LocalDate.now().minusDays(1)),
+        )
+    `when`(items.getFridgeItemsFromServer("home", "alice"))
+        .thenReturn(listOf(pomes, expired, pomes.copy(id = "cream", name = "Cream")))
+    `when`(preferences.get("alice")).thenReturn(ExpirationPreferences())
+    `when`(functions.getHttpsCallable("suggestRecipes")).thenReturn(callable)
+
+    fun indexedRow(id: String, usedName: String, indexes: List<Int>) =
+        row() +
+            mapOf(
+                "id" to id,
+                "matchingIngredientCount" to 1,
+                "usedIngredients" to listOf(mapOf("name" to usedName)),
+                "matchedIngredientIndexesV1" to indexes,
+            )
+    val wire =
+        mapOf(
+            "recipes" to
+                listOf(
+                    indexedRow("normal", "pomes", listOf(0)),
+                    indexedRow("matched-b", "apples", listOf(0, 1)),
+                    indexedRow("empty", "pomes", emptyList()),
+                    indexedRow("matched-a", "apple", listOf(1)),
+                ))
+    val result = HttpsCallableResult::class.java.getConstructor(Any::class.java).newInstance(wire)
+    `when`(callable.call(any())).thenReturn(Tasks.forResult(result))
+
+    val provider =
+        RecipeIngredientExpiryProvider(
+            RecipeIngredientProvider(items), ExpirationPreferencesProvider(preferences))
+    val recipes =
+        (FirebaseRecipeRepository({ functions }, provider, "home", "alice").suggestRecipes()
+                as RecipeRequestResult.Success)
+            .recipes
+    assertEquals(listOf("normal", "matched-b", "empty", "matched-a"), recipes.map { it.id })
+    assertEquals(listOf(false, true, false, true), recipes.map { it.usesExpiringIngredients })
+    assertEquals(
+        listOf("pomes", "apples", "pomes", "apple"),
+        recipes.map { it.usedIngredients.single().name })
+    verify(items).getFridgeItemsFromServer("home", "alice")
+    verify(preferences).get("alice")
+    verify(functions).getHttpsCallable("suggestRecipes")
+    verify(callable).call(mapOf("householdId" to "home", "ingredients" to listOf("cream", "pomes")))
+    verifyNoMoreInteractions(items, preferences, functions, callable)
   }
 
   @Test

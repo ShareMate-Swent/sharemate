@@ -4,29 +4,36 @@ package com.android.sharemate.ui.receipts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.android.sharemate.R
 import com.android.sharemate.ui.photo.PhotoPickerLabels
+import com.android.sharemate.ui.theme.Dimens
 
 /** Labels for the receipt photo picker, including receipt scanning progress. */
 internal val receiptPhotoLabels =
@@ -37,30 +44,54 @@ internal val receiptPhotoLabels =
         receiptProgress = true,
     )
 
+/** Side of the receipt thumbnail in the photo strip of the review. */
+private val ReviewPhotoSize = 48.dp
+
 /**
- * Shows a receipt icon button that opens the photo full screen, only when a photo URI is available.
- * A long press shows a "View receipt" tooltip, so sighted users know what the icon does.
+ * A white strip with the receipt thumbnail, "View receipt" and "Tap to expand the photo", only when
+ * a photo URI is available. Tapping it opens the photo full screen.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReceiptPhotoButton(uri: String?, onExpand: (String) -> Unit) {
   uri?.takeIf { it.isNotBlank() }
       ?.let {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text(stringResource(R.string.receipt_view_receipt)) } },
-            state = rememberTooltipState(),
-        ) {
-          IconButton(
-              onClick = { onExpand(it) },
-              modifier = Modifier.testTag(ReceiptHistoryTestTags.VIEW_PHOTO),
-          ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ReceiptLong,
-                contentDescription = stringResource(R.string.receipt_view_receipt_description),
-            )
-          }
-        }
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            onClick = { onExpand(it) },
+            shape = MaterialTheme.shapes.large,
+            color = colors.surface,
+            modifier =
+                // No description of its own: screen readers and voice control use the visible
+                // "View receipt" and its hint.
+                Modifier.fillMaxWidth().testTag(ReceiptHistoryTestTags.VIEW_PHOTO).semantics(
+                    mergeDescendants = true) {}) {
+              Row(
+                  Modifier.padding(Dimens.spacingS),
+                  horizontalArrangement = Arrangement.spacedBy(Dimens.spacingS),
+                  verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(
+                        model = it,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                            Modifier.size(ReviewPhotoSize)
+                                .clip(RoundedCornerShape(Dimens.cornerRadiusXs)))
+                    Column(Modifier.weight(1f)) {
+                      Text(
+                          stringResource(R.string.receipt_view_receipt),
+                          color = colors.onSurface,
+                          style = MaterialTheme.typography.titleSmall)
+                      Text(
+                          stringResource(R.string.receipt_photo_expand_hint),
+                          color = colors.onSurfaceVariant,
+                          style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant)
+                  }
+            }
       }
 }
 

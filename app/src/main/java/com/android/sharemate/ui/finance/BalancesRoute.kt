@@ -3,12 +3,15 @@
 package com.android.sharemate.ui.finance
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.android.sharemate.model.auth.AuthRepository
+import com.android.sharemate.model.finance.DirectExpenseRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
@@ -16,7 +19,8 @@ import com.android.sharemate.model.profile.UserProfileRepository
 
 /**
  * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
- * household access before observing the ledger.
+ * household access before observing the ledger. [manualDebtOwner] retains queued debt feedback
+ * across visits when supplied by the signed-in household flow.
  */
 @Composable
 fun BalancesRoute(
@@ -27,7 +31,10 @@ fun BalancesRoute(
     userId: String,
     profiles: UserProfileRepository,
     onBack: () -> Unit,
+    creditorExpenses: DirectExpenseRepository? = null,
     manualDebts: ManualDebtQueue? = null,
+    manualDebtOwner: ViewModelStoreOwner? = LocalViewModelStoreOwner.current,
+    expenseChanges: ExpenseChangesViewModel? = null,
 ) {
   val model: SettlementViewModel =
       viewModel(
@@ -42,19 +49,23 @@ fun BalancesRoute(
                       household.id,
                       userId,
                       createSavedStateHandle(),
-                      profiles = profiles)
+                      profiles = profiles,
+                      expenseChanges = expenseChanges)
                 }
               })
+  val expenses by model.managedExpenses.collectAsStateWithLifecycle(emptyList())
+  val expenseFeedback = expenseChanges?.feedback?.collectAsStateWithLifecycle()?.value.orEmpty()
   val state by model.state.collectAsStateWithLifecycle()
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
   val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
   val debts =
       manualDebts?.let { queue ->
         viewModel<ManualDebtViewModel>(
+            viewModelStoreOwner = checkNotNull(manualDebtOwner),
             key = "manual_debt_${userId}_${household.id}",
             factory =
                 viewModelFactory {
-                  initializer { ManualDebtViewModel(queue, household.id, userId) }
+                  initializer { ManualDebtViewModel(queue, creditorExpenses, household.id, userId) }
                 })
       }
   val dialogs = rememberManualDebtDialogState()
@@ -71,6 +82,11 @@ fun BalancesRoute(
       model::retrySettlement,
       onBack,
       onSetVoided = model::setSettlementVoided,
+      expenseChangeRejected = expenseFeedback.containsValue(ExpenseFeedback.REJECTED),
+      expenseControls =
+          if (state is SettlementUiState.Ready && expenses.isNotEmpty()) {
+            { ExpenseControls(expenses, model::changeExpense) }
+          } else null,
       manualDebtAction = manual?.let { { ManualDebtAction(it, recipients, dialogs) } },
       manualDebtList =
           manual?.let { { ManualDebtList(it, recipients, ownDebts, photos, dialogs) } })

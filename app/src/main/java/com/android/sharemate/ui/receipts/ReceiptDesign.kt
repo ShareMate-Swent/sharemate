@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +18,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppBackButton
+import com.android.sharemate.ui.components.AppBanner
+import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 
@@ -35,9 +38,12 @@ internal fun ReceiptExitDialog(
   AlertDialog(
       onDismissRequest = { if (!busy) onDismiss() },
       title = { Text(title) },
-      text = { if (failed) Text(errorMessage, color = MaterialTheme.colorScheme.error) },
+      text = {
+        if (failed)
+            AppBanner(errorMessage, AppBannerTone.ERROR, ReceiptDashboardTestTags.EXIT_ERROR)
+      },
       confirmButton = {
-        TextButton(
+        Button(
             onClick = onSaveDraft,
             enabled = !busy,
             modifier = Modifier.testTag(ReceiptDashboardTestTags.SAVE_DRAFT)) {
@@ -54,6 +60,43 @@ internal fun ReceiptExitDialog(
       })
 }
 
+/**
+ * Banners of a retained receipt under review, above its save feedback: the [notice] warning (the
+ * receipt changed elsewhere, or restored edits were discarded), an error when only the owner can
+ * restore its shared charge ([ownerOnly]), and a confirmation once a correction is [saved].
+ */
+@Composable
+internal fun ReceiptReviewNotices(@StringRes notice: Int?, ownerOnly: Boolean, saved: Boolean) {
+  val padding = Modifier.padding(vertical = Dimens.spacingXs)
+  notice?.let {
+    AppBanner(stringResource(it), AppBannerTone.WARNING, ReceiptHistoryTestTags.NOTICE, padding)
+  }
+  if (ownerOnly) {
+    AppBanner(
+        stringResource(R.string.receipt_only_owner_restore_charge),
+        AppBannerTone.ERROR,
+        ReceiptHistoryTestTags.OWNER_ONLY,
+        padding)
+  }
+  if (saved) {
+    AppBanner(
+        stringResource(R.string.receipt_status_saved),
+        AppBannerTone.INFO,
+        ReceiptHistoryTestTags.SAVED,
+        padding)
+  }
+}
+
+/**
+ * Save state of a retained receipt as a banner: an error when its changes could not be saved, a
+ * warning while it is pending, information while it saves. A Retry button follows, except while the
+ * receipt is loading or saving, when retrying would only start the same save twice.
+ *
+ * @param state Save state of the receipt's purchase, if it has one.
+ * @param fallback Phase of the receipt itself, used when there is no [state].
+ * @param editFailed Whether the last change to the receipt could not be saved.
+ * @param onRetry Called by the Retry button.
+ */
 @Composable
 internal fun ReceiptSyncFeedback(
     state: InventorySaveState?,
@@ -73,20 +116,16 @@ internal fun ReceiptSyncFeedback(
         else -> null
       }
   if (message != null)
-      Row(
-          Modifier.fillMaxWidth().padding(vertical = Dimens.spacingXs),
-          verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(message),
-                Modifier.weight(1f).testTag(InventorySaveTestTags.STATUS),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (phase !in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING)) {
-              TextButton(
-                  onClick = onRetry, modifier = Modifier.testTag(InventorySaveTestTags.RETRY)) {
-                    Text(stringResource(R.string.receipt_sync_retry))
-                  }
-            }
-          }
+      Column(Modifier.fillMaxWidth().padding(vertical = Dimens.spacingXs)) {
+        AppBanner(stringResource(message), saveFeedbackTone(message), InventorySaveTestTags.STATUS)
+        if (phase !in setOf(InventorySavePhase.LOADING, InventorySavePhase.SUBMITTING)) {
+          TextButton(
+              onClick = onRetry,
+              modifier = Modifier.align(Alignment.End).testTag(InventorySaveTestTags.RETRY)) {
+                Text(stringResource(R.string.receipt_sync_retry))
+              }
+        }
+      }
 }
 
 /** The three steps of a receipt, in order: photo, review and share. */

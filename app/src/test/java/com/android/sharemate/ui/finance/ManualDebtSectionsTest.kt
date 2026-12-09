@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.android.sharemate.R
+import com.android.sharemate.model.finance.DirectExpenseRepository
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.finance.ManualDebtStatus
@@ -23,6 +24,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -64,7 +66,8 @@ class ManualDebtSectionsTest {
             changes += change
           }
         }
-    model = ManualDebtViewModel(queue, "home", "alice") { "operation" }
+    val directExpenses = mock(DirectExpenseRepository::class.java)
+    model = ManualDebtViewModel(queue, directExpenses, "home", "alice") { "operation" }
   }
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)

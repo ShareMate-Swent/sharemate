@@ -101,6 +101,78 @@ class RecipeExpiryMatchingTest {
             .usesExpiringIngredients)
   }
 
+  /** Absent and invalid metadata use the same conservative name match for the whole recipe. */
+  @Test
+  fun fallsBackToLegacyForAbsentAndInvalidIndexes() = runTest {
+    val fresh =
+        listOf(
+            stock("a", "pomes", IngredientExpiryStatus.EXPIRED),
+            stock("b", "cream", IngredientExpiryStatus.NOT_EXPIRED_YET),
+            stock("c", "rice", IngredientExpiryStatus.NOT_EXPIRED_YET),
+        )
+    val fields =
+        listOf<Map<String, Any?>>(emptyMap()) +
+            listOf(
+                    null,
+                    1,
+                    listOf(1, "2"),
+                    listOf(1, 2.5),
+                    listOf(-1, 1),
+                    listOf(1, 3),
+                    listOf(1, 1),
+                    listOf(2, 1),
+                )
+                .map { mapOf("matchedIngredientIndexesV1" to it) }
+    for (field in fields) {
+      val repo =
+          FirebaseRecipeRepository(
+              { fresh },
+              {
+                mapOf(
+                    "recipes" to
+                        listOf(
+                            row(listOf("POMES")) + field,
+                            row(listOf("apples")) + field + ("id" to "2"),
+                        ))
+              },
+              diagnostic = { _, _ -> },
+          )
+      val cards = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
+      assertEquals(field.toString(), listOf(true, false), cards.map { it.usesExpiringIngredients })
+    }
+  }
+
+  /** The indexed response uses the expiry captured when the request was sent. */
+  @Test
+  fun indexesUseTheRequestSnapshotWhenStockChangesInFlight() = runTest {
+    val fresh =
+        mutableListOf(
+            stock("a", "pomes", IngredientExpiryStatus.EXPIRES_SOON),
+            stock("b", "cream", IngredientExpiryStatus.NOT_EXPIRED_YET),
+        )
+    val sent = CompletableDeferred<List<String>>()
+    val response = CompletableDeferred<Any?>()
+    val repo =
+        FirebaseRecipeRepository(
+            { fresh },
+            { names ->
+              sent.complete(names)
+              response.await()
+            },
+            diagnostic = { _, _ -> },
+        )
+    val pending = async { repo.suggestRecipes() }
+    assertEquals(listOf("cream", "pomes"), sent.await())
+    fresh.clear()
+    fresh.add(stock("c", "apple", IngredientExpiryStatus.NOT_EXPIRED_YET))
+    response.complete(
+        mapOf(
+            "recipes" to
+                listOf(row(listOf("apple")) + ("matchedIngredientIndexesV1" to listOf(1)))))
+    val recipe = (pending.await() as RecipeRequestResult.Success).recipes.single()
+    assertTrue(recipe.usesExpiringIngredients)
+  }
+
   @Test
   fun singleSnapshotPrioritizesExpiryDayAndDayBeforeButExcludesDiscardedStock() = runTest {
     val items = mock(ItemRepository::class.java)
