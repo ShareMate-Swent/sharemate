@@ -350,7 +350,9 @@ open class MainActivity : ComponentActivity() {
     createPrivateHouseholdDeletionRepository()
   }
   private val expenseRepository by lazy {
-    FirebaseExpenseSubmissionRepository(
+    FirebaseExpenseSubmissionRepository.forReceipts(
+        FirebaseFirestore.getInstance(),
+        FirebaseAuth.getInstance(),
         FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION))
   }
 
@@ -628,6 +630,7 @@ open class MainActivity : ComponentActivity() {
                             financeRepository = financeRepository,
                             receiptCloudRepository = remember { createReceiptCloudRepository() },
                             profileRepository = profileRepository,
+                            profilePhotoBucket = profilePhotoBucket,
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },

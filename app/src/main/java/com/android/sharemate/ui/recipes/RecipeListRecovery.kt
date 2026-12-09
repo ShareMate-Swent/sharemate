@@ -16,9 +16,7 @@ import kotlinx.coroutines.launch
 /** Owns cached previews, connectivity and access for one recipe list. */
 internal class RecipeListRecovery(
     private val store: RecipePreviewStore,
-    private val logFailure: (String) -> Unit = {
-      Log.w("RecipePreviews", "Preview cache $it failed")
-    },
+    private val logFailure: (String) -> Unit = { Log.w("RecipePreviews", "$it failed") },
 ) {
   val invalidations = store.invalidations
 

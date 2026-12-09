@@ -64,6 +64,7 @@ class RecipeRequestNavigationTest {
       }
   @get:Rule(order = 2) val compose = createAndroidComposeRule<RecipeRequestTestActivity>()
   private val soup = RecipeSuggestion("soup", "Test soup", null, 2, 1)
+  private var fridgeActivations = 0
 
   private fun resolve() {
     compose.runOnIdle { firebase.resolveInitialHousehold() }
@@ -71,9 +72,11 @@ class RecipeRequestNavigationTest {
   }
 
   private fun awaitFridge() {
+    val expected = ++fridgeActivations
     // Household activation now performs IO; Compose idleness alone does not await its result.
-    compose.waitUntil(timeoutMillis = 5_000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+    compose.waitUntil(5_000) {
+      shadowOf(android.os.Looper.getMainLooper()).idle()
+      firebase.observedHouseholds.size >= expected
     }
     compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertIsDisplayed()
   }

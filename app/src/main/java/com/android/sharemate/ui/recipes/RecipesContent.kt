@@ -114,10 +114,8 @@ fun RecipesContent(
                     if (previews.snapshot.recipes.isEmpty())
                         RecipeStatus(R.string.recipes_empty_previews, RecipesTestTags.EMPTY)
                     if (!previews.offline && error == null) {
-                      if (remainingMillis > 0)
-                          Text(
-                              stringResource(
-                                  R.string.recipes_wait, recipeRetrySeconds(remainingMillis)))
+                      val seconds = recipeRetrySeconds(remainingMillis)
+                      if (seconds > 0) Text(stringResource(R.string.recipes_wait, seconds))
                       TextButton(
                           onClick = onRetry,
                           enabled = remainingMillis == 0L,

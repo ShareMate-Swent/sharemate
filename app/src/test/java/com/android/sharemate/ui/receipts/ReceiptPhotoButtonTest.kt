@@ -1,8 +1,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
-import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -43,17 +46,19 @@ class ReceiptPhotoButtonTest {
   }
 
   @Test
-  fun photoShowsDescribedButtonThatOpensIt() {
+  fun photoButtonIsNamedByItsVisibleLabelAndOpensThePhoto() {
     show("file:///receipt.jpg")
-    val description =
-        ApplicationProvider.getApplicationContext<android.content.Context>()
-            .getString(R.string.receipt_view_receipt_description)
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
     assertNull(expanded)
+    // Label in name: the accessible name is the visible text, with no other description.
     compose
         .onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO)
         .assertIsDisplayed()
-        .assertContentDescriptionEquals(description)
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        .assertTextEquals(
+            context.getString(R.string.receipt_view_receipt),
+            context.getString(R.string.receipt_photo_expand_hint))
         .performClick()
 
     assertEquals("file:///receipt.jpg", expanded)

@@ -155,16 +155,16 @@ class FirebaseRecipeRepositoryTest {
             row("file:///private.jpg"),
             row(12),
             row() + ("missingIngredientCount" to 2147483648L))
-    val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
-    for (row in invalidRows) assertEquals(
-        malformed, repository(mapOf("recipes" to listOf(row))).suggestRecipes())
-    for (response in
+    val invalidResponses =
         listOf(
             null,
             emptyMap<String, Any>(),
             mapOf("recipes" to "bad"),
             mapOf("recipes" to listOf(row(), row())),
-            mapOf("recipes" to List(11) { row() }))) assertEquals(
+            mapOf("recipes" to List(11) { row() })) +
+            invalidRows.map { mapOf("recipes" to listOf(it)) }
+    val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+    for (response in invalidResponses) assertEquals(
         malformed, repository(response).suggestRecipes())
   }
 
@@ -189,13 +189,8 @@ class FirebaseRecipeRepositoryTest {
             functionFailure(FunctionCode.INTERNAL) to RecipeFailureReason.SERVICE,
             IllegalStateException("private") to RecipeFailureReason.UNKNOWN)) {
       var reads = 0
-      val inventory =
-          FirebaseRecipeRepository(
-              {
-                reads++
-                throw failure
-              },
-              { throw AssertionError("Must not call") })
+      val snapshot: suspend () -> List<IngredientWithExpiry> = { throw failure.also { reads++ } }
+      val inventory = FirebaseRecipeRepository(snapshot, { throw AssertionError("Must not call") })
       val service = FirebaseRecipeRepository({ milkSnapshot }, { throw failure })
       val expected = RecipeRequestResult.Failure(RecipeFailure(reason))
       val result = inventory.suggestRecipes()

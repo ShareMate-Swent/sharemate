@@ -158,7 +158,7 @@ class InventorySaveViewModel(
 
   /** Revalidate the live member selection before retaining an immutable purchase. */
   fun confirmPurchase(purchase: ReviewedPurchase, members: Map<String, String>): Boolean {
-    if (expenses == null) return false
+    if (expenses == null || purchase.paidBy != userId) return false
     val review =
         PurchaseReview.forUser(userId, members)
             .copy(paidBy = purchase.paidBy, participants = purchase.shares.keys)

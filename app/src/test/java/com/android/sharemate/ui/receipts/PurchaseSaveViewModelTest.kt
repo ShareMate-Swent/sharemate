@@ -385,18 +385,30 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
-  fun anotherMemberCanPayWhileJournalOwnershipStaysWithSubmitter() = runTest {
+  fun newPurchaseCannotNameAnotherMemberAsPayer() = runTest {
     val vm = model()
-    assertTrue(vm.confirmPurchase(purchase.copy(paidBy = "bob"), members))
+    assertFalse(vm.confirmPurchase(purchase.copy(paidBy = "bob"), members))
     runCurrent()
-    assertEquals("alice", store.saved?.ownerId)
-    assertEquals("bob", store.saved?.expense?.paidBy)
-    confirmInventory()
+    assertNull(store.saved)
+    assertTrue(inventory.calls.isEmpty())
+    assertTrue(expenses.calls.isEmpty())
+  }
+
+  @Test
+  fun legacyPurchaseKeepsItsOriginalPayerAndConfirmedInventory() = runTest {
+    val id = java.util.UUID.randomUUID().toString()
+    val legacy = SharedExpense(id, "home", "bob", purchase.totalCents, purchase.shares)
+    store.saved =
+        InventorySubmission(id, "alice", "home", rows, expense = legacy, inventoryConfirmed = true)
+    model()
+    runCurrent()
     expenses.result.complete(Unit)
     runCurrent()
-    assertEquals("bob", expenses.calls.single().paidBy)
+    assertEquals(listOf(legacy), expenses.calls)
     assertEquals(listOf("alice"), expenses.submitters)
-    assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
+    assertEquals("alice", store.saved?.ownerId)
+    assertEquals(ExpenseProgress.CONFIRMED, store.saved?.expenseProgress)
+    assertTrue(inventory.calls.isEmpty())
   }
 
   private val owners = mutableListOf<ViewModelStore>()

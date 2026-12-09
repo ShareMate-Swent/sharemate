@@ -11,7 +11,7 @@ import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class RecipesViewModelTest {
+class RecipesViewModelTest : RecipeClock {
   private val dispatcher = StandardTestDispatcher()
   private val store = ViewModelStore()
   private val soup = RecipeSuggestion("soup", "Soup", null, 2, 1)
@@ -24,12 +24,9 @@ class RecipesViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private val clock =
-      object : RecipeClock {
-        override fun wallTimeMillis() = 1234L
+  override fun wallTimeMillis() = 1234L
 
-        override fun elapsedTimeMillis() = dispatcher.scheduler.currentTime
-      }
+  override fun elapsedTimeMillis() = dispatcher.scheduler.currentTime
 
   private fun model(
       repository: RecipeRepository,
@@ -37,7 +34,7 @@ class RecipesViewModelTest {
       logFailure: (String) -> Unit = {},
   ) =
       RecipesViewModel(
-              repository, RecipeListRecovery(previews, logFailure), clock, RecipePresentation())
+              repository, RecipeListRecovery(previews, logFailure), this, RecipePresentation())
           .also { store.put("recipes", it) }
 
   @Test
@@ -213,11 +210,9 @@ class RecipesViewModelTest {
 
   @Test
   fun recoveryRetainsExpirySortingMissingNamesAndRetrievalTime() = runTest {
-    val input =
-        listOf(
-            soup.copy(missingIngredients = listOf("Salt")),
-            soup.copy(
-                id = "milk", missingIngredients = listOf("Milk"), usesExpiringIngredients = true))
+    val milk =
+        soup.copy(id = "milk", missingIngredients = listOf("Milk"), usesExpiringIngredients = true)
+    val input = listOf(soup.copy(missingIngredients = listOf("Salt")), milk)
     val pending = CompletableDeferred<RecipeRequestResult>()
     var calls = 0
     val vm = model({ if (++calls == 1) RecipeRequestResult.Success(input) else pending.await() })

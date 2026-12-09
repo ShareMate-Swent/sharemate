@@ -258,6 +258,8 @@
     <string name="staging_no_price">No price</string>
     <string name="staging_confirm">Confirm</string>
     <string name="staging_delete_item">Delete %1$s</string>
+    <string name="staging_item_deleted">Item deleted</string>
+    <string name="staging_undo_delete">Undo</string>
     <string name="staging_price_label">Line total</string>
     <string name="staging_currency">CHF</string>
     <string name="staging_price_hint">Required, e.g. 3.50</string>
@@ -397,6 +399,8 @@
     <string name="manual_debt_direction_owed_to_me">Owes me</string>
     <string name="manual_debt_owes_you">%1$s owes you %2$s</string>
     <string name="manual_debt_owe_you_split">%1$s owe you %2$s in total, split equally</string>
+    <string name="manual_debt_each_owes">Each selected member owes</string>
+    <string name="manual_debt_share_range">%1$s – %2$s</string>
     <string name="manual_debt_split_hint">This is the total. It is split equally between the selected members.</string>
     <string name="manual_debt_too_small">Enter at least %1$s so each selected member owes something.</string>
     <string name="manual_debt_amount">Amount (%1$s)</string>
