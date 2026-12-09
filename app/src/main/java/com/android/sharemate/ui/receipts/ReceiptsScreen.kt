@@ -47,6 +47,7 @@ import com.android.sharemate.ui.barcode.BarcodePhotoPicker
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
+import com.android.sharemate.ui.photo.PhotoPage
 import com.android.sharemate.ui.photo.PhotoPickerDialog
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.photoPickerViewModel
@@ -724,26 +725,37 @@ internal fun ReceiptHistoryFlow(
       }
     }
   }
-  // Outside the destinations, so the add button can open it on a receipt's details too.
-  PhotoPickerDialog(
-      photo,
-      labels = receiptPhotoLabels,
-      confirmationError = stringResource(R.string.receipt_unreadable),
-      onSaveDraft = { selection ->
-        val items =
-            try {
-              scan.read(selection.uri)
-              scan.currentItems()
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (_: Exception) {
-              emptyList()
-            }
-        history.addDraft(selection.uri, items)
-      },
-      onImageConfirmed = { selection ->
-        scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
-      })
+  // Outside the destinations, so the add button can open it on a receipt's details too. Its first
+  // page is the "Scan purchase receipt" sheet; the camera and the preview stay full screen.
+  // A photo the scan could not read gets its own screen, whose manual path saves the photo as a
+  // draft with no items and opens its review.
+  val photoState by photo.state.collectAsStateWithLifecycle()
+  val unreadable = rememberUnreadablePhoto(photoState)
+  if (photoState.visible && photoState.page == PhotoPage.SOURCE) ReceiptScanSheet(photo, onPurchase)
+  else if (unreadable)
+      ReceiptUnreadablePhoto(photo) {
+        photo.confirm { selection -> history.retainScan(selection.uri, emptyList()) }
+      }
+  else
+      PhotoPickerDialog(
+          photo,
+          labels = receiptPhotoLabels,
+          confirmationError = stringResource(R.string.receipt_unreadable),
+          onSaveDraft = { selection ->
+            val items =
+                try {
+                  scan.read(selection.uri)
+                  scan.currentItems()
+                } catch (cancelled: CancellationException) {
+                  throw cancelled
+                } catch (_: Exception) {
+                  emptyList()
+                }
+            history.addDraft(selection.uri, items)
+          },
+          onImageConfirmed = { selection ->
+            scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
+          })
   expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }
 
