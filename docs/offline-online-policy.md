@@ -39,7 +39,7 @@ The four questions of the course are answered here: who wins on the same field (
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
 - `lastEditedBy` and `lastEditedAt` are set by every change a user makes: creating an item (manually or from a receipt), the form, the status and the sharing. They are written in the same `create` or `update()` as the change, with the caller's uid and `serverTimestamp()`. The image-only update (the automatic lookup and the personal photo) is not an edit and does not set them, and neither does a deletion. With nobody signed in, the app sends nothing and reports the write as rejected. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
 - `lastEditedAt` and `statusChangedAt` are two fields with two purposes. `statusChangedAt` is written only by a status change, to refuse a repeated status; `lastEditedAt` is written by every user change, to say who touched the item last. A status change writes both, each checked against `request.time`.
-- After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
+- The edit dialog of an item shows "Edited by <member>" with the absolute date and time (device language and time zone); the fridge card does not. The attribution is per item, not per field: it says who touched the item last, not which field. The current user reads "you". A member whose name is not available (a former member, or a name not loaded) reads "a former member", never a raw identifier. While the write is pending, the time shown is the estimated one. An author without a time is shown without it. Items saved before these fields existed, or without an author, show nothing.
 - The app does not detect or announce overwrites beyond this.
 
 ### 2.3 Quantity
@@ -158,7 +158,7 @@ Validated on the server, never trusted from the client:
 | The read that explains a refused item write fails or does not answer within 5 seconds | The generic message of that write is shown; the read is not retried |
 | Item write from an app older than the attribution (no `lastEditedBy`, `lastEditedAt`) | Refused by the rules like any refusal: *rejected*, the generic message of that write, no retry. The app must be updated |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
-| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
+| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value, and its "Edited by" attribution in the edit dialog |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
 | Chat sender name out of date in the local cache | The rules refuse the message, because its `senderName` must equal the name in the server profile. The repository refreshes the sender's profile from the server in the background (`writeMessage`), so the next send uses the corrected name, and the user is told the message was not sent (`chat_send_error`); the app does not retry it |
 | Sign-out with pending writes | The SDK keeps the writes of each account apart: they are not sent under another account, and are sent when the same account signs in again. The app never clears the cache |
@@ -252,10 +252,6 @@ cutoff, and callable retirement.
 | Only the creditor records a debt | Removes the debtor flow (#557) and its corrections (#568), both already delivered |
 
 ## 9. Known gaps (to align with this policy)
-
-**Items**
-
-- The screens do not show "Edited by <member>" yet (#537).
 
 **Finances (phase 2)**
 
