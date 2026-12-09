@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.material3.MaterialTheme
@@ -101,7 +102,15 @@ class RecipeOptionsBarTest {
     compose.setContent {
       MaterialTheme {
         RecipesContent(
-            state.value, {}, null, {}, {}, onBackToFridge = {}, onSignIn = {}, onAccess = {})
+            state.value,
+            {},
+            null,
+            {},
+            {},
+            onBackToFridge = {},
+            onSignIn = {},
+            onAccess = {},
+            onSuggestRecipes = {})
       }
     }
     for ((value, tag) in

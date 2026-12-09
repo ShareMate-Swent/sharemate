@@ -48,7 +48,6 @@ import java.util.concurrent.TimeUnit
 fun RecipesContent(
     state: RecipesUiState,
     onRetry: () -> Unit,
-    onSuggestRecipes: () -> Unit,
     selectedOption: RecipePresentationOption?,
     onOptionSelected: (RecipePresentationOption?) -> Unit,
     onRecipeSelected: (String) -> Unit,
@@ -58,6 +57,7 @@ fun RecipesContent(
     onBackToFridge: () -> Unit,
     onSignIn: () -> Unit,
     onAccess: () -> Unit,
+    onSuggestRecipes: () -> Unit,
 ) {
   val previews = state as? RecipesUiState.Previews
   val listTag =
