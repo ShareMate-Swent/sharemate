@@ -10,8 +10,12 @@ const householdId = "settlement-tests";
 const LEGACY_PAYMENT_ID = "legacy-payment";
 const LEGACY_AMOUNT_CENTS = 600;
 const DOCUMENT_READ = "GET";
+const DOCUMENT_PATCH = "PATCH";
+const DOCUMENT_DELETE = "DELETE";
 const HTTP_OK = 200;
 const ACCESS_DENIED = 403;
+const FORGED_PAYMENT_ID = "forged";
+const AMOUNT_CENTS = "amountCents";
 const emulatorReady = process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST;
 if (!emulatorReady) throw new Error("Run with the Auth, Firestore and Functions emulators.");
 
@@ -34,7 +38,7 @@ async function account() {
 
 function settlementDocument(id, method, user, fields, targetHousehold = householdId) {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
-  const path = `households/${targetHousehold}/settlements/${id}`;
+  const path = db.collection(HOUSEHOLDS).doc(targetHousehold).collection(SETTLEMENTS).doc(id).path;
   return fetch(`http://${host}/v1/projects/${projectId}/databases/(default)/documents/${path}`,
     { method, headers: { authorization: `Bearer ${user.idToken}`,
       "content-type": "application/json" }, body: fields && JSON.stringify({ fields }) });
@@ -56,18 +60,18 @@ before(async () => {
 after(() => deleteApp(app));
 
 test("rules allow member reads and deny malformed writes and deletion of a legacy payment", async () => {
-  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, "GET", recipient)).status, 200);
-  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, "GET", outsider)).status, 403);
+  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, DOCUMENT_READ, recipient)).status, HTTP_OK);
+  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, DOCUMENT_READ, outsider)).status, ACCESS_DENIED);
   const fields = { amountCents: { integerValue: "1" } };
-  assert.equal((await settlementDocument("forged", "PATCH", payer, fields)).status, 403);
-  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, "PATCH", payer, fields)).status, 403);
-  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, "DELETE", payer)).status, 403);
-  assert.equal((await settlements.doc(LEGACY_PAYMENT_ID).get()).get("amountCents"), LEGACY_AMOUNT_CENTS);
+  assert.equal((await settlementDocument(FORGED_PAYMENT_ID, DOCUMENT_PATCH, payer, fields)).status, ACCESS_DENIED);
+  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, DOCUMENT_PATCH, payer, fields)).status, ACCESS_DENIED);
+  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, DOCUMENT_DELETE, payer)).status, ACCESS_DENIED);
+  assert.equal((await settlements.doc(LEGACY_PAYMENT_ID).get()).get(AMOUNT_CENTS), LEGACY_AMOUNT_CENTS);
 });
 
 test("revoked members cannot read a previously committed payment", async () => {
   await household.update({ memberIds: [recipient.localId, otherMember.localId] });
-  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, "GET", payer)).status, 403);
+  assert.equal((await settlementDocument(LEGACY_PAYMENT_ID, DOCUMENT_READ, payer)).status, ACCESS_DENIED);
   assert.equal((await settlements.get()).size, 1);
 });
 

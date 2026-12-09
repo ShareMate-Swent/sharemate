@@ -6,7 +6,7 @@ const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const {
   HOUSEHOLDS, EXPENSES, SETTLEMENTS, FINANCE_METADATA, LATEST_SETTLEMENT, RECORDED_AT, CREATED_AT,
-  SHARED_FRIDGE_TYPE,
+  SHARED_FRIDGE_TYPE, USERS, EXPENSE_SUBMISSIONS,
 } = require("./finance-common");
 const { functions: emulator } = require("../firebase.json").emulators;
 const projectId = process.env.GCLOUD_PROJECT || "demo-sharemate";
@@ -30,14 +30,18 @@ const DEBT_AFTER_LEGACY_PAYMENT_ID = "manual-debt-after-legacy-payment";
 const RECOVERED_RECEIPT_ID = "recover-before-cutoff";
 const OTHER_HOUSEHOLD_ID = "expense-other";
 const READ_DOCUMENT = "GET";
+const PATCH_DOCUMENT = "PATCH";
+const DELETE_DOCUMENT = "DELETE";
+const FORGED_RECEIPT_ID = "forged";
+const TOTAL_AMOUNT_CENTS = "totalAmountCents";
 const LEGACY_RECEIPT_ID = "legacy-receipt";
 const LEGACY_RECEIPT_TOTAL = 1000n;
 const RECORD_MANUAL_DEBT = "recordManualDebt";
 const RECOVER_LEGACY_RECEIPT = "recoverLegacyReceiptExpenseV1";
 const ACCESS_DENIED = 403;
-const RETRY_AFTER_ACCOUNT_SWITCH = "ABORTED";
+const RETRY_REQUIRED = "ABORTED";
 const MEMBERSHIP_REFUSAL = "PERMISSION_DENIED";
-const LATER_PAYMENT_REFUSAL = "FAILED_PRECONDITION";
+const FAILED_PRECONDITION = "FAILED_PRECONDITION";
 
 async function recordDirectSettlement(payment, user) {
   const database = `projects/${projectId}/databases/(default)`;
@@ -112,7 +116,7 @@ test("legacy recovery enforces the trusted inventory cutoff", async () => {
   const oldId = RECOVERED_RECEIPT_ID;
   const lateId = "recover-after-cutoff";
   const oldWrite = await receipts.doc(oldId).create(marker(oldId));
-  assert.equal((await call(payload(oldId), author, RECOVER_LEGACY_RECEIPT)).error?.status, "ABORTED");
+  assert.equal((await call(payload(oldId), author, RECOVER_LEGACY_RECEIPT)).error?.status, RETRY_REQUIRED);
 
   const cutoff = oldWrite.writeTime.toMillis() + 1;
   await config.set({ inventoryCreatedBeforeMillis: cutoff });
@@ -126,13 +130,13 @@ test("legacy recovery enforces the trusted inventory cutoff", async () => {
       body: JSON.stringify({ fields: { inventoryCreatedBeforeMillis: { integerValue: String(cutoff + 100000) } } }),
     });
     assert.equal(forgedCutoff.status, 403);
-    assert.equal((await call(payload(lateId), author, RECOVER_LEGACY_RECEIPT)).error?.status, "FAILED_PRECONDITION");
+    assert.equal((await call(payload(lateId), author, RECOVER_LEGACY_RECEIPT)).error?.status, FAILED_PRECONDITION);
     assert.equal((await expenses.doc(lateId).get()).exists, false);
     assert.deepEqual((await receipts.doc(lateId).get()).data(), marker(lateId));
 
     const queued = payload(oldId);
     assert.equal((await call(queued, payer, RECOVER_LEGACY_RECEIPT)).error?.status,
-      RETRY_AFTER_ACCOUNT_SWITCH);
+      RETRY_REQUIRED);
     assert.equal((await expenses.doc(oldId).get()).exists, false);
     assert.deepEqual((await call(queued, author, RECOVER_LEGACY_RECEIPT)).result, queued);
 
@@ -152,20 +156,22 @@ test("rules permit member reads and deny direct expense and operation marker tam
   const original = purchase(LEGACY_RECEIPT_ID);
   const shares = Object.fromEntries(Object.entries(original.shares).map(([id, value]) => [id, BigInt(value)]));
   await expenses.doc(LEGACY_RECEIPT_ID).create({ ...original, totalAmountCents: LEGACY_RECEIPT_TOTAL, shares });
-  const marker = `users/${author.localId}/expenseSubmissions/${LEGACY_RECEIPT_ID}`;
-  await db.doc(marker).create({ householdId });
+  const marker = db.collection(USERS).doc(author.localId)
+    .collection(EXPENSE_SUBMISSIONS).doc(LEGACY_RECEIPT_ID);
+  await marker.create({ householdId });
   assert.equal((await direct(LEGACY_RECEIPT_ID, READ_DOCUMENT, payer)).status, HTTP_OK);
   assert.equal((await direct(LEGACY_RECEIPT_ID, READ_DOCUMENT, outsider)).status, ACCESS_DENIED);
   const fields = { totalAmountCents: { integerValue: "1" } };
-  for (const [id, method] of [["forged", "PATCH"], [LEGACY_RECEIPT_ID, "PATCH"], [LEGACY_RECEIPT_ID, "DELETE"]]) {
-    assert.equal((await direct(id, method, author, method === "PATCH" ? fields : undefined)).status, 403);
+  for (const id of [FORGED_RECEIPT_ID, LEGACY_RECEIPT_ID]) {
+    assert.equal((await direct(id, PATCH_DOCUMENT, author, fields)).status, ACCESS_DENIED);
   }
-  const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${marker}`, {
+  assert.equal((await direct(LEGACY_RECEIPT_ID, DELETE_DOCUMENT, author)).status, ACCESS_DENIED);
+  const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${marker.path}`, {
     method: "PATCH", headers: { authorization: `Bearer ${author.idToken}`, "content-type": "application/json" },
     body: JSON.stringify({ fields: { householdId: { stringValue: "forged" } } }),
   });
   assert.equal(response.status, 403);
-  assert.equal((await expenses.doc(LEGACY_RECEIPT_ID).get()).get("totalAmountCents"), LEGACY_RECEIPT_TOTAL);
+  assert.equal((await expenses.doc(LEGACY_RECEIPT_ID).get()).get(TOTAL_AMOUNT_CENTS), LEGACY_RECEIPT_TOTAL);
 });
 
 test("records a manual debt owed to the authenticated creditor", async () => {
@@ -378,6 +384,6 @@ test("manual debts can change after older payments and freeze after later paymen
   const afterLegacyPayment = create(DEBT_AFTER_LEGACY_PAYMENT_ID);
   assert.deepEqual((await call(afterLegacyPayment, author, RECORD_MANUAL_DEBT)).result, afterLegacyPayment);
   await recordDirectSettlement({ ...payment, id: DIRECT_PAYMENT_ID }, author);
-  assert.equal((await remove(afterLegacyPayment)).error?.status, LATER_PAYMENT_REFUSAL);
+  assert.equal((await remove(afterLegacyPayment)).error?.status, FAILED_PRECONDITION);
   assert.ok((await home.collection(EXPENSES).doc(afterLegacyPayment.id).get()).exists);
 });
