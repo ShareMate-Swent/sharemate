@@ -34,6 +34,9 @@ class MemberNameRepositoryEmulatorTest {
     FirebaseEmulator.clear()
     alice = FirebaseEmulator.signInAs("name-alice")
     home = households.createHousehold("Home", alice)
+    // Creating is a transaction, which does not fill the local cache: read the profile from the
+    // server so that the offline tests below can read it from the cache, as a signed-in user can.
+    profile(alice).get(Source.SERVER).await()
   }
 
   @After
