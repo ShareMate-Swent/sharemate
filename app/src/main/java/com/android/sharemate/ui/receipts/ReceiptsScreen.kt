@@ -886,8 +886,6 @@ private fun receiptDetailRoute(id: String) = "receiptDetail/$id"
 
 /** Test tags of the barcode purchase actions. */
 object PurchaseBarcodeTestTags {
-  /** Starts a purchase from product barcodes. */
-  const val START = "purchase_barcode_start"
   /** "Scan barcode" next to "Add item": scans one more product barcode into the receipt. */
   const val ADD = "purchase_barcode_add"
   /** Explains why the last barcode could not be added. */
