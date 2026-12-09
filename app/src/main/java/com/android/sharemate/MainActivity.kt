@@ -471,6 +471,7 @@ open class MainActivity : ComponentActivity() {
                 household,
                 onMembershipChanged,
                 onHouseholdDeleted ->
+              val manualDebtOwner = LocalViewModelStoreOwner.current
               val expenseFeedback =
                   if (household.canViewBalances(session.uid)) {
                     viewModel<ExpenseChangesViewModel>(
@@ -654,6 +655,9 @@ open class MainActivity : ComponentActivity() {
                     screen<AppRoutes.Balances> {
                       val context = LocalContext.current
                       val manualDebts = remember(context) { WorkManagerManualDebtQueue(context) }
+                      val creditorExpenses = remember {
+                        FirestoreDirectExpenseRepository(FirebaseFirestore.getInstance())
+                      }
                       BalancesRoute(
                           financeRepository,
                           householdRepository,
@@ -661,7 +665,9 @@ open class MainActivity : ComponentActivity() {
                           household,
                           session.uid,
                           profileRepository,
+                          creditorExpenses = creditorExpenses,
                           manualDebts = manualDebts,
+                          manualDebtOwner = manualDebtOwner,
                           expenseChanges = expenseFeedback,
                           onBack = { navController.leave(AppRoutes.Balances) })
                     }

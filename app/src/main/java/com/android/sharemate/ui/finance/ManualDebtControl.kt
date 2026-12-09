@@ -137,12 +137,15 @@ internal fun ManualDebtAction(
     dialogs: ManualDebtDialogState,
 ) {
   val status by model.state.collectAsStateWithLifecycle()
+  val creditorDebtConfirmed by model.creditorDebtConfirmed.collectAsStateWithLifecycle(false)
   val enabled = model.canWrite()
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     val feedback =
         when (status) {
           ManualDebtStatus.SAVING -> R.string.manual_debt_saving
           ManualDebtStatus.PENDING -> R.string.manual_debt_pending
+          ManualDebtStatus.RECORDED ->
+              R.string.manual_debt_recorded.takeIf { creditorDebtConfirmed }
           ManualDebtStatus.FAILED -> R.string.manual_debt_queue_failed
           else -> null
         }

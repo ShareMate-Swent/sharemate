@@ -265,7 +265,7 @@ class BalancesSheetCloseTest {
             changes += change
           }
         }
-    val model = ManualDebtViewModel(queue, "home", "alice") { "operation" }
+    val model = ManualDebtViewModel(queue, null, "home", "alice") { "operation" }
     val dialogs = ManualDebtDialogState(editing = original.id)
     var ownDebts by mutableStateOf(listOf(original))
     compose.setContent {
@@ -397,7 +397,7 @@ class BalancesSheetCloseTest {
   @Test
   fun aCorrectionRemovedWhileItSlidesDownDoesNotReopenTheForm() {
     val original = SharedExpense("manual-debt-entry", "home", "alice", 500, mapOf("bob" to 500L))
-    val model = ManualDebtViewModel(FakeQueue(), "home", "alice") { "operation" }
+    val model = ManualDebtViewModel(FakeQueue(), null, "home", "alice") { "operation" }
     val dialogs = ManualDebtDialogState(editing = original.id)
     var shown by mutableStateOf(true)
     compose.setContent {
@@ -424,7 +424,7 @@ class BalancesSheetCloseTest {
 
   /** Shows [ManualDebtDialogs] with its add form open, filled and reviewed. */
   private fun reviewNewDebt(queue: FakeQueue): ManualDebtDialogState {
-    val model = ManualDebtViewModel(queue, "home", "me") { "operation" }
+    val model = ManualDebtViewModel(queue, null, "home", "me") { "operation" }
     val dialogs = ManualDebtDialogState(opened = true)
     compose.setContent {
       MaterialTheme { ManualDebtDialogs(model, recipients, emptyList(), emptyMap(), dialogs) }
