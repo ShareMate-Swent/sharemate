@@ -15,14 +15,18 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 
-/** Catalog metadata for an exact food match. The caller keeps the original item name. */
+/**
+ * Catalog metadata for an exact food match. The caller keeps the original item name.
+ *
+ * @property searchName Recipe search term. Null marks a fridge-only entry.
+ */
 data class FoodCatalogEntry(
     val ingredientKey: String,
     val searchName: String? = null,
     val imageSearchName: String? = null,
     val category: ItemCategory? = null,
-    internal val aliases: List<String> = emptyList(),
-    internal val fridgeAliases: List<String> = emptyList(),
+    val aliases: List<String> = emptyList(),
+    val fridgeAliases: List<String> = emptyList(),
 )
 
 /** An in-memory index of the bundled food catalog for offline lookup. */

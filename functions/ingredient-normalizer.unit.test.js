@@ -1,8 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const assert = require("node:assert/strict");
-const { createHash } = require("node:crypto");
 const { test } = require("node:test");
 const fixtures = require("../docs/recipes/ingredient-normalization-v1.fixtures.json");
+const { foods: legacyRecipeFoods } = require("../docs/recipes/ingredient-lexicon-v1.snapshot.json");
 const { foods } = require("./catalog/foods-v1.json");
 const {
   createIngredientNormalizer, exactIngredientKey, normalizeBatch,
@@ -60,10 +60,7 @@ test("the seed uses unique stable keys and safe English search names", () => {
 test("recipe fields match the 44-entry lexicon shipped by PR #622", () => {
   const recipes = foods.filter(({ searchName }) => searchName != null)
     .map(({ ingredientKey, searchName, aliases }) => ({ ingredientKey, searchName, aliases }));
-  assert.equal(recipes.length, 44);
-  // SHA-256 of JSON.stringify on the legacy lexicon, including the order of its aliases.
-  assert.equal(createHash("sha256").update(JSON.stringify(recipes)).digest("hex"),
-    "13c10d4273caec1afb74d9cfe5ee1e82100c5d40e3ec86805f6f3d1debfa6932");
+  assert.deepEqual(recipes, legacyRecipeFoods);
 });
 
 test("pilot fridge aliases preserve exact and fuzzy recipe behavior", async () => {
