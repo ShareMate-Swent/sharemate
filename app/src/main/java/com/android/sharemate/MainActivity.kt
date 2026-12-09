@@ -74,7 +74,6 @@ import com.android.sharemate.model.household.LeaveHouseholdAction
 import com.android.sharemate.model.household.LeftHouseholdFilter
 import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
-import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.FridgeImageCache
@@ -262,11 +261,13 @@ open class MainActivity : ComponentActivity() {
   private val syncStatusHost: SyncStatusHost
     get() = application as SyncStatusHost
 
+  private val foodImageSelector by lazy { createFoodImageSelector() }
+
   private val itemRepository: ItemRepository by lazy {
     MonitoredItemRepository(
-        FirebaseItemRepository(
-            FirebaseFirestore.getInstance(),
-            FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance())),
+        shareMateApp.receiptItemImages.wrap(
+            FirebaseItemRepository(FirebaseFirestore.getInstance(), currentUser),
+            foodImageSelector),
         syncStatusHost.pendingWriteTracker)
   }
   private val memberNameRepository: MemberNameRepository by lazy {
@@ -350,7 +351,7 @@ open class MainActivity : ComponentActivity() {
             })
   }
 
-  protected open fun createFoodImageSelector() = FoodImageSelector(CommonsFoodImageRepository())
+  protected open fun createFoodImageSelector(): FoodImageSelector = shareMateApp.foodImageSelector
 
   protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository {
     val firestore = FirebaseFirestore.getInstance()
@@ -985,7 +986,7 @@ open class MainActivity : ComponentActivity() {
                       userId = session.uid,
                       householdId = household.id,
                       fridgeType = household.type,
-                      foodImageSelector = createFoodImageSelector(),
+                      foodImageSelector = foodImageSelector,
                       barcodeScanner = createBarcodeScanner(),
                       productCatalogRepository = createProductCatalogRepository(),
                       photoStorage = FirebasePersonalPhotoRepository.create(),
