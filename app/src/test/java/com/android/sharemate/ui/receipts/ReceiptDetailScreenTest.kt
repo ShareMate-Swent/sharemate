@@ -61,6 +61,7 @@ class ReceiptDetailScreenTest {
 
   private fun show(
       receipt: RetainedReceipt,
+      members: Map<String, String> = mapOf(ALICE to "Alice", BOB to "Bob"),
       onReview: () -> Unit = {},
       onDelete: (() -> Unit)? = null,
       actionsEnabled: Boolean = true,
@@ -71,7 +72,7 @@ class ReceiptDetailScreenTest {
         ReceiptDetailScreen(
             receipt = receipt,
             userId = ALICE,
-            members = mapOf(ALICE to "Alice", BOB to "Bob"),
+            members = members,
             online = true,
             onBack = {},
             onReview = onReview,
@@ -124,6 +125,28 @@ class ReceiptDetailScreenTest {
     compose
         .onNodeWithTag(ReceiptDetailTestTags.SUMMARY_LINE)
         .assertTextContains("Paid by You · ", substring = true)
+  }
+
+  @Test
+  fun payerMissingFromTheLoadedMembersIsCalledHouseholdMember() {
+    // Profiles not loaded yet, or the payer has left the household.
+    show(sharedReceipt(), members = emptyMap())
+
+    assertPayerIsAnonymous()
+  }
+
+  @Test
+  fun payerWhoseNameIsOnlyTheirIdIsCalledHouseholdMember() {
+    show(sharedReceipt(), members = mapOf(BOB to BOB))
+
+    assertPayerIsAnonymous()
+  }
+
+  private fun assertPayerIsAnonymous() {
+    compose
+        .onNodeWithTag(ReceiptDetailTestTags.SUMMARY_LINE)
+        .assertTextContains("Paid by Household member · ", substring = true)
+        .assert(!hasText(BOB, substring = true))
   }
 
   @Test

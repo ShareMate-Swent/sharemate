@@ -228,9 +228,12 @@ private fun ReceiptSummaryCard(
   val colors = MaterialTheme.colorScheme
   val locale = LocalConfiguration.current.locales[0]
   val expense = receipt.submission.expense
+  // Never show a raw user id: profiles may still be loading, or the payer may have left.
+  val unknownPayer = stringResource(R.string.household_member_unknown)
   val payer =
-      expense?.paidBy?.let {
-        if (it == userId) stringResource(R.string.household_members_you) else members[it] ?: it
+      expense?.paidBy?.let { id ->
+        if (id == userId) stringResource(R.string.household_members_you)
+        else members[id]?.takeIf { it.isNotBlank() && it != id } ?: unknownPayer
       }
   val date =
       receipt.details?.scannedAtMillis?.let {
