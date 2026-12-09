@@ -1,6 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: OpenAI ChatGPT <noreply@openai.com>
 package com.android.sharemate.model.image
 
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.Item
@@ -20,6 +22,53 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReceiptItemImagesTest {
+  @Test
+  fun receiptSearchPreservesNumericProductNames() = runTest {
+    val catalog =
+        FoodCatalog.fromJson(
+            """{"foods":[{"ingredientKey":"numeric-brand","fridgeAliases":["7 Up"],"imageSearchName":"lemon soda"}]}""")
+    val cases =
+        listOf(
+            "7 Up 150 G" to "7 Up",
+            "2 x 7 Up 500 ML" to "7 Up",
+            "7 Up 2 x 150 G" to "7 Up",
+            "7 Up 150 G x 3" to "7 Up",
+            "1.69 x Président camembert 2" to "Président camembert 2",
+            "1664 BLANC 500 ML" to "1664 BLANC",
+            "Lait 1.5% 1 L" to "Lait 1.5%",
+            "CHF 1.69 7 Up 150 G" to "7 Up",
+            "7 Up 150 G 1.69 CHF" to "7 Up")
+    for ((label, expected) in cases) {
+      val terms = mutableListOf<String>()
+      val images =
+          object : FoodImageRepository {
+            override suspend fun searchByTitle(title: String): FoodImageSearchResult {
+              terms += title
+              return FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.HTTP, 403)
+            }
+          }
+      val storage = FakeItemRepository()
+      val repository =
+          object : ItemRepository by storage {
+            override fun addItems(submission: InventorySubmission): ItemWrite =
+                ItemWrite.Queued(CompletableDeferred(Result.success(Unit)))
+          }
+      val selector = FoodImageSelector(images, catalog)
+      val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+      val receipt =
+          InventorySubmission(
+              "b3babbc3-725a-4980-a1a2-63cc377f4232",
+              "owner",
+              "home",
+              listOf(StagedItem("0", label)))
+      wrapped.addItems(receipt)
+      runCurrent()
+      val expectedTerms =
+          if (expected == "7 Up") listOf("lemon soda", expected) else listOf(expected)
+      assertEquals(label, expectedTerms, terms)
+    }
+  }
+
   @Test
   fun aLateImageRespectsBothAnAddedPhotoAndARenamedItem() = runTest {
     val storage = FakeItemRepository()
