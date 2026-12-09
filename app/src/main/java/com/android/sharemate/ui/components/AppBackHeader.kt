@@ -65,6 +65,8 @@ fun AppBackButton(
  * @param modifier Applied to the header.
  * @param backContentDescription Accessible label of the back button, naming where it leads.
  * @param titleModifier Applied to the title text, for example to tag it in tests.
+ * @param titleMaxLines Lines the title may use before it is cut. A long title that must stay
+ *   readable with a large font can wrap, for example to two lines.
  */
 @Composable
 fun AppBackHeader(
@@ -74,6 +76,7 @@ fun AppBackHeader(
     modifier: Modifier = Modifier,
     backContentDescription: String = stringResource(R.string.back),
     titleModifier: Modifier = Modifier,
+    titleMaxLines: Int = ComponentLayout.SINGLE_LINE,
 ) {
   Row(
       modifier = modifier,
@@ -82,8 +85,11 @@ fun AppBackHeader(
   ) {
     AppBackButton(
         onBack = onBack, testTag = backTestTag, contentDescription = backContentDescription)
-    SingleLineText(
-        text = title, style = MaterialTheme.typography.headlineSmall, modifier = titleModifier)
+    EllipsizedText(
+        text = title,
+        style = MaterialTheme.typography.headlineSmall,
+        maxLines = titleMaxLines,
+        modifier = titleModifier)
   }
 }
 

@@ -466,18 +466,20 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("First correction")
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val saved = compose.activity.getString(R.string.receipt_status_saved)
+    // The confirmation disappears when the screen closes. The history refresh runs independently.
     compose.waitUntil(10_000) {
-      history.receipts.value.any {
-        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
-      } &&
-          compose
-              .onAllNodesWithTag(ReceiptHistoryTestTags.TITLE)
-              .fetchSemanticsNodes()
-              .isNotEmpty() &&
-          compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty()
+      compose
+          .onAllNodes(hasTestTag(ReceiptHistoryTestTags.SAVED) and hasText(saved))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
     assertNoReceiptChangeNotice()
     fixture.awaitHistory()
+    compose.waitUntil(10_000) {
+      history.receipts.value.any {
+        it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
+      }
+    }
     assertEquals(1, fixture.corrected)
     assertEquals("First correction", fixture.details().title)
     fixture.open()

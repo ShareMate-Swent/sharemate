@@ -10,8 +10,15 @@ agreed cutoff for older app versions.
    Deploy the ledger rules first and check that the installed app still works
    through the existing callables. Record the rules revision and deployed
    Firebase project in #590.
-2. Begin this step once #624, #640, #604, and #643 are merged. Deploy the
-   `recoverLegacyReceiptExpenseV1` (#640). Agree on the cutoff and user
+2. Begin this step once #624, #640, #604, #643, and #708 are merged. Before
+   releasing the app, use a targeted deploy for
+   `recoverLegacyReceiptExpenseV1` (#640), the updated `changeManualDebt`, and the
+   compatible `recordSettlement` from a revision that still exports both legacy
+   callables. In a test household, record a direct settlement with the release
+   candidate, then use the old app to pay the remaining debt through
+   `recordSettlement`. Confirm the ledger
+   includes both payments and that the direct payment locks earlier manual debts.
+   Record the verified deployment revision in #590. Agree on the cutoff and user
    communication channel with the team before releasing the app. Use an admin
    account to create `financeOperations/legacyReceiptRecovery` with the agreed
    cutoff as an integer `inventoryCreatedBeforeMillis` in UTC epoch
@@ -54,8 +61,9 @@ agreed cutoff for older app versions.
    recording it again to avoid a duplicate. Record the cutoff, user
    notice, and device verification in #590. If a rollout or verification
    step fails before deletion, pause with both callables still deployed.
-6. After the cutoff and successful verification, tag the revision that
-   contains both callable exports for rollback and record the tag in #590.
+6. After the cutoff and successful verification, tag the compatible deployment
+   revision verified in step 2, or a later verified revision that still has both
+   exports and passes the same mixed-client check. Record the rollback tag in #590.
    Review the remaining references in the client, functions, and tests.
    Remove the two callable exports from `functions/index.js` and clean up
    code used only by those exports. Keep the shared `recordExpense` helper
@@ -79,15 +87,16 @@ agreed cutoff for older app versions.
    Check that the ledger has one entry per successful operation.
 
    If deletion or verification fails, check out the rollback tag and redeploy
-   both callable exports to the same project.
+   both callable exports to the same project. Keep the updated
+   `changeManualDebt` deployed so it continues to recognize direct settlements.
 
    ```sh
    firebase deploy --only functions:recordExpense,functions:recordSettlement --project PROJECT_ID
    ```
 
-   Confirm both callables are listed in `europe-west6` and verify that the
-   old app can submit a receipt and a settlement again. Pause retirement and
-   keep the callable exports in the deployment branch until the issue is
-   fixed. Record the outcome in #590 and update the finance entries in
+   Confirm both callables are listed in `europe-west6`. Verify that the old app
+   can submit a receipt and repeat the mixed-client settlement check from step 2.
+   Pause retirement and keep the callable exports in the deployment branch until
+   the issue is fixed. Record the outcome in #590 and update the finance entries in
    [policy §9](offline-online-policy.md#9-known-gaps-to-align-with-this-policy)
    to match what shipped.
