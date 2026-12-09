@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.recipes.FakeRecipeRepository
+import com.android.sharemate.model.recipes.NoRecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import com.android.sharemate.model.recipes.RecipeSuggestion
@@ -44,9 +45,10 @@ class RecipeOptionsBarTest {
               calls++
               fake.suggestRecipes()
             },
+            previews = NoRecipePreviewStore,
             presentation = RecipePresentation())
     store.put("recipes", vm)
-    compose.setContent { MaterialTheme { RecipesScreen(vm, {}) } }
+    compose.setContent { MaterialTheme { RecipeTestScreen(vm, {}) } }
     compose.runOnIdle { vm.requestRecipes() }
     compose.onNodeWithTag(RecipeOptionsTestTags.BAR).assertIsDisplayed()
     compose.onNodeWithTag(RecipeOptionsTestTags.CLEAR).assertIsNotEnabled()
@@ -81,10 +83,9 @@ class RecipeOptionsBarTest {
 
   @Test
   fun emptyListKeepsOptionsUsableWithoutHidingTheEmptyMessage() {
-    val vm =
-        RecipesViewModel(FakeRecipeRepository(delayMillis = 0), presentation = RecipePresentation())
+    val vm = RecipesViewModel(FakeRecipeRepository(delayMillis = 0), NoRecipePreviewStore)
     store.put("recipes", vm)
-    compose.setContent { MaterialTheme { RecipesScreen(vm, {}) } }
+    compose.setContent { MaterialTheme { RecipeTestScreen(vm, {}) } }
     compose.runOnIdle { vm.requestRecipes() }
     compose
         .onNodeWithTag(RecipeOptionsTestTags.option(RecipePresentationOption.entries.first()))
@@ -97,7 +98,12 @@ class RecipeOptionsBarTest {
   @Test
   fun idleLoadingAndErrorKeepTheirContentWithoutAnOptionsBar() {
     val state = mutableStateOf<RecipesUiState>(RecipesUiState.Idle)
-    compose.setContent { MaterialTheme { RecipesContent(state.value, {}, null, {}, {}) } }
+    compose.setContent {
+      MaterialTheme {
+        RecipesContent(
+            state.value, {}, null, {}, {}, onBackToFridge = {}, onSignIn = {}, onAccess = {})
+      }
+    }
     for ((value, tag) in
         listOf(
             RecipesUiState.Idle to RecipesTestTags.IDLE,

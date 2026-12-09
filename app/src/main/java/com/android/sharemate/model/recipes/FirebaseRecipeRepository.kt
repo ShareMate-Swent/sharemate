@@ -2,16 +2,13 @@
 package com.android.sharemate.model.recipes
 
 import android.util.Log
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
-import java.io.IOException
-import java.net.URI
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
 internal const val MAX_RECIPE_TEXT_LENGTH = 200
@@ -50,7 +47,7 @@ class FirebaseRecipeRepository
 internal constructor(
     private val snapshot: suspend () -> List<IngredientWithExpiry>,
     private val request: suspend (List<String>) -> Any?,
-    private val diagnostic: (String, RecipeDiagnosticReason) -> Unit,
+    private val diagnostic: (String, RecipeDiagnosticReason) -> Unit = ::logRecipeMetadata,
 ) : RecipeRepository {
   constructor(
       functions: () -> FirebaseFunctions,
@@ -71,6 +68,14 @@ internal constructor(
 
   override suspend fun suggestRecipes(): RecipeRequestResult =
       try {
+        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) { suggestFreshRecipes() }
+      } catch (timeout: TimeoutCancellationException) {
+        coroutineContext.ensureActive()
+        RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
+      }
+
+  private suspend fun suggestFreshRecipes(): RecipeRequestResult =
+      try {
         // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
         val fresh = snapshot()
         val names = fresh.map { it.ingredient.name }.recipeRequestNames()
@@ -83,27 +88,23 @@ internal constructor(
                 .filter { it.isNotEmpty() }
                 .toSet()
         coroutineContext.ensureActive()
-        if (names.isEmpty()) RecipeRequestResult.Success(emptyList())
+        if (names.isEmpty()) RecipeRequestResult.EmptyInventory
         else {
           val response = request(names)
           coroutineContext.ensureActive()
-          RecipeRequestResult.Success(decode(response, expiringByIndex, legacyExpiringNames))
+          try {
+            RecipeRequestResult.Success(decode(response, expiringByIndex, legacyExpiringNames))
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+          }
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
         coroutineContext.ensureActive()
-        val offline =
-            when (failure) {
-              is IOException,
-              is FirebaseNetworkException -> true
-              is FirebaseFunctionsException ->
-                  failure.code == FirebaseFunctionsException.Code.UNAVAILABLE
-              is FirebaseFirestoreException ->
-                  failure.code == FirebaseFirestoreException.Code.UNAVAILABLE
-              else -> false
-            }
-        if (offline) RecipeRequestResult.Offline else RecipeRequestResult.ServiceError
+        RecipeRequestResult.Failure(firebaseRecipeFailure(failure))
       }
 
   private fun decode(
@@ -120,15 +121,11 @@ internal constructor(
           val id = row["id"] as? String ?: error("Missing recipe ID")
           val title = row["title"] as? String ?: error("Missing title")
           require(
-              id.isNotBlank() &&
-                  id.length <= 128 &&
-                  title.isNotBlank() &&
-                  title.length <= MAX_RECIPE_TEXT_LENGTH)
+              isRecipeDetailId(id) && title.isNotBlank() && title.length <= MAX_RECIPE_TEXT_LENGTH)
           val image =
               row["imageUrl"]?.let {
-                require(it is String && it.length <= MAX_RECIPE_URL_LENGTH)
-                require(URI(it).scheme == "https" && !URI(it).host.isNullOrBlank())
-                it
+                require(it is String)
+                recipeHttpsUrl(it) ?: error("Invalid image")
               }
           val missingCount = count(row["missingIngredientCount"])
           val missingNames = decodeMissingNames(row, missingCount)

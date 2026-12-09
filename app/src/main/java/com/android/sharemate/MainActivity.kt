@@ -93,10 +93,12 @@ import com.android.sharemate.model.receipt.FirebaseReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.NoRecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipeRepository
+import com.android.sharemate.model.recipes.SystemRecipeClock
 import com.android.sharemate.model.sync.MonitoredItemRepository
 import com.android.sharemate.model.sync.SyncStatusHost
 import com.android.sharemate.model.sync.isOnline
@@ -318,7 +320,9 @@ open class MainActivity : ComponentActivity() {
               initializer {
                 RecipesViewModel(
                     createRecipeRepository(session.uid, household.id),
-                    presentation = RecipePresentation())
+                    NoRecipePreviewStore,
+                    SystemRecipeClock,
+                    RecipePresentation())
               }
             })
   }
@@ -597,6 +601,11 @@ open class MainActivity : ComponentActivity() {
                       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         RecipesScreen(
                             recipesViewModel(navController, entry, session, household),
+                            onBackToFridge = {
+                              navController.selectTab(TopLevelDestination.FRIDGE)
+                            },
+                            onSignIn = authViewModel::signOut,
+                            onAccess = onMembershipChanged,
                             onRecipeSelected = { id ->
                               recipeDetailRoute(id)?.let { route ->
                                 navController.navigate(route) { launchSingleTop = true }

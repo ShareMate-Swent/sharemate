@@ -1,6 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.recipes
 
+import com.android.sharemate.model.recipes.RecipeFailure
+import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipePreviewSnapshot
+
 /**
  * Presentation data, not the service model from #338. IDs must be stable and unique within a list;
  * ingredient counts are supplied by the caller, not calculated by this UI.
@@ -23,11 +27,8 @@ data class RecipeCardData(
   }
 }
 
-/** Presentation reasons supplied by the caller; no network or offline policy is defined here. */
-enum class RecipesErrorReason {
-  OFFLINE,
-  SERVICE,
-}
+/** Typed reason used for feedback and retry eligibility. */
+typealias RecipesErrorReason = RecipeFailureReason
 
 /** Explicit request states. [Success] with an empty list renders the empty state. */
 sealed interface RecipesUiState {
@@ -36,7 +37,44 @@ sealed interface RecipesUiState {
 
   data object Loading : RecipesUiState
 
-  data class Success(val recipes: List<RecipeCardData>) : RecipesUiState
+  /** The fridge has no eligible stock for a request. */
+  data object EmptyInventory : RecipesUiState
 
-  data class Error(val reason: RecipesErrorReason) : RecipesUiState
+  data class Success(val recipes: List<RecipeCardData>, val retrievedAtMillis: Long? = null) :
+      RecipesUiState
+
+  /** Shows the last live result while an explicit refresh runs. */
+  data class Refreshing(val previous: Success) : RecipesUiState
+
+  /** Dated metadata with known [offline] status and the latest [failure], if any. */
+  data class Previews(
+      val snapshot: RecipePreviewSnapshot,
+      val offline: Boolean,
+      val failure: RecipeFailure? = null
+  ) : RecipesUiState
+
+  /** Failed request with [previous] live content only while that content is usable. */
+  data class Error(val failure: RecipeFailure, val previous: Success? = null) : RecipesUiState {
+    constructor(reason: RecipesErrorReason) : this(RecipeFailure(reason))
+
+    val reason: RecipesErrorReason
+      get() = failure.reason
+  }
 }
+
+internal val RecipesUiState.liveResult: RecipesUiState.Success?
+  get() =
+      when (this) {
+        is RecipesUiState.Success -> this
+        is RecipesUiState.Refreshing -> previous
+        is RecipesUiState.Error -> previous
+        else -> null
+      }
+
+internal val RecipesUiState.recoveryError: RecipeFailure?
+  get() =
+      when (this) {
+        is RecipesUiState.Error -> failure
+        is RecipesUiState.Previews -> failure
+        else -> null
+      }

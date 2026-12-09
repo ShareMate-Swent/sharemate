@@ -26,6 +26,12 @@ data class RecipeSuggestion(
 sealed interface RecipeRequestResult {
   data class Success(val recipes: List<RecipeSuggestion>) : RecipeRequestResult
 
+  /** No eligible inventory, so the provider was never contacted. */
+  data object EmptyInventory : RecipeRequestResult
+
+  /** Typed recovery information for the failed request. */
+  data class Failure(val failure: RecipeFailure) : RecipeRequestResult
+
   data object Offline : RecipeRequestResult
 
   data object ServiceError : RecipeRequestResult
