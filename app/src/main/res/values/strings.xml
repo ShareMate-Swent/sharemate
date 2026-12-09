@@ -194,7 +194,6 @@
     <string name="notification_settings_entry_description">Manage chat, food and grocery notifications</string>
     <string name="notification_settings_title">Notification settings</string>
     <string name="notification_settings_back">Back</string>
-    <string name="notification_settings_system_title">Phone notifications</string>
     <string name="notification_settings_system_allowed">Notifications are allowed on this phone.</string>
     <string name="notification_settings_system_blocked">Notifications are turned off on this phone.</string>
     <string name="notification_settings_open_system">Open phone settings</string>

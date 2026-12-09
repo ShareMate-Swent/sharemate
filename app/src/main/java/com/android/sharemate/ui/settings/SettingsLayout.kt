@@ -6,8 +6,6 @@ import androidx.compose.ui.unit.dp
 
 /** Sizes used only by the Settings screen. Shared sizes live in `Dimens`. */
 internal object SettingsLayout {
-  val horizontalPadding = 20.dp
-  val cardCornerRadius = 24.dp
   val cardIconBoxSize = 44.dp
   val cardIconBoxCornerRadius = 12.dp
   val dialogProgressSize = 24.dp
