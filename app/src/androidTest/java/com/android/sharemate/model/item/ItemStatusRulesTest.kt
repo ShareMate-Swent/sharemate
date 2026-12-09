@@ -111,14 +111,31 @@ class ItemStatusRulesTest {
   }
 
   @Test
-  fun aStatusChangeWithoutTheMarkerIsAcceptedFromActive() {
+  fun aStatusChangeWithoutTheMarkerIsRefusedFromActive() {
+    for (status in listOf(ItemStatus.EATEN, ItemStatus.DISCARDED)) {
+      val id = sharedItem()
+
+      assertDenied(document(id).updateAttributed(ItemFields.STATUS, status.name))
+
+      assertEquals(ItemStatus.ACTIVE, statusOf(id))
+      assertNull(markerOf(id))
+    }
+  }
+
+  @Test
+  fun aStatusChangeWithTheMarkerIsAcceptedBesideTheRefusedOneWithout() {
     val id = sharedItem()
+    assertDenied(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
 
-    await(document(id).updateAttributed(ItemFields.STATUS, ItemStatus.EATEN.name))
+    await(
+        document(id)
+            .updateAttributed(
+                mapOf(
+                    ItemFields.STATUS to ItemStatus.EATEN.name,
+                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp())))
 
-    val stored = await(document(id).get(Source.SERVER))
-    assertEquals(ItemStatus.EATEN.name, stored.getString(ItemFields.STATUS))
-    assertNull(stored.getTimestamp(ItemFields.STATUS_CHANGED_AT))
+    assertEquals(ItemStatus.EATEN, statusOf(id))
+    assertNotNull(markerOf(id))
   }
 
   @Test
