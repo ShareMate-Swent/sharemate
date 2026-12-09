@@ -8,6 +8,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.os.ConfigurationCompat
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.R
@@ -26,6 +30,7 @@ import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.Source
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -291,6 +296,102 @@ class SettlementFlowEmulatorTest {
     compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
     awaitText(compose.activity.getString(R.string.balances_empty))
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
+  }
+
+  @Test
+  fun creditorDebtStaysPendingAcrossVisitsAndSyncsAsADirectExpense() {
+    val creditor = FirebaseEmulator.signInAs("manual-debt-creditor")
+    val home = Household(id = "creditor-debt-ui", memberIds = listOf(creditor, "inge"))
+    FirebaseEmulator.seedDocument(
+        "households",
+        home.id,
+        mapOf(
+            "id" to home.id,
+            "name" to "Test home",
+            "type" to "SHARED",
+            "createdBy" to creditor,
+            "memberIds" to home.memberIds))
+    val finances =
+        FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
+    val profiles =
+        object : UserProfileRepository {
+          override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
+
+          override fun observeMembers(householdId: String) =
+              flowOf(listOf(UserProfile("inge", "Inge")))
+        }
+    val debtQueue = WorkManagerManualDebtQueue(compose.activity)
+    val expenseWriter = FirestoreDirectExpenseRepository(firestore)
+    lateinit var navController: NavHostController
+    compose.setContent {
+      ShareMateTheme {
+        navController = rememberNavController()
+        NavHost(navController, startDestination = "balances") {
+          composable("receipts") {}
+          composable("balances") {
+            BalancesRoute(
+                finances,
+                HouseholdRepositoryFirestore(firestore),
+                FirebaseAuthRepository(FirebaseEmulator.auth, FirestorePseudoRepository(firestore)),
+                home,
+                creditor,
+                profiles,
+                onBack = {},
+                manualDebts = debtQueue,
+                creditorExpenses = expenseWriter,
+                manualDebtOwner = compose.activity)
+          }
+        }
+      }
+    }
+    try {
+      compose.waitUntil(SERVER_TIMEOUT_MS) {
+        compose
+            .onAllNodes(hasTestTag(ManualDebtTestTags.OPEN) and isEnabled())
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      }
+      Tasks.await(firestore.disableNetwork(), 10, TimeUnit.SECONDS)
+      compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+      compose
+          .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+          .performClick()
+      compose.onNodeWithTag(ManualDebtTestTags.debtor("inge")).performClick()
+      compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("25,00")
+      compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
+      compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
+      val pending = compose.activity.getString(R.string.manual_debt_pending)
+      awaitText(pending)
+      compose.runOnIdle {
+        navController.navigate("receipts") { popUpTo("balances") { inclusive = true } }
+      }
+      compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertDoesNotExist()
+      compose.runOnIdle { navController.navigate("balances") }
+      awaitText(pending)
+      compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsNotEnabled()
+
+      Tasks.await(firestore.enableNetwork(), 10, TimeUnit.SECONDS)
+      awaitText(compose.activity.getString(R.string.manual_debt_recorded))
+      awaitText(compose.activity.getString(R.string.balances_row_owes_you), substring = true)
+      compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("25.00", substring = true)
+      val expenses =
+          Tasks.await(
+                  firestore
+                      .collection("households")
+                      .document(home.id)
+                      .collection("expenses")
+                      .get(Source.SERVER),
+                  10,
+                  TimeUnit.SECONDS)
+              .documents
+      val expense = expenses.single()
+      assertEquals(creditor, expense.getString("paidBy"))
+      assertEquals(creditor, expense.getString("authorId"))
+      assertEquals(2500L, expense.getLong("totalAmountCents"))
+      assertEquals(listOf("inge"), expense.get("participants"))
+    } finally {
+      Tasks.await(firestore.enableNetwork(), 10, TimeUnit.SECONDS)
+    }
   }
 
   private fun awaitText(text: String, substring: Boolean = false) {

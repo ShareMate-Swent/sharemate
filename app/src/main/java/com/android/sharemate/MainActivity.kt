@@ -465,6 +465,7 @@ open class MainActivity : ComponentActivity() {
                 household,
                 onMembershipChanged,
                 onHouseholdDeleted ->
+              val manualDebtOwner = LocalViewModelStoreOwner.current
               val navController = rememberNavController()
               val deepLinkIntent = pendingDeepLinkIntent
               LaunchedEffect(navController, deepLinkIntent) {
@@ -650,6 +651,7 @@ open class MainActivity : ComponentActivity() {
                           profileRepository,
                           creditorExpenses = creditorExpenses,
                           manualDebts = manualDebts,
+                          manualDebtOwner = manualDebtOwner,
                           onBack = { navController.leave(AppRoutes.Balances) })
                     }
                   }

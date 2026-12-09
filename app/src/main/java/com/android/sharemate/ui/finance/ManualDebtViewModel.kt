@@ -19,7 +19,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-/** Coordinates manual submissions of [userId] in [householdId], in either debt direction. */
+/**
+ * Coordinates manual debts for [userId] in [householdId]. The signed-in flow retains this model so
+ * it can report the server's result even if the user leaves Balances after local acceptance.
+ */
 internal class ManualDebtViewModel(
     private val queue: ManualDebtQueue,
     private val directExpenses: DirectExpenseRepository?,

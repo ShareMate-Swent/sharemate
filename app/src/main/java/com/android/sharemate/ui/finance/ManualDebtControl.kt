@@ -126,6 +126,7 @@ internal fun ManualDebtAction(
         when (status) {
           ManualDebtStatus.SAVING -> R.string.manual_debt_saving
           ManualDebtStatus.PENDING -> R.string.manual_debt_pending
+          ManualDebtStatus.RECORDED -> R.string.manual_debt_recorded
           ManualDebtStatus.FAILED -> R.string.manual_debt_queue_failed
           else -> null
         }

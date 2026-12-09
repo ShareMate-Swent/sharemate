@@ -3,8 +3,10 @@
 package com.android.sharemate.ui.finance
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -17,7 +19,8 @@ import com.android.sharemate.model.profile.UserProfileRepository
 
 /**
  * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
- * household access before observing the ledger.
+ * household access before observing the ledger. [manualDebtOwner] retains queued debt feedback
+ * across visits when supplied by the signed-in household flow.
  */
 @Composable
 fun BalancesRoute(
@@ -30,6 +33,7 @@ fun BalancesRoute(
     onBack: () -> Unit,
     creditorExpenses: DirectExpenseRepository? = null,
     manualDebts: ManualDebtQueue? = null,
+    manualDebtOwner: ViewModelStoreOwner? = LocalViewModelStoreOwner.current,
 ) {
   val model: SettlementViewModel =
       viewModel(
@@ -53,6 +57,7 @@ fun BalancesRoute(
   val debts =
       manualDebts?.let { queue ->
         viewModel<ManualDebtViewModel>(
+            viewModelStoreOwner = checkNotNull(manualDebtOwner),
             key = "manual_debt_${userId}_${household.id}",
             factory =
                 viewModelFactory {
