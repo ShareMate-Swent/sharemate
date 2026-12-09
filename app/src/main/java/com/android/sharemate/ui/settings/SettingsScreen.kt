@@ -57,6 +57,7 @@ import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.AppTag
+import com.android.sharemate.ui.components.ComponentLayout
 import com.android.sharemate.ui.components.ScrollingColumn
 import com.android.sharemate.ui.components.SingleLineText
 import com.android.sharemate.ui.household.CopyInviteCodeButton
@@ -335,6 +336,7 @@ private fun HouseholdSection(
                   R.plurals.settings_members, state.memberCount, state.memberCount),
           onClick = onShowMembers,
           onClickLabel = stringResource(R.string.settings_show_members),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES,
           leading = {
             IconTile(Icons.Outlined.Home, colors.primaryContainer, colors.onPrimaryContainer)
           },
@@ -403,6 +405,8 @@ private fun NotificationSettingsEntry(onClick: () -> Unit) {
         title = stringResource(R.string.notification_settings_entry_title),
         subtitle = stringResource(R.string.notification_settings_entry_description),
         onClick = onClick,
+        titleMaxLines = ComponentLayout.WRAPPED_LINES,
+        subtitleMaxLines = ComponentLayout.WRAPPED_LINES,
         leading = {
           IconTile(
               Icons.Outlined.Notifications, colors.tertiaryContainer, colors.onTertiaryContainer)

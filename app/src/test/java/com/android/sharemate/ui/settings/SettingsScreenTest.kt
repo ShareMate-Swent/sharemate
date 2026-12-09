@@ -26,12 +26,16 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.sync.SyncStatus
+import com.android.sharemate.ui.components.ComponentLayout
 import com.android.sharemate.ui.components.assertTouchTargetIsAtLeastTheMinimum
 import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
@@ -629,5 +633,29 @@ class SettingsScreenTest {
 
     assertEquals(1, leftCalls)
     composeTestRule.onNodeWithTag(SettingsTestTags.LEAVE_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun theHouseholdNameAndTheNotificationEntryMayUseTwoLines() {
+    showSettings()
+
+    listOf(
+            googleState.householdName,
+            text(R.string.notification_settings_entry_title),
+            text(R.string.notification_settings_entry_description))
+        .forEach { label ->
+          assertEquals(
+              label, ComponentLayout.WRAPPED_LINES, textLayoutOf(label).layoutInput.maxLines)
+        }
+  }
+
+  /** The text layout of the text node showing [label], to check how many lines it may use. */
+  private fun textLayoutOf(label: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+    return layouts.single()
   }
 }

@@ -113,12 +113,12 @@ class ManualDebtDialogTest {
   }
 
   @Test
-  fun cancellingTheReviewKeepsTheFormAndUncheckingRemovesADebtor() {
+  fun goingBackFromTheReviewKeepsTheFormAndUncheckingRemovesADebtor() {
     show()
     owedToMe("ana", "ben")
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("5")
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
-    compose.onNodeWithText(string(R.string.cancel)).performClick()
+    compose.onNodeWithText(string(R.string.back)).performClick()
 
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.debtor("ben")).performClick()

@@ -5,6 +5,7 @@
 package com.android.sharemate.model.item
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -40,6 +41,22 @@ class FakeItemRepository : ItemRepository {
   var statusFailure: Exception? = null
   var statusException: Exception? = null
   var statusConfirmation: CompletableDeferred<Result<Unit>>? = null
+  val serverReadItemIds = mutableListOf<String>()
+
+  /** What the next [readItemFromServer] reports; an item that was never deleted is readable. */
+  var serverRead: ItemServerRead = ItemServerRead.Found(ItemStatus.ACTIVE)
+
+  /** When set, the server read thrown as an exception instead of returning [serverRead]. */
+  var serverReadException: Exception? = null
+
+  /** What the server read reports for a given item, instead of [serverRead]. */
+  val serverReadsById = mutableMapOf<String, ItemServerRead>()
+
+  /** How long the server read takes, in coroutine time, before it answers. */
+  var serverReadDelayMs = 0L
+
+  /** When set, the server read waits for it, like a read that hangs offline. */
+  var serverReadGate: CompletableDeferred<Unit>? = null
   var imageUpdateFailure: Exception? = null
   val imageUpdates = mutableListOf<Triple<String, String, ItemImage>>()
 
@@ -50,6 +67,14 @@ class FakeItemRepository : ItemRepository {
       submission: InventorySubmission
   ): kotlinx.coroutines.flow.Flow<InventorySubmissionStatus> =
       error("Submission observation is not used in this test")
+
+  override suspend fun readItemFromServer(itemId: String): ItemServerRead {
+    serverReadItemIds += itemId
+    delay(serverReadDelayMs)
+    serverReadGate?.await()
+    serverReadException?.let { throw it }
+    return serverReadsById[itemId] ?: serverRead
+  }
 
   override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
       getFridgeItems(householdId, userId).first()

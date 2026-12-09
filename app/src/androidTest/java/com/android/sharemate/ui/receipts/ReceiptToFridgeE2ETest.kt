@@ -35,6 +35,8 @@ import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -124,7 +126,9 @@ class ReceiptToFridgeE2ETest {
           compose.onNodeWithTag(StagingTestTags.item("0")).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Oat milk")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-          compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+          // Rows are deleted from their "Edit item" dialog.
+          compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+          compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
           compose.onNodeWithTag(StagingTestTags.ADD).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Coffee")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsNotEnabled()
@@ -252,6 +256,8 @@ class ReceiptToFridgeE2ETest {
         }
     return FridgeViewModel(
         itemRepository = emulatorItemRepository(firestore),
+        refusalExplainer =
+            RefusedWriteExplainer(emulatorItemRepository(firestore), REFUSAL_READ_TIMEOUT_MS),
         userId = ownerId,
         householdId = householdId,
         fridgeType = FridgeType.SHARED,

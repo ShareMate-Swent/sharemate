@@ -48,7 +48,7 @@ class FirestoreDirectExpenseRepository(private val firestore: FirebaseFirestore)
       ExpenseCreation.Queued(set(payload).serverConfirmation())
 }
 
-private fun SharedExpense.createPayload(): Map<String, Any> {
+internal fun SharedExpense.createPayload(): Map<String, Any> {
   require('/' !in householdId && '/' !in id) { "Expense and household IDs must be document IDs" }
   require(createdAt == null && voidedAt == null) { "An expense create must be new and active" }
   val participants = requireNotNull(participants) { "Direct expenses require participants" }

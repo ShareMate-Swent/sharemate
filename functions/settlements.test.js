@@ -2,7 +2,7 @@
 const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 
 const { functions: functionsEmulator } = require("../firebase.json").emulators;
 const projectId = process.env.GCLOUD_PROJECT || "demo-sharemate";
@@ -197,4 +197,25 @@ test("a current payer can settle a debt to a former member", async () => {
   assert.equal(history.docs[0].get("amountCents"), 1500);
   const extra = payment("extra", 1, { householdId: id });
   assert.equal((await call(extra)).error?.status, "FAILED_PRECONDITION");
+});
+
+test("settles direct expenses with the app's rounding and skips voided expenses", async () => {
+  const id = "direct-expense-settlement";
+  const parent = db.collection("households").doc(id);
+  await parent.set({ type: "SHARED", memberIds: [payer.localId, recipient.localId] });
+  const participants = [payer.localId, recipient.localId].sort().reverse();
+  const createdAt = Timestamp.now();
+  const directExpense = {
+    householdId: id, paidBy: recipient.localId, authorId: recipient.localId,
+    totalAmountCents: 1801, participants, createdAt,
+  };
+  const expenses = parent.collection("expenses");
+  await expenses.doc("active").set({ ...directExpense, id: "active" });
+  await expenses.doc("voided").set({ ...directExpense, id: "voided", voidedAt: createdAt });
+  const expected = payer.localId < recipient.localId ? 901 : 900;
+
+  assert.equal((await call(payment("too-much", expected + 1, { householdId: id })))
+    .error?.status, "FAILED_PRECONDITION");
+  const exact = payment("exact", expected, { householdId: id });
+  assert.deepEqual((await call(exact)).result, exact);
 });

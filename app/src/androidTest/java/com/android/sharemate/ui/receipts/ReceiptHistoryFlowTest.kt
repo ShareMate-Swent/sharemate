@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -506,7 +507,9 @@ class ReceiptHistoryFlowTest {
   fun peerSeesWhyTheyCannotRemoveTheSharedCharge() {
     val fixture = WorkflowFixture(draft = false, asPeer = true)
     fixture.open()
-    compose.onNodeWithTag(StagingTestTags.delete("milk")).performClick()
+    // Rows are deleted from their "Edit item" dialog.
+    compose.onNodeWithTag(StagingTestTags.item("milk")).performScrollTo().performClick()
+    compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     val message = compose.activity.getString(R.string.receipt_only_owner_remove_charge)
     compose.onNodeWithText(message).assertIsDisplayed()
@@ -541,12 +544,8 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Bread")
     compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("2.50")
     compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-    compose
-        .onNodeWithTag(StagingTestTags.LIST)
-        .performScrollTo()
-        .performScrollToNode(hasText("Bread"))
-    compose.onNodeWithText("Bread").assertIsDisplayed()
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performScrollTo().performClick()
+    compose.onNodeWithText("Bread").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
     val message = compose.activity.getString(R.string.receipt_only_owner_restore_charge)
     compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
@@ -562,7 +561,10 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag(StagingTestTags.costSharing("milk")).performClick()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
 
-    compose.onNodeWithTag(StagingTestTags.payer(fixture.owner)).assertIsEnabled()
+    compose
+        .onNodeWithTag(StagingTestTags.payer(fixture.owner))
+        .assertIsNotEnabled()
+        .assertIsSelected()
     val participant = compose.onNodeWithTag(StagingTestTags.participant(fixture.owner))
     participant.assertIsOff()
     val validation = compose.activity.getString(R.string.purchase_no_participants)
@@ -622,10 +624,13 @@ class ReceiptHistoryFlowTest {
     compose.runOnIdle { org.junit.Assert.assertEquals(1, attempts) }
   }
 
-  /** Opens the "Add item" form and starts a scan from its "Barcode Scanner" button. */
+  /** Starts a scan from the "Scan barcode" button next to "Add item". */
   private fun openBarcodeScanner() {
-    compose.onNodeWithTag(StagingTestTags.ADD).assertIsDisplayed().performClick()
-    compose.onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE).assertIsDisplayed().performClick()
+    compose
+        .onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performClick()
     compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
   }
 
@@ -1008,7 +1013,13 @@ class ReceiptHistoryFlowTest {
     compose.onNodeWithTag("receipt_history_list").performScrollToIndex(0)
     compose.waitUntil(10_000) {
       compose
-          .onAllNodes(hasTestTag("receipt_filter_0") and hasText(count.toString()))
+          .onAllNodes(
+              hasTestTag("receipt_filter_0") and
+                  hasText(
+                      compose.activity.getString(
+                          R.string.receipt_filter_count,
+                          compose.activity.getString(R.string.receipt_filter_all),
+                          count)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
@@ -1216,6 +1227,8 @@ class ReceiptHistoryFlowTest {
   }
 
   private object UnusedItems : ItemRepository {
+    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
+
     override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
         error("Server inventory reads are not used in this test")
 

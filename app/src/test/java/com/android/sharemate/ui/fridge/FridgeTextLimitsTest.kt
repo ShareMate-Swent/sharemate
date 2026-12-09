@@ -16,6 +16,8 @@ import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -53,6 +55,7 @@ class FridgeTextLimitsTest {
     vm =
         FridgeViewModel(
             items,
+            RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
             USER,
             HOUSEHOLD,
             FoodImageSelector(

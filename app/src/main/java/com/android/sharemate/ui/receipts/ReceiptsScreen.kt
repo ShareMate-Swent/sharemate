@@ -5,7 +5,6 @@ package com.android.sharemate.ui.receipts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -268,27 +267,22 @@ internal fun ReceiptHistoryFlow(
   }
   NavHost(nav, startDestination = RECEIPTS_ROUTE) {
     composable(RECEIPTS_ROUTE) {
-      Column(Modifier.fillMaxSize()) {
-        if (syncFailed)
-            Text(
-                stringResource(R.string.receipt_sync_failed),
-                Modifier.testTag(ReceiptHistoryTestTags.SYNC_ERROR))
-        ReceiptDashboard(
-            receipts = receipts,
-            showBalances = showBalances,
-            balance = balance,
-            error = editFailed,
-            onScan = {
-              photo.reset()
-              photo.open()
-            },
-            onBalances = onOpenBalances,
-            onRetry = history::reload,
-            onOpen = { nav.navigate("receipt/$it") },
-            onPurchase = onPurchase,
-            online = online,
-        )
-      }
+      ReceiptDashboard(
+          receipts = receipts,
+          showBalances = showBalances,
+          balance = balance,
+          error = editFailed,
+          onScan = {
+            photo.reset()
+            photo.open()
+          },
+          onBalances = onOpenBalances,
+          onRetry = history::reload,
+          onOpen = { nav.navigate("receipt/$it") },
+          onPurchase = onPurchase,
+          online = online,
+          syncFailed = syncFailed,
+      )
     }
     composable("receipt/{id}?fresh={fresh}") { entry ->
       val id = entry.arguments?.getString("id")
@@ -394,7 +388,7 @@ internal fun ReceiptHistoryFlow(
                             else
                                 purchaseReview?.let { review ->
                                   review.copy(
-                                      paidBy = receipt.details?.draftPaidBy ?: review.paidBy,
+                                      fixedPayer = true,
                                       participants = receipt.details?.draftParticipants.orEmpty())
                                 }
                         StagingViewModel(

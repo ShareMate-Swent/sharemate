@@ -84,10 +84,10 @@ class BarcodePurchaseFlowTest {
       }
       compose.onNodeWithTag(PurchaseBarcodeTestTags.START).performClick()
       fun openScan() {
-        // The barcode scanner is offered at the top of the "Add item" form.
-        compose.onNodeWithTag(StagingTestTags.ADD).performScrollTo().performClick()
+        // The barcode scanner is the "Scan barcode" button next to "Add item".
         compose
             .onNodeWithTag(StagedItemEditTestTags.SCAN_BARCODE)
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
