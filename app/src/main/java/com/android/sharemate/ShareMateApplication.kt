@@ -6,6 +6,7 @@ import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
 import com.android.sharemate.model.auth.captureSessionGuard
+import com.android.sharemate.model.household.LeftHouseholdMemory
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
@@ -35,6 +36,13 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   }
 
   internal val foregroundChat = ForegroundChat()
+
+  /**
+   * The households each user left during this process. It lives here, not in an activity, because a
+   * rotation creates a new activity while the household gate keeps the repository of the old one:
+   * both must read and write the same memory (#691).
+   */
+  internal val leftHouseholds = LeftHouseholdMemory()
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
