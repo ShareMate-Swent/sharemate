@@ -8,6 +8,7 @@ import com.android.sharemate.model.WRITE_CANCELLED_MESSAGE
 import com.android.sharemate.model.serverConfirmation
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
+import com.android.sharemate.notifications.push.CurrentUserIdProvider
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -17,6 +18,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +28,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
-class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRepository {
+/**
+ * Firestore-backed [ItemRepository].
+ *
+ * Every user write of an item carries its author and the server time (policy 2.2). [currentUser]
+ * tells who is signed in; with nobody signed in a write is [ItemWrite.Rejected] before anything is
+ * sent.
+ */
+class FirebaseItemRepository(
+    private val firestore: FirebaseFirestore,
+    private val currentUser: CurrentUserIdProvider
+) : ItemRepository {
 
   private val items
     get() = firestore.collection(FirestoreCollections.ITEMS)
@@ -96,7 +108,8 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     return try {
       val document = items.document()
       val savedItem = item.copy(id = document.id, name = item.name.trim())
-      when (val write = submit(document.id) { document.set(savedItem) }) {
+      val data = newItemData(savedItem, requireUserId())
+      when (val write = submit(document.id) { document.set(data) }) {
         is ItemWrite.Queued -> ItemAdd.Queued(document.id, write.confirmation)
         is ItemWrite.Rejected -> ItemAdd.Rejected(write.cause)
       }
@@ -109,6 +122,7 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
       submit(submission.id) {
         require(!submission.draft) { "A retained draft must be validated before submission" }
         val batch = firestore.batch()
+        val userId = requireUserId()
         submission.items.forEachIndexed { index, row ->
           val item =
               Item(
@@ -119,7 +133,7 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
                   householdId = submission.householdId,
                   sharing = submission.sharing,
                   status = ItemStatus.ACTIVE)
-          batch.set(items.document(item.id), item)
+          batch.set(items.document(item.id), newItemData(item, userId))
         }
         batch.set(submissionDocument(submission.ownerId, submission.id), submission.markerData())
         batch.commit()
@@ -210,8 +224,9 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
   override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite {
     val failure = editRefusal(edit)
     if (failure != null) return ItemWrite.Rejected(failure)
-    val fields = changedFields(edit)
-    return submit(itemId) { items.document(itemId).update(fields) }
+    return submit(itemId) {
+      items.document(itemId).update(changedFields(edit) + attributionFields(requireUserId()))
+    }
   }
 
   /** Why [edit] must not be sent, or null. Only changed fields are checked (policy 2.3). */
@@ -244,16 +259,6 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
     return fields
   }
 
-  override fun setItemSharing(itemId: String, sharing: ItemSharing): ItemWrite =
-      submit(itemId) {
-        items
-            .document(itemId)
-            .update(
-                mapOf(
-                    ItemFields.SHARING to sharing.name,
-                    ItemFields.LEGACY_SHARED to FieldValue.delete()))
-      }
-
   override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
       submit(itemId) {
         items
@@ -261,11 +266,33 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
             .update(
                 mapOf(
                     ItemFields.STATUS to status.name,
-                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()))
+                    ItemFields.STATUS_CHANGED_AT to FieldValue.serverTimestamp()) +
+                    attributionFields(requireUserId()))
       }
 
   override fun deleteItemQueued(itemId: String): ItemWrite =
       submit(itemId) { items.document(itemId).delete() }
+
+  override suspend fun readItemFromServer(itemId: String): ItemServerRead =
+      try {
+        val snapshot = items.document(itemId).get(Source.SERVER).await()
+        if (snapshot.exists()) ItemServerRead.Found(snapshot.itemStatusOrNull())
+        else ItemServerRead.Missing
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: FirebaseFirestoreException) {
+        // A missing item reads as "not found" (no error); a refused read is a personal item.
+        if (failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            ItemServerRead.AccessDenied
+        else ItemServerRead.Failed(failure)
+      } catch (failure: Exception) {
+        ItemServerRead.Failed(failure)
+      }
+
+  /** The signed-in user's id; throws, so the write is rejected, when nobody is signed in. */
+  private fun requireUserId(): String =
+      currentUser.currentUserId()?.takeIf { it.isNotBlank() }
+          ?: throw IllegalStateException(NOT_SIGNED_IN)
 
   private fun submit(itemId: String, write: () -> Task<Void>): ItemWrite {
     if (itemId.isBlank() || '/' in itemId) {
@@ -307,6 +334,9 @@ class FirebaseItemRepository(private val firestore: FirebaseFirestore) : ItemRep
           .distinctUntilChanged()
 }
 
+internal fun DocumentSnapshot.itemStatusOrNull(): ItemStatus? =
+    ItemStatus.values().firstOrNull { it.name == get(ItemFields.STATUS) }
+
 internal fun DocumentSnapshot.toItemOrNull(): Item? =
     try {
       val name = getString(ItemFields.NAME)?.takeIf { it.isNotBlank() }
@@ -317,7 +347,7 @@ internal fun DocumentSnapshot.toItemOrNull(): Item? =
             is Int -> rawQuantity.takeIf { it > 0 }
             else -> null
           }
-      val status = ItemStatus.values().firstOrNull { it.name == get(ItemFields.STATUS) }
+      val status = itemStatusOrNull()
       val householdId = getString(ItemFields.HOUSEHOLD_ID)?.takeIf { it.isNotBlank() }
       val sharing = ItemSharing.values().firstOrNull { it.name == get(ItemFields.SHARING) }
       // Items without a household predate the rule that every item belongs to one; they are
@@ -341,16 +371,18 @@ internal fun DocumentSnapshot.toItemOrNull(): Item? =
               image = getItemImageOrNull(),
               quantity = quantity,
               status = status,
-              statusChangedAt =
-                  getTimestamp(
-                          ItemFields.STATUS_CHANGED_AT,
-                          DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                      ?.toDate(),
+              statusChangedAt = getEstimatedDate(ItemFields.STATUS_CHANGED_AT),
+              lastEditedBy = getString(ItemFields.LAST_EDITED_BY)?.takeIf { it.isNotBlank() },
+              lastEditedAt = getEstimatedDate(ItemFields.LAST_EDITED_AT),
               sharing = sharing)
     } catch (_: RuntimeException) {
       // A malformed document must not terminate a flow containing other valid items.
       null
     }
+
+/** A timestamp field; one still pending on the server reads as the local estimate. */
+private fun DocumentSnapshot.getEstimatedDate(field: String): Date? =
+    getTimestamp(field, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()
 
 private fun DocumentSnapshot.getItemImageOrNull(): ItemImage? {
   val values = get(ItemFields.IMAGE) as? Map<*, *> ?: return null
@@ -377,6 +409,7 @@ private fun DocumentSnapshot.getItemImageOrNull(): ItemImage? {
 private fun Map<*, *>.optionalImageString(key: String): String? =
     (this[key] as? String)?.takeIf { it.isNotBlank() }
 
+private const val NOT_SIGNED_IN = "A signed-in user is required"
 private const val OWNER_REQUIRED = "An owner is required"
 private const val NAME_TOO_LONG = "Name is too long"
 
@@ -395,6 +428,7 @@ private fun itemNameFits(name: String): Boolean = !name.trim().exceeds(TextLimit
 
 /** Fields of an item document in Firestore. */
 internal object ItemFields {
+  const val ID = "id"
   const val NAME = "name"
   const val OWNER_ID = "ownerId"
   const val HOUSEHOLD_ID = "householdId"
@@ -403,6 +437,8 @@ internal object ItemFields {
   const val CATEGORY = "category"
   const val STATUS = "status"
   const val STATUS_CHANGED_AT = "statusChangedAt"
+  const val LAST_EDITED_BY = "lastEditedBy"
+  const val LAST_EDITED_AT = "lastEditedAt"
   const val SHARING = "sharing"
   const val LEGACY_SHARED = "shared"
   const val IMAGE = "image"

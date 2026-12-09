@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { recordExpense, recordManualDebt } = require("./expenses");
@@ -53,6 +54,23 @@ test("a member can record another member as payer without transferring retry own
   assert.ok(records.has("users/author/expenseSubmissions/operation"));
   assert.equal(records.has("users/payer/expenseSubmissions/operation"), false);
   await assert.rejects(recordExpense(db, "payer", purchase), { code: "already-exists" });
+});
+
+test("binds a queued receipt to its submitter before opening the transaction", async () => {
+  const { db, records, payload } = fixture();
+  const request = { ...payload, paidBy: "payer", submitterId: "author" };
+  const noTransaction = {};
+  await assert.rejects(recordExpense(noTransaction, "payer", request), { code: "aborted" });
+  await assert.rejects(recordExpense(noTransaction, null, request), { code: "unauthenticated" });
+  await assert.rejects(recordExpense(noTransaction, "author", { ...request, submitterId: null }),
+    { code: "invalid-argument" });
+
+  assert.equal(await recordExpense(db, "author", request), request);
+  assert.equal(await recordExpense(db, "author", request), request);
+  const saved = records.get("households/home/expenses/operation");
+  assert.equal(saved.paidBy, "payer");
+  assert.equal(Object.hasOwn(saved, "submitterId"), false);
+  assert.ok(records.has("users/author/expenseSubmissions/operation"));
 });
 
 test("receipt-backed expenses match the priced included rows", async () => {
@@ -166,10 +184,68 @@ test("propagates a transaction read failure before writing", async () => {
   assert.equal(records.size, 1);
 });
 
+test("manual debt refuses a self-debt, a debtor naming others, a zero share and a third party", async () => {
+  const { db, records, payload } = fixture();
+  records.get("households/home").memberIds.push("third");
+  const debt = { ...payload, id: "manual-debt-operation", paidBy: "payer", shares: { author: "1000" } };
+  for (const [uid, request] of [
+    ["author", { ...debt, paidBy: "author" }],
+    ["author", { ...debt, shares: { author: "500", third: "500" } }],
+    ["payer", { ...debt, shares: { author: "500", payer: "500" } }],
+    ["payer", { ...debt, shares: { author: "1000", third: "0" } }],
+    ["third", debt],
+  ]) {
+    await assert.rejects(recordManualDebt(db, uid, request), { code: "permission-denied" });
+  }
+  assert.equal(records.size, 1);
+});
+
+test("creditor records one debt owed by several members", async () => {
+  const { db, records, payload } = fixture();
+  records.get("households/home").memberIds.push("third");
+  const debt = { ...payload, id: "manual-debt-group", paidBy: "payer",
+    shares: { author: "501", third: "500" }, totalAmountCents: "1001", submitterId: "payer" };
+  assert.equal(await recordManualDebt(db, "payer", debt), debt);
+  assert.deepEqual(records.get("households/home/expenses/manual-debt-group").shares,
+    { author: 501n, third: 500n });
+});
+
+test("manual debt is refused when the caller is not the account that queued it", async () => {
+  const { db, records, payload } = fixture();
+  const debt = { ...payload, id: "manual-debt-switch", paidBy: "payer", shares: { author: "1000" } };
+  // Queued by the creditor, sent with the debtor's token after an account switch, and vice versa.
+  for (const [uid, submitterId] of [["author", "payer"], ["payer", "author"], ["author", 7]]) {
+    await assert.rejects(recordManualDebt(db, uid, { ...debt, submitterId }),
+      { code: "permission-denied" });
+  }
+  // Older apps send no submitter and only ever queued the debtor's own debt.
+  await assert.rejects(recordManualDebt(db, "payer", debt), { code: "permission-denied" });
+  await assert.rejects(recordManualDebt(db, null, { ...debt, submitterId: "author" }),
+    { code: "unauthenticated" });
+  assert.equal(records.size, 1);
+  const own = { ...debt, submitterId: "author" };
+  assert.equal(await recordManualDebt(db, "author", own), own);
+  assert.equal(Object.hasOwn(records.get("households/home/expenses/manual-debt-switch"), "submitterId"),
+    false);
+});
+
+test("manual debt owed to the authenticated creditor is recorded once", async () => {
+  const { db, records, payload } = fixture();
+  const stored = { ...payload, id: "manual-debt-owed", paidBy: "payer", shares: { author: "1000" } };
+  const debt = { ...stored, submitterId: "payer" };
+  assert.equal(await recordManualDebt(db, "payer", debt), debt);
+  const size = records.size;
+  assert.equal(await recordManualDebt(db, "payer", debt), debt);
+  assert.equal(records.size, size);
+  assert.deepEqual(records.get("households/home/expenses/manual-debt-owed"), {
+    ...stored, totalAmountCents: 1000n, shares: { author: 1000n },
+  });
+  assert.deepEqual(records.get("users/payer/expenseSubmissions/manual-debt-owed"), { householdId: "home" });
+});
+
 test("manual debt uses the authenticated debtor and preserves the ledger on replay", async () => {
   const { db, records, payload } = fixture();
   const debt = { ...payload, id: "manual-debt-operation", paidBy: "payer", shares: { author: "1000" } };
-  await assert.rejects(recordManualDebt(db, "payer", debt), { code: "permission-denied" });
   await assert.rejects(recordExpense(db, "author", debt), { code: "invalid-argument" });
   assert.equal(records.size, 1);
   assert.equal(await recordManualDebt(db, "author", debt), debt);

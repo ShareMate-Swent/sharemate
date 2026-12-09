@@ -6,11 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.staging.AndroidInventorySubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +44,7 @@ class PurchaseRecoveryEmulatorTest {
         val functions = FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
         functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
         val expenses = FirebaseExpenseSubmissionRepository(functions)
-        val items = FirebaseItemRepository(db)
+        val items = emulatorItemRepository(db)
         val journal =
             AndroidInventorySubmissionStore(
                 InstrumentationRegistry.getInstrumentation().targetContext)
@@ -80,7 +80,8 @@ class PurchaseRecoveryEmulatorTest {
             recovered.state.first { it.phase == InventorySavePhase.CONFIRMED }.submission!!
         assertEquals(pending.id, confirmed.id)
         assertEquals(reviewed.items, confirmed.items)
-        assertEquals(confirmed.expense, expenses.recordExpense(confirmed.expense!!))
+        assertEquals(
+            confirmed.expense, expenses.recordExpense(confirmed.expense!!, confirmed.ownerId))
         withContext(Dispatchers.Main) { owner.clear() }
         FirebaseEmulator.signInAs("purchase-bob")
         val inventory =
@@ -89,7 +90,7 @@ class PurchaseRecoveryEmulatorTest {
         assertEquals("Edited milk", inventory[confirmed.itemId(0)]?.name)
         assertEquals(2, inventory[confirmed.itemId(0)]?.quantity)
         assertEquals("Excluded item", inventory[confirmed.itemId(1)]?.name)
-        val settlements = FirebaseSettlementRepository(functions)
+        val settlements = FirestoreSettlementRepository(db)
         val ledger = FirestoreHouseholdFinanceRepository(db, settlements)
         val snapshot =
             ledger.observeHouseholdFinances(home.id).first {

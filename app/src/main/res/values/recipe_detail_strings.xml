@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<resources>
+    <string name="recipe_detail_back">Back to recipes</string>
+    <string name="recipe_detail_open">Open recipe: %1$s</string>
+    <string name="recipe_detail_ingredients">Ingredients</string>
+    <string name="recipe_detail_preparation">Preparation</string>
+    <string name="recipe_detail_step">%1$d. %2$s</string>
+    <string name="recipe_detail_no_ingredients">Ingredient information is unavailable.</string>
+    <string name="recipe_detail_no_instructions">Preparation instructions are unavailable for this recipe.</string>
+    <string name="recipe_detail_partial">Some recipe information is incomplete.</string>
+    <string name="recipe_detail_source">Open original recipe</string>
+    <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
+    <string name="recipe_detail_retry">Retry details</string>
+    <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
+</resources>

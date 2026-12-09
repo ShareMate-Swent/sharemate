@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import com.android.sharemate.model.finance.BalanceSummary
@@ -17,11 +18,15 @@ sealed interface BalancesUiState {
   data object InvalidData : BalancesUiState
   /** The server has not responded in time. Observation continues and may recover automatically. */
   data object Offline : BalancesUiState
-  /** Committed expense balances and optional names; unknown names use a generic UI fallback. */
+  /**
+   * Committed expense balances with optional names and profile photo URLs of the members, by user
+   * ID; unknown names use a generic UI fallback and missing photos a placeholder.
+   */
   data class Ready(
       val currentUserId: String,
       val summary: BalanceSummary,
-      val memberNames: Map<String, String> = emptyMap()
+      val memberNames: Map<String, String> = emptyMap(),
+      val memberPhotos: Map<String, String> = emptyMap(),
   ) : BalancesUiState
 }
 

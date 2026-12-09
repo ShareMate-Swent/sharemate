@@ -91,6 +91,14 @@ interface InventorySubmissionStore {
   }
 
   /** Hands an unacknowledged purchase to the SDK under the local deletion lock. */
+  /** Retains a refused expense on the same inventory without replacing a confirmed submission. */
+  suspend fun recordExpenseRejection(
+      ownerId: String,
+      householdId: String,
+      id: String,
+      expense: SharedExpense,
+  ) {}
+
   suspend fun recoverInventory(
       ownerId: String,
       householdId: String,
@@ -181,7 +189,8 @@ class AndroidInventorySubmissionStore(
       replace: Boolean = true
   ) =
       lifecycle.write(receipt.householdId) {
-        ReceiptSyncWorker.enqueue(applicationContext, receipt, delete, replace)
+        ReceiptSyncWorker.enqueue(
+            applicationContext, receipt, delete, replace, actor = viewerId ?: receipt.ownerId)
       }
 
   override fun forViewer(viewerId: String): InventorySubmissionStore =
@@ -657,12 +666,29 @@ class AndroidInventorySubmissionStore(
       householdId: String,
       id: String,
       expense: SharedExpense
+  ) = updateExpenseProgress(ownerId, householdId, id, expense, ExpenseProgress.CONFIRMED)
+
+  override suspend fun recordExpenseRejection(
+      ownerId: String,
+      householdId: String,
+      id: String,
+      expense: SharedExpense,
+  ) = updateExpenseProgress(ownerId, householdId, id, expense, ExpenseProgress.REJECTED)
+
+  private suspend fun updateExpenseProgress(
+      ownerId: String,
+      householdId: String,
+      id: String,
+      expense: SharedExpense,
+      progress: ExpenseProgress,
   ) =
       withContext(dispatcher) {
         mutationMutex.withLock {
           if (isDeleted(ownerId, householdId, id)) return@withLock
           val current = loadById(ownerId, householdId, id) ?: return@withLock
-          if (current.expense != expense || pendingCorrection(ownerId, householdId, id) != null)
+          if (current.expense != expense ||
+              current.expenseProgress == ExpenseProgress.CONFIRMED ||
+              pendingCorrection(ownerId, householdId, id) != null)
               return@withLock
           check(
               commit(
@@ -671,8 +697,7 @@ class AndroidInventorySubmissionStore(
                       .edit()
                       .putString(
                           receiptKey(key(ownerId, householdId), id),
-                          encode(current.withProgress(true, ExpenseProgress.CONFIRMED))
-                              .toString())))
+                          encode(current.withProgress(true, progress)).toString())))
         }
       }
 

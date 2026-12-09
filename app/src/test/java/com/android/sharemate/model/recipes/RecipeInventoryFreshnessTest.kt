@@ -3,6 +3,7 @@ package com.android.sharemate.model.recipes
 
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.item.FirebaseItemRepository
+import com.android.sharemate.model.item.TEST_USER
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.firebase.firestore.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,7 +44,7 @@ class RecipeInventoryFreshnessTest {
           listener.onEvent(snapshot(cachedNames), null)
           registration
         }
-        val repository = FirebaseItemRepository(firestore)
+        val repository = FirebaseItemRepository(firestore, TEST_USER)
         val live = backgroundScope.launch { repository.getFridgeItems("home", "alice").collect() }
         runCurrent()
         var serviceCalls = 0
@@ -85,7 +86,7 @@ class RecipeInventoryFreshnessTest {
       it.getArgument<EventListener<QuerySnapshot>>(0).onEvent(snapshot(listOf("Old milk")), null)
       mock(ListenerRegistration::class.java)
     }
-    val repository = FirebaseItemRepository(firestore)
+    val repository = FirebaseItemRepository(firestore, TEST_USER)
     backgroundScope.launch { repository.getFridgeItems("home", "alice").collect() }
     runCurrent()
     val failure = FirebaseFirestoreException("Offline", FirebaseFirestoreException.Code.UNAVAILABLE)
@@ -109,7 +110,7 @@ class RecipeInventoryFreshnessTest {
   @Test
   fun blankScopeDoesNotQueryFirestore() = runTest {
     val firestore = mock(FirebaseFirestore::class.java)
-    val repository = FirebaseItemRepository(firestore)
+    val repository = FirebaseItemRepository(firestore, TEST_USER)
     for ((home, user) in listOf("" to "alice", " " to "alice", "home" to "", "home" to " ")) {
       assertTrue(repository.getFridgeItemsFromServer(home, user).isEmpty())
     }
@@ -126,10 +127,11 @@ class RecipeInventoryFreshnessTest {
     `when`(collection.where(any(Filter::class.java))).thenReturn(query)
     `when`(query.get(Source.SERVER)).thenReturn(server.task)
     val request = launch {
-      RecipeIngredientProvider(FirebaseItemRepository(firestore)).suggest<String>("home", "alice") {
-        fail("A cancelled request must not call the service")
-        emptyList()
-      }
+      RecipeIngredientProvider(FirebaseItemRepository(firestore, TEST_USER)).suggest<String>(
+          "home", "alice") {
+            fail("A cancelled request must not call the service")
+            emptyList()
+          }
     }
     runCurrent()
     assertFalse(request.isCompleted)

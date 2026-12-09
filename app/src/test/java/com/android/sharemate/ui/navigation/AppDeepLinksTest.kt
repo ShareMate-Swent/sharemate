@@ -5,12 +5,10 @@ package com.android.sharemate.ui.navigation
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.navigation.NavDeepLinkRequest
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.android.sharemate.MainActivity
@@ -74,14 +72,7 @@ class AppDeepLinksTest {
     lateinit var navController: NavHostController
     compose.setContent {
       navController = rememberNavController()
-      NavHost(navController, startDestination = "start") {
-        composable("start") { Text("start") }
-        TopLevelDestination.entries.forEach { destination ->
-          composable(destination.route, deepLinks = AppDeepLinks.navDeepLinks(destination)) {
-            Text(destination.route)
-          }
-        }
-      }
+      NavHost(navController, startDestination = AppRoutes.FridgeTab) { testAppGraph() }
     }
 
     TopLevelDestination.entries.forEach { destination ->
@@ -92,7 +83,7 @@ class AppDeepLinksTest {
                 .build())
       }
       compose.waitForIdle()
-      assertEquals(destination.route, navController.currentBackStackEntry?.destination?.route)
+      assertTrue(destination.name, navController.isOn(destination.start))
     }
   }
 
@@ -101,21 +92,14 @@ class AppDeepLinksTest {
     lateinit var navController: NavHostController
     compose.setContent {
       navController = rememberNavController()
-      NavHost(navController, startDestination = "start") {
-        composable("start") { Text("start") }
-        TopLevelDestination.entries.forEach { destination ->
-          composable(destination.route, deepLinks = AppDeepLinks.navDeepLinks(destination)) {
-            Text(destination.route)
-          }
-        }
-      }
+      NavHost(navController, startDestination = AppRoutes.FridgeTab) { testAppGraph() }
     }
 
     TopLevelDestination.entries.forEach { destination ->
       val intent = tap(destination, "home")
       compose.runOnUiThread { navController.openDeepLink(intent, FridgeType.SHARED, "home") }
       compose.waitForIdle()
-      assertEquals(destination.route, navController.currentBackStackEntry?.destination?.route)
+      assertTrue(destination.name, navController.isOn(destination.start))
     }
 
     compose.runOnUiThread {
@@ -125,9 +109,7 @@ class AppDeepLinksTest {
             householdMismatchCount++
           }
       assertEquals(1, householdMismatchCount)
-      assertEquals(
-          TopLevelDestination.SETTINGS.route,
-          navController.currentBackStackEntry?.destination?.route)
+      assertTrue(navController.isOn(AppRoutes.Settings))
       navController.openDeepLink(
           Intent(Intent.ACTION_VIEW, Uri.parse("sharemate://app/unknown")),
           FridgeType.SHARED,
@@ -138,8 +120,7 @@ class AppDeepLinksTest {
           it.msg == "Ignoring a notification link for a different household"
         })
     compose.waitForIdle()
-    assertEquals(
-        TopLevelDestination.SETTINGS.route, navController.currentBackStackEntry?.destination?.route)
+    assertTrue(navController.isOn(AppRoutes.Settings))
   }
 
   private fun tap(destination: TopLevelDestination, household: String) =

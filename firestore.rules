@@ -12,10 +12,27 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /users/{userId}/expenseSubmissions/{expenseId} {
-      allow read: if signedIn() && request.auth.uid == userId
+    match /users/{userId}/expenseSubmissions/{receiptId} {
+      function validReceiptExpenseMarker() {
+        let homeId = request.resource.data.householdId;
+        let expense = /databases/$(database)/documents/households/$(homeId)/expenses/$(receiptId);
+        let inventory = /databases/$(database)/documents/users/$(userId)/inventorySubmissions/$(receiptId);
+        return request.resource.data.keys().hasOnly(['householdId'])
+            && homeId is string
+            && exists(inventory)
+            && get(inventory).data.householdId == homeId
+            && !exists(/databases/$(database)/documents/users/$(userId)/receiptDeletions/$(receiptId))
+            && !exists(expense)
+            && getAfter(expense).data.authorId == userId
+            && getAfter(expense).data.paidBy == userId;
+      }
+      allow get: if signedIn() && request.auth.uid == userId
+          && (resource == null || isCurrentMember(resource.data.householdId));
+      allow list: if signedIn() && request.auth.uid == userId
           && isCurrentMember(resource.data.householdId);
+      allow create: if signedIn() && request.auth.uid == userId && validReceiptExpenseMarker();
     }
+
     match /users/{userId}/receiptDeletions/{receiptId} {
       allow read: if signedIn() && request.auth.uid == userId;
     }
@@ -25,6 +42,10 @@ service cloud.firestore {
           && (resource.data.ownerId == request.auth.uid || resource.data.draft == false);
     }
     match /users/{receiptOwner}/receiptBackups/{receiptId} {
+      function hasMatchingExpenseMarker() {
+        let marker = /databases/$(database)/documents/users/$(receiptOwner)/expenseSubmissions/$(receiptId);
+        return exists(marker) && get(marker).data.householdId == request.resource.data.householdId;
+      }
       function hasConfirmedPrivateInventory() {
         let home = get(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data;
         let marker = get(/databases/$(database)/documents/users/$(receiptOwner)/inventorySubmissions/$(receiptId)).data;
@@ -57,7 +78,7 @@ service cloud.firestore {
               && (resource.data.draft == true ||
                   request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoReady']))))
           && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(receiptId))
-          && (request.resource.data.draft == true || exists(/databases/$(database)/documents/users/$(request.auth.uid)/expenseSubmissions/$(receiptId))
+          && (request.resource.data.draft == true || hasMatchingExpenseMarker()
               || hasConfirmedPrivateInventory());
     }
     function signedIn() {
@@ -348,25 +369,154 @@ service cloud.firestore {
       allow delete: if canReadName() && request.auth.uid == memberId;
     }
 
-    // The authenticated expense callable writes expenses. Clients can only read them.
-    match /households/{householdId}/expenses/{expenseId} {
-      function canReadExpenses() {
-        let household = get(householdPath(householdId)).data;
-        return household.type == sharedFridgeType() && request.auth.uid in household.memberIds;
-      }
-
-      allow read: if signedIn() && canReadExpenses();
-      allow write: if false;
+    function ledgerMembers(householdId) {
+      return get(householdPath(householdId)).data.memberIds;
     }
 
-    // Only the settlement service writes immutable reimbursement records.
-    match /households/{householdId}/settlements/{settlementId} {
-      function canReadSettlements() {
-        let household = get(householdPath(householdId)).data;
-        return household.type == sharedFridgeType() && request.auth.uid in household.memberIds;
+    function canUseLedger(householdId) {
+      let household = get(householdPath(householdId)).data;
+      return household.type == sharedFridgeType()
+          && request.auth.uid in household.memberIds;
+    }
+
+    function validLedgerAmount(amount) {
+      // Keep in sync with FinanceAmounts.MAX_EXPENSE_CENTS and functions/expenses.js.
+      let maxPurchaseCents = 100000000;
+      return amount is int && amount > 0 && amount <= maxPurchaseCents;
+    }
+
+    function validLedgerVoidChange(before, after) {
+      let previous = before.get('voidedAt', null);
+      let next = after.get('voidedAt', null);
+      return (previous == null && next == request.time)
+          || (previous is timestamp && next == null);
+    }
+
+    // New client writes use total plus participants. Historical shares documents remain readable.
+    match /households/{householdId}/expenses/{expenseId} {
+      function newExpenseShape(data) {
+        let required = ['id', 'householdId', 'paidBy', 'authorId',
+            'totalAmountCents', 'participants', 'createdAt'];
+        return data.keys().hasOnly(required.concat(['voidedAt']))
+            && data.keys().hasAll(required)
+            && data.id == expenseId && data.householdId == householdId
+            && data.paidBy is string && data.authorId is string
+            && data.createdAt is timestamp
+            && (data.get('voidedAt', null) == null || data.voidedAt is timestamp);
       }
 
-      allow read: if signedIn() && canReadSettlements();
+      function validParticipantList(data) {
+        return data.participants is list
+            && data.participants.size() > 0
+            && data.participants.size() == data.participants.toSet().size();
+      }
+
+      function validParticipants(data) {
+        return validParticipantList(data)
+            && data.participants.hasOnly(ledgerMembers(householdId));
+      }
+
+      function clientWritableExpenseId() {
+        // The functions retain ownership of existing and future debtor-submitted manual debts.
+        return !expenseId.matches('(?s)manual-debt-.*');
+      }
+
+      function directExpenseOwner(data) {
+        return data.get('authorId', null) == request.auth.uid
+            && data.get('paidBy', null) == request.auth.uid;
+      }
+
+      function validExpenseCreate() {
+        let data = request.resource.data;
+        return clientWritableExpenseId() && newExpenseShape(data)
+            && directExpenseOwner(data)
+            && data.paidBy in ledgerMembers(householdId)
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/receiptDeletions/$(expenseId))
+            && validLedgerAmount(data.totalAmountCents)
+            && validParticipants(data)
+            && data.createdAt == request.time
+            && data.get('voidedAt', null) == null;
+      }
+
+      function expenseChangedFields() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+
+      function validExpenseEdit() {
+        let after = request.resource.data;
+        let changed = expenseChangedFields();
+        return newExpenseShape(resource.data) && newExpenseShape(after)
+            && resource.data.get('voidedAt', null) == null
+            && changed.hasOnly(['totalAmountCents', 'participants'])
+            && changed.hasAny(['totalAmountCents', 'participants'])
+            && validLedgerAmount(after.totalAmountCents)
+            && validParticipantList(after)
+            && (!changed.hasAny(['participants']) || validParticipants(after));
+      }
+
+      function validExpenseVoid() {
+        let after = request.resource.data;
+        let changed = expenseChangedFields();
+        // Legacy records do not identify their submitting author: paidBy may be another member.
+        return newExpenseShape(resource.data) && newExpenseShape(after)
+            && changed.hasOnly(['voidedAt']) && changed.hasAny(['voidedAt'])
+            && validLedgerVoidChange(resource.data, after);
+      }
+
+      allow read: if signedIn() && canUseLedger(householdId);
+      allow create: if signedIn() && canUseLedger(householdId) && validExpenseCreate();
+      allow update: if signedIn() && canUseLedger(householdId)
+          && clientWritableExpenseId() && directExpenseOwner(resource.data)
+          && (validExpenseEdit() || validExpenseVoid());
+      allow delete: if false;
+    }
+
+    // The payer can create and void a settlement. Historical records can only be voided/restored.
+    match /households/{householdId}/settlements/{settlementId} {
+      function newSettlementShape(data) {
+        let required = ['id', 'householdId', 'payerId', 'recipientId',
+            'amountCents', 'createdAt'];
+        return data.keys().hasOnly(required.concat(['voidedAt']))
+            && data.keys().hasAll(required)
+            && data.id == settlementId && data.householdId == householdId
+            && data.payerId is string && data.recipientId is string
+            && data.createdAt is timestamp
+            && (data.get('voidedAt', null) == null || data.voidedAt is timestamp);
+      }
+
+      function legacySettlementShape(data) {
+        let required = ['id', 'householdId', 'payerId', 'recipientId', 'amountCents'];
+        return data.keys().hasOnly(required.concat(['voidedAt']))
+            && data.keys().hasAll(required)
+            && data.id == settlementId && data.householdId == householdId
+            && data.payerId is string && data.recipientId is string
+            && (data.get('voidedAt', null) == null || data.voidedAt is timestamp);
+      }
+
+      function validSettlementCreate() {
+        let data = request.resource.data;
+        return newSettlementShape(data) && data.payerId == request.auth.uid
+            && data.recipientId != data.payerId
+            && data.recipientId in ledgerMembers(householdId)
+            && validLedgerAmount(data.amountCents)
+            && data.createdAt == request.time
+            && data.get('voidedAt', null) == null;
+      }
+
+      function validSettlementVoid() {
+        let after = request.resource.data;
+        let changed = after.diff(resource.data).affectedKeys();
+        return ((newSettlementShape(resource.data) && newSettlementShape(after))
+                || (legacySettlementShape(resource.data) && legacySettlementShape(after)))
+            && changed.hasOnly(['voidedAt']) && changed.hasAny(['voidedAt'])
+            && validLedgerVoidChange(resource.data, after);
+      }
+
+      allow read: if signedIn() && canUseLedger(householdId);
+      allow create: if signedIn() && canUseLedger(householdId) && validSettlementCreate();
+      allow update: if signedIn() && canUseLedger(householdId)
+          && resource.data.payerId == request.auth.uid && validSettlementVoid();
+      allow delete: if false;
     }
 
     // Chat messages: shared household members can read and post as themselves. Messages are
@@ -613,7 +763,7 @@ service cloud.firestore {
     // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, so a
     // terminal status never changes and a repeated one (which carries a new marker) is refused.
     // When the marker changes it must be the server time. A change without a marker is accepted
-    // from ACTIVE (older apps), and items saved without the marker stay valid.
+    // from ACTIVE (it still needs the attribution), and items saved without the marker stay valid.
     function hasValidStatusChange(before, after) {
       let statusKept = after.status == before.status;
       let markerKept = after.get('statusChangedAt', null) == before.get('statusChangedAt', null);
@@ -622,11 +772,31 @@ service cloud.firestore {
               && (markerKept || after.get('statusChangedAt', null) == request.time));
     }
 
+    // Every user write of an item says who made it and when: lastEditedBy is the caller and
+    // lastEditedAt the server time. Equality also fixes the types (a string and a timestamp), so a
+    // wrong type, a null or a missing field is refused. Items saved before these fields existed
+    // stay valid; their next edit adds them. This is independent of statusChangedAt.
+    function hasItemAttribution(data) {
+      return data.get('lastEditedBy', null) == request.auth.uid
+          && data.get('lastEditedAt', null) == request.time;
+    }
+
+    // The automatic image lookup and the personal photo change only the image. That is not an
+    // edit, so it carries no attribution. The image must really change: an update that repeats the
+    // stored values has no affected key, and hasOnly accepts the empty set, so it must not pass
+    // as an image update (an older app repeating a status would bypass the attribution).
+    function isImageOnlyUpdate(before, after) {
+      let changedKeys = after.diff(before).affectedKeys();
+      return changedKeys.hasOnly(['image']) && changedKeys.hasAny(['image']);
+    }
+
     // ownerId and householdId are immutable (moving an item is not supported yet). Only the owner
-    // may change the sharing, and never to SHARED in a private fridge.
+    // may change the sharing, and never to SHARED in a private fridge. Every update except the
+    // image-only one carries the attribution.
     function canUpdateItem(before, after) {
       return canAccessItem(before)
           && hasValidItemData(after)
+          && (isImageOnlyUpdate(before, after) || hasItemAttribution(after))
           && hasValidStatusChange(before, after)
           && hasValidChangedItemLimits(before, after)
           && after.ownerId == before.ownerId
@@ -644,6 +814,7 @@ service cloud.firestore {
       allow create: if signedIn()
           && hasValidItemData(request.resource.data)
           && hasValidNewItemLimits(request.resource.data)
+          && hasItemAttribution(request.resource.data)
           && isOwner(request.resource.data)
           && isCurrentMember(request.resource.data.householdId)
           && sharingAllowedIn(request.resource.data.householdId, request.resource.data.sharing);

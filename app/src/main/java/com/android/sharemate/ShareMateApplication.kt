@@ -1,10 +1,13 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.app.Application
 import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
+import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
+import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
 import com.android.sharemate.model.sync.PendingWriteTracker
 import com.android.sharemate.model.sync.SyncStatusHost
@@ -14,7 +17,9 @@ import com.android.sharemate.notifications.LocalNotificationPreferencesRepositor
 import com.android.sharemate.notifications.NotificationPreferencesRepository
 import com.android.sharemate.notifications.push.ForegroundChat
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
+import com.android.sharemate.ui.receipts.ExpenseRecordings
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,15 +38,24 @@ open class ShareMateApplication : Application(), SyncStatusHost {
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+  /** Expense recordings can outlive the receipt screen within the same sign-in (issue #627). */
+  internal val expenseRecordings by lazy {
+    ExpenseRecordings(processScope) { userId ->
+      FirebaseAuth.getInstance().captureSessionGuard(userId)
+    }
+  }
+
   override val pendingWriteTracker: PendingWriteTracker by lazy { PendingWriteTracker() }
 
   override val syncStatusMonitor: SyncStatusMonitor by lazy {
     SyncStatusMonitor(
         network = AndroidNetworkStatusSource(this, ::logSyncError),
         tracker = pendingWriteTracker,
+        waiter = FirestorePendingWritesWaiter { FirebaseFirestore.getInstance() },
         scope = processScope,
         offlineDelayMs = OFFLINE_BANNER_DEBOUNCE_MS,
-        syncingDelayMs = SYNC_INDICATOR_DELAY_MS)
+        syncingDelayMs = SYNC_INDICATOR_DELAY_MS,
+        logError = ::logSyncError)
   }
 
   private fun logSyncError(message: String, error: Throwable) {

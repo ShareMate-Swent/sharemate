@@ -27,9 +27,9 @@ class NotificationSettingsNavigationTest {
     compose.runOnIdle { firebase.resolveInitialHousehold() }
     // Household activation finishes on IO after the Firebase task resolves.
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_add_item).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_type).fetchSemanticsNodes().size == 1
     }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsDisplayed()
+    compose.onNodeWithTag(NavigationTestTags.ADD_BUTTON).assertIsDisplayed()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_ENTRY).performClick()
     compose.onNodeWithTag(NotificationSettingsTestTags.OPEN_ENTRY).performScrollTo().performClick()
   }
@@ -61,7 +61,7 @@ class NotificationSettingsNavigationTest {
     compose.onNodeWithTag(NotificationSettingsTestTags.OPEN_ENTRY).assertExists()
 
     compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-    compose.onNodeWithTag(C.Tag.fridge_add_item).assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.fridge_title).assertIsDisplayed()
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).assertIsSelected()
   }
 }

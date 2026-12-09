@@ -64,6 +64,7 @@ fun AppBackButton(
  * @param backTestTag Test tag of the back button.
  * @param modifier Applied to the header.
  * @param backContentDescription Accessible label of the back button, naming where it leads.
+ * @param titleModifier Applied to the title text, for example to tag it in tests.
  */
 @Composable
 fun AppBackHeader(
@@ -72,6 +73,7 @@ fun AppBackHeader(
     backTestTag: String,
     modifier: Modifier = Modifier,
     backContentDescription: String = stringResource(R.string.back),
+    titleModifier: Modifier = Modifier,
 ) {
   Row(
       modifier = modifier,
@@ -80,7 +82,8 @@ fun AppBackHeader(
   ) {
     AppBackButton(
         onBack = onBack, testTag = backTestTag, contentDescription = backContentDescription)
-    SingleLineText(text = title, style = MaterialTheme.typography.headlineSmall)
+    SingleLineText(
+        text = title, style = MaterialTheme.typography.headlineSmall, modifier = titleModifier)
   }
 }
 

@@ -22,7 +22,8 @@ data class FridgeUiState(
     val isAddItemDialogOpen: Boolean = false,
     val editingItemId: String? = null,
     val itemQuantity: String = DEFAULT_ITEM_QUANTITY,
-    val editSyncError: FridgeEditSyncError? = null,
+    /** The refused edit and status writes, one notice per reason. */
+    val refusalNotices: List<FridgeRefusalNotice> = emptyList(),
     val creationSyncError: FridgeCreationSyncError? = null,
     val pendingStatusIds: Set<String> = emptySet(),
     val statusError: FridgeStatusError? = null,
@@ -40,7 +41,7 @@ data class FridgeUiState(
     /** Sharing chosen for the item being created; items are private unless shared explicitly. */
     val itemSharing: ItemSharing = ItemSharing.PERSONAL,
     val expirationDateInput: String = "",
-    /** How the add button of the bottom bar opened this form; null when opened from the fridge. */
+    /** How the add button of the bottom bar opened the add form; null for the edit form. */
     val addButtonMethod: AddItemMethod? = null,
     /** Whether the add-item form must open the barcode photo as soon as it shows. */
     val scanBarcodeOnOpen: Boolean = false,
@@ -128,19 +129,17 @@ enum class FridgeFormError {
   SAVE_FAILED,
 }
 
-/** Each rejection is a distinct event, even when the item name is unchanged. */
-class FridgeEditSyncError(val itemName: String)
-
 /**
  * The creations the server refused, in one notice that names every item refused since it was last
  * dismissed, so refusals that arrive together never replace each other. It is kept apart from
- * [FridgeEditSyncError], so a refused edit cannot replace it either.
+ * [FridgeRefusalNotice], so a refused edit or status write cannot replace it either.
  *
  * @property itemNames The names of the refused items, joined.
  */
 class FridgeCreationSyncError(val itemNames: String)
 
-class FridgeStatusError(val itemName: String, val isSyncFailure: Boolean)
+/** A status change that could not be sent at all (not refused by the server). */
+class FridgeStatusError(val itemName: String)
 
 class FridgeRemovalSyncError(val itemName: String)
 

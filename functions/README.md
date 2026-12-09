@@ -167,7 +167,9 @@ still fail closed. Existing budget documents require no reset or migration.
 The emulator suite uses the production read mode and verifies repeat requests,
 concurrent/daily boundaries, UTC rollover and retained charges on provider failure.
 The limits do not alter the `suggestRecipes` request
-or success-response contract. Android already maps `RESOURCE_EXHAUSTED` to ServiceError.
+or success-response contract. Clients before #347 use their existing generic error
+fallback. The versioned reason and timing metadata is available to the Android clients
+introduced by #578 and #579.
 
 Tests require no real API key. Run all `*.unit.test.js` files for policy and failure
 cases, and `recipe-rate-limit.test.js` with local Auth/Firestore emulators for real
@@ -233,3 +235,21 @@ occurs on selection or clear. Freshness comes from the last explicit request.
 
 Deploy the extended callable to obtain real usage data. Old responses remain readable and
 cannot receive expiry priority. No real key or deployment is needed by deterministic tests.
+
+### Recipe details (#346)
+
+`getRecipeDetails` uses the real Spoonacular information endpoint, the existing
+server-side secret and a separate author-approved quota: 20 attempts/UID/UTC day,
+2-second cooldown, 60 attempts/project/UTC day. Both counters are reserved atomically;
+existing suggestion limits are unchanged. Optional provider data is mapped without
+inventing quantities or preparation steps. No persistent cache or deployment is
+included. See [the contract, security, quota and verification map](../docs/issue-346-recipe-details.md).
+
+### Recipe recovery and partial offline previews (#347)
+
+Recipe callables now return safe version-1 reason/timing metadata alongside standard
+Firebase codes. Policies, atomic reservations and the BigInt correction are unchanged.
+Only known application reset/cooldown information is returned; provider reset stays
+unknown. The preview store accepts only IDs, titles, image URLs and retrieval time.
+The list and navigation integration follows in #579 and #580. See [recipe recovery work (#347)](https://github.com/ShareMate-Swent/sharemate/issues/347).
+No deployment is included.

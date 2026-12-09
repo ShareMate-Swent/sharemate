@@ -11,6 +11,8 @@ import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.FakeItemRepository
 import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -47,6 +49,7 @@ class BarcodeFormIntegrationTest {
     vm =
         FridgeViewModel(
             items,
+            RefusedWriteExplainer(items, REFUSAL_READ_TIMEOUT_MS),
             "user",
             "household",
             FoodImageSelector(
@@ -71,7 +74,7 @@ class BarcodeFormIntegrationTest {
             pseudoRepository = testPseudoRepository(),
         )
     owner.put("fridge", vm)
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.BARCODE)
     vm.updateName("Manual food")
     vm.updateCategory(ItemCategory.DAIRY)
     vm.updateQuantity("3")
@@ -230,7 +233,7 @@ class BarcodeFormIntegrationTest {
     val operation = launch { vm.confirmBarcodeImage("file:///old") }
     runCurrent()
     vm.dismissAddItemDialog()
-    vm.openAddItemDialog()
+    vm.openAddItemDialog(AddItemMethod.BARCODE)
     vm.updateName("New draft")
     pending.complete(found("Old result", "Old brand"))
     runCurrent()

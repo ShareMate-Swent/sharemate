@@ -34,8 +34,9 @@ import com.android.sharemate.model.image.AndroidTemporaryPhotoStore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
-import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
+import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
@@ -52,11 +53,13 @@ import com.android.sharemate.ui.fridge.FridgeUiState
 import com.android.sharemate.ui.fridge.FridgeViewModel
 import com.android.sharemate.ui.fridge.testMemberNameRepository
 import com.android.sharemate.ui.fridge.testPseudoRepository
+import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.utils.FirebaseEmulator
+import com.android.sharemate.utils.emulatorItemRepository
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -123,7 +126,9 @@ class ReceiptToFridgeE2ETest {
           compose.onNodeWithTag(StagingTestTags.item("0")).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Oat milk")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
-          compose.onNodeWithTag(StagingTestTags.delete("1")).performClick()
+          // Rows are deleted from their "Edit item" dialog.
+          compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
+          compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
           compose.onNodeWithTag(StagingTestTags.ADD).performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Coffee")
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsNotEnabled()
@@ -158,13 +163,13 @@ class ReceiptToFridgeE2ETest {
             .joinHousehold(household.inviteCode, member.uid)
       }
       val memberItems =
-          FirebaseItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
+          emulatorItemRepository(member.firestore).getFridgeItems(household.id, member.uid)
       val context = compose.activity
       val ownerFridge = createOwnerFridge(ownerId, household.id)
       val store = AndroidInventorySubmissionStore(context)
       val photo = PhotoPickerViewModel(AndroidTemporaryPhotoStore(context), SavedStateHandle())
       val save =
-          InventorySaveViewModel(FirebaseItemRepository(firestore), store, ownerId, household.id)
+          InventorySaveViewModel(emulatorItemRepository(firestore), store, ownerId, household.id)
       compose.runOnIdle {
         models.put("ownerFridge", ownerFridge)
         models.put("photo", photo)
@@ -250,7 +255,9 @@ class ReceiptToFridgeE2ETest {
           override suspend fun searchByTitle(title: String) = FoodImageSearchResult.NotFound
         }
     return FridgeViewModel(
-        itemRepository = FirebaseItemRepository(firestore),
+        itemRepository = emulatorItemRepository(firestore),
+        refusalExplainer =
+            RefusedWriteExplainer(emulatorItemRepository(firestore), REFUSAL_READ_TIMEOUT_MS),
         userId = ownerId,
         householdId = householdId,
         fridgeType = FridgeType.SHARED,
@@ -265,8 +272,8 @@ class ReceiptToFridgeE2ETest {
   }
 
   private fun addSharedBarcodeItem(image: Uri, fridge: FridgeViewModel) {
-    compose.onNodeWithTag(C.Tag.fridge_add_item).performClick()
-    compose.onNodeWithTag("barcode_photo_open").performScrollTo().performClick()
+    // The add button's barcode option: the camera opens first, the form fills in behind it.
+    compose.runOnIdle { fridge.openAddItemDialog(AddItemMethod.BARCODE) }
     compose.runOnUiThread { compose.activity.galleryImage = image }
     compose.onNodeWithTag(PhotoPickerTestTags.GALLERY).performScrollTo().performClick()
     compose.waitUntil(TIMEOUT) {

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.runtime.*
@@ -13,13 +14,9 @@ import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.profile.UserProfileRepository
 
-/** Navigation path owned by the Receipts tab. */
-internal const val BALANCES_ROUTE = "receipts/balances"
-
 /**
- * Receipts subpage for shared-household balances. The entry is hidden for private fridges. Personal
- * payment history belongs to a separate feature. The ViewModel checks access again before reading
- * expenses; a changed household type creates a fresh instance.
+ * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
+ * household access before observing the ledger.
  */
 @Composable
 fun BalancesRoute(
@@ -60,15 +57,22 @@ fun BalancesRoute(
                   initializer { ManualDebtViewModel(queue, household.id, userId) }
                 })
       }
+  val dialogs = rememberManualDebtDialogState()
+  val photos = (state as? SettlementUiState.Ready)?.memberPhotos.orEmpty()
+  // Manual debts need a known household, even an empty offline one.
+  val manual =
+      debts?.takeIf { state is SettlementUiState.Ready || state is SettlementUiState.Offline }
+  // The dialogs outlive the hidden manual debts: close them, or Retry would reopen them.
+  LaunchedEffect(manual == null) { if (manual == null) dialogs.closeAll() }
   SettlementBalances(
       state,
       model::retryLoading,
       model::settle,
       model::retrySettlement,
       onBack,
-      manualDebt =
-          if (debts != null &&
-              (state is SettlementUiState.Ready || state is SettlementUiState.Offline)) {
-            { ManualDebtControl(debts, recipients, ownDebts) }
-          } else null)
+      onSetVoided = model::setSettlementVoided,
+      manualDebtAction = manual?.let { { ManualDebtAction(it, recipients, dialogs) } },
+      manualDebtList =
+          manual?.let { { ManualDebtList(it, recipients, ownDebts, photos, dialogs) } })
+  if (manual != null) ManualDebtDialogs(manual, recipients, ownDebts, photos, dialogs)
 }
