@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.components.AppBackButton
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
@@ -39,6 +40,7 @@ import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppScreenTitle
 import com.android.sharemate.ui.components.AppStepIndicator
 import com.android.sharemate.ui.components.ScrollingColumn
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [JoinHouseholdScreen]. */
@@ -54,6 +56,9 @@ object JoinHouseholdTestTags {
   const val JOIN = "join_household_button"
   const val LOADING = "join_household_loading"
   const val ERROR = "join_household_error"
+
+  /** Says that joining a household needs a connection; shown while the device is offline. */
+  const val OFFLINE = "join_household_offline"
   const val CONTINUE = "join_household_continue"
 
   /** The test tags of the six code boxes, in display order. */
@@ -103,23 +108,28 @@ private fun JoinForm(
         description = stringResource(R.string.join_household_description),
     )
     InviteCodeField(state, viewModel::updateInviteCode)
-    state.error?.let { error ->
-      AppBanner(
-          tone = AppBannerTone.ERROR,
-          message =
-              stringResource(
-                  when (error) {
-                    JoinHouseholdError.INVALID_CODE -> R.string.invalid_invite_code
-                    else -> R.string.household_generic_error
-                  }),
-          testTag = JoinHouseholdTestTags.ERROR,
-      )
-    }
+    val isOnline = LocalSyncStatus.current.isOnline
+    // The offline message follows the connectivity only, so it never outlives it.
+    if (!isOnline) HouseholdOfflineBanner(JoinHouseholdTestTags.OFFLINE)
+    state.error
+        ?.takeIf { it != JoinHouseholdError.OFFLINE }
+        ?.let { error ->
+          AppBanner(
+              tone = AppBannerTone.ERROR,
+              message =
+                  stringResource(
+                      when (error) {
+                        JoinHouseholdError.INVALID_CODE -> R.string.invalid_invite_code
+                        else -> R.string.household_generic_error
+                      }),
+              testTag = JoinHouseholdTestTags.ERROR,
+          )
+        }
     Spacer(Modifier.weight(1f))
     AppPrimaryButton(
         text = stringResource(R.string.join_household),
         onClick = viewModel::joinHousehold,
-        enabled = state.inviteCode.length == JoinHouseholdViewModel.MAX_CODE_LENGTH,
+        enabled = state.inviteCode.length == JoinHouseholdViewModel.MAX_CODE_LENGTH && isOnline,
         loading = state.isLoading,
         loadingTestTag = JoinHouseholdTestTags.LOADING,
         modifier = Modifier.testTag(JoinHouseholdTestTags.JOIN),
@@ -156,7 +166,7 @@ private fun InviteCodeField(state: JoinHouseholdUiState, onCodeChange: (String) 
             CodeCell(
                 character = state.inviteCode.getOrNull(index)?.toString().orEmpty(),
                 isNext = index == state.inviteCode.length,
-                hasError = state.error != null,
+                hasError = state.error != null && state.error != JoinHouseholdError.OFFLINE,
                 testTag = JoinHouseholdTestTags.CODE_BOXES[index],
                 modifier = Modifier.weight(1f, fill = false),
             )
