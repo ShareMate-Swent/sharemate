@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import android.content.Context
@@ -137,13 +138,35 @@ class RecipePreviewStoreTest {
   }
 
   @Test
+  fun aFullResultBatchSurvivesARestart() = runTest {
+    val full =
+        saved.copy(
+            recipes =
+                List(RECIPE_RESULT_LIMIT) {
+                  RecipePreview((1_000_000_000_000_000L + it).toString(), "Rice", null)
+                })
+    SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+        .bind("alice", "home")
+        .write(full)
+    assertEquals(
+        full,
+        SharedPreferencesRecipePreviews(context, RecipePreviewIdentity())
+            .bind("alice", "home")
+            .read())
+  }
+
+  @Test
   fun invalidWritesCannotReplaceAValidBoundedSnapshot() = runTest {
     val store =
         SharedPreferencesRecipePreviews(context, RecipePreviewIdentity()).bind("alice", "home")
     store.write(saved)
     val invalid =
         listOf(
-            saved.copy(recipes = List(11) { RecipePreview((it + 1).toString(), "Rice", null) }),
+            saved.copy(
+                recipes =
+                    List(RECIPE_RESULT_LIMIT + 1) {
+                      RecipePreview((it + 1).toString(), "Rice", null)
+                    }),
             saved.copy(recipes = listOf(saved.recipes[0], saved.recipes[0])),
             saved.copy(recipes = listOf(RecipePreview("../12", "Rice", null))),
             saved.copy(recipes = listOf(RecipePreview("12", "Rice", "file:///private"))),
@@ -299,12 +322,16 @@ class RecipePreviewStoreTest {
     }
     val invalid =
         listOf(
-            " ".repeat(140_000) + valid,
+            " "
+                .repeat(
+                    RECIPE_RESULT_LIMIT *
+                        (16 + MAX_RECIPE_TEXT_LENGTH + MAX_RECIPE_URL_LENGTH) *
+                        6 + 1024) + valid,
             JSONObject(valid).put("version", "1").toString(),
             valid.replace("123456", "1e309"),
             valid.replace("123456", "8640000000000001"),
             valid.replace("123456", "123456.5"),
-            valid.replace("[{", "[" + List(10) { "{}" }.joinToString(",") + ",{"),
+            valid.replace("[{", "[" + List(RECIPE_RESULT_LIMIT) { "{}" }.joinToString(",") + ",{"),
             replaceField("id", 12),
             replaceField("title", 12),
             replaceField("title", ""),
