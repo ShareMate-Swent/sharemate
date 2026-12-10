@@ -18,6 +18,7 @@ import com.android.sharemate.ui.household.HouseholdGateTestTags
 import com.android.sharemate.ui.household.HouseholdGateViewModel
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.settings.SettingsTestTags
+import com.android.sharemate.ui.startup.LaunchRevealTestTags
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -35,7 +36,7 @@ class FridgeWiringTest {
 
   @Test
   fun inventoryIsNotObservedUntilHouseholdIsResolved() {
-    compose.onNodeWithTag("launch_reveal").assertExists()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertExists()
     compose.onNodeWithTag(HouseholdGateTestTags.LOADING).assertDoesNotExist()
     compose.onNodeWithTag(C.Tag.fridge_type).assertDoesNotExist()
     assertEquals(emptyList<String>(), firebase.observedHouseholds)
