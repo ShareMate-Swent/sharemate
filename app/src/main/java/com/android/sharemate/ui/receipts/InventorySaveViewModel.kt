@@ -439,7 +439,7 @@ class InventorySaveViewModel(
     expenseJob =
         viewModelScope.launch {
           var retained = confirmed
-          var backoff = 5_000L
+          var backoff = INITIAL_EXPENSE_RETRY_MS
           while (generation == token && isExpenseSessionCurrent()) {
             val attempt = retained
             // The attempt runs in [recordings], so leaving the screen cannot cancel it.
@@ -455,7 +455,7 @@ class InventorySaveViewModel(
             if (retained.expenseProgress == ExpenseProgress.REJECTED) expenseRetry.await()
             else withTimeoutOrNull(backoff) { expenseRetry.await() }
             expenseRetry = CompletableDeferred()
-            backoff = (backoff * 2).coerceAtMost(60_000L)
+            backoff = (backoff * 2).coerceAtMost(MAX_EXPENSE_RETRY_MS)
           }
         }
   }
@@ -668,3 +668,6 @@ class InventorySaveViewModel(
 private fun logCorrectionFailure(message: String, failure: Exception) {
   Log.w("InventorySave", "$message (${failure.javaClass.simpleName})")
 }
+
+private const val INITIAL_EXPENSE_RETRY_MS = 5_000L
+private const val MAX_EXPENSE_RETRY_MS = 60_000L

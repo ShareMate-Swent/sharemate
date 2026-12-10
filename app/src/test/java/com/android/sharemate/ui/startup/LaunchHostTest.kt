@@ -93,13 +93,13 @@ class LaunchHostTest {
       }
     }
     compose.mainClock.advanceTimeBy(6000)
-    compose.onNodeWithTag("launch_reveal").assertExists()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertExists()
     compose.onNodeWithText("60%").assertExists()
     compose.runOnUiThread { ready.value = true }
     compose.mainClock.advanceTimeByFrame()
     compose.waitForIdle()
     compose.mainClock.advanceTimeBy(1000)
-    compose.onNodeWithTag("launch_reveal").assertDoesNotExist()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertDoesNotExist()
     compose.onNodeWithText("Ready fridge").assertIsDisplayed()
     assertEquals(1, mounts)
   }
@@ -114,9 +114,9 @@ class LaunchHostTest {
       }
     }
     compose.mainClock.advanceTimeBy(1000)
-    compose.onNodeWithTag("launch_reveal").assertExists()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertExists()
     compose.mainClock.advanceTimeBy(5000)
-    compose.onNodeWithTag("launch_reveal").assertDoesNotExist()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertDoesNotExist()
     compose.onNodeWithText("Sign in").assertIsDisplayed()
   }
 
@@ -139,11 +139,12 @@ class LaunchHostTest {
       }
     }
     compose.mainClock.advanceTimeBy(4100)
-    val initial = compose.onNodeWithTag("launch_brand").fetchSemanticsNode().boundsInRoot
+    val initial =
+        compose.onNodeWithTag(LaunchRevealTestTags.BRAND).fetchSemanticsNode().boundsInRoot
     val destinationTop = compose.runOnIdle { requireNotNull(launchState.welcomeBrandBounds).top }
     compose.onNodeWithTag(AuthTestTags.WELCOME_LOGIN).assertDoesNotExist()
     compose.mainClock.advanceTimeBy(900)
-    val moving = compose.onNodeWithTag("launch_brand").fetchSemanticsNode().boundsInRoot
+    val moving = compose.onNodeWithTag(LaunchRevealTestTags.BRAND).fetchSemanticsNode().boundsInRoot
     assertTrue(
         "The artwork moves up: initial=$initial moving=$moving target=$destinationTop",
         moving.top < initial.top)
@@ -152,7 +153,7 @@ class LaunchHostTest {
     assertEquals(initial.width, moving.width, 0.5f)
     compose.onNodeWithTag(AuthTestTags.WELCOME_LOGIN).assertDoesNotExist()
     compose.mainClock.advanceTimeBy(1500)
-    compose.onNodeWithTag("launch_reveal").assertDoesNotExist()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertDoesNotExist()
     compose.onNodeWithContentDescription("ShareMate").assertIsDisplayed()
     val header = compose.onNodeWithTag(AuthTestTags.BRAND_HEADER).fetchSemanticsNode().boundsInRoot
     assertEquals(destinationTop, header.top, 0.5f)
@@ -187,9 +188,9 @@ class LaunchHostTest {
       }
     }
     compose.mainClock.advanceTimeBy(6000)
-    compose.onNodeWithTag("launch_reveal").performTouchInput { click(center) }
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).performTouchInput { click(center) }
     repeat(3) {
-      compose.onNodeWithTag("launch_reveal").performTouchInput {
+      compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).performTouchInput {
         down(Offset(centerX, height * 0.9f))
         // Begin below touch slop, as a finger naturally does before dragging.
         repeat(8) { moveBy(Offset(0f, -1f), delayMillis = 16) }
@@ -200,7 +201,7 @@ class LaunchHostTest {
     }
     compose.onNodeWithText("Try again").assertIsDisplayed().performTouchInput { click() }
     compose.mainClock.advanceTimeBy(6000)
-    compose.onNodeWithTag("launch_reveal").assertDoesNotExist()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertDoesNotExist()
     compose.onNodeWithText("Recovered").assertIsDisplayed()
     assertEquals(0, destinationClicks)
     compose.onNodeWithText("Recovered").performTouchInput { click() }
@@ -220,7 +221,7 @@ class LaunchHostTest {
     compose.mainClock.advanceTimeBy(6000)
     compose.onNodeWithText("Try again").performClick()
     compose.mainClock.advanceTimeBy(6000)
-    compose.onNodeWithTag("launch_reveal").assertDoesNotExist()
+    compose.onNodeWithTag(LaunchRevealTestTags.REVEAL).assertDoesNotExist()
     compose.onNodeWithText("Sign in").assertIsDisplayed()
   }
 }

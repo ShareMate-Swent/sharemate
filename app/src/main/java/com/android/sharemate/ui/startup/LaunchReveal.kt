@@ -36,6 +36,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.android.sharemate.R
 
+internal object LaunchRevealTestTags {
+  const val REVEAL = "launch_reveal"
+  const val BRAND = "launch_brand"
+  const val PROGRESS = "launch_progress"
+}
+
 /** The approved handwriting is traced along actual strokes, not a text reveal mask. */
 @Composable
 fun LaunchReveal(
@@ -58,7 +64,7 @@ fun LaunchReveal(
     callback()
     bar.animateTo(1f, tween(LaunchLayout.progressDurationMillis))
   }
-  BoxWithConstraints(modifier.testTag("launch_reveal")) {
+  BoxWithConstraints(modifier.testTag(LaunchRevealTestTags.REVEAL)) {
     Column(
         modifier =
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
@@ -77,7 +83,7 @@ fun LaunchReveal(
                             translationY = (target.top - source.top) * transition
                           }
                         }
-                        .testTag("launch_brand"))
+                        .testTag(LaunchRevealTestTags.BRAND))
           }
           Spacer(Modifier.height(LaunchLayout.brandToProgressGap))
           Column(
@@ -92,7 +98,7 @@ fun LaunchReveal(
                     modifier =
                         Modifier.fillMaxWidth()
                             .height(LaunchLayout.progressHeight)
-                            .testTag("launch_progress"),
+                            .testTag(LaunchRevealTestTags.PROGRESS),
                     color = LaunchLayout.nameMint,
                     trackColor = LaunchLayout.progressTrack)
                 Spacer(Modifier.height(LaunchLayout.progressGap))
