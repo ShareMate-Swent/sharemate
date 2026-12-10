@@ -8,9 +8,6 @@ internal object AuthLayout {
   /** Widest the entry screens grow on tablets and in landscape. */
   val maxContentWidth = 520.dp
 
-  /** Diameter of the round back button. */
-  val backButtonSize = 44.dp
-
   /** Height of the welcome illustration. */
   val illustrationHeight = 300.dp
 
