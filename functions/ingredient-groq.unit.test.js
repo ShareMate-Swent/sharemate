@@ -91,6 +91,24 @@ test("rejects invalid input before invoking the transport", async t => {
   assert.equal(transport.mock.callCount(), 0);
 });
 
+test("every privacy fixture agrees with the adapter's HTTP boundary", async t => {
+  const { cases } = require("../docs/recipes/groq-privacy.fixtures.json");
+  assert.equal(cases.length, 18);
+  for (const { name, eligible } of [...cases,
+    { name: "٠٧٩–١٢٣–٤٥–٦٧", eligible: false },
+    { name: "milk，cream", eligible: false },
+  ]) {
+    const items = [{ ...firstRow, name }];
+    const proposals = [{ index: firstRow.index, ingredientKey: null }];
+    const transport = t.mock.fn(async (_, request) => {
+      assert.deepEqual(JSON.parse(JSON.parse(request.body).messages[1].content), items);
+      return jsonResponse(completion(JSON.stringify({ proposals })));
+    });
+    assert.deepEqual(await configured(transport)(items), eligible ? proposals : []);
+    assert.equal(transport.mock.callCount(), Number(eligible));
+  }
+});
+
 test("rejects invalid provider envelopes, completion JSON and proposal rows", async () => {
   const [first, second] = valid.response.proposals;
   const invalidBodies = [

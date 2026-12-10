@@ -53,7 +53,8 @@ test("auth and membership failures never call the provider", async () => {
 });
 
 test("bounds and validates the complete request", async () => {
-  const invalid = [null, [], {}, { ...data, extra: true }, { ...data, householdId: "../home" },
+  const invalid = [null, [], {}, { ...data, extra: true },
+    ...[0, 2, true, "1", null].map(groqDisclosureVersion => ({ ...data, groqDisclosureVersion })), { ...data, householdId: "../home" },
     { ...data, ingredients: [] }, { ...data, ingredients: Array(51).fill("milk") },
     ...[null, 1, " ", "a".repeat(81), "milk\n"].map(name => ({ ...data, ingredients: [name] }))];
   for (const payload of invalid)
@@ -242,8 +243,8 @@ test("malformed used ingredients degrade only their card and report a fixed reas
 });
 
 function request(store, ingredients, transport, options, diagnostic) {
-  return suggestRecipes(store, "alice", { ...data, ingredients }, () => secret,
-    transport, undefined, diagnostic, options);
+  return suggestRecipes(store, "alice", { ...data, ingredients, ...(options?.groqKey && { groqDisclosureVersion: 1 }) },
+    () => secret, transport, undefined, diagnostic, options);
 }
 
 function using(...names) {
@@ -391,6 +392,54 @@ test("an eligible Groq batch reserves once, then accepted keys drive one Spoonac
   assert.deepEqual(calls, ["groq", "spoonacular"]);
   assert.deepEqual(store.counters, { recipe: 1, groq: 1 });
   assert.deepEqual(recipes[0].matchedIngredientIndexesV1, [2, 3]);
+});
+
+test("legacy clients never read the Groq key or consume Groq budget", async () => {
+  const store = db();
+  let groqCalls = 0;
+  let keyReads = 0;
+  const recipes = await suggestRecipes(store, "alice", { ...data, ingredients: [groqTypo] },
+    () => secret, async url => {
+      assert.equal(url.searchParams.get("ingredients"), groqTypo);
+      return response([]);
+    }, undefined, undefined, {
+      groqKey: () => { keyReads++; return groqSecret; },
+      groqTransport: async () => { groqCalls++; return groqResponse([]); },
+    });
+  assert.deepEqual(recipes, { recipes: [] });
+  assert.equal(keyReads, 0);
+  assert.equal(groqCalls, 0);
+  assert.deepEqual(store.counters, { recipe: 1, groq: 0 });
+});
+
+test("excludes unsafe candidates before spending Groq budget without shifting indexes", async () => {
+  const { createIngredientNormalizer } = require("./ingredient-normalizer");
+  const sensitive = "079 123 45 67";
+  const lexicon = [
+    { ingredientKey: "potato", searchName: "potato", aliases: ["pomme de terre"] },
+    // Synthetic near match ensures this row would reach the proposer without the privacy rule.
+    { ingredientKey: "rice", searchName: "rice", aliases: ["079 124 46 68"] },
+  ];
+  for (const ingredients of [[sensitive], [sensitive, groqTypo]]) {
+    const store = db();
+    const withSafeCandidate = ingredients.length === 2;
+    const rows = [];
+    const { recipes } = await request(store, ingredients, async url => {
+      assert.equal(url.searchParams.get("ingredients"), withSafeCandidate ? sensitive + ",potato" : sensitive);
+      return response([withSafeCandidate ? using(sensitive, "potato") : using(sensitive)]);
+    }, {
+      createNormalizer: proposer => createIngredientNormalizer({ proposer, lexicon }),
+      groqKey: () => groqSecret,
+      groqTransport: async (_, request) => {
+        rows.push(...JSON.parse(JSON.parse(request.body).messages[1].content));
+        return groqResponse([{ index: 1, ingredientKey: "potato" }]);
+      },
+    });
+    assert.deepEqual(rows, withSafeCandidate ?
+      [{ index: 1, name: ingredients[1], candidateKeys: ["potato"] }] : []);
+    assert.equal(store.counters.groq, Number(withSafeCandidate));
+    assert.deepEqual(recipes[0].matchedIngredientIndexesV1, withSafeCandidate ? [0, 1] : [0]);
+  }
 });
 
 test("Groq remains optional for missing config, ineligible names and a tight callable budget", async () => {

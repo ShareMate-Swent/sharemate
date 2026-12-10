@@ -42,5 +42,7 @@ sealed interface RecipeRequestResult {
  * via #339 internally, without making the ViewModel depend on inventory or a service client.
  */
 fun interface RecipeRepository {
-  suspend fun suggestRecipes(): RecipeRequestResult
+  suspend fun suggestRecipes(groqDisclosureAccepted: Boolean): RecipeRequestResult
+
+  suspend fun suggestRecipes(): RecipeRequestResult = suggestRecipes(false)
 }

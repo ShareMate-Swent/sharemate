@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.recipes.NoRecipePreviewStore
@@ -33,9 +35,11 @@ class RecipesScreenFlowTest {
   private val store = ViewModelStore()
   private val pending = CompletableDeferred<RecipeRequestResult>()
   private var calls = 0
+  private val disclosureFlags = mutableListOf<Boolean>()
   private val model =
       RecipesViewModel(
-              RecipeRepository {
+              RecipeRepository { allowed ->
+                disclosureFlags += allowed
                 calls++
                 pending.await()
               },
@@ -106,6 +110,28 @@ class RecipesScreenFlowTest {
     compose.runOnIdle { version.value++ }
     compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
     compose.runOnIdle { assertEquals(1, calls) }
+  }
+
+  @Test
+  fun privacyDisclosureIsShownBeforeTheUserCanAllowGroqAndNeverFetchesByItself() {
+    compose.setContent { MaterialTheme { RecipeTestScreen(model, {}) } }
+    val privacy = compose.onNodeWithText("Ingredient matching privacy")
+    privacy.performClick()
+    compose.onNodeWithText("ShareMate sends", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Allow Groq on this screen").performClick()
+    compose.runOnIdle { assertEquals(0, calls) }
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
+    compose.runOnIdle { assertEquals(listOf(true), disclosureFlags) }
+  }
+
+  @Test
+  fun decliningTheDisclosureKeepsSuggestionsAvailableWithoutGroq() {
+    compose.setContent { MaterialTheme { RecipeTestScreen(model, {}) } }
+    compose.onNodeWithText("Ingredient matching privacy").performClick()
+    compose.onNodeWithText("Keep Groq off").performClick()
+    compose.runOnIdle { assertEquals(0, calls) }
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
+    compose.runOnIdle { assertEquals(listOf(false), disclosureFlags) }
   }
 
   @Test

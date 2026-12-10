@@ -6,10 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,6 +42,8 @@ fun RecipesScreen(
   val selectedOption by viewModel.selectedOption.collectAsStateWithLifecycle()
   val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
   val canSuggest by viewModel.canRequestRecipes.collectAsStateWithLifecycle()
+  var disclosureVisible by remember(viewModel) { mutableStateOf(false) }
+  var groqDisclosureAccepted by remember(viewModel) { mutableStateOf(false) }
   Column(modifier.fillMaxSize()) {
     if (isDemo) {
       Text(
@@ -46,14 +53,45 @@ fun RecipesScreen(
               Modifier.padding(
                       horizontal = Dimens.screenHorizontalPadding, vertical = Dimens.spacingXs)
                   .testTag(RecipesTestTags.DEMO_NOTICE))
+    } else {
+      TextButton(
+          onClick = { disclosureVisible = true },
+          modifier = Modifier.padding(horizontal = Dimens.screenHorizontalPadding)) {
+            Text(stringResource(R.string.recipes_groq_privacy_title))
+          }
+    }
+    if (disclosureVisible) {
+      AlertDialog(
+          onDismissRequest = { disclosureVisible = false },
+          title = { Text(stringResource(R.string.recipes_groq_privacy_title)) },
+          text = { Text(stringResource(R.string.recipes_groq_privacy_body)) },
+          confirmButton = {
+            TextButton(
+                onClick = {
+                  groqDisclosureAccepted = true
+                  disclosureVisible = false
+                }) {
+                  Text(stringResource(R.string.recipes_groq_allow))
+                }
+          },
+          dismissButton = {
+            TextButton(
+                onClick = {
+                  groqDisclosureAccepted = false
+                  disclosureVisible = false
+                }) {
+                  Text(stringResource(R.string.recipes_groq_decline))
+                }
+          },
+      )
     }
     Box(Modifier.weight(1f)) {
       RecipesContent(
           state = state,
           selectedOption = selectedOption,
           onOptionSelected = viewModel::selectOption,
-          onRetry = viewModel::retry,
-          onSuggestRecipes = viewModel::requestRecipes,
+          onRetry = { viewModel.retry(!isDemo && groqDisclosureAccepted) },
+          onSuggestRecipes = { viewModel.requestRecipes(!isDemo && groqDisclosureAccepted) },
           canSuggestRecipes = canSuggest,
           onRecipeSelected = onRecipeSelected,
           remainingMillis = remaining,

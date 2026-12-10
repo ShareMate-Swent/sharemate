@@ -53,7 +53,7 @@ class FirebaseRecipeRepositoryTest {
           "missingIngredientCount" to 1L)
 
   private fun repository(response: Any?) =
-      FirebaseRecipeRepository({ milkSnapshot }, { response }, diagnostic = { _, _ -> })
+      FirebaseRecipeRepository({ milkSnapshot }, { _, _ -> response }, diagnostic = { _, _ -> })
 
   @Test
   fun missingNamesAreDecodedWithoutReorderingOrRecomputingMatches() = runTest {
@@ -87,7 +87,7 @@ class FirebaseRecipeRepositoryTest {
       val repo =
           FirebaseRecipeRepository(
               { milkSnapshot },
-              { mapOf("recipes" to listOf(good, bad, row() + ("id" to "15"))) },
+              { _, _ -> mapOf("recipes" to listOf(good, bad, row() + ("id" to "15"))) },
               diagnostic = { id, why -> diagnostics += id to why })
       val actual = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes
       assertEquals(listOf("14", "13", "15"), actual.map { it.id })
@@ -193,8 +193,9 @@ class FirebaseRecipeRepositoryTest {
             IllegalStateException("private") to RecipeFailureReason.UNKNOWN)) {
       var reads = 0
       val snapshot: suspend () -> List<IngredientWithExpiry> = { throw failure.also { reads++ } }
-      val inventory = FirebaseRecipeRepository(snapshot, { throw AssertionError("Must not call") })
-      val service = FirebaseRecipeRepository({ milkSnapshot }, { throw failure })
+      val inventory =
+          FirebaseRecipeRepository(snapshot, { _, _ -> throw AssertionError("Must not call") })
+      val service = FirebaseRecipeRepository({ milkSnapshot }, { _, _ -> throw failure })
       val expected = RecipeRequestResult.Failure(RecipeFailure(reason))
       val result = inventory.suggestRecipes()
       assertEquals(expected, result)
@@ -220,7 +221,7 @@ class FirebaseRecipeRepositoryTest {
       val repo =
           FirebaseRecipeRepository(
               { if (duringInventory) pending() else milkSnapshot },
-              { pending() },
+              { _, _ -> pending() },
               diagnostic = { _, _ -> })
       val job = launch {
         repo.suggestRecipes()
@@ -231,7 +232,8 @@ class FirebaseRecipeRepositoryTest {
       assertTrue(cancelled)
     }
     val request = async {
-      FirebaseRecipeRepository({ throw CancellationException() }, { error("No provider call") })
+      FirebaseRecipeRepository(
+              { throw CancellationException() }, { _, _ -> error("No provider call") })
           .suggestRecipes()
     }
     runCurrent()
@@ -246,7 +248,7 @@ class FirebaseRecipeRepositoryTest {
     val repo =
         FirebaseRecipeRepository(
             { milkSnapshot },
-            {
+            { _, _ ->
               withContext(NonCancellable) {
                 entered.complete(Unit)
                 response.await()
@@ -306,13 +308,19 @@ class FirebaseRecipeRepositoryTest {
                       expirationDate = ExpirationDates.toDate(LocalDate.now().plusDays(1)),
                   )))
       val actual =
-          FirebaseRecipeRepository({ functions }, provider, home, user).suggestRecipes()
+          FirebaseRecipeRepository({ functions }, provider, home, user)
+              .suggestRecipes(groqDisclosureAccepted = home == "other")
               as RecipeRequestResult.Success
       assertTrue(actual.recipes.single().usesExpiringIngredients)
       verify(items).getFridgeItemsFromServer(home, user)
     }
     verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
-    verify(callable).call(mapOf("householdId" to "other", "ingredients" to listOf("milk")))
+    verify(callable)
+        .call(
+            mapOf(
+                "householdId" to "other",
+                "ingredients" to listOf("milk"),
+                "groqDisclosureVersion" to 1))
   }
 
   /** Valid indexes use all visible stocks for a deduplicated name and preserve response order. */
@@ -405,7 +413,7 @@ class FirebaseRecipeRepositoryTest {
     val repo =
         FirebaseRecipeRepository(
             { provider.ingredients("home", "alice") },
-            {
+            { _, _ ->
               if (requests++ == 0) throw IOException("private inventory")
               mapOf("recipes" to emptyList<Any>())
             })
@@ -423,7 +431,8 @@ class FirebaseRecipeRepositoryTest {
   @Test
   fun boundedInventoryRequestTimeoutNeverCallsTheProvider() = runTest {
     val repo =
-        FirebaseRecipeRepository({ awaitCancellation() }, { throw AssertionError("Must not call") })
+        FirebaseRecipeRepository(
+            { awaitCancellation() }, { _, _ -> throw AssertionError("Must not call") })
     assertEquals(
         RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT)),
         repo.suggestRecipes())
@@ -456,7 +465,7 @@ class FirebaseRecipeRepositoryTest {
     val repo =
         FirebaseRecipeRepository(
             { milkSnapshot },
-            { mapOf("recipes" to listOf(wire)) },
+            { _, _ -> mapOf("recipes" to listOf(wire)) },
             diagnostic = { _, _ -> throw CancellationException("cancelled") })
     try {
       repo.suggestRecipes()
@@ -484,7 +493,7 @@ class FirebaseRecipeRepositoryTest {
     val recipes =
         (FirebaseRecipeRepository(
                     { snapshot },
-                    {
+                    { _, _ ->
                       mapOf("recipes" to listOf(legacyRow("12", "Milk"), legacyRow("13", "Eggs")))
                     },
                     diagnostic = { _, _ -> })

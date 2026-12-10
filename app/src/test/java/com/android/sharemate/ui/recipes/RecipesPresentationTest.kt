@@ -193,7 +193,7 @@ class RecipesPresentationTest {
                       AvailableIngredient("milk", "milk", null),
                       IngredientExpiryStatus.NOT_EXPIRED_YET))
             },
-            { wire },
+            { _, _ -> wire },
             diagnostic = { _, _ -> },
         )
     val result = runBlocking { repo.suggestRecipes() } as RecipeRequestResult.Success

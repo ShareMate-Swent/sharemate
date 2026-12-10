@@ -50,7 +50,7 @@ private fun logRecipeMetadata(id: String, reason: RecipeDiagnosticReason) {
 class FirebaseRecipeRepository
 internal constructor(
     private val snapshot: suspend () -> List<IngredientWithExpiry>,
-    private val request: suspend (List<String>) -> Any?,
+    private val request: suspend (List<String>, Boolean) -> Any?,
     private val diagnostic: (String, RecipeDiagnosticReason) -> Unit = ::logRecipeMetadata,
 ) : RecipeRepository {
   constructor(
@@ -60,25 +60,26 @@ internal constructor(
       userId: String,
   ) : this(
       { provider.ingredients(householdId, userId) },
-      { names ->
-        functions()
-            .getHttpsCallable("suggestRecipes")
-            .call(mapOf("householdId" to householdId, "ingredients" to names))
-            .await()
-            .data
+      { names, groqDisclosureAccepted ->
+        val payload = buildMap {
+          put("householdId", householdId)
+          put("ingredients", names)
+          if (groqDisclosureAccepted) put("groqDisclosureVersion", 1)
+        }
+        functions().getHttpsCallable("suggestRecipes").call(payload).await().data
       },
       ::logRecipeMetadata,
   )
 
-  override suspend fun suggestRecipes(): RecipeRequestResult =
+  override suspend fun suggestRecipes(groqDisclosureAccepted: Boolean): RecipeRequestResult =
       try {
-        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) { suggestFreshRecipes() }
+        withTimeout(RECIPE_REQUEST_TIMEOUT_MILLIS) { suggestFreshRecipes(groqDisclosureAccepted) }
       } catch (timeout: TimeoutCancellationException) {
         coroutineContext.ensureActive()
         RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT))
       }
 
-  private suspend fun suggestFreshRecipes(): RecipeRequestResult =
+  private suspend fun suggestFreshRecipes(groqDisclosureAccepted: Boolean): RecipeRequestResult =
       try {
         // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
         val fresh = snapshot()
@@ -98,7 +99,7 @@ internal constructor(
         coroutineContext.ensureActive()
         if (names.isEmpty()) RecipeRequestResult.EmptyInventory
         else {
-          val response = request(names)
+          val response = request(names, groqDisclosureAccepted)
           coroutineContext.ensureActive()
           try {
             RecipeRequestResult.Success(decode(response, expiringByIndex, legacyExpiringNames))

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+const { isGroqFoodName } = require("./ingredient-privacy");
 const { addAbortListener } = require("node:events");
 const { foods: ingredientLexicon } = require("./catalog/foods-v1.json");
 
@@ -201,7 +202,7 @@ function createIngredientNormalizer({ lexicon = ingredientLexicon, proposer = nu
     const decisions = items.map(({ index, name }) => {
       signal?.throwIfAborted();
       const { decision, candidateKeys, correction } = resolveName(index, name, aliases);
-      if (proposer && correction && pending.size < MAX_PROPOSAL_ITEMS) {
+      if (proposer && correction && pending.size < MAX_PROPOSAL_ITEMS && isGroqFoodName(name)) {
         pending.set(index, { name, candidateKeys, correction });
       }
       return decision;

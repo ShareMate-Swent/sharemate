@@ -12,7 +12,7 @@ class FakeRecipeRepository(
     require(delayMillis >= 0) { "Delay must be non-negative" }
   }
 
-  override suspend fun suggestRecipes(): RecipeRequestResult {
+  override suspend fun suggestRecipes(groqDisclosureAccepted: Boolean): RecipeRequestResult {
     delay(delayMillis)
     return result
   }

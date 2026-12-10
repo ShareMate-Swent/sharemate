@@ -33,7 +33,7 @@ class RecipeExpiryMatchingTest {
     val repo =
         FirebaseRecipeRepository(
             { fresh },
-            { mapOf("recipes" to listOf(row(names))) },
+            { _, _ -> mapOf("recipes" to listOf(row(names))) },
             diagnostic = { _, _ -> },
         )
     return (repo.suggestRecipes() as RecipeRequestResult.Success).recipes.single()
@@ -49,7 +49,7 @@ class RecipeExpiryMatchingTest {
     val repo =
         FirebaseRecipeRepository(
             { fresh },
-            { mapOf("recipes" to listOf(wire)) },
+            { _, _ -> mapOf("recipes" to listOf(wire)) },
             diagnostic = { id, reason -> diagnostics += id to reason },
         )
     val recipe = (repo.suggestRecipes() as RecipeRequestResult.Success).recipes.single()
@@ -127,7 +127,7 @@ class RecipeExpiryMatchingTest {
       val repo =
           FirebaseRecipeRepository(
               { fresh },
-              {
+              { _, _ ->
                 mapOf(
                     "recipes" to
                         listOf(
@@ -155,7 +155,7 @@ class RecipeExpiryMatchingTest {
     val repo =
         FirebaseRecipeRepository(
             { fresh },
-            { names ->
+            { names, _ ->
               sent.complete(names)
               response.await()
             },
@@ -201,7 +201,7 @@ class RecipeExpiryMatchingTest {
     val repo =
         FirebaseRecipeRepository(
             { provider.ingredients("home", "alice", today) },
-            { names ->
+            { names, _ ->
               assertEquals(listOf("egg", "milk", "onion", "rice"), names)
               val rows =
                   (names + listOf("pear", "eggs")).mapIndexed { index, name ->
@@ -238,7 +238,7 @@ class RecipeExpiryMatchingTest {
       val repository =
           FirebaseRecipeRepository(
               { fresh },
-              { mapOf("recipes" to listOf(good, badRow, legacy)) },
+              { _, _ -> mapOf("recipes" to listOf(good, badRow, legacy)) },
               { id, why -> diagnostic += id to why },
           )
       val cards = (repository.suggestRecipes() as RecipeRequestResult.Success).recipes
@@ -256,7 +256,7 @@ class RecipeExpiryMatchingTest {
     val pending = async {
       FirebaseRecipeRepository(
               { awaitCancellation() },
-              {
+              { _, _ ->
                 called = true
                 null
               },
@@ -273,7 +273,7 @@ class RecipeExpiryMatchingTest {
     val late = launch {
       FirebaseRecipeRepository(
               { fresh },
-              { withContext(NonCancellable) { response.await() } },
+              { _, _ -> withContext(NonCancellable) { response.await() } },
               diagnostic = { _, _ -> },
           )
           .suggestRecipes()
@@ -294,7 +294,7 @@ class RecipeExpiryMatchingTest {
     val empty =
         FirebaseRecipeRepository(
             { emptyList() },
-            { error("No HTTP for empty fridge") },
+            { _, _ -> error("No HTTP for empty fridge") },
             diagnostic = { _, _ -> },
         )
     assertEquals(RecipeRequestResult.EmptyInventory, empty.suggestRecipes())

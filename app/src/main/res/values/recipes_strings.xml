@@ -6,6 +6,10 @@
     <string name="recipes_sort_title_ascending">Title A–Z</string>
     <string name="recipes_sort_title_descending">Title Z–A</string>
     <string name="recipes_clear_options">Clear sorting</string>
+    <string name="recipes_groq_privacy_title">Ingredient matching privacy</string>
+    <string name="recipes_groq_privacy_body">When ingredient matching uses Groq, ShareMate sends selected unrecognized food names and possible matches to Groq to improve recipe searches. Account details, household identifiers, quantities and expiration dates stay out of those requests. Avoid entering personal information in ingredient names. You can still request recipes without Groq.</string>
+    <string name="recipes_groq_allow">Allow Groq on this screen</string>
+    <string name="recipes_groq_decline">Keep Groq off</string>
     <string name="recipes_suggest">Suggest Recipes</string>
     <string name="recipes_idle">Tap Suggest Recipes to get started.</string>
     <string name="recipes_demo_notice">Demo suggestions — not connected to your fridge yet.</string>

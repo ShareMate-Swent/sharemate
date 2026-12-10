@@ -32,7 +32,7 @@ class RecipeRequestCapTest {
     val result =
         FirebaseRecipeRepository(
                 { snapshot },
-                { names ->
+                { names, _ ->
                   sent += names
                   response(names)
                 },

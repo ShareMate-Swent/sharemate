@@ -81,8 +81,11 @@ traffic and provider availability.
 
 ## Callable compatibility and expiry matching
 
-Keep the existing request shape and household authorization. After validating the
-request, P4 filters out names containing an ASCII comma **before** invoking the
+Keep household authorization and accept the legacy request shape. The optional
+`groqDisclosureVersion: 1` field requires an explicit Android opt-in for the
+current screen and is necessary in addition to the server flag and key for Groq.
+Without it, keep deterministic normalization and Spoonacular. After validating the
+request, the callable filters out names containing an ASCII comma **before** invoking the
 normalizer or reserving quota. Pass the remaining names with their original,
 possibly sparse indexes. Do not split, clean, renumber or write back excluded names.
 If none remain, return `{recipes: []}` after authorization, without a Groq or

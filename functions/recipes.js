@@ -170,7 +170,10 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
   const deadline = now() + CALLABLE_TIMEOUT_SECONDS * 1000;
   signal?.throwIfAborted();
   if (!uid) throw recipeError("authentication");
-  if (!data || Object.keys(data).sort().join() !== "householdId,ingredients" ||
+  const requestFields = data && Object.keys(data).sort().join();
+  const hasGroqDisclosure = requestFields === "groqDisclosureVersion,householdId,ingredients" &&
+    data.groqDisclosureVersion === 1;
+  if ((!hasGroqDisclosure && requestFields !== "householdId,ingredients") ||
       !isId(data.householdId) || !Array.isArray(data.ingredients) ||
       data.ingredients.length < 1 || data.ingredients.length > MAX_INGREDIENTS ||
       !data.ingredients.every(name => typeof name === "string" && name.trim().length > 0 &&
@@ -198,7 +201,8 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     eligibleAt = await untilAbort(signal, () => reserveRecipeRequest(db, uid));
     let decisions;
     try {
-      const proposer = groqProposer(db, uid, { groqKey, groqTransport, deadline, now });
+      const proposer = hasGroqDisclosure
+        ? groqProposer(db, uid, { groqKey, groqTransport, deadline, now }) : null;
       decisions = await untilAbort(signal, () => createNormalizer(proposer).normalizeBatch(items, { signal }));
     } catch {
       signal?.throwIfAborted();

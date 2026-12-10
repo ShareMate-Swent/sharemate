@@ -101,13 +101,13 @@ internal constructor(
   }
 
   /** Repeats a recoverable request when the retry gate permits it. */
-  fun retry() {
+  fun retry(groqDisclosureAccepted: Boolean = false) {
     val error = mutableState.value.recoveryError
-    if (error == null || gate.permits(error)) requestRecipes()
+    if (error == null || gate.permits(error)) requestRecipes(groqDisclosureAccepted)
   }
 
   /** Duplicate submissions are coalesced; navigation/rotation never calls this automatically. */
-  fun requestRecipes() {
+  fun requestRecipes(groqDisclosureAccepted: Boolean = false) {
     if (request?.isActive == true || recovery.accessLost || retryRemainingMillis.value > 0) return
     if (recovery.isOffline()) return showFailure(RecipeFailure(RecipeFailureReason.OFFLINE))
     val token = ++generation
@@ -115,12 +115,15 @@ internal constructor(
     gate.accept(null)
     mutableState.value =
         mutableState.value.liveResult?.let(RecipesUiState::Refreshing) ?: RecipesUiState.Loading
-    request = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { fetch(token) }
+    request =
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+          fetch(token, groqDisclosureAccepted)
+        }
   }
 
-  private suspend fun fetch(token: Int) {
+  private suspend fun fetch(token: Int, groqDisclosureAccepted: Boolean) {
     try {
-      val result = repository.suggestRecipes()
+      val result = repository.suggestRecipes(groqDisclosureAccepted)
       coroutineContext.ensureActive()
       if (generation != token) return
       val state = responseState(result)
