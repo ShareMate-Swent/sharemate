@@ -11,6 +11,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
@@ -61,6 +62,7 @@ import com.android.sharemate.model.user.ExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakeExpirationPreferencesRepository
 import com.android.sharemate.model.user.FakePseudoRepository
 import com.android.sharemate.model.user.PseudoRepository
+import com.android.sharemate.notifications.expiration.ExpirationSummary
 import com.android.sharemate.ui.SYNC_INDICATOR_DELAY_MS
 import com.android.sharemate.ui.navigation.AddItemMethod
 import java.io.IOException
@@ -106,6 +108,16 @@ class FridgeViewModelTest {
   private val imageSelector = FoodImageSelector(imageRepository)
   private val barcodeScanner = FakeBarcodeScanner()
   private val viewModelStore = ViewModelStore()
+  private val expiryCatalog =
+      FoodCatalog.fromJson(
+          """
+          {"foods":[
+            {"ingredientKey":"salmon","aliases":["saumon","fish"],"shelfLifeDays":1},
+            {"ingredientKey":"cod","aliases":["fish"],"shelfLifeDays":1},
+            {"ingredientKey":"bread","searchName":"bread"}
+          ]}
+          """
+              .trimIndent())
   private var catalogResult: ProductLookupResult = ProductLookupResult.NotFound
   private val lookedUpBarcodes = mutableListOf<String>()
   private val productCatalogRepository =
@@ -2053,6 +2065,8 @@ class FridgeViewModelTest {
       pendingStore: PendingFridgeActivityStore = pendingActivityStore,
       items: ItemRepository = repository,
       photoCache: FridgeImageCacheSession? = null,
+      today: () -> LocalDate = { STATUS_TODAY },
+      foodCatalog: FoodCatalog? = null,
   ): FridgeViewModel =
       FridgeViewModel(
               items,
@@ -2065,13 +2079,14 @@ class FridgeViewModelTest {
               expirationPreferences = ExpirationPreferencesProvider(preferences),
               pseudoRepository = profiles,
               fridgeType = fridgeType,
-              today = { STATUS_TODAY },
+              today = today,
               memberNameRepository = directory,
               currentUserDisplayName = null,
               chatRepository = chatRepository,
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
+              foodCatalog = foodCatalog,
           )
           .also { viewModelStore.put("fridge", it) }
 
@@ -2432,7 +2447,7 @@ class FridgeViewModelTest {
 
   @Test
   fun omittedCategoryAndExpirationAreNull() = runTest {
-    val viewModel = viewModel()
+    val viewModel = viewModel(foodCatalog = expiryCatalog)
     runCurrent()
     viewModel.openAddItemDialog(AddItemMethod.MANUAL)
     viewModel.updateName("Bread")
@@ -2463,10 +2478,10 @@ class FridgeViewModelTest {
 
   @Test
   fun invalidDateFormatsAndImpossibleDatesDoNotWrite() = runTest {
-    val viewModel = viewModel()
+    val viewModel = viewModel(foodCatalog = expiryCatalog)
     runCurrent()
     viewModel.openAddItemDialog(AddItemMethod.MANUAL)
-    viewModel.updateName("Milk")
+    viewModel.updateName("Saumon")
     listOf("2026-02-30", "2026-13-01", "2026-2-01", "12/10/2026", "not a date").forEach { date ->
       viewModel.updateExpirationDate(date)
       viewModel.saveItem()
@@ -2478,11 +2493,11 @@ class FridgeViewModelTest {
   }
 
   @Test
-  fun validPastLeapDateIsAcceptedWithoutExpirationLogic() = runTest {
-    val viewModel = viewModel()
+  fun explicitPastLeapDateTakesPriorityOverCatalogDefault() = runTest {
+    val viewModel = viewModel(foodCatalog = expiryCatalog)
     runCurrent()
     viewModel.openAddItemDialog(AddItemMethod.MANUAL)
-    viewModel.updateName("Milk")
+    viewModel.updateName("Saumon")
     viewModel.updateExpirationDate("2024-02-29")
     viewModel.saveItem()
     runCurrent()
@@ -2490,6 +2505,74 @@ class FridgeViewModelTest {
     assertEquals(
         ExpirationDates.toDate(LocalDate.of(2024, 2, 29)),
         repository.addedItems.single().expirationDate)
+  }
+
+  @Test
+  fun unknownAndAmbiguousNamesCreateItemsWithoutAnExpiryDate() = runTest {
+    val vm = viewModel(foodCatalog = expiryCatalog)
+    for (name in listOf("Unknown", "Fish")) {
+      vm.openAddItemDialog(AddItemMethod.MANUAL)
+      vm.updateName(name)
+      vm.saveItem()
+    }
+    assertEquals(listOf(null, null), repository.addedItems.map { it.expirationDate })
+  }
+
+  @Test
+  fun clearingAnExistingExpiryDoesNotApplyTheCatalogDefault() = runTest {
+    val salmon = milk.copy(name = "Saumon", expirationDate = ExpirationDates.toDate(STATUS_TODAY))
+    val vm = viewModel(foodCatalog = expiryCatalog)
+    repository.emitItems(listOf(salmon))
+    runCurrent()
+    vm.openEditItemDialog(salmon.id)
+    vm.updateExpirationDate("")
+    vm.saveItem()
+    runCurrent()
+
+    assertEquals(salmon.copy(expirationDate = null), vm.uiState.value.items.single())
+    assertTrue(repository.addedItems.isEmpty())
+  }
+
+  @Test
+  fun queuedExpiryKeepsTheOriginalDayAndUsesStandardFridgeRules() = runTest {
+    var today = LocalDate.of(2026, 12, 31)
+    val confirmation = CompletableDeferred<Result<Unit>>()
+    repository.addConfirmation = confirmation
+    val vm = viewModel(foodCatalog = expiryCatalog, today = { today })
+    val expected = ExpirationDates.toDate(LocalDate.of(2027, 1, 1))
+    val explicit = milk.copy(expirationDate = expected)
+    val later = bread.copy(expirationDate = ExpirationDates.toDate(LocalDate.of(2027, 1, 3)))
+    repository.emitItems(listOf(later, explicit))
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.visibleItems.collect() }
+    runCurrent()
+
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("  Saumon ")
+    vm.saveItem()
+    runCurrent()
+
+    val added = repository.addedItems.single()
+    val pending = vm.uiState.value.items.single { it.name == "Saumon" }
+    assertEquals("Saumon", added.name)
+    assertEquals(expected, added.expirationDate)
+    assertEquals("01/01/2027", ExpirationDates.formatCompact(checkNotNull(pending.expirationDate)))
+    assertEquals(listOf(explicit, pending, later), vm.visibleItems.value)
+    assertEquals(
+        listOf(explicit, pending),
+        ExpirationSummary.of(listOf(explicit, pending), today, ExpirationPreferences())
+            .expiringSoon)
+    assertFalse(confirmation.isCompleted)
+
+    today = today.plusDays(1)
+    confirmation.complete(Result.success(Unit))
+    runCurrent()
+
+    val confirmed = vm.uiState.value.items.single { it.id == pending.id }
+    assertEquals(expected, confirmed.expirationDate)
+    assertEquals(1, repository.addedItems.size)
+    assertEquals(
+        listOf(explicit, confirmed),
+        ExpirationSummary.of(listOf(explicit, confirmed), today, ExpirationPreferences()).expired)
   }
 
   @Test

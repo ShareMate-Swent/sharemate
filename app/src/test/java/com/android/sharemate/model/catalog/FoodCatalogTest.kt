@@ -2,7 +2,11 @@
 package com.android.sharemate.model.catalog
 
 import android.app.Application
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ItemCategory
+import java.time.Instant
+import java.time.LocalDate
+import java.util.Date
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -63,6 +67,35 @@ class FoodCatalogTest {
     assertEquals("apple", apple.ingredientKey)
     assertNull(apple.imageSearchName)
     assertNull(apple.category)
+    assertNull(apple.shelfLifeDays)
+  }
+
+  @Test
+  fun expiryUsesPurchaseDayOrAddDayAndStoresMidnightUtc() {
+    val purchase = LocalDate.of(2026, 12, 28)
+    val added = LocalDate.of(2027, 1, 2)
+
+    assertEquals(7, catalog.lookup("chips salées")?.shelfLifeDays)
+    assertEquals(
+        Date.from(Instant.parse("2027-01-04T00:00:00Z")),
+        catalog.defaultExpirationDate(" CHIPS SALEE ", addedOn = added, purchasedOn = purchase))
+    assertEquals(
+        ExpirationDates.toDate(LocalDate.of(2027, 1, 9)),
+        catalog.defaultExpirationDate("chips salées", addedOn = added))
+  }
+
+  @Test
+  fun invalidStorageDurationsDoNotDisableLookupOrFillExpiry() {
+    val today = LocalDate.of(2026, 12, 9)
+    for (value in listOf("null", "0", "-3", "1.5", "\"7\"", "true", "{}", "[]", "2147483648")) {
+      val fixture =
+          FoodCatalog.fromJson(
+              """{"foods":[{"ingredientKey":"food","searchName":"test","shelfLifeDays":$value}]}""")
+
+      assertEquals("food", fixture.lookup("test")?.ingredientKey)
+      assertNull("Invalid duration $value", fixture.defaultExpirationDate("test", addedOn = today))
+    }
+    assertNull(catalog.defaultExpirationDate("chips salées", LocalDate.of(9999, 12, 31)))
   }
 
   @Test
@@ -110,6 +143,7 @@ class FoodCatalogTest {
                 {
                   "ingredientKey": "food-one",
                   "searchName": "first food",
+                  "shelfLifeDays": 7,
                   "aliases": ["Gâteau maison", "Unique"],
                   "fridgeAliases": ["unique"]
                 },
@@ -127,6 +161,7 @@ class FoodCatalogTest {
                 .trimIndent())
 
     assertNull(fixture.lookup("GÂTEAU MAISON"))
+    assertNull(fixture.defaultExpirationDate("GÂTEAU MAISON", LocalDate.of(2026, 12, 9)))
     assertEquals("food-one", fixture.lookup("unique")?.ingredientKey)
     val fridgeOnly = fixture.lookup("second food")
     assertNotNull(fridgeOnly)

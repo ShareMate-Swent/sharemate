@@ -34,6 +34,8 @@ import kotlinx.coroutines.SupervisorJob
  * which must outlive every activity (see [SyncStatusHost]).
  */
 open class ShareMateApplication : Application(), SyncStatusHost {
+  internal val foodCatalog: FoodCatalog by lazy { FoodCatalog.fromAssets(this) }
+
   internal open val notificationPreferences: NotificationPreferencesRepository by lazy {
     LocalNotificationPreferencesRepository(this)
   }
@@ -43,7 +45,7 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   internal val foodImageSelector by lazy {
-    FoodImageSelector(CommonsFoodImageRepository(), FoodCatalog.fromAssets(this))
+    FoodImageSelector(CommonsFoodImageRepository(), foodCatalog)
   }
 
   /** Receipt images can be added after navigation or when a worker replays a receipt. */
