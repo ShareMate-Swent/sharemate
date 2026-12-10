@@ -1,4 +1,5 @@
 // Co-authored-by: Codex
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.receipt
 
 import android.content.Context
@@ -19,7 +20,10 @@ internal constructor(
   ) : this(OnDeviceTextRecognizer(context, dispatcher), dispatcher)
 
   /** An empty list means that no reviewable products could be read. */
-  override suspend fun read(uri: String): List<ReceiptItem> {
+  override suspend fun read(uri: String): List<ReceiptItem> = readReceipt(uri).items
+
+  /** Recognizes the purchase day from the same OCR text used for the products. */
+  override suspend fun readReceipt(uri: String): ReceiptReadResult {
     val text = recognizer.recognize(uri)
     return withContext(dispatcher) {
       val lines =
@@ -36,7 +40,7 @@ internal constructor(
               }
             }
           }
-      ReceiptParser.parse(lines)
+      ReceiptReadResult(ReceiptParser.parse(lines), ReceiptParser.purchaseDay(text.text))
     }
   }
 }

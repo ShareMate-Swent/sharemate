@@ -63,9 +63,12 @@ interface ItemRepository {
   fun observeSubmission(submission: InventorySubmission): Flow<InventorySubmissionStatus>
 
   /**
-   * Attaches a lookup result only if the item still exists, its persisted name exactly matches
-   * [expectedName] and it has no image. Checks and the image-only write are atomic; image credits
-   * are included in [image]. Pass the saved name used for the lookup, without normalizing it.
+   * Attaches [image] only if the item still exists, has no image and, when [expectedName] is not
+   * null, its persisted name exactly matches [expectedName]. Checks and the image-only write are
+   * atomic; image credits are included in [image]. For a lookup result, pass the saved name used
+   * for the lookup, without normalizing it, so an image found for an old name is never put on a
+   * renamed item. Pass null for a photo the user chose for this item: it follows the item id, so a
+   * rename before the attachment does not discard it.
    *
    * Returns after server confirmation. This operation requires connectivity and is not queued
    * offline. Cancellation propagates but does not revoke a transaction already submitted to the
@@ -73,7 +76,7 @@ interface ItemRepository {
    */
   suspend fun updateItemImageIfAbsent(
       itemId: String,
-      expectedName: String,
+      expectedName: String?,
       image: ItemImage
   ): ItemImageUpdateResult
 

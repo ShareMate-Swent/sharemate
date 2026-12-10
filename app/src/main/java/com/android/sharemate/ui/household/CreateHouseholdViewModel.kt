@@ -8,10 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.model.household.HouseholdEntryGuard
+import com.android.sharemate.model.household.HouseholdOfflineException
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.limitedTo
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +23,10 @@ import kotlinx.coroutines.launch
 /** Errors that can occur while creating a household. */
 enum class CreateHouseholdError {
   NO_SESSION,
-  CREATION_FAILED
+  CREATION_FAILED,
+
+  /** The device was offline, so nothing was sent. */
+  OFFLINE
 }
 
 /** State shown by the create-household screen. */
@@ -43,15 +47,17 @@ data class CreateHouseholdUiState(
 class CreateHouseholdViewModel(
     private val householdRepository: HouseholdRepository,
     private val authRepository: AuthRepository,
+    private val entryGuard: HouseholdEntryGuard,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
+  private val creationOperation = CreationOperation(savedStateHandle)
   private val mutableState =
       MutableStateFlow(
           CreateHouseholdUiState(
               name = savedStateHandle[NAME] ?: "",
               type = FridgeType.valueOf(savedStateHandle[TYPE] ?: FridgeType.SHARED.name),
               inviteCode = savedStateHandle[INVITE],
-              hasCreationOperation = savedStateHandle.contains(OPERATION)))
+              hasCreationOperation = creationOperation.isStarted))
   val state = mutableState.asStateFlow()
 
   /**
@@ -87,23 +93,12 @@ class CreateHouseholdViewModel(
         if (session == null) {
           mutableState.update { it.copy(error = CreateHouseholdError.NO_SESSION) }
         } else {
-          // Keep the request and identity after any failure: cancellation may lose a successful
-          // acknowledgement. SavedStateHandle restores them with this navigation entry.
-          val operationId =
-              savedStateHandle.get<String>(OPERATION)
-                  ?: UUID.randomUUID().toString().also {
-                    savedStateHandle[OWNER] = session.uid
-                    savedStateHandle[OPERATION] = it
-                  }
-          check(savedStateHandle.get<String>(OWNER) == session.uid)
-          mutableState.update { it.copy(hasCreationOperation = true) }
-          val household =
-              householdRepository.createHousehold(name, session.uid, current.type, operationId)
-          savedStateHandle[INVITE] = household.inviteCode
-          mutableState.update { it.copy(inviteCode = household.inviteCode, type = household.type) }
+          createFor(session.uid, name, current.type)
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
+      } catch (_: HouseholdOfflineException) {
+        mutableState.update { it.copy(error = CreateHouseholdError.OFFLINE) }
       } catch (_: Exception) {
         mutableState.update { it.copy(error = CreateHouseholdError.CREATION_FAILED) }
       } finally {
@@ -112,11 +107,34 @@ class CreateHouseholdViewModel(
     }
   }
 
+  /**
+   * Creates the household under the saved operation. The operation and the identity are kept after
+   * any failure, because the request may have reached the server; they are released only when the
+   * guard reports the device offline for an operation that this attempt just started, which proves
+   * that nothing was sent.
+   */
+  private suspend fun createFor(userId: String, name: String, type: FridgeType) {
+    val operation = creationOperation.startFor(userId)
+    mutableState.update { it.copy(hasCreationOperation = true) }
+    try {
+      val household =
+          entryGuard.run { householdRepository.createHousehold(name, userId, type, operation.id) }
+      savedStateHandle[INVITE] = household.inviteCode
+      mutableState.update { it.copy(inviteCode = household.inviteCode, type = household.type) }
+    } catch (offline: HouseholdOfflineException) {
+      if (operation.isNew) releaseOperation()
+      throw offline
+    }
+  }
+
+  private fun releaseOperation() {
+    creationOperation.release()
+    mutableState.update { it.copy(hasCreationOperation = false) }
+  }
+
   private companion object {
     const val NAME = "creation_name"
     const val TYPE = "creation_type"
     const val INVITE = "creation_invite"
-    const val OPERATION = "creation_operation"
-    const val OWNER = "creation_owner"
   }
 }

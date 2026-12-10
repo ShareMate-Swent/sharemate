@@ -89,7 +89,8 @@
     {
       "ingredientKey": "egg",
       "searchName": "egg",
-      "aliases": ["eggs", "œuf", "œufs", "oeuf", "oeufs", "huevo", "huevos", "Eier", "uova"]
+      "aliases": ["eggs", "œuf", "œufs", "oeuf", "oeufs", "huevo", "huevos", "Eier", "uova"],
+      "shelfLifeDays": 14
     },
     {
       "ingredientKey": "milk",
@@ -119,7 +120,8 @@
     {
       "ingredientKey": "butter",
       "searchName": "butter",
-      "aliases": ["beurre", "mantequilla", "burro"]
+      "aliases": ["beurre", "mantequilla", "burro"],
+      "shelfLifeDays": 21
     },
     {
       "ingredientKey": "unsalted-butter",
@@ -127,7 +129,8 @@
       "aliases": ["beurre doux", "Président beurre doux", "mantequilla sin sal", "burro non salato"],
       "fridgeAliases": ["beurre non salé"],
       "imageSearchName": "butter",
-      "category": "DAIRY"
+      "category": "DAIRY",
+      "shelfLifeDays": 21
     },
     {
       "ingredientKey": "salted-butter",
@@ -135,7 +138,8 @@
       "aliases": ["beurre salé", "mantequilla con sal", "gesalzene Butter", "burro salato"],
       "fridgeAliases": ["beurre au sel"],
       "imageSearchName": "butter",
-      "category": "DAIRY"
+      "category": "DAIRY",
+      "shelfLifeDays": 21
     },
     {
       "ingredientKey": "plain-yogurt",
@@ -210,17 +214,20 @@
     {
       "ingredientKey": "chicken-breast",
       "searchName": "chicken breast",
-      "aliases": ["chicken breasts", "blanc de poulet", "blancs de poulet", "pechuga de pollo", "Hähnchenbrust"]
+      "aliases": ["chicken breasts", "blanc de poulet", "blancs de poulet", "pechuga de pollo", "Hähnchenbrust"],
+      "shelfLifeDays": 1
     },
     {
       "ingredientKey": "ground-beef",
       "searchName": "ground beef",
-      "aliases": ["minced beef", "bœuf haché", "boeuf haché", "carne de res molida", "Rinderhackfleisch"]
+      "aliases": ["minced beef", "bœuf haché", "boeuf haché", "carne de res molida", "Rinderhackfleisch"],
+      "shelfLifeDays": 1
     },
     {
       "ingredientKey": "salmon",
       "searchName": "salmon",
-      "aliases": ["saumon", "salmón", "Lachs", "salmone"]
+      "aliases": ["saumon", "salmón", "Lachs", "salmone"],
+      "shelfLifeDays": 1
     },
     {
       "ingredientKey": "potato-chips",

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import androidx.lifecycle.SavedStateHandle
@@ -409,6 +410,49 @@ class FridgePersonalPhotoTest {
     runCurrent()
     assertEquals(updated, viewModel.uiState.value.items.single())
     assertEquals(listOf(reference), deleted)
+  }
+
+  @Test
+  fun itemRenamedDuringUploadStillReceivesTheChosenPhoto() = runTest {
+    val transfer = CompletableDeferred<Unit>()
+    upload = {
+      transfer.await()
+      Result.success(reference)
+    }
+    selectPhoto()
+    viewModel.saveItem()
+    runCurrent()
+    val renamed = viewModel.uiState.value.items.single().copy(name = "Oat milk")
+    items.emitItems(listOf(renamed))
+    transfer.complete(Unit)
+    runCurrent()
+    assertEquals(
+        renamed.copy(image = ItemImage(reference = reference.path)),
+        viewModel.uiState.value.items.single())
+    assertEquals(
+        listOf(Triple(renamed.id, null, ItemImage(reference = reference.path))), items.imageUpdates)
+    assertTrue(deleted.isEmpty())
+    assertNull(controller.failure.value)
+    assertFalse(selected.exists())
+  }
+
+  @Test
+  fun itemDeletedDuringUploadIsNotRecreatedAndItsBlobIsDeleted() = runTest {
+    val transfer = CompletableDeferred<Unit>()
+    upload = {
+      transfer.await()
+      Result.success(reference)
+    }
+    selectPhoto()
+    viewModel.saveItem()
+    runCurrent()
+    items.emitItems(emptyList())
+    transfer.complete(Unit)
+    runCurrent()
+    assertTrue(viewModel.uiState.value.items.isEmpty())
+    assertEquals(listOf(reference), deleted)
+    assertEquals("Milk", controller.failure.value)
+    assertFalse(selected.exists())
   }
 
   @Test

@@ -3,7 +3,9 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModelStore
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
 import com.android.sharemate.model.item.ItemRepository
@@ -12,6 +14,7 @@ import com.android.sharemate.model.receipt.ReceiptPhotoStore
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.StagedItem
+import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -119,6 +122,8 @@ class ReceiptHistoryViewModelTest {
       store: InventorySubmissionStore,
       photos: ReceiptPhotoStore,
       expenses: ExpenseSubmissionRepository = mock(ExpenseSubmissionRepository::class.java),
+      foodCatalog: FoodCatalog? = null,
+      today: () -> LocalDate = LocalDate::now,
   ) =
       ReceiptHistoryViewModel(
           repository,
@@ -128,7 +133,9 @@ class ReceiptHistoryViewModelTest {
           "home",
           expenses,
           ReceiptHistorySync(store, EmptyReceiptCloud, "owner", "home"),
-          { 0L })
+          { 0L },
+          foodDefaults = foodCatalog,
+          today = today)
 
   private val owners = mutableListOf<ViewModelStore>()
 
@@ -507,6 +514,54 @@ class ReceiptHistoryViewModelTest {
     assertEquals(InventorySavePhase.PENDING, history.receipts.value.single().phase)
     assertEquals(listOf(id, id), attempts.map { it.id })
     assertEquals(attempts[0].items, attempts[1].items)
+  }
+
+  @Test
+  fun draftUsesPrintedPurchaseDayAtConfirmationAndKeepsExplicitLineDates() = runTest {
+    val store = MemoryStore()
+    val photos = mock(ReceiptPhotoStore::class.java)
+    `when`(photos.retain(anyK(), anyK())).thenReturn("retained-photo")
+    val repository = mock(ItemRepository::class.java)
+    `when`(repository.addItems(anyK())).thenReturn(ItemWrite.Queued(CompletableDeferred()))
+    `when`(repository.observeSubmission(anyK())).thenReturn(MutableSharedFlow())
+    val catalog =
+        FoodCatalog.fromJson(
+            """
+            {"foods":[
+              {"ingredientKey":"chips","aliases":["chips salee","snack"],"shelfLifeDays":7},
+              {"ingredientKey":"nuts","aliases":["snack"],"shelfLifeDays":5}
+            ]}
+            """
+                .trimIndent())
+    val scannedDay = LocalDate.of(2026, 12, 15)
+    val purchasedOn = LocalDate.of(2026, 12, 9)
+    val history =
+        historyModel(repository, store, photos, foodCatalog = catalog, today = { scannedDay })
+    owners += ViewModelStore().also { it.put("history", history) }
+    runCurrent()
+    val explicitDate = ExpirationDates.toDate(LocalDate.of(2026, 12, 22))
+    val rows =
+        listOf(
+            StagedItem("scanned", "Chips salée"),
+            StagedItem("manual", "Chips salée", expirationDate = explicitDate),
+            StagedItem("unknown", "Plat maison"),
+            StagedItem("ambiguous", "Snack"))
+    val id = history.retainScan("source-photo", rows.take(1), purchasedOn)
+    assertTrue(history.editDraft(id, rows))
+    assertEquals(rows, store.loadById("owner", "home", id)?.items)
+    assertEquals(purchasedOn, store.loadById("owner", "home", id)?.purchasedOn)
+    assertEquals(0L, store.details("owner", "home", id)?.scannedAtMillis)
+
+    history.confirm(id, rows)
+    runCurrent()
+
+    val submitted = checkNotNull(store.loadById("owner", "home", id))
+    verify(repository).addItems(submitted)
+    assertEquals(
+        listOf(ExpirationDates.toDate(LocalDate.of(2026, 12, 16)), explicitDate, null, null),
+        submitted.items.map { it.expirationDate })
+    assertEquals(rows.map { it.name }, submitted.items.map { it.name })
+    assertEquals(0L, store.details("owner", "home", id)?.scannedAtMillis)
   }
 
   @Test

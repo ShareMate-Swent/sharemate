@@ -5,9 +5,13 @@ package com.android.sharemate.ui.household
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -28,8 +32,11 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
+import com.android.sharemate.model.sync.SyncStatus
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,6 +239,80 @@ class JoinHouseholdScreenTest {
         .assertTextEquals(composeTestRule.activity.getString(R.string.household_generic_error))
   }
 
+  @Test
+  fun offlineDisablesJoinAndExplainsWhy() {
+    val repository = TestHouseholdRepository()
+    showWith(mutableStateOf<SyncStatus>(SyncStatus.Offline), joinViewModel(repository))
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.CODE_INPUT).performTextInput("ABCDEF")
+
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.JOIN).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.OFFLINE).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.household_offline))
+        .assertIsDisplayed()
+    assertEquals(0, repository.joinCalls)
+  }
+
+  @Test fun onlineEnablesJoinWithoutTheOfflineMessage() = assertJoinEnabledWhen(SyncStatus.Online)
+
+  @Test fun syncingCountsAsOnlineAndEnablesJoin() = assertJoinEnabledWhen(SyncStatus.Syncing)
+
+  @Test
+  fun connectivityNotKnownYetIsTreatedAsOnline() {
+    val viewModel = joinViewModel()
+    composeTestRule.setContent {
+      MaterialTheme { JoinHouseholdScreen(viewModel, onJoined = {}, onBack = {}) }
+    }
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.CODE_INPUT).performTextInput("ABCDEF")
+
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.JOIN).assertIsEnabled()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun anAttemptRefusedOfflineShowsNoFailureBannerAndTheMessageFollowsTheConnectivity() {
+    var online = true
+    val status = mutableStateOf<SyncStatus>(SyncStatus.Online)
+    val viewModel =
+        JoinHouseholdViewModel(
+            TestHouseholdRepository(),
+            TestAuthRepository(),
+            HouseholdEntryGuard(isOnline = { online }))
+    showWith(status, viewModel)
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.CODE_INPUT).performTextInput("ABCDEF")
+    online = false
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.JOIN).performClick()
+    composeTestRule.waitForIdle()
+    status.value = SyncStatus.Offline
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.OFFLINE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.ERROR).assertDoesNotExist()
+
+    // The connection returns: the message goes and Join can be tapped again.
+    online = true
+    status.value = SyncStatus.Online
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.OFFLINE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.JOIN).assertIsEnabled()
+  }
+
+  private fun assertJoinEnabledWhen(status: SyncStatus) {
+    showWith(mutableStateOf(status), joinViewModel())
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.CODE_INPUT).performTextInput("ABCDEF")
+
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.JOIN).assertIsEnabled()
+    composeTestRule.onNodeWithTag(JoinHouseholdTestTags.OFFLINE).assertDoesNotExist()
+  }
+
+  private fun showWith(status: State<SyncStatus>, viewModel: JoinHouseholdViewModel) {
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalSyncStatus provides status.value) {
+        MaterialTheme { JoinHouseholdScreen(viewModel, onJoined = {}, onBack = {}) }
+      }
+    }
+  }
+
   private fun showFullCodeAndMeasureBoxes(): List<DpRect> {
     composeTestRule.setContent {
       MaterialTheme { JoinHouseholdScreen(joinViewModel(), onJoined = {}, onBack = {}) }
@@ -250,7 +331,8 @@ class JoinHouseholdScreenTest {
   }
 
   private fun joinViewModel(repository: TestHouseholdRepository = TestHouseholdRepository()) =
-      JoinHouseholdViewModel(repository, TestAuthRepository())
+      JoinHouseholdViewModel(
+          repository, TestAuthRepository(), HouseholdEntryGuard(isOnline = { true }))
 
   private class TestAuthRepository : AuthRepository {
     override val session: Flow<AuthSession?> =
@@ -270,6 +352,7 @@ class JoinHouseholdScreenTest {
       HouseholdRepository {
     private val delegate = InMemoryHouseholdRepository()
     var gate: CompletableDeferred<Unit>? = null
+    var joinCalls = 0
 
     override suspend fun createHousehold(
         name: String,
@@ -279,6 +362,7 @@ class JoinHouseholdScreenTest {
     ) = delegate.createHousehold(name, creatorId, type, operationId)
 
     override suspend fun joinHousehold(inviteCode: String, userId: String): Household {
+      joinCalls++
       gate?.await()
       initialFailure?.let { throw it }
       return Household(inviteCode = inviteCode, memberIds = listOf(userId))
