@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Code <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import android.util.Log
@@ -14,6 +15,9 @@ import kotlinx.coroutines.withTimeout
 internal const val MAX_RECIPE_TEXT_LENGTH = 200
 internal const val RECIPE_RESULT_LIMIT = 10
 internal const val MAX_RECIPE_URL_LENGTH = 2048
+
+/** Backend ceiling on request ingredients; must match MAX_INGREDIENTS in functions/recipes.js. */
+internal const val MAX_RECIPE_REQUEST_INGREDIENTS = 50
 private const val USED_INGREDIENTS = "usedIngredients"
 private const val INGREDIENT_NAME = "name"
 
@@ -78,8 +82,12 @@ internal constructor(
       try {
         // One fresh snapshot supplies both request names and expiry; never read the fridge twice.
         val fresh = snapshot()
-        val names = fresh.map { it.ingredient.name }.recipeRequestNames()
         val expiringRequestNames = fresh.expiringRequestNames()
+        val names =
+            fresh
+                .map { it.ingredient.name }
+                .recipeRequestNames()
+                .capRequestNames(expiringRequestNames)
         // Every qualifying stock contributes its request name, even when names are deduplicated.
         val expiringByIndex = names.map { it in expiringRequestNames }
         val legacyExpiringNames =
@@ -212,3 +220,14 @@ private fun List<IngredientWithExpiry>.expiringRequestNames(): Set<String> =
         }
         .map { it.ingredient.name }
         .toSet()
+
+/**
+ * Keeps the request within the backend's [MAX_RECIPE_REQUEST_INGREDIENTS] limit so a large fridge
+ * does not fail as an invalid request. Expiring names are kept first, then the remaining names in
+ * their existing order; the result stays sorted like [recipeRequestNames].
+ */
+internal fun List<String>.capRequestNames(expiring: Set<String>): List<String> {
+  if (size <= MAX_RECIPE_REQUEST_INGREDIENTS) return this
+  val (urgent, others) = partition { it in expiring }
+  return (urgent + others).take(MAX_RECIPE_REQUEST_INGREDIENTS).sorted()
+}

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Code <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import com.android.sharemate.model.item.ExpirationDates
@@ -427,5 +428,68 @@ class FirebaseRecipeRepositoryTest {
         RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.TIMEOUT)),
         repo.suggestRecipes())
     assertEquals(RECIPE_REQUEST_TIMEOUT_MILLIS, currentTime)
+  }
+
+  @Test
+  fun missingOrNonNumericIdsAndCountsAreMalformed() = runTest {
+    val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
+    val invalidRows =
+        listOf(
+            row() - "id",
+            row() + ("id" to 12),
+            row() - "matchingIngredientCount",
+            row() + ("matchingIngredientCount" to "2"),
+            row() + ("missingIngredientCount" to Double.POSITIVE_INFINITY))
+    for (invalid in invalidRows) assertEquals(
+        malformed, repository(mapOf("recipes" to listOf(invalid))).suggestRecipes())
+  }
+
+  /** A cancellation raised while decoding must not be reported as a malformed response. */
+  @Test
+  fun cancellationDuringDecodingPropagatesInsteadOfMalformed() = runTest {
+    val wire =
+        row() +
+            mapOf(
+                "missingIngredientCount" to 1,
+                "missingIngredients" to listOf(" "),
+            )
+    val repo =
+        FirebaseRecipeRepository(
+            { milkSnapshot },
+            { mapOf("recipes" to listOf(wire)) },
+            diagnostic = { _, _ -> throw CancellationException("cancelled") })
+    try {
+      repo.suggestRecipes()
+      fail("Cancellation must not become a result")
+    } catch (expected: CancellationException) {
+      assertEquals("cancelled", expected.message)
+    }
+  }
+
+  /** A blank expiring name is dropped from legacy matching; real expiring names still match. */
+  @Test
+  fun blankExpiringNamesAreDroppedFromLegacyMatching() = runTest {
+    val snapshot =
+        listOf(
+            IngredientWithExpiry(
+                AvailableIngredient("blank", " ", null), IngredientExpiryStatus.EXPIRED),
+            IngredientWithExpiry(
+                AvailableIngredient("milk", "milk", null), IngredientExpiryStatus.EXPIRED))
+    fun legacyRow(id: String, used: String) =
+        row() +
+            mapOf(
+                "id" to id,
+                "matchingIngredientCount" to 1,
+                "usedIngredients" to listOf(mapOf("name" to used)))
+    val recipes =
+        (FirebaseRecipeRepository(
+                    { snapshot },
+                    {
+                      mapOf("recipes" to listOf(legacyRow("12", "Milk"), legacyRow("13", "Eggs")))
+                    },
+                    diagnostic = { _, _ -> })
+                .suggestRecipes() as RecipeRequestResult.Success)
+            .recipes
+    assertEquals(listOf(true, false), recipes.map { it.usesExpiringIngredients })
   }
 }

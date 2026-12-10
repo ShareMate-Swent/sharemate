@@ -1,6 +1,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { addAbortListener } = require("node:events");
 const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
+const { MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const { createGroqProposer } = require("./ingredient-groq");
@@ -20,8 +21,6 @@ const PARAM_RANKING = "ranking";
 const RANKING_MINIMIZE_MISSING = "2";
 // Shared ceiling for recipe titles and missing-ingredient names in the application contract.
 const MAX_RECIPE_TEXT_LENGTH = 200;
-const MAX_INGREDIENTS = 50;
-const MAX_INGREDIENT_NAME_LENGTH = 80;
 const CALLABLE_TIMEOUT_SECONDS = 15;
 const TIMEOUT_MILLIS = 8000;
 const GROQ_TIMEOUT_MILLIS = 2000;

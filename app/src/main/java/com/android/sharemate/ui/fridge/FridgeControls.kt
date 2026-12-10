@@ -16,17 +16,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,7 +63,10 @@ internal fun ownerFallbackCodes(ownerIds: Collection<String>): Map<String, Strin
       .toMap()
 }
 
-/** Displays inventory filters; items are added from the bottom bar "+" button. */
+/**
+ * Displays inventory filters, and an info button that explains the item swipes; items are added
+ * from the bottom bar "+" button.
+ */
 @Composable
 internal fun FridgeControls(
     sortOrder: FridgeSortOrder?,
@@ -114,6 +122,7 @@ internal fun FridgeControls(
                   vertical = FridgeLayout.controlsVerticalPadding,
               ),
       horizontalArrangement = Arrangement.spacedBy(FridgeLayout.controlSpacing),
+      verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(
         modifier = Modifier.weight(1f),
@@ -128,6 +137,35 @@ internal fun FridgeControls(
             selectedOwnerId, owners, onOwnerFilterChange, Modifier.weight(1f, fill = false))
       }
     }
+    SwipeInfoButton()
+  }
+}
+
+/** An info button, at the end of the filters row, whose dialog explains the item swipes. */
+@Composable
+private fun SwipeInfoButton() {
+  var showInfo by remember { mutableStateOf(false) }
+  IconButton(
+      onClick = { showInfo = true },
+      modifier = Modifier.testTag(C.Tag.fridge_swipe_info_button),
+  ) {
+    Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.fridge_swipe_info))
+  }
+  if (showInfo) {
+    AlertDialog(
+        onDismissRequest = { showInfo = false },
+        modifier = Modifier.testTag(C.Tag.fridge_swipe_info_dialog),
+        title = { Text(stringResource(R.string.fridge_swipe_info)) },
+        text = { Text(stringResource(R.string.fridge_swipe_info_message)) },
+        confirmButton = {
+          TextButton(
+              onClick = { showInfo = false },
+              modifier = Modifier.testTag(C.Tag.fridge_swipe_info_close),
+          ) {
+            Text(stringResource(R.string.fridge_swipe_info_close))
+          }
+        },
+    )
   }
 }
 
