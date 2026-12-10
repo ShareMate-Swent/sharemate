@@ -801,7 +801,9 @@ Generic `RICE` and `PASTA` labels still match for images and categories.
 The default date is blank because the label can mean either a dry or cooked
 product. Other existing dates stay as recorded above.
 
-## Everyday foods, first batch
+## Everyday groceries
+
+### Fresh groceries and dairy
 
 A general label can have a category and image term while leaving expiry
 to the package or the user. This applies to `FISH` / `POISSON`, `TUNA` /
@@ -825,7 +827,7 @@ in [Virginia Tech Table 1][produce] applies to room-temperature storage.
 The existing entry for a whole ripe cantaloupe keeps that documented
 one-day offset. General `FIG` also has no default.
 
-## Everyday foods, second batch
+### Pantry, drinks and frozen groceries
 
 Dry and canned labels distinguish storage forms. `PÂTES SÈCHES` keeps a
 pantry offset. `THON EN CONSERVE` and `SARDINES EN BOÎTE` use the sealed
