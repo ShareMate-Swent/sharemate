@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.R
+import com.android.sharemate.ShareMateApplication
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
@@ -55,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +87,35 @@ class FridgeScreenTest {
       assertEquals(2, saved.quantity)
       assertEquals("alice", saved.ownerId)
       assertEquals("household", saved.householdId)
+    }
+  }
+
+  @Test
+  fun manualFormShowsTheBundledCategoryAndKeepsNoCategoryAfterRename() {
+    showScreen(items = emptyList())
+    compose.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
+    val name = compose.onNodeWithTag(C.Tag.fridge_name_input)
+    val category = compose.onNodeWithTag(C.Tag.fridge_category_input)
+    name.performTextReplacement("chips salee")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_pantry))
+    name.performScrollTo().performTextReplacement("beurre doux")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_dairy))
+
+    category.performClick()
+    compose.onNodeWithTag(C.Tag.fridgeCategoryOption(null)).performClick()
+    name.performScrollTo().performTextReplacement("chips salee")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_none))
+    compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
+    compose.runOnIdle {
+      val saved = repository.inventory.value.single()
+      assertEquals("chips salee", saved.name)
+      assertNull(saved.category)
     }
   }
 
@@ -249,6 +281,8 @@ class FridgeScreenTest {
               memberNameRepository =
                   testMemberNameRepository(mapOf("alice" to "Alice", "bob" to "Bob")),
               currentUserDisplayName = null,
+              categorySuggester =
+                  (compose.activity.application as ShareMateApplication).foodCatalog,
           )
       compose.activity.viewModelStore.put("fridge-screen-test", viewModel)
     }

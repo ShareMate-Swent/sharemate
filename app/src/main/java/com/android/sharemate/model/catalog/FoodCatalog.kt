@@ -38,9 +38,11 @@ data class FoodCatalogEntry(
 
 /** An in-memory index of the bundled food catalog for offline lookup. */
 class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatalogEntry?>) :
-    FoodDefaults {
+    CategorySuggester, FoodDefaults {
   /** Returns the uniquely matching entry, or null when the name is unknown or ambiguous. */
   fun lookup(name: String): FoodCatalogEntry? = byAlias[normalizeAlias(name)]
+
+  override fun suggest(name: String): ItemCategory? = lookup(name)?.category
 
   override fun defaultExpirationDate(
       name: String,

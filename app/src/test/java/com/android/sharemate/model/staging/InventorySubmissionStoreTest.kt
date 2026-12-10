@@ -148,6 +148,27 @@ class InventorySubmissionStoreTest {
   }
 
   @Test
+  fun reopeningTheJournalKeepsCategoryChoicesByRow() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val suggested =
+        StagedItem(
+            "first",
+            "chips salee",
+            priceCents = 100,
+            category = ItemCategory.PANTRY,
+            categoryExplicit = false)
+    val cleared = suggested.copy(id = "second", category = null, categoryExplicit = true)
+    val draft = InventorySubmission(id, "alice", "home", listOf(suggested, cleared), draft = true)
+    store.save(draft)
+
+    assertEquals(
+        draft, AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id))
+  }
+
+  @Test
   fun rowsWithoutOrWithUnreadableDetailsStillDecode() {
     val store = AndroidInventorySubmissionStore(RuntimeEnvironment.getApplication())
     val id = java.util.UUID.randomUUID().toString()
@@ -170,6 +191,7 @@ class InventorySubmissionStoreTest {
     row.put(Fields.CATEGORY, "fruit").put(Fields.EXPIRATION_DATE, "2027-02-30")
     val legacy = store.decode(payload.toString(), "alice", "home").items.single()
     assertEquals(ItemCategory.FRUITS, legacy.category)
+    assertTrue(legacy.categoryExplicit)
     assertNull(legacy.expirationDate)
   }
 

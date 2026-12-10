@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.MessageType
@@ -101,6 +102,7 @@ internal data class FridgeScreenState(
  * @param activitySenderName Name displayed for activity messages sent by the current user.
  * @param pendingActivityStore Optional durable queue replayed after process restarts. A null store
  *   disables badge replay; it does not change normal status updates.
+ * @param categorySuggester Offline lookup for names typed when creating an item.
  */
 class FridgeViewModel(
     private val itemRepository: ItemRepository,
@@ -122,6 +124,7 @@ class FridgeViewModel(
     private val activitySenderName: String = currentUserDisplayName.orEmpty(),
     private val pendingActivityStore: PendingFridgeActivityStore? = null,
     private val photoCache: FridgeImageCacheSession? = null,
+    private val categorySuggester: CategorySuggester = CategorySuggester { null },
     private val foodDefaults: FoodDefaults? = null,
 ) : ViewModel() {
   private val supportsSharing = fridgeType == FridgeType.SHARED
@@ -802,23 +805,27 @@ class FridgeViewModel(
           when (result) {
             is ProductLookupResult.Found -> {
               // The item schema has one editable name, so retain both catalog details there.
-              val name =
+              val details =
                   listOfNotNull(result.product.name, result.product.brand)
                       .map(String::trim)
                       .filter(String::isNotEmpty)
                       .distinct()
-                      .joinToString(" — ")
-              if (name.isEmpty()) {
+              if (details.isEmpty()) {
                 updateBarcodeScanState(generation) {
                   it.copy(barcodeValue = result.product.barcode)
                 }
                 BarcodeLookupError.NO_DETAILS
               } else {
+                val name = details.joinToString(" — ").limitedTo(TextLimits.ITEM_NAME)
                 updateBarcodeScanState(generation) {
+                  val fillName = it.itemName == initial.itemName
                   it.copy(
-                      itemName =
-                          if (it.itemName == initial.itemName) name.limitedTo(TextLimits.ITEM_NAME)
-                          else it.itemName,
+                      itemName = if (fillName) name else it.itemName,
+                      itemCategory =
+                          if (fillName)
+                              categorySuggester.suggestUnlessExplicit(
+                                  details.first(), it.itemCategory, it.itemCategoryExplicit)
+                          else it.itemCategory,
                       barcodeValue = result.product.barcode,
                       formError =
                           if (it.formError == FridgeFormError.NAME_REQUIRED) null else it.formError)
@@ -928,6 +935,7 @@ class FridgeViewModel(
           itemQuantity = item.quantity.toString(),
           originalItemQuantity = item.quantity.toString(),
           itemCategory = item.category,
+          itemCategoryExplicit = true,
           originalItemCategory = item.category,
           expirationDateInput = ExpirationDates.formatInput(item.expirationDate),
           originalExpirationDateInput = ExpirationDates.formatInput(item.expirationDate),
@@ -942,12 +950,18 @@ class FridgeViewModel(
 
   /** Updates the name, cut to [TextLimits.ITEM_NAME] characters so a paste cannot exceed it. */
   fun updateName(name: String) = updateDraft {
-    it.copy(itemName = name.limitedTo(TextLimits.ITEM_NAME), formError = null)
+    val limitedName = name.limitedTo(TextLimits.ITEM_NAME)
+    val category =
+        if (it.editingItemId == null)
+            categorySuggester.suggestUnlessExplicit(
+                limitedName, it.itemCategory, it.itemCategoryExplicit)
+        else it.itemCategory
+    it.copy(itemName = limitedName, itemCategory = category, formError = null)
   }
 
   /** Picks the category of the item in the form; null is "No category". */
   fun updateCategory(category: ItemCategory?) = updateDraft {
-    it.copy(itemCategory = category, formError = null)
+    it.copy(itemCategory = category, itemCategoryExplicit = true, formError = null)
   }
 
   fun updateExpirationDate(date: String) = updateDraft {

@@ -142,6 +142,8 @@ object InventorySubmissionFields {
   const val PRICE = "priceCents"
   const val INCLUDED_IN_EXPENSE = "includedInExpense"
   const val CATEGORY = "category"
+  /** Whether a row's category came from a selection or prefill. */
+  const val CATEGORY_EXPLICIT = "categoryExplicit"
   const val EXPIRATION_DATE = "expirationDate"
   const val PURCHASED_ON = "purchasedOn"
   const val DRAFT = "draft"
