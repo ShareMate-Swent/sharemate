@@ -801,6 +801,30 @@ Generic `RICE` and `PASTA` labels still match for images and categories.
 The default date is blank because the label can mean either a dry or cooked
 product. Other existing dates stay as recorded above.
 
+## Everyday foods, first batch
+
+A general label can have a category and image term while leaving expiry
+to the package or the user. This applies to `FISH` / `POISSON`, `TUNA` /
+`THON`, `SARDINES` and `SAUCISSES`. The same rule applies to other labels
+that leave fresh, frozen, canned, raw or cooked forms ambiguous. The explicit
+fresh tuna and sardine aliases keep the documented one-day refrigerated raw
+default. See the [USDA seafood guide][seafood] and [federal cold storage chart][cold].
+
+| Products with default durations | Days | Storage form and source |
+| --- | ---: | --- |
+| Cherries | 1 | Whole fresh cherries kept refrigerated. The `Cherries` row in the refrigerator section of [Virginia Tech Table 1][produce] gives 1–2 days. |
+| Pears, kiwis, stone fruit, table grapes and mandarins | 3–7 | Whole produce, refrigerated after ripening where applicable. See the [Virginia Tech produce table][produce] and [NDSU guide][ndsu]. |
+| Fresh vegetables and herbs | 2–7 | Store as directed by the [Virginia Tech][produce], [NDSU][ndsu] and [Texas A&M][texas] tables. |
+| Cooked chicken, steaks, chops and bacon | 3 | Refrigerated at or below 4 °C. See the corresponding leftover, whole-cut and bacon rows in the [federal cold storage chart][cold]. |
+| Smoked salmon | 2 | Refrigerated retail product. Follow any shorter use-by or after-opening instruction. See [FoodKeeper]. |
+| Dairy and eggs | 2–60 | Keep covered at or below 4 °C. See the egg, milk, cheese and margarine rows in the [NDSU guide][ndsu] and [Nebraska guide][unl]. |
+| Vinegar, honey, peanut butter and dry grains | 29–360 | Keep closed in a cool, dry pantry. See the [Clemson guide][clemson], [Texas A&M chart][texas] and [Migros grocery minimum][migros-storage]. |
+
+`MELON` is a general label and has no default. The 1–2 day melons row
+in [Virginia Tech Table 1][produce] applies to room-temperature storage.
+The existing entry for a whole ripe cantaloupe keeps that documented
+one-day offset. General `FIG` also has no default.
+
 [cold]: https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts
 [ndsu]: https://www.ndsu.edu/agriculture/extension/publications/food-storage-guide-answers-question
 [FoodKeeper]: https://www.foodsafety.gov/keep-food-safe/foodkeeper-app
