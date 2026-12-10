@@ -40,10 +40,13 @@ open class ShareMateApplication : Application(), SyncStatusHost {
 
   internal val foregroundChat = ForegroundChat()
 
+  /** Bundled food metadata shared by forms that need offline lookup. */
+  internal val foodCatalog by lazy { FoodCatalog.fromAssets(this) }
+
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   internal val foodImageSelector by lazy {
-    FoodImageSelector(CommonsFoodImageRepository(), FoodCatalog.fromAssets(this))
+    FoodImageSelector(CommonsFoodImageRepository(), foodCatalog)
   }
 
   /** Receipt images can be added after navigation or when a worker replays a receipt. */

@@ -100,6 +100,7 @@ internal data class FridgeScreenState(
  * @param activitySenderName Name displayed for activity messages sent by the current user.
  * @param pendingActivityStore Optional durable queue replayed after process restarts. A null store
  *   disables badge replay; it does not change normal status updates.
+ * @param suggestCategory Offline lookup of the default category for a manually entered name.
  */
 class FridgeViewModel(
     private val itemRepository: ItemRepository,
@@ -121,6 +122,7 @@ class FridgeViewModel(
     private val activitySenderName: String = currentUserDisplayName.orEmpty(),
     private val pendingActivityStore: PendingFridgeActivityStore? = null,
     private val photoCache: FridgeImageCacheSession? = null,
+    private val suggestCategory: (String) -> ItemCategory? = { null },
 ) : ViewModel() {
   private val supportsSharing = fridgeType == FridgeType.SHARED
   private val ownerNames =
@@ -926,6 +928,7 @@ class FridgeViewModel(
           itemQuantity = item.quantity.toString(),
           originalItemQuantity = item.quantity.toString(),
           itemCategory = item.category,
+          itemCategoryExplicit = true,
           originalItemCategory = item.category,
           expirationDateInput = ExpirationDates.formatInput(item.expirationDate),
           originalExpirationDateInput = ExpirationDates.formatInput(item.expirationDate),
@@ -940,12 +943,17 @@ class FridgeViewModel(
 
   /** Updates the name, cut to [TextLimits.ITEM_NAME] characters so a paste cannot exceed it. */
   fun updateName(name: String) = updateDraft {
-    it.copy(itemName = name.limitedTo(TextLimits.ITEM_NAME), formError = null)
+    val limitedName = name.limitedTo(TextLimits.ITEM_NAME)
+    val category =
+        if (it.addButtonMethod == AddItemMethod.MANUAL && !it.itemCategoryExplicit)
+            suggestCategory(limitedName)
+        else it.itemCategory
+    it.copy(itemName = limitedName, itemCategory = category, formError = null)
   }
 
   /** Picks the category of the item in the form; null is "No category". */
   fun updateCategory(category: ItemCategory?) = updateDraft {
-    it.copy(itemCategory = category, formError = null)
+    it.copy(itemCategory = category, itemCategoryExplicit = true, formError = null)
   }
 
   fun updateExpirationDate(date: String) = updateDraft {

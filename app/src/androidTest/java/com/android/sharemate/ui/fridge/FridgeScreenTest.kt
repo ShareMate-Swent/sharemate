@@ -5,11 +5,13 @@
 package com.android.sharemate.ui.fridge
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.R
+import com.android.sharemate.ShareMateApplication
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
@@ -41,11 +44,13 @@ import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
 import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
 import com.android.sharemate.model.item.RefusedWriteExplainer
+import com.android.sharemate.model.sync.SyncStatus
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.navigation.AddItemMethod
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import java.util.Date
@@ -55,6 +60,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +90,35 @@ class FridgeScreenTest {
       assertEquals(2, saved.quantity)
       assertEquals("alice", saved.ownerId)
       assertEquals("household", saved.householdId)
+    }
+  }
+
+  @Test
+  fun offlineManualFormShowsTheBundledCategoryAndKeepsNoCategoryAfterRename() {
+    showScreen(items = emptyList(), syncStatus = SyncStatus.Offline)
+    compose.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
+    val name = compose.onNodeWithTag(C.Tag.fridge_name_input)
+    val category = compose.onNodeWithTag(C.Tag.fridge_category_input)
+    name.performTextReplacement("chips salee")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_pantry))
+    name.performScrollTo().performTextReplacement("beurre doux")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_dairy))
+
+    category.performClick()
+    compose.onNodeWithTag(C.Tag.fridgeCategoryOption(null)).performClick()
+    name.performScrollTo().performTextReplacement("chips salee")
+    category
+        .performScrollTo()
+        .assertTextContains(compose.activity.getString(R.string.fridge_category_none))
+    compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
+    compose.runOnIdle {
+      val saved = repository.inventory.value.single()
+      assertEquals("chips salee", saved.name)
+      assertNull(saved.category)
     }
   }
 
@@ -217,7 +252,10 @@ class FridgeScreenTest {
         .assertDoesNotExist()
   }
 
-  private fun showScreen(items: List<Item> = inventory) {
+  private fun showScreen(
+      items: List<Item> = inventory,
+      syncStatus: SyncStatus = SyncStatus.Online
+  ) {
     compose.runOnUiThread {
       repository = ScreenItemRepository(items)
       val imageRepository =
@@ -249,10 +287,18 @@ class FridgeScreenTest {
               memberNameRepository =
                   testMemberNameRepository(mapOf("alice" to "Alice", "bob" to "Bob")),
               currentUserDisplayName = null,
+              suggestCategory = {
+                val app = compose.activity.application as ShareMateApplication
+                app.foodCatalog.lookup(it)?.category
+              },
           )
       compose.activity.viewModelStore.put("fridge-screen-test", viewModel)
     }
-    compose.setContent { ShareMateTheme { FridgeScreen(viewModel = viewModel) } }
+    compose.setContent {
+      CompositionLocalProvider(LocalSyncStatus provides syncStatus) {
+        ShareMateTheme { FridgeScreen(viewModel = viewModel) }
+      }
+    }
     compose.waitUntil(5_000) {
       !viewModel.uiState.value.isLoading && viewModel.visibleItems.value.size == items.size
     }

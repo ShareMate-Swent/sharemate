@@ -11,6 +11,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.chat.MessageType
@@ -2053,6 +2054,7 @@ class FridgeViewModelTest {
       pendingStore: PendingFridgeActivityStore = pendingActivityStore,
       items: ItemRepository = repository,
       photoCache: FridgeImageCacheSession? = null,
+      suggestCategory: (String) -> ItemCategory? = { null },
   ): FridgeViewModel =
       FridgeViewModel(
               items,
@@ -2072,6 +2074,7 @@ class FridgeViewModelTest {
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
+              suggestCategory = suggestCategory,
           )
           .also { viewModelStore.put("fridge", it) }
 
@@ -2428,6 +2431,116 @@ class FridgeViewModelTest {
     assertFalse(viewModel.uiState.value.isSaving)
     assertEquals("", viewModel.uiState.value.itemName)
     assertNull(viewModel.uiState.value.formError)
+  }
+
+  @Test
+  fun changingTheManualNameReplacesTheSuggestionAndSaveUsesTheCurrentCategory() = runTest {
+    val vm = categoryViewModel()
+    runCurrent()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("chips salee")
+    assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+
+    vm.updateName("beurre doux")
+    assertEquals(ItemCategory.DAIRY, vm.uiState.value.itemCategory)
+    vm.saveItem()
+    runCurrent()
+
+    val saved = repository.addedItems.single()
+    assertEquals("beurre doux", saved.name)
+    assertEquals(ItemCategory.DAIRY, saved.category)
+  }
+
+  @Test
+  fun unknownAmbiguousAndUncategorizedNamesClearAnAutomaticSuggestion() = runTest {
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+
+    for (name in listOf("plat inconnu", "beurre", "avoine", "")) {
+      vm.updateName("chips salee")
+      assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+      vm.updateName(name)
+      assertNull(vm.uiState.value.itemCategory)
+    }
+  }
+
+  @Test
+  fun pickingTheSuggestedCategoryMakesItAnExplicitChoice() = runTest {
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("chips salee")
+    vm.updateCategory(ItemCategory.PANTRY)
+
+    vm.updateName("beurre doux")
+
+    assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+  }
+
+  @Test
+  fun explicitlyPickingNoCategorySurvivesRenameAndSave() = runTest {
+    val vm = categoryViewModel()
+    runCurrent()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateCategory(null)
+    vm.updateName("chips salee")
+    assertNull(vm.uiState.value.itemCategory)
+    vm.saveItem()
+    runCurrent()
+
+    assertNull(repository.addedItems.single().category)
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("chips salee")
+    assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+  }
+
+  @Test
+  fun dismissingTheFormClearsItsExplicitCategoryChoice() = runTest {
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("chips salee")
+    vm.updateCategory(ItemCategory.FRUITS)
+    vm.updateName("beurre doux")
+    assertEquals(ItemCategory.FRUITS, vm.uiState.value.itemCategory)
+    vm.dismissAddItemDialog()
+
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateName("beurre doux")
+    assertEquals(ItemCategory.DAIRY, vm.uiState.value.itemCategory)
+  }
+
+  @Test
+  fun renamingExistingItemsPreservesBothPrefilledAndMissingCategories() = runTest {
+    val vm = categoryViewModel()
+    repository.emitItems(listOf(milk.copy(category = ItemCategory.DAIRY), bread))
+    runCurrent()
+
+    vm.openEditItemDialog(milk.id)
+    assertTrue(vm.uiState.value.isAddItemDialogOpen)
+    vm.updateName("chips salee")
+    assertEquals("chips salee", vm.uiState.value.itemName)
+    assertEquals(ItemCategory.DAIRY, vm.uiState.value.itemCategory)
+    vm.dismissAddItemDialog()
+
+    vm.openEditItemDialog(bread.id)
+    assertTrue(vm.uiState.value.isAddItemDialogOpen)
+    vm.updateName("chips salee")
+    assertEquals("chips salee", vm.uiState.value.itemName)
+    assertNull(vm.uiState.value.itemCategory)
+  }
+
+  private fun categoryViewModel(): FridgeViewModel {
+    val catalog =
+        FoodCatalog.fromJson(
+            """
+            {"foods": [
+              {"ingredientKey": "chips", "fridgeAliases": ["chips salée"], "category": "PANTRY"},
+              {"ingredientKey": "butter", "fridgeAliases": ["beurre doux", "beurre"], "category": "DAIRY"},
+              {"ingredientKey": "salted", "fridgeAliases": ["beurre"], "category": "DAIRY"},
+              {"ingredientKey": "oats", "fridgeAliases": ["avoine"]}
+            ]}
+            """
+                .trimIndent())
+    return viewModel(suggestCategory = { catalog.lookup(it)?.category })
   }
 
   @Test

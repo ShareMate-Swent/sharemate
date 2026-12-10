@@ -988,6 +988,7 @@ open class MainActivity : ComponentActivity() {
                       foodImageSelector = foodImageSelector,
                       barcodeScanner = createBarcodeScanner(),
                       productCatalogRepository = createProductCatalogRepository(),
+                      suggestCategory = { shareMateApp.foodCatalog.lookup(it)?.category },
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
