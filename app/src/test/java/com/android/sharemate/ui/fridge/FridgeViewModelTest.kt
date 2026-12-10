@@ -3327,7 +3327,7 @@ class FridgeViewModelTest {
         object : ItemRepository by repository {
           override suspend fun updateItemImageIfAbsent(
               itemId: String,
-              expectedName: String,
+              expectedName: String?,
               image: ItemImage
           ): ItemImageUpdateResult {
             imageWriteCalled = true

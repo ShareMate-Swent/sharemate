@@ -946,7 +946,7 @@ class FridgeScreenTest {
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
-        expectedName: String,
+        expectedName: String?,
         image: ItemImage
     ): ItemImageUpdateResult = error("Not used in this test")
 

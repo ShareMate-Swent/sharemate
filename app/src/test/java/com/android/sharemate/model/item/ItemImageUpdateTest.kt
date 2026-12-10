@@ -85,6 +85,69 @@ class ItemImageUpdateTest {
   }
 
   @Test
+  fun nullExpectedNameAttachesWhateverTheStoredName() =
+      runBlocking<Unit> {
+        for (name in listOf("Oat milk", "Milk", "", null)) {
+          `when`(snapshot.getString("name")).thenReturn(name)
+          assertSame(
+              ItemImageUpdateResult.Updated,
+              repository.updateItemImageIfAbsent("item", null, image))
+        }
+        verify(transaction, times(4)).update(document, "image", image)
+      }
+
+  @Test
+  fun nullExpectedNameStillIgnoresDeletedAndIllustratedItems() = runBlocking {
+    `when`(snapshot.exists()).thenReturn(false)
+    assertIgnoredWithoutWriting(expectedName = null)
+    `when`(snapshot.exists()).thenReturn(true)
+    `when`(snapshot.get("image")).thenReturn(mapOf("reference" to "other"))
+    assertIgnoredWithoutWriting(expectedName = null)
+  }
+
+  @Test
+  fun nullExpectedNameRetryStillRechecksDeletionAndNewImage() =
+      runBlocking<Unit> {
+        val changed = mock(DocumentSnapshot::class.java)
+        val retry = mock(Transaction::class.java)
+        `when`(retry.get(document)).thenReturn(changed)
+        doAnswer {
+              val callback = it.getArgument<Transaction.Function<ItemImageUpdateResult>>(0)
+              assertSame(ItemImageUpdateResult.Updated, callback.apply(transaction))
+              Tasks.forResult(callback.apply(retry))
+            }
+            .`when`(firestore)
+            .runTransaction<ItemImageUpdateResult>(any())
+
+        for (change in listOf("deleted", "image")) {
+          `when`(changed.exists()).thenReturn(change != "deleted")
+          `when`(changed.get("image"))
+              .thenReturn(if (change == "image") mapOf("reference" to "new") else null)
+          assertSame(
+              ItemImageUpdateResult.Ignored,
+              repository.updateItemImageIfAbsent("item", null, image))
+        }
+        verify(retry, never()).update(document, "image", image)
+      }
+
+  @Test
+  fun fakeWithNullNameAttachesToRenamedItemButNotMissingOrIllustratedOnes() = runBlocking {
+    val fake = FakeItemRepository()
+    val personal = ItemImage(reference = "content://personal")
+    val renamed = Item("renamed", "Oat milk", "owner", householdId = "household-1")
+    val illustrated =
+        Item("personal", "Milk", "owner", image = personal, householdId = "household-1")
+    fake.emitItems(listOf(renamed, illustrated))
+    for (id in listOf("missing", "personal")) {
+      assertSame(ItemImageUpdateResult.Ignored, fake.updateItemImageIfAbsent(id, null, image))
+    }
+    assertSame(ItemImageUpdateResult.Updated, fake.updateItemImageIfAbsent("renamed", null, image))
+    assertEquals(
+        listOf(renamed.copy(image = image), illustrated),
+        fake.getFridgeItems("household-1", "owner").first())
+  }
+
+  @Test
   fun anyStoredImageIsPreservedIncludingPersonalAndMalformedImages() = runBlocking {
     for (stored in
         listOf(
@@ -235,9 +298,10 @@ class ItemImageUpdateTest {
     assertEquals(listOf(item), fake.getFridgeItems("household-1", "owner").first())
   }
 
-  private suspend fun assertIgnoredWithoutWriting() {
+  private suspend fun assertIgnoredWithoutWriting(expectedName: String? = "Milk") {
     assertSame(
-        ItemImageUpdateResult.Ignored, repository.updateItemImageIfAbsent("item", "Milk", image))
+        ItemImageUpdateResult.Ignored,
+        repository.updateItemImageIfAbsent("item", expectedName, image))
     verify(transaction, never()).update(document, "image", image)
     verifyNoInteractions(document)
   }
