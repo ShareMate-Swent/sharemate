@@ -72,8 +72,8 @@ internal fun NavController.selectTab(destination: TopLevelDestination) {
 /**
  * Leaves [screen], a route of [AppRoutes], from its back arrow: goes back to the screen below. When
  * [screen] is the only screen, as after a notification opened it, its parent opens instead of an
- * empty screen: its tab's own screen, or the fridge for a tab. Ignored once [screen] is closed, so
- * a double tap leaves only [screen].
+ * empty screen: its section's own screen, or the fridge for a section's own screen. Ignored once
+ * [screen] is closed, so a double tap leaves only [screen].
  */
 internal fun NavController.leave(screen: Any) {
   val current = currentDestination ?: return
@@ -82,9 +82,10 @@ internal fun NavController.leave(screen: Any) {
     popBackStack()
     return
   }
-  val tab = TopLevelDestination.owning(current)
-  val parent =
-      if (tab == null || current.hasRoute(tab.start::class)) TopLevelDestination.FRIDGE else tab
+  val section = AppSection.owning(current)
+  val parent: AppSection =
+      if (section == null || current.hasRoute(section.start::class)) TopLevelDestination.FRIDGE
+      else section
   if (current.hasRoute(parent.start::class)) return
   navigate(parent.start) { popUpTo(graph.id) { inclusive = true } }
 }
