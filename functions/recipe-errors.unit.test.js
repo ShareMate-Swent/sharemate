@@ -8,9 +8,19 @@ const { suggestRecipes } = require('./recipes');
 const { getRecipeDetails } = require('./recipe-details');
 function fixture() {
   const rows = new Map();
+  const collection = name => ({ doc: id => {
+    const path = name + '/' + id;
+    return {
+      path,
+      collection: child => collection(path + '/' + child),
+      get: async () => ({
+        exists: name === 'households' || rows.has(path),
+        data: () => name === 'households' ? { memberIds: ['member'] } : rows.get(path),
+      }),
+    };
+  } });
   return { rows,
-    collection: name => ({ doc: id => ({ path: name + '/' + id,
-      get: async () => ({ exists: true, data: () => ({ memberIds: ['member'] }) }) }) }),
+    collection,
     runTransaction: async block => {
       const writes = [];
       const result = await block({ get: async ref => ({ exists: rows.has(ref.path), data: () => rows.get(ref.path) }),
@@ -69,6 +79,9 @@ test('both services return safe structured provider errors, not response diagnos
   for (const detail of [false, true]) {
     for (const status of [402, 429, 500]) {
       const db = fixture(); let calls = 0;
+      if (detail) db.rows.set('households/home/generatedRecipes/12', {
+        title: 'Soup', ingredients: [{ name: 'Rice' }],
+      });
       const transport = async () => { calls++; return { status, ok: false, text: async () => 'private key/token/body' }; };
       const result = detail ? getRecipeDetails(db, 'member', { householdId:'home', recipeId:'12' }, () => 'private-key', transport)
         : suggestRecipes(db, 'member', { householdId:'home', ingredients:['rice'] }, () => 'private-key', transport);
@@ -79,7 +92,8 @@ test('both services return safe structured provider errors, not response diagnos
         assert.equal(JSON.stringify(error).includes('private'), false); return true;
       });
       assert.equal(calls, 1);
-      assert.equal([...db.rows.values()][0].count, 1);
+      const budget = detail ? detailBudgetRefs(db, 'member')[0] : recipeBudgetDocument(db, 'member');
+      assert.equal(db.rows.get(budget.path).count, 1);
     }
   }
 });

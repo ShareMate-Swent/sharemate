@@ -113,14 +113,12 @@ Each returned recipe is stored, in one transaction before the response, in
 `households/{householdId}/generatedRecipes/{id}` with `title`, `ingredients: [{ name }]`,
 `createdAt` (server timestamp) and `createdBy` (the authenticated UID). Household members
 can read these documents; only the Admin SDK writes them. The 16-digit `id` is random and
-can never be a real Spoonacular id. **Known gap until #772:** `getRecipeDetails` still asks
-Spoonacular, so opening a generated recipe shows "Recipe unavailable" (or a service error)
-and spends one detail-budget point; #771 and #772 should ship in the same deploy.
+lets `getRecipeDetails` find the suggestion in the same household. Deploy #771 and #772
+together so every new suggestion can be opened.
 
 Deployment requires an authorized maintainer to create the secret with
-`firebase functions:secrets:set GEMINI_API_KEY` and deploy `suggestRecipes`.
-`SPOONACULAR_API_KEY` remains bound only to `getRecipeDetails`. This change does not
-configure any real secret or deploy anything. Never put a key in Android resources,
+`firebase functions:secrets:set GEMINI_API_KEY` and deploy `suggestRecipes` and
+`getRecipeDetails`. Both callables use this secret. Never put a key in Android resources,
 BuildConfig, source control, test fixtures or CI. Missing configuration fails safely before
 any quota is reserved. Server-side per-UID limits are described below.
 
@@ -237,14 +235,13 @@ occurs on selection or clear. Freshness comes from the last explicit request.
 Deploy the extended callable to obtain real usage data. Old responses remain readable and
 cannot receive expiry priority. No real key or deployment is needed by deterministic tests.
 
-### Recipe details (#346)
+### Recipe details (#772)
 
-`getRecipeDetails` uses the real Spoonacular information endpoint, the existing
-server-side secret and a separate author-approved quota: 20 attempts/UID/UTC day,
-2-second cooldown, 60 attempts/project/UTC day. Both counters are reserved atomically;
-existing suggestion limits are unchanged. Optional provider data is mapped without
-inventing quantities or preparation steps. No persistent cache or deployment is
-included. See [the contract, security, quota and verification map](../docs/issue-346-recipe-details.md).
+`getRecipeDetails` checks household membership and reads the suggestion by ID.
+On the first open, it asks Gemini for quantities and preparation steps and stores valid
+details alongside the original suggestion. Later opens read the stored details without
+using generation quota. The separate quota applies only to generation: 20 attempts per
+UID per UTC day, a 2-second cooldown, and 60 attempts per project per UTC day.
 
 ### Recipe recovery and partial offline previews (#347)
 
