@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -28,19 +29,30 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.android.sharemate.GroceryScanFixtures
 import com.android.sharemate.R
 import com.android.sharemate.ReceiptToFridgeTestActivity
+import com.android.sharemate.ShareMateApplication
+import com.android.sharemate.model.auth.FirebaseAuthRepository
+import com.android.sharemate.model.auth.FirestorePseudoRepository
 import com.android.sharemate.model.barcode.MlKitBarcodeScanner
+import com.android.sharemate.model.finance.BalanceCalculator
+import com.android.sharemate.model.finance.ExpenseSubmissionRepository
+import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
+import com.android.sharemate.model.finance.FirestoreHouseholdFinanceRepository
+import com.android.sharemate.model.finance.FirestoreSettlementRepository
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.image.AndroidTemporaryPhotoStore
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
+import com.android.sharemate.model.item.ExpenseProgress
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
 import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
 import com.android.sharemate.model.product.ProductDetails
 import com.android.sharemate.model.product.ProductLookupResult
+import com.android.sharemate.model.profile.UserProfile
+import com.android.sharemate.model.profile.UserProfileRepository
 import com.android.sharemate.model.receipt.AndroidReceiptPhotoStore
 import com.android.sharemate.model.receipt.ReceiptLine
 import com.android.sharemate.model.receipt.ReceiptParser
@@ -50,6 +62,8 @@ import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
+import com.android.sharemate.ui.finance.BalancesRoute
+import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeUiState
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -58,14 +72,19 @@ import com.android.sharemate.ui.fridge.testPseudoRepository
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.PhotoPickerTestTags
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
+import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.StagedItemEditTestTags
 import com.android.sharemate.ui.staging.StagingTestTags
 import com.android.sharemate.utils.FirebaseEmulator
 import com.android.sharemate.utils.emulatorItemRepository
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.storage.FirebaseStorage
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -84,7 +103,11 @@ class ReceiptToFridgeE2ETest {
   @get:Rule val compose = createAndroidComposeRule<ReceiptToFridgeTestActivity>()
   private val models = ViewModelStore()
 
-  @Before fun setUp() = FirebaseEmulator.clear()
+  @Before
+  fun setUp() {
+    FirebaseStorage.getInstance().useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.STORAGE_PORT)
+    FirebaseEmulator.clear()
+  }
 
   @After
   fun tearDown() {
@@ -145,12 +168,54 @@ class ReceiptToFridgeE2ETest {
         })
   }
 
+  /** A reviewed shared receipt updates inventory and both members' debt after a partial payment. */
+  @Test
+  fun reviewedSharedReceiptAndPartialRepaymentUpdateBothBalances() {
+    val receipt = ReceiptReader {
+      ReceiptParser.parse(
+          listOf(
+              ReceiptLine("Article", 10, 10, 20),
+              ReceiptLine("Quant.", 140, 10, 20),
+              ReceiptLine("Prix", 200, 10, 20),
+              ReceiptLine("Total", 340, 10, 20),
+              ReceiptLine("Milk", 10, 30, 40),
+              ReceiptLine("2", 149, 30, 40),
+              ReceiptLine("2.40", 200, 30, 40),
+              ReceiptLine("4.80", 340, 30, 40),
+              ReceiptLine("Bread", 10, 50, 60),
+              ReceiptLine("1", 149, 50, 60),
+              ReceiptLine("3.10", 200, 50, 60),
+              ReceiptLine("3.10", 340, 50, 60),
+              ReceiptLine("Total CHF 7.90", 10, 70, 80)))
+    }
+    saveReceipt(
+        receipt,
+        writePhoto = { file ->
+          val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+          try {
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+          } finally {
+            bitmap.recycle()
+          }
+        },
+        verifyDraft = { rows -> assertEquals(listOf(480L, 310L), rows.map { it.priceCents }) },
+        editReview = {
+          // Bread enters the fridge but remains a personal cost on this shared receipt.
+          compose.onNodeWithTag(StagingTestTags.costSharing("1")).performScrollTo().performClick()
+        },
+        verifySavedRows = { rows ->
+          assertEquals(listOf(true, false), rows.map { it.includedInExpense })
+        },
+        financialPurchase = true)
+  }
+
   private fun saveReceipt(
       reader: ReceiptReader,
       writePhoto: (File) -> Unit,
       verifyDraft: (List<StagedItem>) -> Unit,
       editReview: () -> Unit,
       verifySavedRows: (List<StagedItem>) -> Unit,
+      financialPurchase: Boolean = false,
   ) {
     val firestore = FirebaseEmulator.firestore
     val ownerId = FirebaseEmulator.signInAs("receipt-owner")
@@ -172,6 +237,27 @@ class ReceiptToFridgeE2ETest {
       val store = AndroidInventorySubmissionStore(context)
       val photo = PhotoPickerViewModel(AndroidTemporaryPhotoStore(context), SavedStateHandle())
       val ownerItems = emulatorItemRepository(firestore)
+      val expenseRepository: ExpenseSubmissionRepository =
+          if (financialPurchase) {
+            val functions =
+                FirebaseFunctions.getInstance(FirebaseExpenseSubmissionRepository.REGION)
+            functions.useEmulator(FirebaseEmulator.HOST, FirebaseEmulator.FUNCTIONS_PORT)
+            FirebaseExpenseSubmissionRepository.forReceipts(
+                firestore, FirebaseEmulator.auth, functions)
+          } else UnusedReceiptExpenses
+      val memberLedger =
+          FirestoreHouseholdFinanceRepository(
+              member.firestore, FirestoreSettlementRepository(member.firestore))
+      val ownerLedger =
+          FirestoreHouseholdFinanceRepository(firestore, FirestoreSettlementRepository(firestore))
+      val members = household.copy(memberIds = listOf(ownerId, member.uid))
+      val profiles =
+          object : UserProfileRepository {
+            override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
+
+            override fun observeMembers(householdId: String) =
+                flowOf(listOf(UserProfile(ownerId, "Alice"), UserProfile(member.uid, "Bob")))
+          }
       val history =
           ReceiptHistoryViewModel(
               ownerItems,
@@ -179,7 +265,7 @@ class ReceiptToFridgeE2ETest {
               AndroidReceiptPhotoStore(context),
               ownerId,
               household.id,
-              expenses = UnusedReceiptExpenses,
+              expenses = expenseRepository,
               synchronization =
                   ReceiptHistorySync(store, UnusedReceiptCloud, ownerId, household.id),
               now = System::currentTimeMillis)
@@ -200,14 +286,22 @@ class ReceiptToFridgeE2ETest {
                     reader,
                     history,
                     sharedHousehold = true,
-                    showBalances = false,
+                    showBalances = financialPurchase,
                     onOpenBalances = {},
                     onPurchase = null,
                     itemRepository = ownerItems,
-                    expenseRepository = null,
+                    expenseRepository = expenseRepository.takeIf { financialPurchase },
                     userId = ownerId,
                     householdId = household.id,
-                    purchaseReview = null)
+                    expenseRecordings =
+                        (context.application as ShareMateApplication).expenseRecordings,
+                    purchaseReview =
+                        if (financialPurchase)
+                            PurchaseReview(
+                                members = mapOf(ownerId to "Alice", member.uid to "Bob"),
+                                paidBy = ownerId,
+                                currentUserId = ownerId)
+                        else null)
             Screen.MEMBER_FRIDGE -> {
               val items by memberItems.collectAsState(emptyList())
               FridgeScreen(
@@ -215,10 +309,32 @@ class ReceiptToFridgeE2ETest {
                   expiryStatuses = emptyMap(),
                   onBarcodeDetected = {})
             }
+            Screen.MEMBER_BALANCES ->
+                BalancesRoute(
+                    memberLedger,
+                    HouseholdRepositoryFirestore(member.firestore),
+                    FirebaseAuthRepository(
+                        FirebaseAuth.getInstance(member.app),
+                        FirestorePseudoRepository(member.firestore)),
+                    members,
+                    member.uid,
+                    profiles,
+                    {})
+            Screen.OWNER_BALANCES ->
+                BalancesRoute(
+                    ownerLedger,
+                    HouseholdRepositoryFirestore(firestore),
+                    FirebaseAuthRepository(
+                        FirebaseEmulator.auth, FirestorePseudoRepository(firestore)),
+                    members,
+                    ownerId,
+                    profiles,
+                    {})
           }
         }
       }
-      GroceryScanFixtures(context).use { addSharedBarcodeItem(it.barcode(), ownerFridge) }
+      if (!financialPurchase)
+          GroceryScanFixtures(context).use { addSharedBarcodeItem(it.barcode(), ownerFridge) }
       compose.runOnIdle { screen.value = Screen.RECEIPTS }
       compose.onNodeWithText(context.getString(R.string.scan_receipt)).performClick()
       compose.runOnIdle {
@@ -234,6 +350,26 @@ class ReceiptToFridgeE2ETest {
       verifyDraft(checkNotNull(scanned()).submission.items)
       editReview()
       compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsEnabled().performClick()
+      if (financialPurchase) {
+        compose.onNodeWithTag(StagingTestTags.participant(ownerId)).performScrollTo().performClick()
+        compose
+            .onNodeWithTag(StagingTestTags.participant(member.uid))
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithTag(StagingTestTags.CONFIRM_PURCHASE).assertIsEnabled().performClick()
+      }
+      if (financialPurchase) {
+        // The review leaves while the process-owned recording continues; this fixture has no
+        // cloud history observer, so refresh after the journal reaches its confirmed state.
+        val receiptId = checkNotNull(scanned()).submission.id
+        compose.waitUntil(TIMEOUT) {
+          runBlocking {
+            store.loadById(ownerId, household.id, receiptId)?.expenseProgress ==
+                ExpenseProgress.CONFIRMED
+          }
+        }
+        history.reload()
+      }
       compose.waitUntil(TIMEOUT) { scanned()?.phase == InventorySavePhase.CONFIRMED }
       // Saving goes back to the receipt history.
       compose.onNodeWithText(context.getString(R.string.scan_receipt)).assertIsDisplayed()
@@ -242,7 +378,9 @@ class ReceiptToFridgeE2ETest {
       assertFalse(saved.draft)
       val savedRows = saved.items
       verifySavedRows(savedRows)
-      val expected = savedRows.map { it.name to it.quantity } + (OLIVE_OIL_NAME to 1)
+      val expected =
+          savedRows.map { it.name to it.quantity } +
+              if (financialPurchase) emptyList() else listOf(OLIVE_OIL_NAME to 1)
       val visible = runBlocking {
         withTimeout(TIMEOUT) { memberItems.first { it.size >= expected.size } }
       }
@@ -261,9 +399,48 @@ class ReceiptToFridgeE2ETest {
         compose.onNodeWithTag(C.Tag.fridge_item_list).performScrollToNode(hasText(name))
         compose.onNodeWithText(name).assertIsDisplayed()
       }
+      if (financialPurchase) {
+        val before = runBlocking {
+          withTimeout(TIMEOUT) {
+            memberLedger.observeHouseholdFinances(household.id).first {
+              it.isSynced && it.expenses.size == 1
+            }
+          }
+        }
+        assertEquals(saved.id, before.expenses.single().id)
+        assertEquals(480L, before.expenses.single().totalAmountCents)
+        assertEquals(
+            -240L,
+            BalanceCalculator.calculate(before, listOf(ownerId, member.uid))
+                .netBalancesCents[member.uid])
+        compose.runOnIdle { screen.value = Screen.MEMBER_BALANCES }
+        waitForBalance("2.40")
+        compose.onNodeWithText(context.getString(R.string.settlement_action)).performClick()
+        compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("1.00")
+        compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
+        waitForBalance("1.40")
+        val after = runBlocking {
+          withTimeout(TIMEOUT) {
+            memberLedger.observeHouseholdFinances(household.id).first {
+              it.isSynced && it.settlements.size == 1
+            }
+          }
+        }
+        assertEquals(100L, after.settlements.single().amountCents)
+        assertEquals(1, after.expenses.size)
+        assertEquals(
+            -140L,
+            BalanceCalculator.calculate(after, listOf(ownerId, member.uid))
+                .netBalancesCents[member.uid])
+        compose.runOnIdle { screen.value = Screen.OWNER_BALANCES }
+        waitForBalance("1.40")
+        compose.runOnIdle { screen.value = Screen.RECEIPTS }
+        assertEquals(1, history.receipts.value.size)
+      }
     } finally {
       compose.runOnIdle { screen.value = Screen.OWNER_FRIDGE }
       compose.waitForIdle()
+      compose.runOnIdle { compose.activity.viewModelStore.clear() }
       runBlocking { member.firestore.terminate().await() }
       member.app.delete()
     }
@@ -323,6 +500,18 @@ class ReceiptToFridgeE2ETest {
     OWNER_FRIDGE,
     RECEIPTS,
     MEMBER_FRIDGE,
+    MEMBER_BALANCES,
+    OWNER_BALANCES,
+  }
+
+  private fun waitForBalance(amount: String) {
+    compose.waitUntil(TIMEOUT) {
+      compose
+          .onAllNodes(hasTestTag(BalancesTestTags.SUMMARY) and hasText(amount, substring = true))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains(amount, substring = true)
   }
 
   private companion object {
