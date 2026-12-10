@@ -123,6 +123,16 @@ class RecipeRequestCapTest {
     assertEquals(MAX_RECIPE_REQUEST_INGREDIENTS.toString(), limit)
   }
 
+  /** The opt-in result limit and its request field must be the ones the callable accepts. */
+  @Test
+  fun resultLimitMatchesTheBackendCallable() {
+    val gemini = File("../functions/gemini-recipes.js").readText()
+    val limit = Regex("""const RESULT_LIMIT = (\d+);""").find(gemini)?.groupValues?.get(1)
+    assertEquals(RECIPE_RESULT_LIMIT.toString(), limit)
+    val recipes = File("../functions/recipes.js").readText()
+    assertTrue(recipes.contains("RESULT_LIMIT: \"$RESULT_LIMIT_PARAMETER\""))
+  }
+
   private companion object {
     val NOT_EXPIRING = IngredientExpiryStatus.NOT_EXPIRED_YET
   }

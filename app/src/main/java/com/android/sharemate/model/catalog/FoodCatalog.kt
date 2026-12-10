@@ -42,6 +42,9 @@ class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatal
   /** Returns the uniquely matching entry, or null when the name is unknown or ambiguous. */
   fun lookup(name: String): FoodCatalogEntry? = byAlias[normalizeAlias(name)]
 
+  /** Returns true when the name is indexed, including aliases shared by multiple entries. */
+  internal fun containsAlias(name: String): Boolean = byAlias.containsKey(normalizeAlias(name))
+
   override fun suggest(name: String): ItemCategory? = lookup(name)?.category
 
   override fun defaultExpirationDate(

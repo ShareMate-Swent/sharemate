@@ -118,8 +118,10 @@ class InventorySaveViewModelTest {
             return imageResponse.await()
           }
         }
-    val selector = FoodImageSelector(images, imageCatalogFixture())
-    val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+    val catalog = imageCatalogFixture()
+    val selector = FoodImageSelector(images, catalog)
+    val wrapped =
+        ReceiptItemImages(backgroundScope, catalog) { { true } }.wrap(repository, selector)
     val vm = model(items = wrapped)
     runCurrent()
     assertTrue(vm.confirm(rows))

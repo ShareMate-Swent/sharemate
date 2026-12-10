@@ -29,27 +29,49 @@ internal fun imageCatalogFixture() =
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogImageSearchTest {
   @Test
-  fun emptyCatalogSearchFallsBackToTheOriginalNameInOrder() = runTest {
-    val repository = RecordingImages { title -> if (title == CHIPS) Found(image) else NotFound }
+  fun emptyCatalogSearchRetriesTheCatalogTerm() = runTest {
+    var searches = 0
+    val repository = RecordingImages { if (searches++ == 0) NotFound else Found(image) }
 
     val result = FoodImageSelector(repository, imageCatalogFixture()).selectAutomatic(CHIPS)
 
     assertEquals(FoodImageSelection.RemoteImage(image), result)
-    assertEquals(listOf("potato chips", CHIPS), repository.terms)
+    assertEquals(listOf("potato chips", "potato chips"), repository.terms)
   }
 
   @Test
-  fun catalogFailureFallsBackAndUnknownNamesKeepThePlaceholder() = runTest {
-    val repository = RecordingImages { title -> if (title == CHIPS) Found(image) else denied }
+  fun fallsBackToTheFullOriginalSearchAfterTheCatalogSearchIsExhausted() = runTest {
+    val repository =
+        RecordingImages(fileResult = { if (it == CHIPS) Found(image) else NotFound }) { NotFound }
+
+    val result = FoodImageSelector(repository, imageCatalogFixture()).selectAutomatic(CHIPS)
+
+    assertEquals(FoodImageSelection.RemoteImage(image), result)
+    assertEquals(
+        listOf(
+            "article:potato chips",
+            "search:potato chips",
+            "search:potato chips",
+            "files:potato chips",
+            "article:$CHIPS",
+            "search:$CHIPS",
+            "search:$CHIPS",
+            "files:$CHIPS"),
+        repository.attempts)
+  }
+
+  @Test
+  fun failedSearchesKeepThePlaceholderAndEquivalentNamesAreOnlySearchedOnce() = runTest {
+    val repository = RecordingImages { denied }
     val selector = FoodImageSelector(repository, imageCatalogFixture())
 
-    assertEquals(FoodImageSelection.RemoteImage(image), selector.selectAutomatic(CHIPS))
+    assertEquals(FoodImageSelection.Generic, selector.selectAutomatic(CHIPS))
     for (title in listOf("unknown", "ambiguous", "no image term", "PoTaTo  Chips")) {
       assertEquals(FoodImageSelection.Generic, selector.selectAutomatic(title))
     }
 
     assertEquals(
-        listOf("potato chips", CHIPS, "unknown", "ambiguous", "no image term", "PoTaTo  Chips"),
+        listOf("potato chips", CHIPS, "unknown", "ambiguous", "no image term", "potato chips"),
         repository.terms)
   }
 
@@ -66,19 +88,31 @@ class CatalogImageSearchTest {
 
   private class RecordingImages(
       private val originalArticle: Boolean = false,
+      private val fileResult: ((String) -> FoodImageSearchResult)? = null,
       private val result: (String) -> FoodImageSearchResult,
   ) : FoodImageRepository {
+    val attempts = mutableListOf<String>()
     val articleTerms = mutableListOf<String>()
     val terms = mutableListOf<String>()
 
     override suspend fun exactArticleImage(title: String): FoodImageSearchResult {
+      attempts += "article:$title"
       articleTerms += title
       return if (originalArticle && title == CHIPS) Found(image) else NotFound
     }
 
     override suspend fun searchByTitle(title: String): FoodImageSearchResult {
+      attempts += "search:$title"
       terms += title
       return result(title)
+    }
+
+    override suspend fun searchFileTitles(
+        title: String,
+        candidateLimit: Int
+    ): FoodImageSearchResult {
+      attempts += "files:$title"
+      return (fileResult ?: result)(title)
     }
   }
 

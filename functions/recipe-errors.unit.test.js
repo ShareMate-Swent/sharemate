@@ -14,7 +14,7 @@ function fixture() {
       path,
       collection: child => collection(path + '/' + child),
       get: async () => ({
-        exists: rows.has(path),
+        exists: name === 'households' || rows.has(path),
         data: () => name === 'households' ? { memberIds: ['member'] } : rows.get(path),
       }),
     };

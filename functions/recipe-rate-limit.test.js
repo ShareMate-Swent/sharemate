@@ -90,7 +90,7 @@ test("UTC rollover keeps the cooldown and starts a new daily allowance", async (
 
 test("service enforces the same UID budget across homes and ingredients while other users remain independent", async () => {
   let calls = 0;
-  const http = async () => { calls++; return { ok: true, status: 200, text: async () => GEMINI_EMPTY }; };
+  const http = async () => { calls++; return new Response(GEMINI_EMPTY); };
   const data = { householdId: home.id, ingredients: ["milk"] };
   const outcomes = await Promise.allSettled(Array.from({ length: 5 }, () =>
     suggestRecipes(db, member.localId, data, () => "test-key", http)));
@@ -131,7 +131,7 @@ test("successive eligible provider attempts preserve existing BigInt budgets and
   let providerFails = false;
   const http = async () => {
     calls++;
-    return { ok: !providerFails, status: providerFails ? 500 : 200, text: async () => GEMINI_EMPTY };
+    return new Response(GEMINI_EMPTY, { status: providerFails ? 500 : 200 });
   };
   const request = () => suggestRecipes(db, member.localId,
     { householdId: home.id, ingredients: ["rice"] }, () => "test-key", http);
