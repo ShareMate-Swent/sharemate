@@ -7,6 +7,7 @@ import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
 import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.household.LeftHouseholdMemory
 import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.ReceiptItemImages
@@ -39,6 +40,13 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   }
 
   internal val foregroundChat = ForegroundChat()
+
+  /**
+   * The households each user left during this process. It lives here, not in an activity, because a
+   * rotation creates a new activity while the household gate keeps the repository of the old one:
+   * both must read and write the same memory (#691).
+   */
+  internal val leftHouseholds = LeftHouseholdMemory()
 
   /** Bundled food metadata shared by forms that need offline lookup. */
   internal val foodCatalog by lazy { FoodCatalog.fromAssets(this) }

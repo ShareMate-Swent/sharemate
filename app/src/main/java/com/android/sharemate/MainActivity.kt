@@ -71,6 +71,7 @@ import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.household.LeaveHouseholdAction
+import com.android.sharemate.model.household.LeftHouseholdFilter
 import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
@@ -229,8 +230,9 @@ open class MainActivity : ComponentActivity() {
   }
   private val householdRepository: HouseholdRepository by lazy {
     val lifecycle = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
+    val firestoreRepository = HouseholdRepositoryFirestore(FirebaseFirestore.getInstance())
     com.android.sharemate.model.receipt.ReceiptHouseholdRepository(
-        HouseholdRepositoryFirestore(FirebaseFirestore.getInstance()),
+        LeftHouseholdFilter(firestoreRepository, firestoreRepository, shareMateApp.leftHouseholds),
         evict = { viewer, home ->
           lifecycle.evict(viewer, home)
           androidx.work.WorkManager.getInstance(applicationContext)

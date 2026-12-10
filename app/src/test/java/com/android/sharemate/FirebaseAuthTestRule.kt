@@ -54,13 +54,19 @@ class FirebaseAuthTestRule(
 
   fun resolveInitialHousehold(
       householdId: String? = "student-home",
-      type: FridgeType = FridgeType.SHARED
+      type: FridgeType = FridgeType.SHARED,
+      fromCache: Boolean = false,
   ) {
-    initialLookup.setResult(householdSnapshot(householdId, "trusted-student-id", type))
+    initialLookup.setResult(householdSnapshot(householdId, "trusted-student-id", type, fromCache))
   }
 
-  fun setHousehold(userId: String, householdId: String?, type: FridgeType = FridgeType.SHARED) {
-    val snapshot = householdSnapshot(householdId, userId, type)
+  fun setHousehold(
+      userId: String,
+      householdId: String?,
+      type: FridgeType = FridgeType.SHARED,
+      fromCache: Boolean = false,
+  ) {
+    val snapshot = householdSnapshot(householdId, userId, type, fromCache)
     `when`(database.collection("households").whereArrayContains("memberIds", userId).limit(1).get())
         .thenReturn(Tasks.forResult(snapshot))
   }
@@ -116,7 +122,8 @@ class FirebaseAuthTestRule(
   private fun householdSnapshot(
       householdId: String?,
       userId: String,
-      type: FridgeType = FridgeType.SHARED
+      type: FridgeType = FridgeType.SHARED,
+      fromCache: Boolean = false,
   ): QuerySnapshot {
     val snapshot = mock(QuerySnapshot::class.java)
     val documents =
@@ -129,6 +136,10 @@ class FirebaseAuthTestRule(
             }
             .orEmpty()
     `when`(snapshot.documents).thenReturn(documents)
+    // The household lookup reads where the answer came from.
+    val metadata = mock(SnapshotMetadata::class.java)
+    `when`(metadata.isFromCache).thenReturn(fromCache)
+    `when`(snapshot.metadata).thenReturn(metadata)
     return snapshot
   }
 
