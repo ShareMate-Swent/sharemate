@@ -188,6 +188,10 @@ class BalancesScreenTest {
     compose.onNodeWithText(string(R.string.balances_row_between_subtitle)).assertExists()
     compose.onNodeWithTag(BalancesTestTags.placeholder("carol")).assertExists()
     compose.onNodeWithTag(BalancesTestTags.photo("carol")).assertDoesNotExist()
+    // Neither side is Bob, so Carol's debt shows its size with no sign, in the same CHF-after
+    // format.
+    compose.onNodeWithText("15.00 CHF", useUnmergedTree = true).assertExists()
+    compose.onNodeWithText("CHF15.00", useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
@@ -267,5 +271,15 @@ class BalancesScreenTest {
     assertEquals(
         "+92,233,720,368,547,758.07 CHF", formatSignedFinanceAmount(Long.MAX_VALUE, Locale.US))
     assertEquals("-15,00 CHF", formatSignedFinanceAmount(-1500, Locale.FRANCE))
+  }
+
+  @Test
+  fun unsignedFormattingDropsTheSignAndPutsTheCurrencyAfterTheNumber() {
+    assertEquals("15.00 CHF", formatUnsignedFinanceAmount(1500, Locale.US))
+    assertEquals("15.00 CHF", formatUnsignedFinanceAmount(-1500, Locale.US))
+    assertEquals("0.00 CHF", formatUnsignedFinanceAmount(0, Locale.US))
+    assertEquals(
+        "92,233,720,368,547,758.08 CHF", formatUnsignedFinanceAmount(Long.MIN_VALUE, Locale.US))
+    assertEquals("15,00 CHF", formatUnsignedFinanceAmount(-1500, Locale.FRANCE))
   }
 }

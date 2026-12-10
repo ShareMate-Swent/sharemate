@@ -276,7 +276,6 @@ private fun DebtRow(debt: Debt, state: BalancesUiState.Ready, onSettle: ((Debt) 
   val owedToYou = debt.creditorId == me
   val otherId = if (youOwe) debt.creditorId else debt.debtorId
   val otherName = memberLabel(otherId, me, names)
-  val amount = formatFinanceAmount(debt.amountCents, locale)
   val tag: Pair<String, StatusColor> =
       when {
         youOwe ->
@@ -284,7 +283,7 @@ private fun DebtRow(debt: Debt, state: BalancesUiState.Ready, onSettle: ((Debt) 
                 ShareMateTheme.statusColors.expired
         owedToYou ->
             formatSignedFinanceAmount(debt.amountCents, locale) to ShareMateTheme.statusColors.fresh
-        else -> amount to AppTagDefaults.colors()
+        else -> formatUnsignedFinanceAmount(debt.amountCents, locale) to AppTagDefaults.colors()
       }
   Column {
     AppListRow(
@@ -394,12 +393,18 @@ internal fun memberLabel(
 /** Formats exact integer cents as CHF for the supplied locale without floating-point rounding. */
 internal fun formatFinanceAmount(cents: Long, locale: Locale): String =
     NumberFormat.getCurrencyInstance(locale)
-        .apply {
-          currency = Currency.getInstance(FinanceAmounts.CURRENCY_CODE)
-          minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-          maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-        }
-        .format(BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE))
+        .apply { currency = Currency.getInstance(FinanceAmounts.CURRENCY_CODE) }
+        .formatCents(cents)
+
+/**
+ * Formats the size of exact integer cents with the currency code after the number and no sign, such
+ * as `15.00 CHF`, for a debt that involves neither side as the current user. The number keeps the
+ * [locale]'s separators.
+ */
+internal fun formatUnsignedFinanceAmount(cents: Long, locale: Locale): String =
+    NumberFormat.getNumberInstance(locale).formatCents(cents, absolute = true) +
+        FinanceAmounts.AMOUNT_CURRENCY_SEPARATOR +
+        FinanceAmounts.CURRENCY_CODE
 
 /**
  * Formats exact integer cents as a signed balance with the currency code after the number, such as
@@ -407,19 +412,23 @@ internal fun formatFinanceAmount(cents: Long, locale: Locale): String =
  * explicit so a debt never reads like a credit.
  */
 internal fun formatSignedFinanceAmount(cents: Long, locale: Locale): String {
-  val value = BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE)
-  val number =
-      NumberFormat.getNumberInstance(locale)
-          .apply {
-            minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-            maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-          }
-          .format(value.abs())
   val sign =
       when {
-        cents > 0 -> "+"
-        cents < 0 -> "-"
-        else -> ""
+        cents > 0 -> FinanceAmounts.SIGN_POSITIVE
+        cents < 0 -> FinanceAmounts.SIGN_NEGATIVE
+        else -> FinanceAmounts.SIGN_NONE
       }
-  return "$sign$number ${FinanceAmounts.CURRENCY_CODE}"
+  return sign + formatUnsignedFinanceAmount(cents, locale)
+}
+
+/**
+ * Formats exact integer cents with [FinanceAmounts.DECIMAL_SCALE] fraction digits and no
+ * floating-point rounding; the one place that sets the finance scale on a formatter. With
+ * [absolute], the sign is dropped (also for [Long.MIN_VALUE]).
+ */
+private fun NumberFormat.formatCents(cents: Long, absolute: Boolean = false): String {
+  minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+  maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+  val value = BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE)
+  return format(if (absolute) value.abs() else value)
 }
