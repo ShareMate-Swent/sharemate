@@ -8,8 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -299,8 +299,7 @@ class BalancesSheetCloseTest {
     val changes = mutableListOf<ManualDebtChange>()
 
     override fun observePendingDebtIds(householdId: String, submitterId: String) =
-        if (known) MutableStateFlow<Set<String>>(emptySet())
-        else MutableSharedFlow<Set<String>>()
+        if (known) MutableStateFlow<Set<String>>(emptySet()) else MutableSharedFlow<Set<String>>()
 
     override suspend fun enqueue(
         expense: SharedExpense,

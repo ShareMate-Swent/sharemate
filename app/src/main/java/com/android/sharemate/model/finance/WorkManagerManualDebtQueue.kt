@@ -145,9 +145,7 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
             .build()
     workManager
         .enqueueUniqueWork(
-            queueName(expense.householdId, submitterId, expense.id),
-            ExistingWorkPolicy.KEEP,
-            work)
+            queueName(expense.householdId, submitterId, expense.id), ExistingWorkPolicy.KEEP, work)
         .await()
     check(workManager.getWorkInfoByIdFlow(work.id).first() != null) {
       "A change of this debt is already pending"

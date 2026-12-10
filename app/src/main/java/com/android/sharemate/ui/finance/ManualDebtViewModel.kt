@@ -63,7 +63,8 @@ internal class ManualDebtViewModel(
    * Null until the queue is known, so nothing can be written before that.
    */
   val state =
-      combine(queuedIds, saving, localError, direct.progress) { queued, accepting, failed, progress ->
+      combine(queuedIds, saving, localError, direct.progress) { queued, accepting, failed, progress
+            ->
             when {
               accepting -> ManualDebtStatus.SAVING
               failed || progress.refused -> ManualDebtStatus.FAILED

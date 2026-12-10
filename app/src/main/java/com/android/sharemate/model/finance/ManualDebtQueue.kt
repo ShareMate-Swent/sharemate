@@ -31,11 +31,11 @@ interface ManualDebtQueue {
   fun observePendingDebtIds(householdId: String, submitterId: String): Flow<Set<String>>
 
   /**
-   * Persists one pending operation for [submitterId], independent of the operations already
-   * queued. Returning means WorkManager accepted the operation locally. The expense's shares are
-   * its debtors, never the creditor (`paidBy`); the creditor may queue several debtors, a debtor
-   * only their own debt. [counterpartyName] names the other members in the sync result shown to
-   * the submitter.
+   * Persists one pending operation for [submitterId], independent of the operations already queued.
+   * Returning means WorkManager accepted the operation locally. The expense's shares are its
+   * debtors, never the creditor (`paidBy`); the creditor may queue several debtors, a debtor only
+   * their own debt. [counterpartyName] names the other members in the sync result shown to the
+   * submitter.
    */
   suspend fun enqueue(expense: SharedExpense, submitterId: String, counterpartyName: String)
 
