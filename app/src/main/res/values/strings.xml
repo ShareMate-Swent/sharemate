@@ -59,6 +59,9 @@
     <string name="fridge_eaten">Eaten</string>
     <string name="fridge_discarded">Thrown away</string>
     <string name="fridge_status_description">Mark %1$s as %2$s</string>
+    <string name="fridge_swipe_info">How to mark items</string>
+    <string name="fridge_swipe_info_message">Swipe an item left to mark it as eaten, or right to mark it as thrown away.</string>
+    <string name="fridge_swipe_info_close">OK</string>
     <string name="fridge_status_failed">Could not update %1$s. Please try again.</string>
     <string name="fridge_status_sync_failed">The status of %1$s could not synchronize. Check its current status and try again.</string>
     <string name="fridge_edit_description">Edit %1$s</string>
@@ -156,6 +159,7 @@
     <string name="join_household_description">Enter the 6-character invite code shared by your roommate.</string>
     <string name="join_household">Join household</string>
     <string name="invalid_invite_code">This code doesn\'t exist. Check it with your roommate.</string>
+    <string name="household_offline">You are offline. Creating or joining a household needs a connection: reconnect to continue.</string>
     <string name="household_generic_error">Something went wrong. Please try again.</string>
     <string name="household_retry">Try again</string>
     <string name="settings_title">Settings</string>
@@ -297,7 +301,6 @@
     <string name="balances_you">You</string>
     <string name="balances_member">Member %1$s</string>
     <string name="balances_you_owe">You owe %1$s %2$s</string>
-    <string name="balances_positive_amount">+%1$s</string>
 
     <string name="chat_title">Chat</string>
     <string name="chat_empty">No messages yet. Say hello!</string>
@@ -352,9 +355,6 @@
     <string name="profile_photo_skip">Skip</string>
     <string name="profile_photo_upload_failed">Your photo could not be uploaded. Your account is ready, so you can retry or skip.</string>
     <string name="balances_back">Back to receipts</string>
-    <string name="balances_hero_owed">You are owed</string>
-    <string name="balances_hero_owe">You owe</string>
-    <string name="balances_hero_settled">All settled up</string>
     <string name="balances_row_you_owe">You owe %1$s</string>
     <string name="balances_row_owes_you">Owes you</string>
     <string name="balances_row_between">%1$s owes %2$s</string>

@@ -9,6 +9,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
 import com.android.sharemate.model.text.TextLimits
@@ -37,6 +38,7 @@ class CreateHouseholdViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private lateinit var repository: RecordingRepository
   private lateinit var auth: FakeAuthRepository
+  private val onlineGuard = HouseholdEntryGuard(isOnline = { true })
 
   @Before
   fun setUp() {
@@ -52,7 +54,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun successTrimsNameAndShowsInviteCode() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateName("  Shared kitchen  ")
     viewModel.createHousehold()
     advanceUntilIdle()
@@ -64,7 +66,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun blankNameDoesNotCallRepository() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateName("   ")
     viewModel.createHousehold()
     advanceUntilIdle()
@@ -73,7 +75,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun failureCanBeRetried() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateType(FridgeType.PRIVATE)
     repository.failure = IllegalStateException("unavailable")
     viewModel.updateName("Kitchen")
@@ -91,7 +93,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun cancellationIsNotReportedAsCreationFailure() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     repository.failure = CancellationException("cancelled")
     viewModel.updateName("Kitchen")
     viewModel.createHousehold()
@@ -105,7 +107,7 @@ class CreateHouseholdViewModelTest {
   @Test
   fun noSessionDoesNotCallRepository() = runTest {
     auth.sessionState.value = null
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateName("Kitchen")
     viewModel.createHousehold()
     advanceUntilIdle()
@@ -115,7 +117,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun loadingPreventsDoubleSubmission() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     repository.gate = CompletableDeferred()
     viewModel.updateName("Kitchen")
     viewModel.updateType(FridgeType.PRIVATE)
@@ -136,7 +138,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun choiceCanChangeBeforeCreationButIsFrozenAfterSuccess() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     assertEquals(FridgeType.SHARED, viewModel.state.value.type)
     viewModel.updateType(FridgeType.PRIVATE)
     viewModel.updateType(FridgeType.SHARED)
@@ -161,7 +163,7 @@ class CreateHouseholdViewModelTest {
         repository = RecordingRepository()
         repository.failure = failure
         val saved = SavedStateHandle()
-        val original = CreateHouseholdViewModel(repository, auth, saved)
+        val original = CreateHouseholdViewModel(repository, auth, onlineGuard, saved)
         original.updateName(" Kitchen ")
         original.updateType(type)
         original.createHousehold()
@@ -173,7 +175,7 @@ class CreateHouseholdViewModelTest {
         assertEquals(type, original.state.value.type)
 
         val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
-        val recreated = CreateHouseholdViewModel(repository, auth, restored)
+        val recreated = CreateHouseholdViewModel(repository, auth, onlineGuard, restored)
         assertTrue(recreated.state.value.hasCreationOperation)
         repository.failure = null
         recreated.createHousehold()
@@ -185,11 +187,12 @@ class CreateHouseholdViewModelTest {
             CreateHouseholdViewModel(
                 repository,
                 auth,
+                onlineGuard,
                 SavedStateHandle(restored.keys().associateWith { restored.get<Any?>(it) }))
         confirmed.createHousehold()
         advanceUntilIdle()
         assertEquals(2, repository.createCalls.get())
-        val newEntry = CreateHouseholdViewModel(repository, auth)
+        val newEntry = CreateHouseholdViewModel(repository, auth, onlineGuard)
         newEntry.updateName("Kitchen")
         newEntry.createHousehold()
         advanceUntilIdle()
@@ -202,16 +205,103 @@ class CreateHouseholdViewModelTest {
   fun restoredOperationCannotBeSubmittedAsAnotherUser() = runTest {
     repository.failure = IllegalStateException("unavailable")
     val saved = SavedStateHandle()
-    val original = CreateHouseholdViewModel(repository, auth, saved)
+    val original = CreateHouseholdViewModel(repository, auth, onlineGuard, saved)
     original.updateName("Kitchen")
     original.createHousehold()
     advanceUntilIdle()
     auth.sessionState.value = AuthSession("other", "other@example.com")
-    val recreated = CreateHouseholdViewModel(repository, auth, saved)
+    val recreated = CreateHouseholdViewModel(repository, auth, onlineGuard, saved)
     recreated.createHousehold()
     advanceUntilIdle()
     assertEquals(1, repository.createCalls.get())
     assertEquals(CreateHouseholdError.CREATION_FAILED, recreated.state.value.error)
+  }
+
+  @Test
+  fun offlineBeforeTheCallSendsNothingAndReleasesTheLock() = runTest {
+    var online = false
+    val saved = SavedStateHandle()
+    val viewModel =
+        CreateHouseholdViewModel(repository, auth, HouseholdEntryGuard({ online }), saved)
+    viewModel.updateName("Kitchen")
+    viewModel.createHousehold()
+    advanceUntilIdle()
+
+    assertEquals(CreateHouseholdError.OFFLINE, viewModel.state.value.error)
+    assertEquals(0, repository.createCalls.get())
+    assertFalse(viewModel.state.value.hasCreationOperation)
+    assertFalse(viewModel.state.value.isLoading)
+    assertFalse(saved.contains("creation_operation"))
+    viewModel.updateName("Pantry")
+    assertEquals("Pantry", viewModel.state.value.name)
+
+    online = true
+    viewModel.createHousehold()
+    advanceUntilIdle()
+    assertEquals(listOf("Pantry"), repository.createdNames)
+    assertEquals("ABC123", viewModel.state.value.inviteCode)
+  }
+
+  @Test
+  fun offlineAfterAnUnknownOutcomeKeepsTheLockAndTheOperation() = runTest {
+    var online = true
+    val viewModel = CreateHouseholdViewModel(repository, auth, HouseholdEntryGuard({ online }))
+    repository.failure = IllegalStateException("lost")
+    viewModel.updateName("Kitchen")
+    viewModel.createHousehold()
+    advanceUntilIdle()
+    assertEquals(CreateHouseholdError.CREATION_FAILED, viewModel.state.value.error)
+
+    online = false
+    viewModel.createHousehold()
+    advanceUntilIdle()
+    assertEquals(CreateHouseholdError.OFFLINE, viewModel.state.value.error)
+    assertTrue(viewModel.state.value.hasCreationOperation)
+    viewModel.updateName("Other")
+    assertEquals("Kitchen", viewModel.state.value.name)
+
+    online = true
+    repository.failure = null
+    viewModel.createHousehold()
+    advanceUntilIdle()
+    assertEquals(1, repository.operationIds.distinct().size)
+    assertEquals(2, repository.createCalls.get())
+  }
+
+  @Test
+  fun aLateCreationFailsKeepsTheLockAndTheRetryReusesTheOperation() = runTest {
+    val viewModel =
+        CreateHouseholdViewModel(
+            repository, auth, HouseholdEntryGuard({ true }, timeoutMillis = 1_000L))
+    repository.gate = CompletableDeferred()
+    viewModel.updateName("Kitchen")
+    viewModel.createHousehold()
+    advanceUntilIdle()
+
+    assertEquals(CreateHouseholdError.CREATION_FAILED, viewModel.state.value.error)
+    assertTrue(viewModel.state.value.hasCreationOperation)
+    assertFalse(viewModel.state.value.isLoading)
+
+    repository.gate = null
+    viewModel.createHousehold()
+    advanceUntilIdle()
+    assertEquals(1, repository.operationIds.distinct().size)
+    assertEquals("ABC123", viewModel.state.value.inviteCode)
+  }
+
+  @Test
+  fun aTimeoutOrOfflineFailureOfTheGuardNeverLeavesTheScreenLoading() = runTest {
+    for (online in listOf(true, false)) {
+      val viewModel =
+          CreateHouseholdViewModel(
+              repository, auth, HouseholdEntryGuard({ online }, timeoutMillis = 10L))
+      repository.gate = CompletableDeferred()
+      viewModel.updateName("Kitchen")
+      viewModel.createHousehold()
+      advanceUntilIdle()
+      assertFalse(viewModel.state.value.isLoading)
+      assertNull(viewModel.state.value.inviteCode)
+    }
   }
 
   private class FakeAuthRepository(session: AuthSession?) : AuthRepository {
@@ -270,7 +360,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun pastedNameIsCutToTheLimitAndCreatedWithIt() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateName("n".repeat(TextLimits.HOUSEHOLD_NAME * 10))
     assertEquals("n".repeat(TextLimits.HOUSEHOLD_NAME), viewModel.state.value.name)
     viewModel.createHousehold()
@@ -280,7 +370,7 @@ class CreateHouseholdViewModelTest {
 
   @Test
   fun nameAtTheLimitIsKeptAndOneMoreCodePointIsDropped() = runTest {
-    val viewModel = CreateHouseholdViewModel(repository, auth)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard)
     for (unit in listOf("a", "😀")) {
       viewModel.updateName(unit.repeat(TextLimits.HOUSEHOLD_NAME))
       assertEquals(unit.repeat(TextLimits.HOUSEHOLD_NAME), viewModel.state.value.name)
@@ -292,12 +382,12 @@ class CreateHouseholdViewModelTest {
   @Test
   fun cutNameIsSavedForRestoration() = runTest {
     val saved = SavedStateHandle()
-    val viewModel = CreateHouseholdViewModel(repository, auth, saved)
+    val viewModel = CreateHouseholdViewModel(repository, auth, onlineGuard, saved)
 
     viewModel.updateName("n".repeat(TextLimits.HOUSEHOLD_NAME + 5))
 
     assertEquals(
         "n".repeat(TextLimits.HOUSEHOLD_NAME),
-        CreateHouseholdViewModel(repository, auth, saved).state.value.name)
+        CreateHouseholdViewModel(repository, auth, onlineGuard, saved).state.value.name)
   }
 }

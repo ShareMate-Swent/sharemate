@@ -2,7 +2,7 @@
 const { addAbortListener } = require("node:events");
 const { foods: ingredientLexicon } = require("./catalog/foods-v1.json");
 
-const MAX_NAME_LENGTH = 80;
+const { MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 const MIN_LONG_NAME_LENGTH = 8;
 const MAX_PROPOSAL_ITEMS = 8;
 const MAX_CANDIDATE_KEYS = 5;
@@ -16,7 +16,7 @@ const QUALIFIERS = new Set([
 ]);
 
 function isQueryName(name) {
-  return typeof name === "string" && name.length <= MAX_NAME_LENGTH &&
+  return typeof name === "string" && name.length <= MAX_INGREDIENT_NAME_LENGTH &&
     name.trim().length > 0 && !UNSAFE_QUERY_CHARACTERS.test(name);
 }
 

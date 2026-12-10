@@ -57,7 +57,6 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
-import kotlin.math.abs
 
 /** Stable semantics identifiers for balance rendering and interaction tests. */
 object BalancesTestTags {
@@ -207,28 +206,21 @@ private fun BalancesHeader(onBack: (() -> Unit)?) {
   }
 }
 
-/** The user's net balance in large type, with what it means above it and [actions] below it. */
+/**
+ * The user's signed net balance in large type, with [actions] below it. The sign alone says the
+ * direction, so no "You owe" label sits above it.
+ */
 @Composable
 private fun BalanceHero(state: BalancesUiState.Ready, actions: (@Composable () -> Unit)?) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
   val cents = state.summary.netBalancesCents[state.currentUserId] ?: 0L
-  val amount = formatFinanceAmount(abs(cents), locale)
   Column(
       Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs)) {
         Text(
-            stringResource(
-                when {
-                  cents > 0 -> R.string.balances_hero_owed
-                  cents < 0 -> R.string.balances_hero_owe
-                  else -> R.string.balances_hero_settled
-                }),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge)
-        Text(
-            if (cents > 0) stringResource(R.string.balances_positive_amount, amount) else amount,
+            formatSignedFinanceAmount(cents, locale),
             Modifier.testTag(BalancesTestTags.SUMMARY),
             color = colors.onSurface,
             textAlign = TextAlign.Center,
@@ -284,15 +276,14 @@ private fun DebtRow(debt: Debt, state: BalancesUiState.Ready, onSettle: ((Debt) 
   val owedToYou = debt.creditorId == me
   val otherId = if (youOwe) debt.creditorId else debt.debtorId
   val otherName = memberLabel(otherId, me, names)
-  val amount = formatFinanceAmount(debt.amountCents, locale)
   val tag: Pair<String, StatusColor> =
       when {
         youOwe ->
-            formatFinanceAmount(-debt.amountCents, locale) to ShareMateTheme.statusColors.expired
+            formatSignedFinanceAmount(-debt.amountCents, locale) to
+                ShareMateTheme.statusColors.expired
         owedToYou ->
-            stringResource(R.string.balances_positive_amount, amount) to
-                ShareMateTheme.statusColors.fresh
-        else -> amount to AppTagDefaults.colors()
+            formatSignedFinanceAmount(debt.amountCents, locale) to ShareMateTheme.statusColors.fresh
+        else -> formatUnsignedFinanceAmount(debt.amountCents, locale) to AppTagDefaults.colors()
       }
   Column {
     AppListRow(
@@ -402,9 +393,42 @@ internal fun memberLabel(
 /** Formats exact integer cents as CHF for the supplied locale without floating-point rounding. */
 internal fun formatFinanceAmount(cents: Long, locale: Locale): String =
     NumberFormat.getCurrencyInstance(locale)
-        .apply {
-          currency = Currency.getInstance(FinanceAmounts.CURRENCY_CODE)
-          minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-          maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
-        }
-        .format(BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE))
+        .apply { currency = Currency.getInstance(FinanceAmounts.CURRENCY_CODE) }
+        .formatCents(cents)
+
+/**
+ * Formats the size of exact integer cents with the currency code after the number and no sign, such
+ * as `15.00 CHF`, for a debt that involves neither side as the current user. The number keeps the
+ * [locale]'s separators.
+ */
+internal fun formatUnsignedFinanceAmount(cents: Long, locale: Locale): String =
+    NumberFormat.getNumberInstance(locale).formatCents(cents, absolute = true) +
+        FinanceAmounts.AMOUNT_CURRENCY_SEPARATOR +
+        FinanceAmounts.CURRENCY_CODE
+
+/**
+ * Formats exact integer cents as a signed balance with the currency code after the number, such as
+ * `+30.00 CHF`, `-92.88 CHF` or `0.00 CHF`. The number keeps the [locale]'s separators; the sign is
+ * explicit so a debt never reads like a credit.
+ */
+internal fun formatSignedFinanceAmount(cents: Long, locale: Locale): String {
+  val sign =
+      when {
+        cents > 0 -> FinanceAmounts.SIGN_POSITIVE
+        cents < 0 -> FinanceAmounts.SIGN_NEGATIVE
+        else -> FinanceAmounts.SIGN_NONE
+      }
+  return sign + formatUnsignedFinanceAmount(cents, locale)
+}
+
+/**
+ * Formats exact integer cents with [FinanceAmounts.DECIMAL_SCALE] fraction digits and no
+ * floating-point rounding; the one place that sets the finance scale on a formatter. With
+ * [absolute], the sign is dropped (also for [Long.MIN_VALUE]).
+ */
+private fun NumberFormat.formatCents(cents: Long, absolute: Boolean = false): String {
+  minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+  maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+  val value = BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE)
+  return format(if (absolute) value.abs() else value)
+}

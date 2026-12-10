@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.ui.TextLengthCounter
 import com.android.sharemate.ui.components.AppBackButton
@@ -40,6 +41,7 @@ import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppScreenTitle
 import com.android.sharemate.ui.components.AppStepIndicator
 import com.android.sharemate.ui.components.ScrollingColumn
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [CreateHouseholdScreen]. */
@@ -52,6 +54,9 @@ object CreateHouseholdTestTags {
   const val CONTINUE = "create_household_continue"
   const val LOADING = "create_household_loading"
   const val ERROR = "create_household_error"
+
+  /** Says that creating a household needs a connection; shown while the device is offline. */
+  const val OFFLINE = "create_household_offline"
   const val TYPE_PRIVATE = "create_household_type_private"
   const val TYPE_SHARED = "create_household_type_shared"
 }
@@ -90,6 +95,7 @@ private fun ColumnScope.CreateHouseholdForm(
     onBack: () -> Unit,
 ) {
   val editable = !state.isLoading && !state.hasCreationOperation
+  val isOnline = LocalSyncStatus.current.isOnline
   AppStepIndicator(HouseholdLayout.FORM_STEP, HouseholdLayout.ONBOARDING_STEP_COUNT)
   Spacer(Modifier.height(Dimens.spacingL))
   AppBackButton(onBack = onBack, testTag = CreateHouseholdTestTags.BACK)
@@ -107,15 +113,33 @@ private fun ColumnScope.CreateHouseholdForm(
     FridgeTypeOption(FridgeType.SHARED, state.type, editable, viewModel::updateType)
     FridgeTypeOption(FridgeType.PRIVATE, state.type, editable, viewModel::updateType)
   }
-  state.error?.let { CreateErrorBanner(state.hasCreationOperation) }
+  // The offline message follows the connectivity only, so it never outlives it.
+  if (!isOnline) HouseholdOfflineBanner(CreateHouseholdTestTags.OFFLINE)
+  state.error?.let { CreateErrorBanner(it, state.hasCreationOperation) }
   Spacer(Modifier.weight(1f))
   AppPrimaryButton(
       text = stringResource(R.string.create_household),
       onClick = viewModel::createHousehold,
-      enabled = state.name.isNotBlank(),
+      enabled = state.name.isNotBlank() && isOnline,
       loading = state.isLoading,
       loadingTestTag = CreateHouseholdTestTags.LOADING,
       modifier = Modifier.testTag(CreateHouseholdTestTags.CREATE),
+  )
+}
+
+/**
+ * Explains that creating or joining a household needs a connection. Shared by both screens, so the
+ * text and the look are defined once.
+ *
+ * @param testTag The test tag of the banner on the calling screen.
+ */
+@Composable
+internal fun HouseholdOfflineBanner(testTag: String) {
+  Spacer(Modifier.height(Dimens.spacingM))
+  AppBanner(
+      message = stringResource(R.string.household_offline),
+      tone = AppBannerTone.WARNING,
+      testTag = testTag,
   )
 }
 
@@ -148,15 +172,21 @@ private fun HouseholdNameField(
   )
 }
 
-/** The creation error banner, with the hint to go back when a creation request is pending. */
+/**
+ * The creation error banner, with the hint to go back whenever a creation request is pending,
+ * because that is what explains why the fields are locked. An [CreateHouseholdError.OFFLINE]
+ * failure has no banner of its own: the offline message already follows the connectivity.
+ */
 @Composable
-private fun CreateErrorBanner(hasCreationOperation: Boolean) {
-  Spacer(Modifier.height(Dimens.spacingM))
-  AppBanner(
-      message = stringResource(R.string.household_generic_error),
-      tone = AppBannerTone.ERROR,
-      testTag = CreateHouseholdTestTags.ERROR,
-  )
+private fun CreateErrorBanner(error: CreateHouseholdError, hasCreationOperation: Boolean) {
+  if (error != CreateHouseholdError.OFFLINE) {
+    Spacer(Modifier.height(Dimens.spacingM))
+    AppBanner(
+        message = stringResource(R.string.household_generic_error),
+        tone = AppBannerTone.ERROR,
+        testTag = CreateHouseholdTestTags.ERROR,
+    )
+  }
   if (hasCreationOperation) {
     Spacer(Modifier.height(Dimens.spacingXs))
     Text(

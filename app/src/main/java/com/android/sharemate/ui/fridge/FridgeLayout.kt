@@ -16,6 +16,8 @@ internal object FridgeLayout {
   val itemBadgeWidth = 100.dp
   val productContentSpacing = 2.dp
   val imageProgressSize = 24.dp
+  /** How far a row must be dragged, when released, to mark its item as eaten or thrown away. */
+  val swipeThreshold = 56.dp
   const val sortFilterWeight = 1.5f
   const val productTextMaxLines = 1
 }

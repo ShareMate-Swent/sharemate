@@ -8,12 +8,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -104,8 +106,12 @@ class BalancesScreenTest {
     show()
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("15.00", substring = true)
     compose.onNodeWithText("You owe Alice", substring = true).assertIsDisplayed()
+    // The hero amount and the debt tag.
+    compose.onAllNodesWithText("-15.00 CHF", useUnmergedTree = true).assertCountEquals(2)
     compose.runOnIdle { state = BalancesUiState.Ready("alice", summary, mapOf("bob" to "Bob")) }
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("+", substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextEquals("+15.00 CHF")
+    // The hero amount and the debt tag.
+    compose.onAllNodesWithText("+15.00 CHF", useUnmergedTree = true).assertCountEquals(2)
     compose.onNodeWithText("Bob").assertIsDisplayed()
     compose.onNodeWithText(string(R.string.balances_row_owes_you)).assertIsDisplayed()
     compose.runOnIdle { state = BalancesUiState.Error }
@@ -149,16 +155,14 @@ class BalancesScreenTest {
   }
 
   @Test
-  fun heroLabelFollowsTheSignOfTheOwnBalanceAndShowsItsAbsoluteAmount() {
+  fun heroShowsOnlyTheSignedOwnBalanceWithoutADirectionLabel() {
     state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
     show()
-    compose.onNodeWithText(string(R.string.balances_hero_owe)).assertIsDisplayed()
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("15.00", substring = true)
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assert(!hasText("-", substring = true))
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextEquals("-15.00 CHF")
+    compose.onNodeWithText("You owe").assertDoesNotExist()
     compose.runOnIdle { state = BalancesUiState.Ready("alice", aliceIsOwedByBobAndCarol, names) }
-    compose.onNodeWithText(string(R.string.balances_hero_owed)).assertIsDisplayed()
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("+", substring = true)
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("30.00", substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextEquals("+30.00 CHF")
+    compose.onNodeWithText("You are owed").assertDoesNotExist()
     compose.runOnIdle {
       state =
           BalancesUiState.Ready(
@@ -166,7 +170,8 @@ class BalancesScreenTest {
               BalanceCalculator.calculate(
                   HouseholdFinanceSnapshot("home", emptyList(), emptyList()), listOf("alice")))
     }
-    compose.onNodeWithText(string(R.string.balances_hero_settled)).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextEquals("0.00 CHF")
+    compose.onNodeWithText("All settled up").assertDoesNotExist()
   }
 
   @Test
@@ -183,6 +188,10 @@ class BalancesScreenTest {
     compose.onNodeWithText(string(R.string.balances_row_between_subtitle)).assertExists()
     compose.onNodeWithTag(BalancesTestTags.placeholder("carol")).assertExists()
     compose.onNodeWithTag(BalancesTestTags.photo("carol")).assertDoesNotExist()
+    // Neither side is Bob, so Carol's debt shows its size with no sign, in the same CHF-after
+    // format.
+    compose.onNodeWithText("15.00 CHF", useUnmergedTree = true).assertExists()
+    compose.onNodeWithText("CHF15.00", useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
@@ -249,5 +258,28 @@ class BalancesScreenTest {
     assertTrue(formatFinanceAmount(Long.MAX_VALUE, Locale.US).endsWith("92,233,720,368,547,758.07"))
     assertTrue(formatFinanceAmount(1, Locale.US).endsWith("0.01"))
     assertTrue(formatFinanceAmount(1500, Locale.FRANCE).contains("15,00"))
+  }
+
+  @Test
+  fun signedFormattingPutsTheSignBeforeAndTheCurrencyAfterTheNumber() {
+    assertEquals("+555.00 CHF", formatSignedFinanceAmount(55_500, Locale.US))
+    assertEquals("-5,555.00 CHF", formatSignedFinanceAmount(-555_500, Locale.US))
+    assertEquals("0.00 CHF", formatSignedFinanceAmount(0, Locale.US))
+    assertEquals("-0.01 CHF", formatSignedFinanceAmount(-1, Locale.US))
+    assertEquals(
+        "-92,233,720,368,547,758.08 CHF", formatSignedFinanceAmount(Long.MIN_VALUE, Locale.US))
+    assertEquals(
+        "+92,233,720,368,547,758.07 CHF", formatSignedFinanceAmount(Long.MAX_VALUE, Locale.US))
+    assertEquals("-15,00 CHF", formatSignedFinanceAmount(-1500, Locale.FRANCE))
+  }
+
+  @Test
+  fun unsignedFormattingDropsTheSignAndPutsTheCurrencyAfterTheNumber() {
+    assertEquals("15.00 CHF", formatUnsignedFinanceAmount(1500, Locale.US))
+    assertEquals("15.00 CHF", formatUnsignedFinanceAmount(-1500, Locale.US))
+    assertEquals("0.00 CHF", formatUnsignedFinanceAmount(0, Locale.US))
+    assertEquals(
+        "92,233,720,368,547,758.08 CHF", formatUnsignedFinanceAmount(Long.MIN_VALUE, Locale.US))
+    assertEquals("15,00 CHF", formatUnsignedFinanceAmount(-1500, Locale.FRANCE))
   }
 }
