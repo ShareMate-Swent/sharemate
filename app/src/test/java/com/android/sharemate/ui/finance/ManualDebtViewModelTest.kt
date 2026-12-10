@@ -208,11 +208,13 @@ class ManualDebtViewModelTest {
         assertTrue(queued.isEmpty())
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
         assertEquals(1, model.pendingCount.value)
+        assertEquals(setOf("stable"), model.pendingDirectDebtIds.first())
         operation = "second"
         assertTrue(model.submit("inge", 300, "Inge", ManualDebtDirection.OWED_TO_ME))
         runCurrent()
         assertEquals(2, credits.size)
         assertEquals(2, model.pendingCount.value)
+        assertEquals(setOf("stable", "second"), model.pendingDirectDebtIds.first())
         // The first debt is refused: the second keeps waiting and the refusal stays visible.
         confirmations[0].complete(Result.failure(IllegalStateException("Rejected")))
         runCurrent()
@@ -222,6 +224,7 @@ class ManualDebtViewModelTest {
         runCurrent()
         assertEquals(ManualDebtStatus.FAILED, model.state.value)
         assertEquals(0, model.pendingCount.value)
+        assertTrue(model.pendingDirectDebtIds.first().isEmpty())
         assertFalse(model.creditorDebtConfirmed.first())
         operation = "third"
         assertTrue(model.submit("inge", 5000, "Inge", ManualDebtDirection.I_OWE))

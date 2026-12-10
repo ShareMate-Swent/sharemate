@@ -35,6 +35,13 @@ internal class ManualDebtViewModel(
   private val localError = MutableStateFlow(false)
   private val direct = DirectDebtTracker(viewModelScope)
 
+  /**
+   * The IDs of the creditor debts written to Firestore that the server has not confirmed yet. The
+   * balance leaves them out until then, as it does the debts a debtor queues.
+   */
+  val pendingDirectDebtIds: Flow<Set<String>> =
+      direct.progress.map { it.pendingIds }.distinctUntilChanged()
+
   /** Whether Firestore confirmed a direct creditor write and refused none. */
   val creditorDebtConfirmed = direct.progress.map { it.confirmed }
 
@@ -104,7 +111,9 @@ internal class ManualDebtViewModel(
       return queueWrite { queue.enqueue(expense, userId, names) }
     }
     val expense = debt(id, members, amountCents, direction) ?: return false
-    return queueWrite { direct.track(directExpenses.queueNewExpense(expense).confirmation) }
+    return queueWrite {
+      direct.track(expense.id, directExpenses.queueNewExpense(expense).confirmation)
+    }
   }
 
   /** The user's side of [debt]: its creditor ([ManualDebtDirection.OWED_TO_ME]) or a debtor. */

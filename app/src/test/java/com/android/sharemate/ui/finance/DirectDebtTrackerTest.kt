@@ -33,16 +33,18 @@ class DirectDebtTrackerTest {
       runTest(dispatcher) {
         val first = confirmation()
         val second = confirmation()
-        tracker.track(first)
-        tracker.track(second)
+        tracker.track("first", first)
+        tracker.track("second", second)
         runCurrent()
         assertEquals(2, tracker.progress.value.pending)
         first.complete(Result.success(Unit))
         runCurrent()
-        assertEquals(DirectDebtProgress(1, ManualDebtStatus.RECORDED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(setOf("second"), ManualDebtStatus.RECORDED), tracker.progress.value)
         second.complete(Result.success(Unit))
         runCurrent()
-        assertEquals(DirectDebtProgress(0, ManualDebtStatus.RECORDED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(emptySet(), ManualDebtStatus.RECORDED), tracker.progress.value)
         assertTrue(tracker.progress.value.confirmed)
       }
 
@@ -52,27 +54,33 @@ class DirectDebtTrackerTest {
         val refused = confirmation()
         val waiting = confirmation()
         val confirmed = confirmation()
-        listOf(refused, waiting, confirmed).forEach(tracker::track)
+        tracker.track("refused", refused)
+        tracker.track("waiting", waiting)
+        tracker.track("confirmed", confirmed)
         refused.complete(Result.failure(IllegalStateException("Rejected")))
         runCurrent()
-        assertEquals(DirectDebtProgress(2, ManualDebtStatus.FAILED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(setOf("waiting", "confirmed"), ManualDebtStatus.FAILED),
+            tracker.progress.value)
         confirmed.complete(Result.success(Unit))
         runCurrent()
         assertTrue(tracker.progress.value.refused)
         assertEquals(1, tracker.progress.value.pending)
         waiting.complete(Result.success(Unit))
         runCurrent()
-        assertEquals(DirectDebtProgress(0, ManualDebtStatus.FAILED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(emptySet(), ManualDebtStatus.FAILED), tracker.progress.value)
       }
 
   @Test
   fun aConfirmationThatThrowsCountsAsARefusal() =
       runTest(dispatcher) {
         val broken = confirmation()
-        tracker.track(broken)
+        tracker.track("broken", broken)
         broken.completeExceptionally(IllegalStateException("Broken"))
         runCurrent()
-        assertEquals(DirectDebtProgress(0, ManualDebtStatus.FAILED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(emptySet(), ManualDebtStatus.FAILED), tracker.progress.value)
       }
 
   @Test
@@ -80,15 +88,16 @@ class DirectDebtTrackerTest {
       runTest(dispatcher) {
         val refused = confirmation()
         val waiting = confirmation()
-        tracker.track(refused)
-        tracker.track(waiting)
+        tracker.track("refused", refused)
+        tracker.track("waiting", waiting)
         refused.complete(Result.failure(IllegalStateException("Rejected")))
         runCurrent()
         tracker.clearOutcome()
-        assertEquals(DirectDebtProgress(1, null), tracker.progress.value)
+        assertEquals(DirectDebtProgress(setOf("waiting"), null), tracker.progress.value)
         waiting.complete(Result.success(Unit))
         runCurrent()
-        assertEquals(DirectDebtProgress(0, ManualDebtStatus.RECORDED), tracker.progress.value)
+        assertEquals(
+            DirectDebtProgress(emptySet(), ManualDebtStatus.RECORDED), tracker.progress.value)
       }
 
   @Test
@@ -97,11 +106,11 @@ class DirectDebtTrackerTest {
         val job = Job()
         val stopped = DirectDebtTracker(CoroutineScope(dispatcher + job))
         val pending = confirmation()
-        stopped.track(pending)
+        stopped.track("pending", pending)
         runCurrent()
         job.cancel()
         pending.complete(Result.success(Unit))
         runCurrent()
-        assertEquals(DirectDebtProgress(1, null), stopped.progress.value)
+        assertEquals(DirectDebtProgress(setOf("pending"), null), stopped.progress.value)
       }
 }

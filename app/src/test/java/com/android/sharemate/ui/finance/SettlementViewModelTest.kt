@@ -27,6 +27,7 @@ class SettlementViewModelTest {
   private val expense = SharedExpense("e", "home", "bob", 1500, mapOf("alice" to 1500L))
   private val ledger = MutableStateFlow(snapshot())
   private val submitted = MutableStateFlow(emptySet<String>())
+  private val unconfirmed = MutableStateFlow(emptySet<String>())
   private val requests = mutableListOf<Settlement>()
   private val retries = mutableListOf<Settlement>()
   private val voidRequests = mutableListOf<Pair<Settlement, Boolean>>()
@@ -90,6 +91,7 @@ class SettlementViewModelTest {
             auth,
             "home",
             "alice",
+            unconfirmed,
             saved,
             dispatcher,
             profiles,
@@ -252,6 +254,57 @@ class SettlementViewModelTest {
     advanceUntilIdle()
     assertTrue(ready(vm).summary.debts.isEmpty())
     assertFalse(ready(vm).isSynced)
+  }
+
+  @Test
+  fun aPendingDebtOwedToTheUserStaysOutOfTheBalanceUntilTheServerConfirmsIt() = runTest {
+    val owedToMe = SharedExpense.fromParticipants("direct", "home", "alice", 1500, listOf("bob"))
+    fun pendingLedger() =
+        HouseholdFinanceSnapshot(
+            "home",
+            listOf(owedToMe),
+            emptyList(),
+            isSynced = false,
+            pendingExpenseIds = setOf(owedToMe.id),
+            hasPendingWrites = true)
+    ledger.value = pendingLedger()
+    unconfirmed.value = setOf(owedToMe.id)
+    val vm = create()
+    advanceUntilIdle()
+    // Like a debt the user owes: nothing changes until the server confirms it.
+    assertTrue(ready(vm).summary.debts.isEmpty())
+    assertFalse(ready(vm).hasPendingWrites)
+    assertFalse(ready(vm).isSynced)
+    // The server confirmed it: the snapshot no longer lists it as pending.
+    ledger.value = HouseholdFinanceSnapshot("home", listOf(owedToMe), emptyList())
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("bob", "alice", 1500)), ready(vm).summary.debts)
+    assertFalse(ready(vm).hasPendingWrites)
+    // A debt that is not tracked as unconfirmed, or that is refused, never stays hidden.
+    ledger.value = pendingLedger()
+    unconfirmed.value = emptySet()
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("bob", "alice", 1500)), ready(vm).summary.debts)
+    assertTrue(ready(vm).hasPendingWrites)
+  }
+
+  @Test
+  fun otherPendingWritesStayProvisionalWhileAUnconfirmedDebtIsHidden() = runTest {
+    val owedToMe = SharedExpense.fromParticipants("direct", "home", "alice", 1500, listOf("bob"))
+    val receipt = SharedExpense.fromParticipants("receipt", "home", "bob", 600, listOf("alice"))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home",
+            listOf(owedToMe, receipt),
+            emptyList(),
+            isSynced = false,
+            pendingExpenseIds = setOf(owedToMe.id, receipt.id),
+            hasPendingWrites = true)
+    unconfirmed.value = setOf(owedToMe.id)
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("alice", "bob", 600)), ready(vm).summary.debts)
+    assertTrue(ready(vm).hasPendingWrites)
   }
 
   @Test

@@ -13,17 +13,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * What is known about the creditor debts written straight to Firestore: how many wait for the
- * server, and the outcome of the finished ones.
+ * What is known about the creditor debts written straight to Firestore: which ones wait for the
+ * server ([pendingIds]), and the outcome of the finished ones.
  *
  * [outcome] is [ManualDebtStatus.FAILED] once the server refused any debt since the last
  * [DirectDebtTracker.clearOutcome], [ManualDebtStatus.RECORDED] when every finished debt was
  * confirmed, and null while none has finished.
  */
 internal data class DirectDebtProgress(
-    val pending: Int = 0,
+    val pendingIds: Set<String> = emptySet(),
     val outcome: ManualDebtStatus? = null,
 ) {
+  /** How many debts wait for the server. */
+  val pending: Int
+    get() = pendingIds.size
+
   /** True when the server refused at least one debt. */
   val refused: Boolean
     get() = outcome == ManualDebtStatus.FAILED
@@ -46,11 +50,11 @@ internal class DirectDebtTracker(private val scope: CoroutineScope) {
   val progress: StateFlow<DirectDebtProgress> = mutableProgress.asStateFlow()
 
   /**
-   * Starts following one debt whose server result arrives through [confirmation]. A failed or
+   * Starts following the debt [id], whose server result arrives through [confirmation]. A failed or
    * erroring confirmation counts as a refusal and is logged, never dropped.
    */
-  fun track(confirmation: Deferred<Result<Unit>>) {
-    mutableProgress.update { it.copy(pending = it.pending + 1) }
+  fun track(id: String, confirmation: Deferred<Result<Unit>>) {
+    mutableProgress.update { it.copy(pendingIds = it.pendingIds + id) }
     scope.launch {
       val confirmed =
           try {
@@ -61,7 +65,7 @@ internal class DirectDebtTracker(private val scope: CoroutineScope) {
             Log.w(TAG, "Debt confirmation failed", error)
             false
           }
-      mutableProgress.update { finish(it, confirmed) }
+      mutableProgress.update { finish(it, id, confirmed) }
     }
   }
 
@@ -70,9 +74,9 @@ internal class DirectDebtTracker(private val scope: CoroutineScope) {
     mutableProgress.update { it.copy(outcome = null) }
   }
 
-  private fun finish(current: DirectDebtProgress, confirmed: Boolean) =
+  private fun finish(current: DirectDebtProgress, id: String, confirmed: Boolean) =
       DirectDebtProgress(
-          pending = current.pending - 1,
+          pendingIds = current.pendingIds - id,
           // A refusal is not hidden by a later success.
           outcome =
               if (confirmed && !current.refused) ManualDebtStatus.RECORDED
