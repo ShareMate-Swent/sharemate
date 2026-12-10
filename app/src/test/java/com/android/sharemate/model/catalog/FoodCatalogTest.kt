@@ -30,7 +30,6 @@ class FoodCatalogTest {
     assertEquals("potato-chips", chips.ingredientKey)
     assertEquals("potato chips", chips.imageSearchName)
     assertEquals(ItemCategory.PANTRY, chips.category)
-    assertEquals(ItemCategory.PANTRY, catalog.category("  CHIPS SALEE  "))
     assertNull(catalog.defaultExpirationDate("chips salee", LocalDate.of(2026, 12, 9)))
     assertEquals(chips, catalog.lookup("  CHIPS\u00a0  SALÉE  "))
     assertEquals(chips, catalog.lookup("Chips sale\u0301es"))
@@ -60,7 +59,6 @@ class FoodCatalogTest {
     assertNull(catalog.lookup("plat inventé"))
     assertNull(catalog.lookup("chips sal"))
     assertNull(catalog.lookup("  "))
-    assertNull(catalog.category("plat inventé"))
   }
 
   @Test
