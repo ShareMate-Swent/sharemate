@@ -469,29 +469,28 @@ class ReceiptHistoryFlowTest {
               ReceiptHistoryViewModel::class.java]
         }
     compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("First correction")
-    compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
-    val saved = compose.activity.getString(R.string.receipt_status_saved)
-    // The confirmation disappears when the screen closes. The history refresh runs independently.
-    compose.waitUntil(10_000) {
-      compose
-          .onAllNodes(hasTestTag(ReceiptHistoryTestTags.SAVED) and hasText(saved))
-          .fetchSemanticsNodes()
-          .isNotEmpty()
+    fixture.correctWithoutFrames(1, "First correction", baseRevision + 1) {
+      compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     }
-    assertNoReceiptChangeNotice()
     fixture.awaitHistory()
+    // Only the review refreshes the list on CONFIRMED, and it may have closed first (PENDING); the
+    // test cloud never echoes the new revision, so reload like the cloud sync would.
+    compose.runOnUiThread { history.reload() }
     compose.waitUntil(10_000) {
       history.receipts.value.any {
         it.submission.id == fixture.id && it.details?.revision == baseRevision + 1
       }
     }
-    assertEquals(1, fixture.corrected)
-    assertEquals("First correction", fixture.details().title)
     fixture.open()
+    // Our own correction must not read as a change made elsewhere.
+    assertNoReceiptChangeNotice()
     compose.onNodeWithTag(ReceiptHistoryTestTags.TITLE).performTextReplacement("Second correction")
-    fixture.backAndKeep()
-    assertEquals(2, fixture.corrected)
-    assertEquals("Second correction", fixture.details().title)
+    compose.onNodeWithTag(StagingTestTags.BACK).performClick()
+    compose.onNodeWithText("Keep changes").assertIsDisplayed()
+    fixture.correctWithoutFrames(2, "Second correction", baseRevision + 2) {
+      compose.onNodeWithTag("receipt_save_draft").performClick()
+    }
+    fixture.awaitHistory()
     assertTrue(fixture.retained().allRowsExcluded)
     assertNull(fixture.retained().expense)
   }
@@ -1226,6 +1225,27 @@ class ReceiptHistoryFlowTest {
       compose.onNodeWithText("Keep changes").assertIsDisplayed()
       compose.onNodeWithTag("receipt_save_draft").performClick()
       if (waitForHistory) awaitHistory()
+    }
+
+    /**
+     * Runs [save] with the Compose clock stopped, until the [count]th correction is acknowledged in
+     * the local store with [title] and [revision]. A frame between the journal write (PENDING) and
+     * the acknowledgement would close the review, cancelling the in-process correction before its
+     * acknowledgement; how often that happens depends on disk speed. Leaving early is covered by
+     * reviewClosesWhileAReceiptCorrectionIsStillSubmitting.
+     */
+    fun correctWithoutFrames(count: Int, title: String, revision: Long, save: () -> Unit) {
+      compose.mainClock.autoAdvance = false
+      try {
+        save()
+        compose.waitUntil(10_000) {
+          corrected == count &&
+              runBlocking { store.pendingCorrection(owner, home, id) } == null &&
+              details().let { it.title == title && it.revision == revision }
+        }
+      } finally {
+        compose.mainClock.autoAdvance = true
+      }
     }
 
     fun retained() = runBlocking { checkNotNull(store.loadById(owner, home, id)) }
