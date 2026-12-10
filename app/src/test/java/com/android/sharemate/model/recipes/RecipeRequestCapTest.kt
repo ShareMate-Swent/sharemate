@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import java.io.File
@@ -117,7 +118,7 @@ class RecipeRequestCapTest {
 
   @Test
   fun limitMatchesTheBackendCallable() {
-    val backend = File("../functions/recipes.js").readText()
+    val backend = File("../functions/ingredient-limits.js").readText()
     val limit = Regex("""const MAX_INGREDIENTS = (\d+);""").find(backend)?.groupValues?.get(1)
     assertEquals(MAX_RECIPE_REQUEST_INGREDIENTS.toString(), limit)
   }
