@@ -110,6 +110,10 @@ retired. When the callable is missing, the app receives HTTP 404 and marks the
 queued attempt as failed. The debt never reaches the household ledger. Legacy
 manual debt corrections also need `changeManualDebt`.
 
+On 10 December, Cloud Run returned HTTP 403 for the deployed `recordManualDebt`
+before the request reached Firebase Auth, and the missing `changeManualDebt`
+returned HTTP 404.
+
 1. From the repository root on the approved release revision, set `PROJECT_ID`
    to the project from step 1 of the rollout. Run the check first.
 
@@ -119,23 +123,32 @@ manual debt corrections also need `changeManualDebt`.
 
    Both endpoints should return Firebase's `UNAUTHENTICATED` response. The
    check sends no user data and writes nothing to the ledger. It reports the
-   callable by name when it gets a 404. Investigate other failures before
-   deploying.
-2. If the check reports a 404, confirm the project ID and region, then deploy
-   both callables from the approved revision. This targeted deploy also works
-   on revisions that have already retired the legacy finance exports.
+   callable name and HTTP status when the status is unexpected.
+2. If the check fails, confirm the project ID and region, then follow the
+   relevant step for each callable:
+
+   - **HTTP 403 from Cloud Run:** Check the deployed service's invocation
+     access and restore the approved configuration so app requests can reach
+     the callable. Keep the callable's Firebase sign-in requirement in place.
+   - **HTTP 404:** Check whether the callable is deployed. If it is missing,
+     deploy both callables from the approved revision using the command below.
+     This also works on revisions that have retired the legacy finance exports.
+
+   Investigate any other failure before proceeding.
 
    ```sh
    firebase deploy --only functions:recordManualDebt,functions:changeManualDebt --project "$PROJECT_ID"
    ```
 
-3. After deployment, rerun the check and confirm both callables pass.
+3. After restoring invocation access or deploying, rerun the check and
+   confirm both callables pass.
 
 The check establishes reachability and authentication. The targeted rollout
-in step 2 is required for the updated `changeManualDebt`, and the device test
-below verifies the correction behavior. In a test household, use the released
-app to record a **You owe** debt, verify it from a second member's
-account, then edit it before recording a payment. Reopen Balances and check
-that the corrected amount persists. Record the results and revision in #590.
+from step 2 is required if the updated `changeManualDebt` has yet to be
+deployed. The device test below verifies the correction behavior. In a test
+household, use the released app to record a **You owe** debt, verify it from a
+second member's account, then edit it before recording a payment. Reopen
+Balances and check that the corrected amount persists. Record the results and
+revision in #590.
 Once the deployment is verified, check Balances and re-enter any missing debt
 from a failed attempt. The app does not retry a finished 404 failure.
