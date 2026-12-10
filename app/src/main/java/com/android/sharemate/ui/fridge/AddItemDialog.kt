@@ -8,17 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.item.ItemCategory
@@ -171,11 +169,14 @@ fun AddItemDialog(
                   modifier = Modifier.fillMaxWidth().testTag(C.Tag.fridge_name_input))
               OutlinedTextField(
                   value = uiState.itemQuantity,
-                  onValueChange = onQuantityChange,
+                  // Digits only: a letter, sign or decimal point is refused, not saved and
+                  // rejected.
+                  onValueChange = { if (ItemQuantity.isTypable(it)) onQuantityChange(it) },
                   label = { Text(stringResource(R.string.fridge_quantity)) },
                   isError = uiState.formError == FridgeFormError.INVALID_QUANTITY,
                   enabled = inputEnabled,
                   singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                   modifier = Modifier.fillMaxWidth().testTag(C.Tag.fridge_quantity_input))
               CategoryPicker(
                   selected = uiState.itemCategory,
@@ -188,58 +189,20 @@ fun AddItemDialog(
                   enabled = inputEnabled,
                   isError = uiState.formError == FridgeFormError.INVALID_EXPIRATION_DATE,
                   modifier = Modifier.fillMaxWidth())
-              if (uiState.fridgeType == FridgeType.SHARED && uiState.editingItemId == null) {
-                // The whole row is the toggle, so assistive technologies announce the label with
-                // it.
-                val shared = uiState.itemSharing == ItemSharing.SHARED
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .testTag(C.Tag.fridge_share_switch)
-                            .toggleable(
-                                value = shared,
-                                enabled = inputEnabled,
-                                role = Role.Switch,
-                                onValueChange = {
-                                  onSharingChange(
-                                      if (it) ItemSharing.SHARED else ItemSharing.PERSONAL)
-                                })) {
-                      Text(stringResource(R.string.fridge_item_share_with_household))
-                      Switch(checked = shared, onCheckedChange = null, enabled = inputEnabled)
-                    }
-              } else if (uiState.showSharingSelector && uiState.editingItemId != null) {
-                Column(Modifier.selectableGroup().testTag(C.Tag.fridge_sharing_selector)) {
-                  Text(stringResource(R.string.fridge_item_sharing))
-                  for (sharing in ItemSharing.values()) {
-                    val selected = uiState.itemSharing == sharing
-                    val enabled = uiState.canChangeSharing && inputEnabled
-                    Row(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .selectable(
-                                    selected = selected,
-                                    enabled = enabled,
-                                    role = Role.RadioButton,
-                                    onClick = { onSharingChange(sharing) })
-                                .testTag(
-                                    if (sharing == ItemSharing.SHARED) C.Tag.fridge_sharing_shared
-                                    else C.Tag.fridge_sharing_personal)
-                                .padding(vertical = Dimens.spacingXxs),
-                        verticalAlignment = Alignment.CenterVertically) {
-                          RadioButton(selected = selected, onClick = null, enabled = enabled)
-                          Text(
-                              stringResource(
-                                  if (sharing == ItemSharing.SHARED) R.string.fridge_item_shared
-                                  else R.string.fridge_item_personal))
-                        }
-                  }
-                  if (!uiState.canChangeSharing) {
-                    Text(
-                        stringResource(R.string.fridge_sharing_owner_only),
-                        style = MaterialTheme.typography.bodySmall)
-                  }
+              val editing = uiState.editingItemId != null
+              val showSharing =
+                  if (editing) uiState.showSharingSelector
+                  else uiState.fridgeType == FridgeType.SHARED
+              if (showSharing) {
+                ShareWithHouseholdRow(
+                    shared = uiState.itemSharing == ItemSharing.SHARED,
+                    // Only the owner of an existing item may change its sharing.
+                    enabled = inputEnabled && (!editing || uiState.canChangeSharing),
+                    onSharingChange = onSharingChange)
+                if (editing && !uiState.canChangeSharing) {
+                  Text(
+                      stringResource(R.string.fridge_sharing_owner_only),
+                      style = MaterialTheme.typography.bodySmall)
                 }
               }
               EditedByLine(uiState, editedByFormatter)
@@ -272,6 +235,38 @@ fun AddItemDialog(
               Text(stringResource(R.string.fridge_cancel))
             }
       })
+}
+
+/**
+ * The "Share with the household" switch, the same in the add and edit forms. The whole row is the
+ * toggle, so assistive technologies announce the label with it.
+ *
+ * @param shared Whether the item is [ItemSharing.SHARED].
+ * @param enabled Whether the user may change it now.
+ * @param onSharingChange Gets the sharing the user picked.
+ */
+@Composable
+private fun ShareWithHouseholdRow(
+    shared: Boolean,
+    enabled: Boolean,
+    onSharingChange: (ItemSharing) -> Unit,
+) {
+  Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier =
+          Modifier.fillMaxWidth()
+              .testTag(C.Tag.fridge_share_switch)
+              .toggleable(
+                  value = shared,
+                  enabled = enabled,
+                  role = Role.Switch,
+                  onValueChange = {
+                    onSharingChange(if (it) ItemSharing.SHARED else ItemSharing.PERSONAL)
+                  })) {
+        Text(stringResource(R.string.fridge_item_share_with_household))
+        Switch(checked = shared, onCheckedChange = null, enabled = enabled)
+      }
 }
 
 /** The message of [error], including the limit for the errors that name one. */

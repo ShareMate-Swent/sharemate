@@ -22,4 +22,10 @@ object ItemQuantity {
    * The whole number typed in [input], ignoring surrounding spaces, or null when not in [RANGE].
    */
   fun parse(input: String): Int? = input.trim().toIntOrNull()?.takeIf { it in RANGE }
+
+  /**
+   * Whether a quantity field may hold [input]: only ASCII digits, or nothing. A field refuses any
+   * other text whole rather than dropping its other characters, so a pasted "1.5" never becomes 15.
+   */
+  fun isTypable(input: String): Boolean = input.all { it in '0'..'9' }
 }

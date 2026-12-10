@@ -232,7 +232,8 @@ class ManualItemCreationTest {
     val viewModel = showManualEntryScreen(repository)
     composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
-    listOf("", "abc", "1.5", "0", "-1", "10000", "2147483648").forEach { input ->
+    // Non-digit text never reaches the form: see nonDigitQuantityTextIsRefusedByTheField.
+    listOf("", "0", "10000", "2147483648").forEach { input ->
       composeTestRule
           .onNodeWithTag(C.Tag.fridge_quantity_input)
           .performScrollTo()
@@ -267,6 +268,25 @@ class ManualItemCreationTest {
       assertEquals(1, repository.submissions.size)
       assertEquals(4, repository.submissions.single().quantity)
     }
+  }
+
+  @Test
+  fun nonDigitQuantityTextIsRefusedByTheField() {
+    val repository = TestItemRepository()
+    val viewModel = showManualEntryScreen(repository)
+    composeTestRule.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
+    composeTestRule.onNodeWithTag(C.Tag.fridge_name_input).performTextInput("Milk")
+    val quantity = composeTestRule.onNodeWithTag(C.Tag.fridge_quantity_input).performScrollTo()
+    quantity.performTextReplacement("7")
+    listOf("abc", "1.5", "-1", " 4 ", "7a").forEach { input ->
+      quantity.performTextReplacement(input)
+      composeTestRule.runOnIdle { assertEquals("7", viewModel.uiState.value.itemQuantity) }
+    }
+    quantity.assertTextContains("7")
+    Espresso.closeSoftKeyboard()
+    composeTestRule.onNodeWithTag(C.Tag.fridge_save_item).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) { repository.submissions.size == 1 }
+    composeTestRule.runOnIdle { assertEquals(7, repository.submissions.single().quantity) }
   }
 
   @Test

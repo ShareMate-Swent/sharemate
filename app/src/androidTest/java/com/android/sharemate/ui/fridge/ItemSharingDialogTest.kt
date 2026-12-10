@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.household.FridgeType
@@ -61,7 +62,7 @@ class ItemSharingDialogTest {
   }
 
   @Test
-  fun nonOwnerSelectionIsVisibleReadOnlyAndSavingDisablesChoices() {
+  fun nonOwnerSwitchIsVisibleReadOnlyAndSavingDisablesIt() {
     val state =
         mutableStateOf(
             FridgeUiState(
@@ -89,23 +90,20 @@ class ItemSharingDialogTest {
       }
     }
     compose
-        .onNodeWithTag(C.Tag.fridge_sharing_personal)
+        .onNodeWithTag(C.Tag.fridge_share_switch)
         .performScrollTo()
-        .assertIsSelected()
-        .assertIsNotEnabled()
-    compose
-        .onNodeWithTag(C.Tag.fridge_sharing_shared)
-        .performScrollTo()
-        .assertIsNotSelected()
+        .assertIsOff()
         .assertIsNotEnabled()
         .performTouchInput { click() }
     assertEquals(0, changes)
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_sharing_owner_only))
+        .assertExists()
     compose.onNodeWithTag(C.Tag.fridge_name_input).performScrollTo().assertIsEnabled()
     compose.onNodeWithTag(C.Tag.fridge_save_item).assertIsEnabled()
     compose.onNodeWithTag(BarcodeFormTestTags.OPEN).assertDoesNotExist()
     compose.runOnIdle { state.value = state.value.copy(canChangeSharing = true, isSaving = true) }
-    compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().assertIsNotEnabled()
-    compose.onNodeWithTag(C.Tag.fridge_sharing_shared).assertIsNotEnabled()
+    compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsNotEnabled()
     compose.onNodeWithTag(C.Tag.fridge_save_item).assertIsNotEnabled()
     compose.onNodeWithTag(C.Tag.fridge_cancel_item).assertIsNotEnabled()
   }
@@ -126,7 +124,7 @@ class ItemSharingDialogTest {
             onBarcodeDetected = {})
       }
     }
-    compose.onNodeWithTag(C.Tag.fridge_sharing_selector).assertDoesNotExist()
+    compose.onNodeWithTag(C.Tag.fridge_share_switch).assertDoesNotExist()
     compose.onNodeWithTag(BarcodeFormTestTags.OPEN).assertIsDisplayed().assertIsEnabled()
     compose.onNodeWithTag(C.Tag.fridge_name_input).assertIsEnabled()
     compose.onNodeWithTag(C.Tag.fridge_save_item).assertIsEnabled().performClick()
@@ -212,8 +210,7 @@ class ItemSharingDialogTest {
     compose.waitForIdle()
     compose.runOnIdle { vm.openEditItemDialog(saved.id) }
     compose.onNodeWithTag(BarcodeFormTestTags.OPEN).assertDoesNotExist()
-    compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().assertIsSelected()
-    compose.onNodeWithTag(C.Tag.fridge_sharing_shared).performScrollTo().performClick()
+    compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOff().performClick()
     assertEquals(
         ItemSharing.PERSONAL,
         runBlocking {
@@ -244,7 +241,7 @@ class ItemSharingDialogTest {
         withImage.copy(sharing = ItemSharing.SHARED).withoutAttribution(),
         vm.uiState.value.items.single().withoutAttribution())
     compose.runOnIdle { vm.openEditItemDialog(saved.id) }
-    compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().performClick()
+    compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOn().performClick()
     compose.onNodeWithTag(C.Tag.fridge_cancel_item).performClick()
     assertEquals(
         "SHARED",
@@ -257,8 +254,7 @@ class ItemSharingDialogTest {
               .getString("sharing")
         })
     compose.runOnIdle { vm.openEditItemDialog(saved.id) }
-    compose.onNodeWithTag(C.Tag.fridge_sharing_shared).performScrollTo().assertIsSelected()
-    compose.onNodeWithTag(C.Tag.fridge_sharing_personal).performScrollTo().performClick()
+    compose.onNodeWithTag(C.Tag.fridge_share_switch).performScrollTo().assertIsOn().performClick()
     compose.onNodeWithTag(C.Tag.fridge_save_item).performClick()
     compose.waitUntil(5_000) {
       !vm.uiState.value.isAddItemDialogOpen &&
