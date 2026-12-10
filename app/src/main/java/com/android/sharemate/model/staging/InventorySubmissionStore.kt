@@ -548,6 +548,9 @@ class AndroidInventorySubmissionStore(
                           .apply {
                             if (!row.includedInExpense) put(Fields.INCLUDED_IN_EXPENSE, false)
                             row.category?.let { put(Fields.CATEGORY, it.name) }
+                            if (row.categoryExplicit != (row.category != null)) {
+                              put(Fields.CATEGORY_EXPLICIT, row.categoryExplicit)
+                            }
                             row.expirationDate?.let {
                               put(Fields.EXPIRATION_DATE, ExpirationDates.formatInput(it))
                             }
@@ -799,6 +802,7 @@ class AndroidInventorySubmissionStore(
                   (quantity is Int || quantity is Long) &&
                       (quantity as Number).toLong() in 1..Int.MAX_VALUE.toLong())
               require(price == JSONObject.NULL || price is Int || price is Long)
+              val category = ItemCategory.fromStored(row.opt(Fields.CATEGORY) as? String)
               StagedItem(
                   row.requiredString(Fields.ID),
                   row.requiredString(Fields.NAME),
@@ -809,8 +813,10 @@ class AndroidInventorySubmissionStore(
                         row.get(Fields.INCLUDED_IN_EXPENSE) as? Boolean
                             ?: error("Invalid receipt row cost-sharing choice")
                       } else true,
-                  category = ItemCategory.fromStored(row.opt(Fields.CATEGORY) as? String),
-                  expirationDate = row.expirationDate())
+                  category = category,
+                  expirationDate = row.expirationDate(),
+                  categoryExplicit =
+                      row.opt(Fields.CATEGORY_EXPLICIT) as? Boolean ?: (category != null))
             },
             draft,
             if (json.has(Fields.EXPENSE))

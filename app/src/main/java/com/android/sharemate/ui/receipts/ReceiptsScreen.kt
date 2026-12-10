@@ -32,6 +32,7 @@ import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.product.ProductCatalogRepository
@@ -104,6 +105,7 @@ fun ReceiptsScreen(
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
     expenseRecordings: ExpenseRecordings? = null,
+    suggestCategory: ((String) -> ItemCategory?)? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
@@ -233,7 +235,8 @@ fun ReceiptsScreen(
           onPurchase = null,
           memberPhotos = memberPhotos,
           barcode = barcode,
-          barcodePhoto = barcodePhoto)
+          barcodePhoto = barcodePhoto,
+          suggestCategory = suggestCategory)
     }
   }
 }
@@ -259,6 +262,7 @@ internal fun ReceiptHistoryFlow(
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
     expenseRecordings: ExpenseRecordings? = null,
+    suggestCategory: ((String) -> ItemCategory?)? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current.applicationContext
@@ -464,7 +468,8 @@ internal fun ReceiptHistoryFlow(
                             receipt.submission.items,
                             review,
                             createSavedStateHandle(),
-                            receiptRevision)
+                            receiptRevision,
+                            suggestCategory = suggestCategory.takeIf { receipt.submission.draft })
                       }
                     })
         LaunchedEffect(purchaseReview) {
@@ -500,7 +505,7 @@ internal fun ReceiptHistoryFlow(
         }
         val savedChanges =
             (title.trim() != initialTitle ||
-                stagingState.items != initialItems ||
+                stagingState.items != staging.initialReviewItems ||
                 stagingState.purchase?.paidBy != initialPaidBy ||
                 stagingState.purchase?.participants.orEmpty() != initialParticipants)
         val savedReview by history.savedReview.collectAsStateWithLifecycle()

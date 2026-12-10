@@ -701,6 +701,7 @@ open class MainActivity : ComponentActivity() {
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },
+                            suggestCategory = { shareMateApp.foodCatalog.lookup(it)?.category },
                             scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
                             onScanReceiptRequestHandled = {
                               addItemMenu.requestHandled(AddItemMethod.RECEIPT)

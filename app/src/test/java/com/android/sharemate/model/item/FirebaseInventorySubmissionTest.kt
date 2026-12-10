@@ -7,6 +7,7 @@ import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.text.TextLimits
+import com.android.sharemate.ui.staging.StagingViewModel
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.firebase.firestore.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,14 +104,15 @@ class FirebaseInventorySubmissionTest {
   fun fridgeItemsKeepTheRowCategoryAndExpirationDate() = runTest {
     val repository = repository()
     val day = ExpirationDates.toDate(java.time.LocalDate.of(2027, 3, 14))
-    val detailed =
-        InventorySubmission(
-            ID,
-            "owner",
-            "home",
-            listOf(
-                submission.items.first().copy(category = ItemCategory.DAIRY, expirationDate = day),
-                submission.items.last()))
+    val first = StagedItem("first", "beurre doux", priceCents = 100, expirationDate = day)
+    val review =
+        StagingViewModel(
+            listOf(first, first.copy(id = "second", expirationDate = null)),
+            suggestCategory = { ItemCategory.DAIRY })
+    review.startEditing("second")
+    review.updateDraftCategory(null)
+    review.saveDraft()
+    val detailed = InventorySubmission(ID, "owner", "home", checkNotNull(review.confirmedItems()))
     val refs =
         detailed.items.indices.map { index ->
           mock(DocumentReference::class.java).also {
@@ -128,11 +130,13 @@ class FirebaseInventorySubmissionTest {
     assertEquals(day, saved[0][ItemFields.EXPIRATION_DATE])
     assertNull(saved[1][ItemFields.CATEGORY])
     assertNull(saved[1][ItemFields.EXPIRATION_DATE])
+    assertEquals(listOf("beurre doux", "beurre doux"), saved.map { it[ItemFields.NAME] })
 
     val markerData = ArgumentCaptor.forClass(Map::class.java)
     verify(batch).set(eq(marker), markerData.capture())
     @Suppress("UNCHECKED_CAST") val rows = markerData.value[Fields.ROWS] as List<Map<String, Any?>>
     assertFalse(rows.first().containsKey(Fields.CATEGORY))
+    assertFalse(rows.last().containsKey(Fields.CATEGORY_EXPLICIT))
     assertFalse(rows.first().containsKey(Fields.EXPIRATION_DATE))
   }
 
