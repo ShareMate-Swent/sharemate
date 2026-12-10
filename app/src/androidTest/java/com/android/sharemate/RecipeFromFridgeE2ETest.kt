@@ -14,6 +14,11 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
+import com.android.sharemate.model.item.FirebaseItemRepository
+import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemAdd
+import com.android.sharemate.model.item.ItemSharing
+import com.android.sharemate.notifications.push.CurrentUserIdProvider
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.navigation.AddItemSheetTestTags
@@ -23,6 +28,7 @@ import com.android.sharemate.ui.recipes.RecipesTestTags
 import com.android.sharemate.utils.FirebaseEmulator
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -43,9 +49,30 @@ class RecipeFromFridgeE2ETest {
         override fun before() {
           FirebaseEmulator.clear()
           val uid = FirebaseEmulator.signInAs("m3-recipes-${UUID.randomUUID()}")
-          runBlocking {
+          val household = runBlocking {
             HouseholdRepositoryFirestore(FirebaseEmulator.firestore)
                 .createHousehold("Recipe E2E", uid)
+          }
+          val member = FirebaseEmulator.newSignedInApp("m3-recipes-member-${UUID.randomUUID()}")
+          try {
+            runBlocking {
+              HouseholdRepositoryFirestore(member.firestore)
+                  .joinHousehold(household.inviteCode, member.uid)
+              val items =
+                  FirebaseItemRepository(member.firestore, CurrentUserIdProvider { member.uid })
+              listOf(
+                      Item("", "Lemon", member.uid, household.id, sharing = ItemSharing.SHARED),
+                      Item("", "Private pear", member.uid, household.id))
+                  .forEach { item ->
+                    when (val write = items.addItem(item)) {
+                      is ItemAdd.Queued -> write.confirmation.await().getOrThrow()
+                      is ItemAdd.Rejected -> throw write.cause
+                    }
+                  }
+            }
+          } finally {
+            runBlocking { member.firestore.terminate().await() }
+            member.app.delete()
           }
           MainUserFlowTestActivity.recipeSuggestionFixture = { names ->
             requestedNames = names
@@ -99,7 +126,7 @@ class RecipeFromFridgeE2ETest {
     waitForTag(RecipesTestTags.IDLE)
     compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
     waitForTag(RecipesTestTags.card(RECIPE_ID))
-    assertEquals(listOf("basil", "tomato"), requestedNames)
+    assertEquals(listOf("basil", "lemon", "tomato"), requestedNames)
     compose.onNodeWithTag(RecipesTestTags.title(RECIPE_ID), true).assertTextEquals(RECIPE_TITLE)
     compose
         .onNodeWithTag(RecipesTestTags.matching(RECIPE_ID), true)

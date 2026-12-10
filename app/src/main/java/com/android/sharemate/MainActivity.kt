@@ -198,6 +198,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 open class MainActivity : ComponentActivity() {
   private var pendingDeepLinkIntent by mutableStateOf<Intent?>(null)
@@ -316,12 +317,20 @@ open class MainActivity : ComponentActivity() {
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
   protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
     val ingredients = RecipeIngredientProvider(itemRepository)
+    val provider = RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider)
     return FirebaseRecipeRepository(
-        { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) },
-        RecipeIngredientExpiryProvider(ingredients, expirationPreferencesProvider),
-        householdId,
-        userId)
+        { provider.ingredients(householdId, userId) }, recipeSuggestionRequest(householdId))
   }
+
+  /** Sends one recipe request; tests can replace only the external transport. */
+  protected open fun recipeSuggestionRequest(householdId: String): suspend (List<String>) -> Any? =
+      { names ->
+        FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION)
+            .getHttpsCallable("suggestRecipes")
+            .call(mapOf("householdId" to householdId, "ingredients" to names))
+            .await()
+            .data
+      }
 
   /**
    * Detail access is authenticated by Firebase and checked against this household on the server.
@@ -331,9 +340,16 @@ open class MainActivity : ComponentActivity() {
   protected open fun createRecipeDetailRepository(
       userId: String,
       householdId: String
-  ): RecipeDetailRepository =
-      FirebaseRecipeDetailRepository(
-          { FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION) }, householdId)
+  ): RecipeDetailRepository = FirebaseRecipeDetailRepository(recipeDetailRequest(householdId))
+
+  /** Sends one detail request; tests can replace only the external transport. */
+  protected open fun recipeDetailRequest(householdId: String): suspend (String) -> Any? = { id ->
+    FirebaseFunctions.getInstance(FirebaseRecipeRepository.REGION)
+        .getHttpsCallable("getRecipeDetails")
+        .call(mapOf("householdId" to householdId, "recipeId" to id))
+        .await()
+        .data
+  }
 
   /** One request state across tabs, owned and cleared by this session's navigation graph. */
   @Composable
