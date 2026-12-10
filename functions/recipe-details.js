@@ -28,62 +28,35 @@ const DETAIL_SCHEMA = {
 function text(value, max = MAX_TEXT) {
   return typeof value === "string" && value.trim() && value.length <= max ? value.trim() : null;
 }
-function httpsUrl(value) {
-  try {
-    const url = new URL(value);
-    return typeof value === "string" && value.length <= 2048 && url.protocol === "https:" &&
-      url.hostname && !url.username && !url.password ? url.href : null;
-  } catch (_) { return null; }
-}
 function recipeId(value) {
   return typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value));
 }
-/** Required identity/title are strict; unusable optional rows are skipped with visible partial state. */
-function mapDetails(row, id) {
-  if (!row || row.id !== Number(id) || !text(row.title, 200))
+/** Maps generated or cached details to the Android callable contract. */
+function mapGeneratedDetails(id, title, ingredients, steps) {
+  const recipeTitle = text(title, 200);
+  if (!recipeTitle || !Array.isArray(ingredients) || !Array.isArray(steps))
     throw recipeError("malformed");
-  let partial = false;
-  function rows(value, limit) {
-    if (value == null) return [];
-    if (!Array.isArray(value)) { partial = true; return []; }
-    if (value.length > limit) partial = true;
-    return value.slice(0, limit);
-  }
-  const ingredients = rows(row.extendedIngredients, MAX_INGREDIENTS).flatMap(item => {
+
+  let partial = ingredients.length > MAX_INGREDIENTS || steps.length > MAX_STEPS;
+  const ingredientRows = ingredients.slice(0, MAX_INGREDIENTS).flatMap(item => {
     const name = text(item?.name, 200);
     if (!name) { partial = true; return []; }
-    const amount = typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount >= 0 ? item.amount : null;
-    return [{ name, amount, unit: text(item.unit, 80), original: text(item.original, 1000) }];
+    const amount = Number.isFinite(item.amount) && item.amount >= 0 ? item.amount : null;
+    const unit = text(item.unit, 80);
+    if ((item.amount !== null && amount === null) || (item.unit !== null && unit === null)) partial = true;
+    return [{ name, amount, unit, original: null }];
   });
-  let totalSteps = 0;
-  const sections = rows(row.analyzedInstructions, 50).flatMap(section => {
-    if (!section || typeof section !== "object") { partial = true; return []; }
-    const steps = rows(section.steps, MAX_STEPS).flatMap(step => {
-      const instruction = text(step?.step);
-      if (!instruction) { partial = true; return []; }
-      if (totalSteps >= MAX_STEPS) { partial = true; return []; }
-      totalSteps++;
-      return [{ number: Number.isSafeInteger(step.number) && step.number > 0 ? step.number : null, text: instruction }];
-    });
-    return steps.length ? [{ name: text(section.name, 200), steps }] : [];
+  const instructions = steps.slice(0, MAX_STEPS).flatMap(step => {
+    const instruction = text(step);
+    if (!instruction) { partial = true; return []; }
+    return [instruction];
   });
-  return { id, title: row.title.trim(), imageUrl: httpsUrl(row.image), sourceUrl: httpsUrl(row.sourceUrl),
-    ingredients, sections, instructionText: text(row.instructions), partial };
-}
-function mapGeneratedDetails(id, title, ingredients, steps) {
-  if (!Array.isArray(ingredients) || !ingredients.length || !Array.isArray(steps) || !steps.length)
-    throw recipeError("malformed");
-  const mapped = mapDetails({
-    id: Number(id), title,
-    extendedIngredients: ingredients.map(item => ({ name: item?.name, amount: item?.amount, unit: item?.unit })),
-    analyzedInstructions: [{ steps: steps.map((step, index) => ({ step, number: index + 1 })) }],
-  }, id);
-  if (!mapped.ingredients.length || !mapped.sections.length) throw recipeError("malformed");
-  // The legacy mapper allows missing amounts and units. Gemini must explicitly use null.
-  const invalidMetadata = ingredients.some(item =>
-    (item?.amount !== null && (!Number.isFinite(item?.amount) || item.amount < 0)) ||
-    (item?.unit !== null && !text(item?.unit, 80)));
-  return { ...mapped, partial: mapped.partial || invalidMetadata };
+  if (!ingredientRows.length || !instructions.length) throw recipeError("malformed");
+  const stepRows = instructions.map((instruction, index) => ({ number: index + 1, text: instruction }));
+  return {
+    id, title: recipeTitle, imageUrl: null, sourceUrl: null, instructionText: null,
+    ingredients: ingredientRows, sections: [{ name: null, steps: stepRows }], partial,
+  };
 }
 
 function hasStoredSteps(recipe) {
@@ -212,4 +185,4 @@ async function getRecipeDetails(db, uid, data, key, transport = fetch, timeoutMi
     throw withRecipeCooldown(safe, eligibleAt);
   } finally { clearTimeout(timer); }
 }
-module.exports = { getRecipeDetails, mapDetails, recipeId, httpsUrl };
+module.exports = { getRecipeDetails, recipeId };

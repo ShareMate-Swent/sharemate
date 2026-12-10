@@ -15,7 +15,7 @@ const GENERATED_RECIPES = "generatedRecipes";
 const GENERATED_RECIPE_FIELDS = Object.freeze({
   TITLE: "title", INGREDIENTS: "ingredients", NAME: "name", CREATED_AT: "createdAt", CREATED_BY: "createdBy",
 });
-// 16-digit ids, so they can never collide with a real Spoonacular recipe id.
+// Use a distinct 16-digit range so older saved recipe ids remain unambiguous.
 const RECIPE_ID_BASE = 1_000_000_000_000_000;
 const RECIPE_ID_SPAN = 2 ** 48 - 1;
 /** Request fields: `resultLimit` is optional so installed builds keep their 10-recipe contract. */

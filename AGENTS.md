@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
+<!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 
 # AGENTS.md
 
@@ -87,7 +88,7 @@ touching anything that writes shared data. In short:
 - **Security:** Firestore and Storage rules must never trust a client-provided uid, name,
   timestamp or URL; rules are not filters, so queries must match them. Never log sensitive values
   and never commit secrets, keystores or `local.properties`. API keys for external services live
-  in Cloud Functions secrets (e.g. `SPOONACULAR_API_KEY`), never in the app.
+  in Cloud Functions secrets (e.g. `GEMINI_API_KEY`), never in the app.
 
 ## Build and test commands
 

@@ -30,6 +30,7 @@ private object RecoveryFixture {
   val homes = MutableStateFlow(setOf("student-home", "other-home"))
   var suggestions = 0
   var details = 0
+  var lastDetailId: String? = null
   var suggestionResult: RecipeRequestResult = RecipeRequestResult.Success(emptyList())
   var detailResult: RecipeDetailResult = RecipeDetailResult.Success(detailFixture("1"))
 
@@ -38,6 +39,7 @@ private object RecoveryFixture {
     homes.value = setOf("student-home", "other-home")
     suggestions = 0
     details = 0
+    lastDetailId = null
     suggestionResult =
         RecipeRequestResult.Success(
             (1..10).map { RecipeSuggestion("$it", "Recipe $it", null, 1, 0) })
@@ -63,8 +65,9 @@ class RecipeRecoveryTestActivity : ImmediateStoreMainActivity() {
   }
 
   override fun createRecipeDetailRepository(userId: String, householdId: String) =
-      RecipeDetailRepository {
+      RecipeDetailRepository { id ->
         RecoveryFixture.details++
+        RecoveryFixture.lastDetailId = id
         RecoveryFixture.detailResult
       }
 }
@@ -260,6 +263,39 @@ class RecipePreviewRestartNavigationTest {
         override fun before() = RecoveryFixture.reset()
       }
   @get:Rule(order = 2) val compose = createEmptyComposeRule()
+
+  /** A previously saved recipe with no server detail opens the existing unavailable screen. */
+  @Test
+  fun savedLegacyPreviewOpensUnavailableRecoveryAndCanReturnToRecipes() {
+    val legacyId = "847261"
+    runBlocking {
+      SharedPreferencesRecipePreviews(RuntimeEnvironment.getApplication(), RecipePreviewIdentity())
+          .bind("trusted-student-id", "student-home")
+          .write(RecipePreviewSnapshot(listOf(RecipePreview(legacyId, "Rice", null)), 123456))
+    }
+    RecoveryFixture.detailResult = RecipeDetailResult.Failure(RecipeFailureReason.NOT_FOUND)
+    ActivityScenario.launch(RecipeRecoveryTestActivity::class.java).use {
+      compose.waitUntil(5000) {
+        compose.onAllNodesWithTag(NavigationTestTags.RECIPES_TAB).fetchSemanticsNodes().size == 1
+      }
+      compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+      compose.waitUntil(5000) {
+        compose.onAllNodesWithTag(RecipesTestTags.PREVIEWS).fetchSemanticsNodes().size == 1
+      }
+      compose.onNodeWithTag(RecipesTestTags.card(legacyId)).performClick()
+      compose
+          .onNodeWithTag(RecipeDetailTags.ERROR)
+          .assertTextEquals(
+              RuntimeEnvironment.getApplication().getString(R.string.recipe_detail_unavailable))
+      compose.onNodeWithTag(RecipeDetailTags.RETRY).assertDoesNotExist()
+      compose.onNodeWithTag(RecipeDetailTags.CONTENT).assertDoesNotExist()
+      compose.onNodeWithTag(RecipeDetailTags.BACK).performClick()
+      compose.onNodeWithTag(RecipesTestTags.card(legacyId)).assertIsDisplayed()
+      assertEquals(legacyId, RecoveryFixture.lastDetailId)
+      assertEquals(1, RecoveryFixture.details)
+      assertEquals(0, RecoveryFixture.suggestions)
+    }
+  }
 
   @Test
   fun closingAndRelaunchingTheActivityOfflineReadsOnlyAuthenticatedPreviewsWithoutProviderCalls() {

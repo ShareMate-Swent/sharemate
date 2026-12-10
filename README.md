@@ -48,7 +48,7 @@ Requirements of the course and where they live:
 - **Authentication and multiple users:** Firebase Auth (email/password and Google via Credential
   Manager), households shared between members.
 - **Cloud services besides authentication:** Cloud Firestore, Cloud Storage, Cloud Functions and
-  Cloud Messaging; external APIs are called from Cloud Functions (Spoonacular) or the app
+  Cloud Messaging; external APIs are called from Cloud Functions (Gemini) or the app
   (Open Food Facts, Wikimedia Commons images).
 - **Sensor:** the camera, through CameraX and ML Kit (barcode scanning and text recognition of
   receipts), plus photos for items and incidents.
@@ -93,7 +93,7 @@ Compose screen  ──observes──▶  ViewModel  ──calls──▶  Reposi
   (`model/staging`, `WorkManagerManualDebtQueue`) and replayed with the same id, so a retry never
   repeats work.
 - **Backend (`functions/`):** Node.js 22 Cloud Functions in `europe-west6`: recipe suggestions and
-  details (Spoonacular, ingredient normalization), finance callables (manual debts, receipt
+  details (Gemini), finance callables (manual debts, receipt
   corrections and deletion), household push notifications and cleanup after a household is
   deleted. See [functions/README.md](functions/README.md).
 - **Security rules:** [`firestore.rules`](firestore.rules) and [`storage.rules`](storage.rules)
