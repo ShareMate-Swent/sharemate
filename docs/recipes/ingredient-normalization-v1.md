@@ -74,7 +74,7 @@ storage failure, missing key, bad response, timeout or 429 skips the optional
 corrections. The Groq gate does not replace the existing Spoonacular reservations.
 Free inference does not guarantee zero incremental Firebase costs. Production
 activation requires a cost review and the checks in the
-[Groq privacy and activation policy](groq-privacy.md). The two attempts cap eligible fallback
+[Groq privacy and activation policy](groq-privacy.md#activation-checks). The two attempts cap eligible fallback
 requests, not ingredients or successful corrections. Actual benefit depends on
 unresolved names, candidates, other users' traffic and provider availability.
 

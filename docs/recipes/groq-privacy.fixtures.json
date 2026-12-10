@@ -1,0 +1,53 @@
+{
+  "_credit": "Co-authored-by: OpenAI Codex <noreply@openai.com>",
+  "cases": [
+    [
+      "whole milk",
+      true
+    ],
+    [
+      "2% milk",
+      true
+    ],
+    [
+      "café",
+      true
+    ],
+    [
+      "milk @ home",
+      false
+    ],
+    [
+      "milk＠home",
+      false
+    ],
+    [
+      "milk https://example.test",
+      false
+    ],
+    [
+      "milk WWW.example.test",
+      false
+    ],
+    [
+      "milk 12345",
+      false
+    ],
+    [
+      "milk １２３４５",
+      false
+    ],
+    [
+      "milk (note)",
+      false
+    ],
+    [
+      "milk [note]",
+      false
+    ],
+    [
+      "milk {note}",
+      false
+    ]
+  ]
+}
