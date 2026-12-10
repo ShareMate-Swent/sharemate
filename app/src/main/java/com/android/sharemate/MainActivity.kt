@@ -697,6 +697,7 @@ open class MainActivity : ComponentActivity() {
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },
+                            categorySuggester = shareMateApp.foodCatalog,
                             scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
                             onScanReceiptRequestHandled = {
                               addItemMenu.requestHandled(AddItemMethod.RECEIPT)
@@ -984,6 +985,7 @@ open class MainActivity : ComponentActivity() {
                       foodImageSelector = foodImageSelector,
                       barcodeScanner = createBarcodeScanner(),
                       productCatalogRepository = createProductCatalogRepository(),
+                      categorySuggester = shareMateApp.foodCatalog,
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
