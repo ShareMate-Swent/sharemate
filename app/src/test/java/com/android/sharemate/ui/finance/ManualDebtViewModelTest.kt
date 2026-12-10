@@ -19,18 +19,21 @@ class ManualDebtViewModelTest {
   private val store = ViewModelStore()
   private val stored = MutableStateFlow(ManualDebtStatus.IDLE)
   private val queued = mutableListOf<SharedExpense>()
+  private val credits = mutableListOf<SharedExpense>()
+  private val confirmations = mutableListOf<CompletableDeferred<Result<Unit>>>()
   private val submitters = mutableListOf<String>()
   private val names = mutableListOf<String>()
   private val changes = mutableListOf<ManualDebtChange>()
   private val changeSubmitters = mutableListOf<String>()
   private val changeNames = mutableListOf<String>()
   private var failSave = false
+  private lateinit var queue: ManualDebtQueue
   private lateinit var model: ManualDebtViewModel
 
   @Before
   fun setup() {
     Dispatchers.setMain(dispatcher)
-    val queue =
+    queue =
         object : ManualDebtQueue {
           override fun observe(householdId: String, submitterId: String) =
               stored.also {
@@ -61,7 +64,19 @@ class ManualDebtViewModelTest {
             stored.value = ManualDebtStatus.PENDING
           }
         }
-    model = ManualDebtViewModel(queue, "home", "alice") { "stable" }
+    val direct =
+        object : DirectExpenseRepository {
+          override fun queueNewExpense(expense: SharedExpense): ExpenseCreation.Queued {
+            val confirmation = CompletableDeferred<Result<Unit>>()
+            credits += expense
+            confirmations += confirmation
+            return ExpenseCreation.Queued(confirmation)
+          }
+
+          override suspend fun recoverExpense(expense: SharedExpense): ExpenseCreation =
+              error("A fresh credit must be queued directly")
+        }
+    model = ManualDebtViewModel(queue, direct, "home", "alice") { "stable" }
     store.put("manual", model)
   }
 
@@ -146,6 +161,21 @@ class ManualDebtViewModelTest {
       }
 
   @Test
+  fun routeWithoutDirectWriterStillAcceptsLegacyCreditorDebt() =
+      runTest(dispatcher) {
+        val legacy = ManualDebtViewModel(queue, null, "home", "alice") { "stable" }
+        store.put("legacy", legacy)
+        runCurrent()
+        assertTrue(legacy.submit("inge", 5000, "Inge", ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        assertEquals(
+            listOf(
+                SharedExpense("manual-debt-stable", "home", "alice", 5000, mapOf("inge" to 5000L))),
+            queued)
+        assertTrue(credits.isEmpty())
+      }
+
+  @Test
   fun owedToMeMakesTheUserTheCreditorAndTheMemberTheOnlyDebtor() =
       runTest(dispatcher) {
         runCurrent()
@@ -154,11 +184,16 @@ class ManualDebtViewModelTest {
         assertTrue(model.submit("inge", 5000, "Inge", ManualDebtDirection.OWED_TO_ME))
         runCurrent()
         assertEquals(
-            listOf(
-                SharedExpense("manual-debt-stable", "home", "alice", 5000, mapOf("inge" to 5000L))),
-            queued)
-        assertEquals(listOf("alice"), submitters)
+            listOf(SharedExpense.fromParticipants("stable", "home", "alice", 5000, listOf("inge"))),
+            credits)
+        assertTrue(queued.isEmpty())
+        assertEquals(ManualDebtStatus.PENDING, model.state.value)
         assertFalse(model.submit("inge", 5000, "Inge", ManualDebtDirection.I_OWE))
+        confirmations.single().complete(Result.failure(IllegalStateException("Rejected")))
+        runCurrent()
+        assertEquals(ManualDebtStatus.FAILED, model.state.value)
+        assertEquals(1, credits.size)
+        assertTrue(model.submit("inge", 5000, "Inge", ManualDebtDirection.I_OWE))
       }
 
   @Test
@@ -173,18 +208,14 @@ class ManualDebtViewModelTest {
         assertFalse(model.submit(group, 1, ManualDebtDirection.OWED_TO_ME, "Bob, Inge"))
         assertTrue(model.submit(group, 2, ManualDebtDirection.OWED_TO_ME, "Bob, Inge"))
         runCurrent()
-        stored.value = ManualDebtStatus.RECORDED
+        confirmations.single().complete(Result.success(Unit))
         runCurrent()
+        assertEquals(ManualDebtStatus.RECORDED, model.state.value)
         assertTrue(model.submit(group, 1001, ManualDebtDirection.OWED_TO_ME, "Bob, Inge"))
         runCurrent()
-        assertEquals(mapOf("bob" to 1L, "inge" to 1L), queued.first().shares)
-        assertEquals(
-            SharedExpense(
-                "manual-debt-stable", "home", "alice", 1001, mapOf("bob" to 501L, "inge" to 500L)),
-            queued.last())
-        assertEquals(listOf("alice", "alice"), submitters)
-        // The sync result names the debtors, not the user who is the creditor.
-        assertEquals(listOf("Bob, Inge", "Bob, Inge"), names)
+        assertEquals(mapOf("bob" to 1L, "inge" to 1L), credits.first().shares)
+        assertEquals(mapOf("bob" to 501L, "inge" to 500L), credits.last().shares)
+        assertTrue(queued.isEmpty())
       }
 
   @Test

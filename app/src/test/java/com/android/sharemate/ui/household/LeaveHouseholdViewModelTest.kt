@@ -1,11 +1,13 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.household
 
 import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
+import com.android.sharemate.model.household.LeaveHouseholdAction
 import com.android.sharemate.model.household.PrivateHouseholdLeaveException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -14,8 +16,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -38,12 +42,62 @@ class LeaveHouseholdViewModelTest {
     Dispatchers.setMain(dispatcher)
     repository = RecordingRepository()
     auth = FakeAuthRepository(AuthSession("user-1", "user@example.com"))
-    viewModel = LeaveHouseholdViewModel(repository, auth)
+    viewModel = viewModelFor(repository)
   }
 
   @After
   fun tearDown() {
     Dispatchers.resetMain()
+  }
+
+  @Test
+  fun aLeaveThatNeverCompletesEndsInFailureAndTheDialogCanBeDismissed() = runTest {
+    repository.gate = CompletableDeferred()
+    viewModel.requestLeave()
+    viewModel.confirmLeave()
+    runCurrent()
+    assertTrue(viewModel.state.value.isLeaving)
+    viewModel.cancel()
+    assertTrue(viewModel.state.value.isConfirming)
+
+    advanceTimeBy(LeaveHouseholdAction.LEAVE_TIMEOUT_MS)
+    runCurrent()
+
+    assertEquals(LeaveHouseholdError.LEAVE_FAILED, viewModel.state.value.error)
+    assertFalse(viewModel.state.value.isLeaving)
+    assertFalse(viewModel.state.value.left)
+    viewModel.cancel()
+    assertFalse(viewModel.state.value.isConfirming)
+  }
+
+  @Test
+  fun stillLeavingJustBeforeTheBound() = runTest {
+    repository.gate = CompletableDeferred()
+    viewModel.requestLeave()
+    viewModel.confirmLeave()
+
+    advanceTimeBy(LeaveHouseholdAction.LEAVE_TIMEOUT_MS - 1)
+    runCurrent()
+
+    assertTrue(viewModel.state.value.isLeaving)
+    assertNull(viewModel.state.value.error)
+  }
+
+  @Test
+  fun retryingAfterATimeoutLeavesOnceMoreAndSucceeds() = runTest {
+    repository.gate = CompletableDeferred()
+    viewModel.requestLeave()
+    viewModel.confirmLeave()
+    advanceTimeBy(LeaveHouseholdAction.LEAVE_TIMEOUT_MS)
+    runCurrent()
+    repository.gate = null
+
+    viewModel.confirmLeave()
+    advanceUntilIdle()
+
+    assertEquals(listOf("user-1", "user-1"), repository.leftUserIds)
+    assertTrue(viewModel.state.value.left)
+    assertNull(viewModel.state.value.error)
   }
 
   @Test
@@ -98,7 +152,7 @@ class LeaveHouseholdViewModelTest {
   @Test
   fun failedLeaveCanBeRetriedAndOnlySuccessPurgesPhotos() = runTest {
     val purged = mutableListOf<String>()
-    val viewModel = LeaveHouseholdViewModel(repository, auth) { purged += it }
+    val viewModel = viewModelFor(repository) { purged += it }
     repository.failure = IllegalStateException("unavailable")
     viewModel.requestLeave()
     viewModel.confirmLeave()
@@ -148,11 +202,11 @@ class LeaveHouseholdViewModelTest {
     repository.gate = CompletableDeferred()
     viewModel.requestLeave()
     viewModel.confirmLeave()
-    advanceUntilIdle()
+    runCurrent()
 
     viewModel.confirmLeave()
     viewModel.cancel()
-    advanceUntilIdle()
+    runCurrent()
 
     assertTrue(viewModel.state.value.isLeaving)
     assertTrue(viewModel.state.value.isConfirming)
@@ -191,6 +245,10 @@ class LeaveHouseholdViewModelTest {
       sessionState.value = null
     }
   }
+
+  private fun viewModelFor(repository: HouseholdRepository, onLeft: suspend (String) -> Unit = {}) =
+      LeaveHouseholdViewModel(
+          LeaveHouseholdAction(repository, LeaveHouseholdAction.LEAVE_TIMEOUT_MS), auth, onLeft)
 
   private class RecordingRepository : HouseholdRepository by InMemoryHouseholdRepository() {
     val leftUserIds = mutableListOf<String>()

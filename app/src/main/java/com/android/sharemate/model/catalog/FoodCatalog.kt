@@ -23,6 +23,7 @@ import kotlinx.serialization.serializer
 /**
  * Catalog metadata for an exact food match. The caller keeps the original item name.
  *
+ * @property searchName Recipe search term. Null marks a fridge-only entry.
  * @property shelfLifeDays Default storage duration in calendar days, when available.
  */
 data class FoodCatalogEntry(
@@ -30,8 +31,8 @@ data class FoodCatalogEntry(
     val searchName: String? = null,
     val imageSearchName: String? = null,
     val category: ItemCategory? = null,
-    internal val aliases: List<String> = emptyList(),
-    internal val fridgeAliases: List<String> = emptyList(),
+    val aliases: List<String> = emptyList(),
+    val fridgeAliases: List<String> = emptyList(),
     val shelfLifeDays: Int? = null,
 )
 

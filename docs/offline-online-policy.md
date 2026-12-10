@@ -39,7 +39,7 @@ The four questions of the course are answered here: who wins on the same field (
 - An item is never written with `set(..., merge)`: that would recreate an item another member deleted. Only `update()` is used on existing items.
 - `lastEditedBy` and `lastEditedAt` are set by every change a user makes: creating an item (manually or from a receipt), the form, the status and the sharing. They are written in the same `create` or `update()` as the change, with the caller's uid and `serverTimestamp()`. The image-only update (the automatic lookup and the personal photo) is not an edit and does not set them, and neither does a deletion. With nobody signed in, the app sends nothing and reports the write as rejected. Rules require `lastEditedBy == request.auth.uid` and `lastEditedAt == request.time`.
 - `lastEditedAt` and `statusChangedAt` are two fields with two purposes. `statusChangedAt` is written only by a status change, to refuse a repeated status; `lastEditedAt` is written by every user change, to say who touched the item last. A status change writes both, each checked against `request.time`.
-- After sync the UI shows "Edited by <member>". The attribution is per item, not per field: it says who touched the item last, not which field. While the write is pending, the time shown is the estimated one. Items saved before these fields existed show no attribution.
+- The edit dialog of an item shows "Edited by <member>" with the absolute date and time (device language and time zone); the fridge card does not. The attribution is per item, not per field: it says who touched the item last, not which field. The current user reads "you". A member whose name is not available (a former member, or a name not loaded) reads "a former member", never a raw identifier. While the write is pending, the time shown is the estimated one. An author without a time is shown without it. Items saved before these fields existed, or without an author, show nothing.
 - The app does not detect or announce overwrites beyond this.
 
 ### 2.3 Quantity
@@ -78,7 +78,7 @@ The four questions of the course are answered here: who wins on the same field (
 - Settlements have no debt ceiling: paying more than the debt flips the balance. This is a declared reimbursement, not a bank transfer. The UI warns when a settlement is larger than the debt it computes, and lets the user continue.
 - The balance calculator ignores any invalid record (non-positive total, unknown participant, empty participants) and flags it as invalid instead of failing. One bad record never breaks the household balances. Its author can fix or void it.
 - Limit: the recipient of a settlement cannot dispute it. Only the payer can void it.
-- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. A debt recorded by its creditor becomes an ordinary expense once #587 moves it to direct writes: the creditor is the author, so it follows the rules above and works offline. Until then it goes through the same function and queue as the debtor's (section 8.2). A debt recorded by its debtor cannot be: the writer is not the payer. It is written and changed only through the Cloud Functions `recordManualDebt` and `changeManualDebt` (section 8.2). The debtor can record, correct or delete it offline: the request is queued on the device and sent when the connection returns, and the debt counts in the balances once the function has written it.
+- **Manual debts** ("I owe Inge CHF 50", "Inge owes me CHF 50") are expenses whose `paidBy` is the creditor. The current app records a creditor's new debt as an ordinary expense. The creditor is both payer and author, so the direct-write rules apply and the expense works offline. A debtor can record, correct or delete a debt offline through the manual-debt queue. The queue sends the request to `recordManualDebt` or `changeManualDebt` when the connection returns, and balances reflect it after the function writes it (section 8.2).
 - The new ledger shape keeps `authorId` to identify who recorded an expense separately from `paidBy`. The reader in #596 uses it, and the retained functions adapted in #585 can preserve the debtor as author of a function-written debt. For direct client writes, both fields must name the signed-in payer.
 
 ### 2.7 Chat
@@ -101,6 +101,7 @@ The four questions of the course are answered here: who wins on the same field (
 | Action | Why | What the user sees |
 |---|---|---|
 | Create or join a household | Invite codes need a transaction and a server check | Disabled with an explanation |
+| Leave a household | Needs server reads and a membership check: the memberships and the private-household rule are read from the server, then removed in a transaction, which needs the server and queues nothing | Disabled with an explanation, in Settings and in the confirmation; Cancel stays usable. The wait is bounded (10 s) and a failure shows `leave_household_failed` |
 | Change the display name (pseudo) | Uniqueness needs a server arbiter | Disabled with an explanation |
 | Save the public profile at sign-up | Transaction; sign-up is already online | Part of sign-up |
 | First sign-in or sign-up | Needs the authentication service | "Needs a connection"; an already signed-in user keeps using the app offline |
@@ -158,7 +159,8 @@ Validated on the server, never trusted from the client:
 | The read that explains a refused item write fails or does not answer within 5 seconds | The generic message of that write is shown; the read is not retried |
 | Item write from an app older than the attribution (no `lastEditedBy`, `lastEditedAt`) | Refused by the rules like any refusal: *rejected*, the generic message of that write, no retry. The app must be updated |
 | Made personal while edited, or member removed while offline | Pending writes are refused when the connection returns |
-| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value and its "Edited by" attribution |
+| Refusal after the app was closed | Limit: the pending write is replayed and refused at the next launch, and the value silently reverts because no one is waiting for the result. The user sees the final server value, and its "Edited by" attribution in the edit dialog |
+| Leave a household when the connection is lost during the action | The transaction fails or the 10 s bound ends it: `leave_household_failed`, the dialog can be dismissed, nothing is queued, so the user never leaves later without knowing. If the server committed after the bound, or only the reply was lost, the user may have left although a failure is shown; trying again is harmless. Limits: the cached fridge photos of that household are purged only when the leave is reported as done, so they stay on the device until the next sign-out; and a transaction does not update the local cache, so if the connection is lost right after a successful leave, the screen can keep showing the household from the cache until the app is restarted online (#691) |
 | Photo upload fails or is offline | A photo step can be skipped; nothing is queued. An incident message needs its photo, so it is not sent and the user is told it needs a connection |
 | Chat sender name out of date in the local cache | The rules refuse the message, because its `senderName` must equal the name in the server profile. The repository refreshes the sender's profile from the server in the background (`writeMessage`), so the next send uses the corrected name, and the user is told the message was not sent (`chat_send_error`); the app does not retry it |
 | Sign-out with pending writes | The SDK keeps the writes of each account apart: they are not sent under another account, and are sent when the same account signs in again. The app never clears the cache |
@@ -240,8 +242,8 @@ cutoff, and callable retirement.
 
 **Manual debts (#606).** A debt recorded by its debtor has the creditor as `paidBy`, so the author of the write is not the payer and F1 cannot accept it.
 
-- **Decision:** the debtor keeps the Cloud Functions. `recordManualDebt` records a debt the caller owes and `changeManualDebt` corrects or deletes it. Both stay when the other finance functions are removed (#590). Today they write the strict `shares` shape (`functions/expenses.js`); #585 adapts both to the new shape (participants, author fields, `voidedAt`) along with the direct writes, and until then the balance calculator keeps reading `shares` (section 2.6).
-- **Creditor:** since #612, a creditor records a debt through `recordManualDebt` too, with the same queue, and it gets a `manual-debt-` id. Once callers move (#587), a new creditor debt is a direct write instead: an ordinary expense id, `paidBy` the writer, the debtors as participants, edited and voided like any expense, offline included. Creditor debts recorded before #587 keep their `manual-debt-` id; the #584 rules refuse client writes to them, so they keep being changed through `changeManualDebt` and need no migration.
+- **Debtor:** `recordManualDebt` records a debt the caller owes, and `changeManualDebt` corrects or deletes it. Both remain available under #590 and use the legacy `shares` shape, which the current balance reader supports. The correction callable checks for later legacy and direct settlements before it edits or deletes a debt.
+- **Creditor:** the current app writes new creditor debts with an ordinary expense ID, the writer as payer and author, and the debtors as participants. The creditor can edit or void them through the ordinary expense controls, including offline. Debts recorded through #612 retain their `manual-debt-` IDs and are changed through `changeManualDebt`.
 - **Rules (#584):** an expense whose id starts with `manual-debt-` is written only by the functions. Clients can read it, and the rules refuse any client create, update or void of it. Without this, its `paidBy` (the creditor) could edit a debt that the debtor recorded. The rule check is the id prefix, so no new field is needed.
 - **What it costs:** a debt the debtor records or changes offline stays queued on the device, out of the balances, until the connection returns and the function confirms it. If the function refuses it (for example a later payment locks the debt), the debtor only learns it then.
 - **Who may change a `manual-debt-` debt:** only the account that recorded it, creditor or debtor. `changeManualDebt` accepts the caller when they are the creditor or the single debtor of the debt and hold its submission marker (`users/{uid}/expenseSubmissions/{id}`, created in the same commit as the debt), and a correction cannot move them to the other side. Balances shows Edit and Delete only for those debts (`isManualDebtChangeableBy` and the user's submitted ids). A request without `submitterId`, from an app older than #612, is accepted only from the debtor. The rules of #584 need nothing more, since they refuse all client writes to `manual-debt-` ids.
@@ -253,17 +255,10 @@ cutoff, and callable retirement.
 
 ## 9. Known gaps (to align with this policy)
 
-**Items**
+**Finance rollout**
 
-- The screens do not show "Edited by <member>" yet (#537).
-
-**Finances (phase 2)**
-
-- Expenses and settlements are written only by Cloud Functions, and the client rules deny writes. They must move to direct client writes with the rules of section 5. Callers to migrate: `ReceiptSynchronization`, `InventorySaveViewModel`, `SettlementViewModel`.
-- The purchase journal and the `expenseSubmissions` marker must be migrated without losing purchases already pending.
-- Settlements are immutable today: there is no void.
-- Creditor debts are still recorded through `recordManualDebt`. #587 must write new ones directly with an ordinary expense id, and keep `changeManualDebt` for the `manual-debt-` debts already recorded, by creditors and debtors (section 8.2).
-- The UI does not warn when a settlement exceeds the debt.
+- The current code writes new shared receipt expenses, settlements, and creditor-recorded debts directly. It supports settlement void and restore and warns before an overpayment. The legacy receipt recovery callable preserves eligible pre-upgrade purchases.
+- OP-23 tracks the production rollout and cutoff for the two legacy exports. Follow the [finance rollout runbook](finance-rollout.md) and record the release, cutoff, and deletion verification in #590.
 
 **Sync status and blocked actions**
 

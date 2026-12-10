@@ -10,8 +10,6 @@
     <string name="recipes_demo_notice">Demo suggestions — not connected to your fridge yet.</string>
     <string name="recipes_demo_title">Example vegetable soup</string>
     <string name="recipes_loading">Loading recipe suggestions</string>
-    <string name="recipes_empty">No recipes found for these ingredients.</string>
-    <string name="recipes_error">Recipes could not be loaded. Please try again.</string>
     <string name="recipes_offline">You are offline. Check your connection and try again.</string>
     <string name="recipes_retry">Try again</string>
     <string name="recipes_image_description">Photo of %1$s</string>
@@ -29,4 +27,15 @@
         <item quantity="one">%d missing ingredient</item>
         <item quantity="other">%d missing ingredients</item>
     </plurals>
+    <string name="recipes_empty_inventory">No available ingredients. Add food to your fridge before requesting recipes.</string>
+    <string name="recipes_no_matches">No matching recipes found. You can change the available ingredients in your fridge.</string>
+    <string name="recipes_back_fridge">Back to fridge</string>
+    <string name="recipes_refresh">Refresh recipes</string>
+    <string name="recipes_loaded_at">Retrieved: %1$s</string>
+    <string name="recipes_previous_content">Showing previously loaded recipes. Ingredient availability may have changed.</string>
+    <string name="recipes_offline_previews">You are offline. Showing saved recipe previews.</string>
+    <string name="recipes_saved_previews">Showing saved recipe previews. Refresh explicitly to request current suggestions.</string>
+    <string name="recipes_preview_limitations">These previews may no longer match your fridge. Ingredient matching and expiry information need a new online request.</string>
+    <string name="recipes_no_previews">No recipe previews are saved for this account and household.</string>
+    <string name="recipes_empty_previews">The last successful search returned no matching recipes.</string>
 </resources>

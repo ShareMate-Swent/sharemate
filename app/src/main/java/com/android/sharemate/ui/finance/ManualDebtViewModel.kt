@@ -4,6 +4,7 @@ package com.android.sharemate.ui.finance
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.finance.DirectExpenseRepository
 import com.android.sharemate.model.finance.EqualSplit
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import com.android.sharemate.model.finance.FinanceFields.MANUAL_DEBT_ID_PREFIX
@@ -18,23 +19,33 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-/** Coordinates manual submissions of [userId] in [householdId], in either debt direction. */
+/**
+ * Coordinates manual debts for [userId] in [householdId]. The signed-in flow retains this model so
+ * it can report the server's result even if the user leaves Balances after local acceptance.
+ */
 internal class ManualDebtViewModel(
     private val queue: ManualDebtQueue,
+    private val directExpenses: DirectExpenseRepository?,
     private val householdId: String,
     private val userId: String,
     private val operationId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
   private val saving = MutableStateFlow(false)
   private val localError = MutableStateFlow(false)
+  private val directStatus = MutableStateFlow<ManualDebtStatus?>(null)
+
+  /** Whether Firestore confirmed the last direct creditor write. */
+  val creditorDebtConfirmed = directStatus.map { it == ManualDebtStatus.RECORDED }
+
   private val status =
       queue.observe(householdId, userId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
   val state =
-      combine(status, saving, localError) { stored, accepting, failed ->
+      combine(status, saving, localError, directStatus) { stored, accepting, failed, direct ->
             when {
               accepting -> ManualDebtStatus.SAVING
               stored == ManualDebtStatus.PENDING -> ManualDebtStatus.PENDING
               failed -> ManualDebtStatus.FAILED
+              direct != null -> direct
               stored == ManualDebtStatus.FAILED -> ManualDebtStatus.IDLE
               else -> stored
             }
@@ -62,10 +73,22 @@ internal class ManualDebtViewModel(
       direction: ManualDebtDirection,
       names: String
   ): Boolean {
-    val expense =
-        debt("$MANUAL_DEBT_ID_PREFIX${operationId()}", members, amountCents, direction)
-            ?: return false
-    return queueWrite { queue.enqueue(expense, userId, names) }
+    val id = operationId()
+    if (direction == ManualDebtDirection.I_OWE || directExpenses == null) {
+      val expense =
+          debt("$MANUAL_DEBT_ID_PREFIX$id", members, amountCents, direction) ?: return false
+      return queueWrite { queue.enqueue(expense, userId, names) }
+    }
+    val expense = debt(id, members, amountCents, direction) ?: return false
+    return queueWrite {
+      val queued = directExpenses.queueNewExpense(expense)
+      directStatus.value = ManualDebtStatus.PENDING
+      viewModelScope.launch {
+        directStatus.value =
+            if (queued.confirmation.await().isSuccess) ManualDebtStatus.RECORDED
+            else ManualDebtStatus.FAILED
+      }
+    }
   }
 
   /** The user's side of [debt]: its creditor ([ManualDebtDirection.OWED_TO_ME]) or a debtor. */
@@ -86,7 +109,7 @@ internal class ManualDebtViewModel(
   /** Queues deletion of the confirmed entry, leaving existing payments in the ledger. */
   fun delete(original: SharedExpense, names: String): Boolean = change(original, null, names)
 
-  /** The debt [id] of [amountCents] between the user and [members], or null if it is invalid. */
+  /** Builds a direct creditor expense or a legacy record for the callable and its corrections. */
   private fun debt(
       id: String,
       members: Set<String>,
@@ -103,8 +126,10 @@ internal class ManualDebtViewModel(
           SharedExpense(
               id, householdId, members.single(), amountCents, mapOf(userId to amountCents))
       ManualDebtDirection.OWED_TO_ME ->
-          SharedExpense(
-              id, householdId, userId, amountCents, EqualSplit.shares(amountCents, members))
+          if (id.startsWith(MANUAL_DEBT_ID_PREFIX))
+              SharedExpense(
+                  id, householdId, userId, amountCents, EqualSplit.shares(amountCents, members))
+          else SharedExpense.fromParticipants(id, householdId, userId, amountCents, members)
     }
   }
 
@@ -117,9 +142,14 @@ internal class ManualDebtViewModel(
 
   private fun queueWrite(write: suspend () -> Unit): Boolean {
     val current = status.value
-    if (current == null || current == ManualDebtStatus.PENDING || saving.value) return false
+    if (current == null ||
+        current == ManualDebtStatus.PENDING ||
+        directStatus.value == ManualDebtStatus.PENDING ||
+        saving.value)
+        return false
     saving.value = true
     localError.value = false
+    directStatus.value = null
     viewModelScope.launch {
       try {
         write()

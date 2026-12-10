@@ -50,6 +50,7 @@ import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.household.HouseholdMembersViewModel
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
+import com.android.sharemate.ui.photo.PhotoPage
 import com.android.sharemate.ui.photo.PhotoPickerDialog
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.photoPickerViewModel
@@ -291,13 +292,58 @@ internal fun ReceiptHistoryFlow(
           },
           onBalances = onOpenBalances,
           onRetry = history::reload,
-          onOpen = { nav.navigate("receipt/$it") },
+          // Drafts open their review straight away; saved receipts open their detail first.
+          onOpen = { id ->
+            val draft = receipts.firstOrNull { it.submission.id == id }?.submission?.draft != false
+            nav.navigate(if (draft) "receipt/$id" else receiptDetailRoute(id))
+          },
           onPurchase = onPurchase,
           online = online,
           syncFailed = syncFailed,
       )
     }
-    composable("receipt/{id}?fresh={fresh}") { entry ->
+    composable(RECEIPT_DETAIL_ROUTE) { entry ->
+      val id = entry.arguments?.getString("id")
+      val receipt =
+          receipts.firstOrNull { it.submission.id == id }?.takeUnless { it.submission.draft }
+      if (receipt == null) {
+        // Deleted, or not loaded: back to the list, as the review does.
+        LaunchedEffect(id) { nav.popBackStack(RECEIPTS_ROUTE, false) }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+      } else {
+        var deleting by remember(id) { mutableStateOf(false) }
+        ReceiptDetailScreen(
+            receipt = receipt,
+            userId = userId,
+            members = purchaseReview?.members.orEmpty(),
+            online = online,
+            onBack = { nav.popBackStack(RECEIPTS_ROUTE, false) },
+            onReview = {
+              nav.navigate("receipt/${receipt.submission.id}") { launchSingleTop = true }
+            },
+            onDelete =
+                if (receipt.submission.ownerId != userId) null
+                else {
+                  {
+                    if (!deleting) {
+                      deleting = true
+                      historyScope.launch {
+                        try {
+                          if (history.deleteReceipt(receipt.submission.id))
+                              nav.popBackStack(RECEIPTS_ROUTE, false)
+                        } finally {
+                          deleting = false
+                        }
+                      }
+                    }
+                  }
+                },
+            onExpandPhoto = { expandedPhotoUri = it },
+            actionsEnabled = !deleting,
+            error = editFailed)
+      }
+    }
+    composable(RECEIPT_REVIEW_ROUTE) { entry ->
       val id = entry.arguments?.getString("id")
       val freshScan = entry.arguments?.getString("fresh") == "true"
       val receipt = receipts.firstOrNull { it.submission.id == id }
@@ -308,6 +354,10 @@ internal fun ReceiptHistoryFlow(
               Modifier.align(androidx.compose.ui.Alignment.Center))
         }
       } else {
+        // Back without saving goes to where the review was opened from: the receipt's detail, or
+        // the list. Saving or deleting the receipt still goes back to the list.
+        fun leaveReviewScreen() = nav.popBackStack(RECEIPT_REVIEW_ROUTE, inclusive = true)
+
         var titleEdit by rememberSaveable(id) { mutableStateOf<ReceiptTitleEdit?>(null) }
         var savingReview by remember { mutableStateOf(false) }
         var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
@@ -463,7 +513,7 @@ internal fun ReceiptHistoryFlow(
                   receipt.submission.draft,
                   !receipt.details?.photoUri.isNullOrBlank(),
                   savedChanges) == ReceiptExitChoice.LEAVE) {
-            nav.popBackStack(RECEIPTS_ROUTE, false)
+            leaveReviewScreen()
           } else showExitChoice = true
           Unit
         }
@@ -719,7 +769,7 @@ internal fun ReceiptHistoryFlow(
                             history.discardDraft(receipt.submission.id)
                         else {
                           showExitChoice = false
-                          nav.popBackStack(RECEIPTS_ROUTE, false)
+                          leaveReviewScreen()
                           false
                         }
                     if (success) {
@@ -736,26 +786,55 @@ internal fun ReceiptHistoryFlow(
       }
     }
   }
-  // Outside the destinations, so the add button can open it on a receipt's details too.
-  PhotoPickerDialog(
-      photo,
-      labels = receiptPhotoLabels,
-      confirmationError = stringResource(R.string.receipt_unreadable),
-      onSaveDraft = { selection ->
-        val items =
-            try {
-              scan.read(selection.uri)
-              scan.currentItems()
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (_: Exception) {
-              emptyList()
-            }
-        history.addDraft(selection.uri, items)
-      },
-      onImageConfirmed = { selection ->
-        scan.read(selection.uri) { items -> history.retainScan(selection.uri, items) }
-      })
+  // Outside the destinations, so the add button can open it on a receipt's details too. Its first
+  // page is the "Scan purchase receipt" sheet; the camera and the preview stay full screen.
+  // A photo the scan could not read gets its own screen, whose manual path saves the photo as a
+  // draft with no items and opens its review.
+  val photoState by photo.state.collectAsStateWithLifecycle()
+  // Whether the last confirmation read the photo but could not save it: a save failure, which the
+  // "Unreadable photo" screen must not report as an unreadable receipt.
+  var scanSaveFailed by rememberSaveable { mutableStateOf(false) }
+  val retain: suspend (String, List<StagedItem>) -> Unit = { uri, items ->
+    try {
+      history.retainScan(uri, items)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (failure: Exception) {
+      scanSaveFailed = true
+      throw failure
+    }
+  }
+  val unreadable = rememberUnreadablePhoto(photoState, scanSaveFailed)
+  if (photoState.visible && photoState.page == PhotoPage.SOURCE) ReceiptScanSheet(photo, onPurchase)
+  else if (unreadable)
+      ReceiptUnreadablePhoto(photo, scanSaveFailed) {
+        scanSaveFailed = false
+        photo.confirm { selection -> retain(selection.uri, emptyList()) }
+      }
+  else
+      PhotoPickerDialog(
+          photo,
+          labels = receiptPhotoLabels,
+          confirmationError =
+              stringResource(
+                  if (scanSaveFailed) R.string.receipt_scan_save_failed
+                  else R.string.receipt_unreadable),
+          onSaveDraft = { selection ->
+            val items =
+                try {
+                  scan.read(selection.uri)
+                  scan.currentItems()
+                } catch (cancelled: CancellationException) {
+                  throw cancelled
+                } catch (_: Exception) {
+                  emptyList()
+                }
+            history.addDraft(selection.uri, items)
+          },
+          onImageConfirmed = { selection ->
+            scanSaveFailed = false
+            scan.read(selection.uri) { items -> retain(selection.uri, items) }
+          })
   expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }
 
@@ -796,10 +875,17 @@ object ReceiptHistoryTestTags {
 
 internal const val RECEIPTS_ROUTE = "receipts"
 
+/** Review step of a receipt; `fresh` is true right after its scan. */
+private const val RECEIPT_REVIEW_ROUTE = "receipt/{id}?fresh={fresh}"
+
+/** Read-only detail of a saved receipt, opened from the list before its review. */
+private const val RECEIPT_DETAIL_ROUTE = "receiptDetail/{id}"
+
+/** The detail route of the receipt with this [id]. */
+private fun receiptDetailRoute(id: String) = "receiptDetail/$id"
+
 /** Test tags of the barcode purchase actions. */
 object PurchaseBarcodeTestTags {
-  /** Starts a purchase from product barcodes. */
-  const val START = "purchase_barcode_start"
   /** "Scan barcode" next to "Add item": scans one more product barcode into the receipt. */
   const val ADD = "purchase_barcode_add"
   /** Explains why the last barcode could not be added. */

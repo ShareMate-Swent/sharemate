@@ -39,6 +39,10 @@ import com.android.sharemate.model.recipes.AvailableIngredient
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.IngredientExpiryStatus
 import com.android.sharemate.model.recipes.IngredientWithExpiry
+import com.android.sharemate.model.recipes.RecipeFailure
+import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipePreview
+import com.android.sharemate.model.recipes.RecipePreviewSnapshot
 import com.android.sharemate.model.recipes.RecipeRequestResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,6 +72,10 @@ class RecipesPresentationTest {
             add(
                 Interceptor { chain ->
                   val pending = PendingImage(chain.request.data.toString())
+                  if (pending.url.endsWith("/saved.jpg")) {
+                    assertTrue(!chain.request.diskCachePolicy.readEnabled)
+                    assertTrue(!chain.request.networkCachePolicy.readEnabled)
+                  }
                   requests += pending
                   if (pending.success.await())
                       SuccessResult(ColorDrawable(Color.RED), chain.request, DataSource.MEMORY)
@@ -78,6 +86,7 @@ class RecipesPresentationTest {
   private val soup = RecipeCardData("soup", "Vegetable soup", null, 2, 1)
   private val state = mutableStateOf<RecipesUiState>(RecipesUiState.Loading)
   private var retries = 0
+  private var recoveries = 0
 
   @After
   fun tearDown() {
@@ -94,6 +103,9 @@ class RecipesPresentationTest {
             selectedOption = null,
             onOptionSelected = {},
             onRecipeSelected = {},
+            onBackToFridge = { recoveries++ },
+            onSignIn = { recoveries++ },
+            onAccess = { recoveries++ },
         )
       }
     }
@@ -164,7 +176,7 @@ class RecipesPresentationTest {
             "recipes" to
                 listOf(
                     mapOf(
-                        "id" to "soup",
+                        "id" to "12",
                         "title" to "Vegetable soup",
                         "matchingIngredientCount" to 2,
                         "missingIngredientCount" to 1,
@@ -196,9 +208,9 @@ class RecipesPresentationTest {
                 )))
     render()
     compose
-        .onNodeWithTag(RecipesTestTags.missing("soup"), true)
+        .onNodeWithTag(RecipesTestTags.missing("12"), true)
         .assertTextEquals("1 missing ingredient")
-    compose.onNodeWithTag(RecipesTestTags.missingNames("soup"), true).assertDoesNotExist()
+    compose.onNodeWithTag(RecipesTestTags.missingNames("12"), true).assertDoesNotExist()
   }
 
   @Test
@@ -235,7 +247,8 @@ class RecipesPresentationTest {
     compose
         .onNodeWithTag(RecipesTestTags.EMPTY)
         .assertIsDisplayed()
-        .assertTextEquals("No recipes found for these ingredients.")
+        .assertTextEquals(
+            "No matching recipes found. You can change the available ingredients in your fridge.")
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
@@ -251,7 +264,7 @@ class RecipesPresentationTest {
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
     compose
         .onNodeWithTag(RecipesTestTags.ERROR)
-        .assertTextEquals("Recipes could not be loaded. Please try again.")
+        .assertTextEquals("The recipe service is temporarily unavailable.")
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertHasClickAction().performClick()
     compose.runOnIdle {
@@ -311,7 +324,7 @@ class RecipesPresentationTest {
     }
     compose
         .onNodeWithTag(RecipesTestTags.ERROR)
-        .assertTextEquals("Recipes could not be loaded. Please try again.")
+        .assertTextEquals("The recipe service is temporarily unavailable.")
     compose.onNodeWithTag(RecipesTestTags.LIST).assertDoesNotExist()
   }
 
@@ -497,4 +510,42 @@ class RecipesPresentationTest {
       val url: String,
       val success: CompletableDeferred<Boolean> = CompletableDeferred(),
   )
+
+  @Test
+  fun retryCountdownRoundsUpOnlyWhenNeeded() {
+    assertEquals(
+        listOf(0L, 1L, 1L, 1L, 2L), listOf(0L, 1L, 999L, 1000L, 1001L).map(::recipeRetrySeconds))
+  }
+
+  @Test
+  fun savedPreviewsStayHonestAndRefreshRequiresAnExplicitOnlineAction() {
+    val snapshot =
+        RecipePreviewSnapshot(
+            listOf(RecipePreview("12", "Saved soup", "https://example.org/saved.jpg")), 123)
+    state.value = RecipesUiState.Previews(snapshot, true)
+    render()
+    await { requests.any { it.url.endsWith("/saved.jpg") } }
+    requests.first { it.url.endsWith("/saved.jpg") }.success.complete(false)
+    compose.onNodeWithTag(RecipesTestTags.placeholder("12"), true).assertExists()
+    compose.onNodeWithTag(RecipesTestTags.PREVIEWS).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.RETRIEVED_AT).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.matching("12")).assertDoesNotExist()
+    compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
+    compose.runOnIdle { state.value = RecipesUiState.Previews(snapshot, false) }
+    assertEquals(0, retries)
+    compose.onNodeWithTag(RecipesTestTags.RETRY).performClick()
+    assertEquals(1, retries)
+    val offline = RecipeFailure(RecipeFailureReason.OFFLINE)
+    compose.runOnIdle { state.value = RecipesUiState.Previews(snapshot, true, offline) }
+    compose.onNodeWithTag(RecipesTestTags.RETRY).assertIsDisplayed()
+    val empty = snapshot.copy(recipes = emptyList())
+    compose.runOnIdle { state.value = RecipesUiState.Previews(empty, false) }
+    compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
+    val loaded = RecipesUiState.Success(listOf(soup), 123)
+    compose.runOnIdle { state.value = RecipesUiState.Refreshing(loaded) }
+    compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertExists()
+    compose.onNodeWithTag(RecipesTestTags.BACK_TO_FRIDGE).performClick()
+    assertEquals(1, recoveries)
+  }
 }

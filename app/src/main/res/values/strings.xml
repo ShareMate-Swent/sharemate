@@ -194,7 +194,6 @@
     <string name="notification_settings_entry_description">Manage chat, food and grocery notifications</string>
     <string name="notification_settings_title">Notification settings</string>
     <string name="notification_settings_back">Back</string>
-    <string name="notification_settings_system_title">Phone notifications</string>
     <string name="notification_settings_system_allowed">Notifications are allowed on this phone.</string>
     <string name="notification_settings_system_blocked">Notifications are turned off on this phone.</string>
     <string name="notification_settings_open_system">Open phone settings</string>
@@ -245,6 +244,7 @@
     <string name="delete_household_failed">Could not finish deleting the household. Check your connection and try again.</string>
     <string name="leave_household_message">You will no longer see %1$s\'s fridge. The other members keep the household and its items. You can join again with the invite code.</string>
     <string name="leave_household_failed">Could not leave the household. Check your connection and try again.</string>
+    <string name="leave_household_offline">You are offline. Leaving a household needs a connection: reconnect to leave.</string>
     <string name="leave_household_no_session">Your session has ended. Sign in again to leave the household.</string>
     <string name="leave">Leave</string>
     <string name="cancel">Cancel</string>
@@ -327,6 +327,10 @@
     <string name="fridge_owner_you_named">%1$s (you)</string>
     <string name="fridge_owner_you">You</string>
     <string name="fridge_item_owner_unknown">Unknown owner</string>
+    <string name="fridge_edited_by">Edited by %1$s</string>
+    <string name="fridge_edited_by_at">Edited by %1$s, %2$s</string>
+    <string name="fridge_edited_by_you">you</string>
+    <string name="fridge_edited_by_unknown">a former member</string>
     <string name="personal_photo_add">Add a personal photo</string>
     <string name="personal_photo_sources">Take a photo to illustrate your item, or choose one from your gallery.</string>
     <string name="personal_photo_change">Change personal photo</string>
@@ -391,7 +395,6 @@
     <string name="inventory_save_failed">Items could not be saved. Your reviewed list is kept. Check the item details and try again (up to %1$d items).</string>
     <string name="inventory_save_recovery_failed">The previous save could not be checked. Try again before submitting another receipt.</string>
     <string name="purchase_set_aside">Set expense aside and scan another receipt</string>
-    <string name="purchase_recover_deferred">Recover saved expense: %1$s</string>
     <string name="manual_debt_add">Add a debt</string>
     <string name="manual_debt_recipient">I owe</string>
     <string name="manual_debt_debtor">Who owes me</string>
@@ -408,12 +411,12 @@
     <string name="manual_debt_review">Review debt</string>
     <string name="manual_debt_save">Save debt</string>
     <string name="manual_debt_saving">Saving the debt request on this device…</string>
-    <string name="manual_debt_pending">Debt request queued. Balances update after it syncs.</string>
+    <string name="manual_debt_pending">Debt pending sync.</string>
     <string name="manual_debt_recorded">Debt request synced.</string>
     <string name="manual_debt_failed">Debt for %1$s (%2$s) could not be confirmed. Check Balances before retrying.</string>
     <string name="manual_debt_former_member">Former member</string>
     <string name="manual_debt_conflict">Debt for %1$s (%2$s) could not be changed. It was updated or a later payment locked it.</string>
-    <string name="manual_debt_queue_failed">Could not save the debt request on this device.</string>
+    <string name="manual_debt_queue_failed">Could not save the debt.</string>
     <string name="manual_debt_own">Manual debts you entered</string>
     <string name="manual_debt_correction_policy">You can change a debt until a later household payment is recorded.</string>
     <string name="manual_debt_edit">Edit</string>

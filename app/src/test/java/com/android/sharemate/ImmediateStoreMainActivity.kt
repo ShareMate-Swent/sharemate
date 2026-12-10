@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude <noreply@anthropic.com>
 package com.android.sharemate
 
@@ -28,6 +29,16 @@ class InMemoryDeletedHouseholdStore : DeletedHouseholdStore {
  * Robolectric only launches activities it knows: [FirebaseAuthTestRule] registers this one.
  */
 open class ImmediateStoreMainActivity : MainActivity() {
+  // Keep existing navigation tests deterministic; recovery tests override these boundaries.
+  override fun recipeConnectivity(): kotlinx.coroutines.flow.Flow<Boolean?> =
+      kotlinx.coroutines.flow.flowOf(true)
+
+  override fun createRecipePreviewStore(
+      userId: String,
+      householdId: String
+  ): com.android.sharemate.model.recipes.RecipePreviewStore =
+      com.android.sharemate.model.recipes.NoRecipePreviewStore
+
   override fun createDeletedHouseholdStore(): DeletedHouseholdStore =
       InMemoryDeletedHouseholdStore()
 }

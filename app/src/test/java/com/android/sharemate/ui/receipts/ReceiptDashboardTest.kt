@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.theme.DarkColorScheme
 import com.android.sharemate.ui.theme.DarkStatusColors
 import com.android.sharemate.ui.theme.LightColorScheme
@@ -158,6 +159,26 @@ class ReceiptDashboardTest {
     compose.onNodeWithText("You owe 0.00 CHF").assertDoesNotExist()
     compose.runOnIdle { balance.value = 0L }
     compose.onNodeWithText("All settled up").assertIsDisplayed()
+  }
+
+  /**
+   * The Balances entry follows the household: hidden for a private fridge, shown for a shared one.
+   */
+  @Test
+  fun balancesEntryFollowsWhetherTheHouseholdSharesExpenses() {
+    val shared = mutableStateOf(false)
+    var opened = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), shared.value, false, {}, { opened++ }, {}, {}, null, 0L)
+      }
+    }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
+    compose.runOnIdle { shared.value = true }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(1, opened) }
+    compose.runOnIdle { shared.value = false }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
   }
 
   @Test

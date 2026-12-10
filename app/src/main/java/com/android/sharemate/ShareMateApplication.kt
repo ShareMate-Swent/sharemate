@@ -7,6 +7,9 @@ import android.util.Log
 import com.android.sharemate.model.FirestoreCacheConfigurator
 import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.image.CommonsFoodImageRepository
+import com.android.sharemate.model.image.FoodImageSelector
+import com.android.sharemate.model.image.ReceiptItemImages
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
@@ -40,6 +43,17 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   internal val foregroundChat = ForegroundChat()
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  internal val foodImageSelector by lazy {
+    FoodImageSelector(CommonsFoodImageRepository(), foodCatalog)
+  }
+
+  /** Receipt images can be added after navigation or when a worker replays a receipt. */
+  internal val receiptItemImages by lazy {
+    ReceiptItemImages(processScope) { ownerId ->
+      FirebaseAuth.getInstance().captureSessionGuard(ownerId)
+    }
+  }
 
   /** Expense recordings can outlive the receipt screen within the same sign-in (issue #627). */
   internal val expenseRecordings by lazy {

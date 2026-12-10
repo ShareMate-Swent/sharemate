@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
 import androidx.activity.ComponentActivity
@@ -182,6 +183,21 @@ class CommonComponentsTest {
     compose.onNodeWithTag("row").assertHasClickAction().performClick()
     compose.onNodeWithTag("static").assertHasNoClickAction()
     assertEquals(listOf("row"), calls)
+  }
+
+  @Test
+  fun aDisabledListRowIsAnnouncedAsDisabledAndIgnoresTaps() {
+    show {
+      AppListRow(
+          title = "Leave",
+          onClick = { calls += "row" },
+          enabled = false,
+          modifier = Modifier.testTag("row"))
+    }
+
+    compose.onNodeWithTag("row").assertIsNotEnabled().performClick()
+
+    assertEquals(emptyList<String>(), calls)
   }
 
   @Test
@@ -472,5 +488,41 @@ class CommonComponentsTest {
     listOf("title", "subtitle").forEach {
       assertEquals(it, ComponentLayout.WRAPPED_LINES, textLayout(it).layoutInput.maxLines)
     }
+  }
+
+  @Test
+  fun backHeaderCutsItsTitleAfterOneLineByDefault() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"))
+    }
+
+    assertEquals(ComponentLayout.SINGLE_LINE, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun backHeaderGivesItsTitleTheLinesItIsAskedFor() {
+    show {
+      AppBackHeader(
+          title = "A very long screen title ".repeat(10),
+          onBack = {},
+          backTestTag = "back",
+          modifier = Modifier.width(240.dp),
+          titleModifier = Modifier.testTag("title"),
+          titleMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+
+    assertEquals(ComponentLayout.WRAPPED_LINES, textLayout("title").layoutInput.maxLines)
+  }
+
+  @Test
+  fun rowDividerAppliesItsModifier() {
+    show { AppRowDivider(Modifier.testTag("line")) }
+
+    compose.onNodeWithTag("line").assertExists()
   }
 }

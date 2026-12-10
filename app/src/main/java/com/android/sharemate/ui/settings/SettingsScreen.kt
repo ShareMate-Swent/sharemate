@@ -26,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
@@ -49,11 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.SignInProvider
 import com.android.sharemate.model.household.FridgeType
+import com.android.sharemate.model.sync.isOnline
 import com.android.sharemate.ui.components.AppBackHeader
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppListRow
+import com.android.sharemate.ui.components.AppRowDivider
 import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.AppTag
 import com.android.sharemate.ui.components.ComponentLayout
@@ -64,6 +65,7 @@ import com.android.sharemate.ui.household.LeaveHouseholdError
 import com.android.sharemate.ui.household.LeaveHouseholdUiState
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.profile.ProfileAvatar
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [SettingsScreen]. */
@@ -96,6 +98,12 @@ object SettingsTestTags {
   const val LEAVE_CANCEL = "settings_leave_cancel"
   const val LEAVE_LOADING = "settings_leave_loading"
   const val LEAVE_ERROR = "settings_leave_error"
+
+  /**
+   * Says that leaving a shared household needs a connection. Shown under the Leave household row
+   * and in the leave confirmation while the device is offline.
+   */
+  const val LEAVE_OFFLINE = "settings_leave_offline"
 }
 
 /**
@@ -104,7 +112,10 @@ object SettingsTestTags {
  * @param state Profile, account and household shown on the screen.
  * @param leaveState State of the leave confirmation. For a private household, leaving deletes it
  *   and everything in it, and the confirmation says so.
- * @param onLeaveHousehold Requests to leave the current household.
+ * @param onLeaveHousehold Requests to leave the current household. Leaving a shared household needs
+ *   the server, so while the device is offline ([LocalSyncStatus]) the row and the confirm button
+ *   are disabled and a text says why; Cancel stays usable. A state that is not known yet counts as
+ *   online and the failure message of the attempt stays the safety net.
  * @param onCancelLeave Closes the leave confirmation.
  * @param onConfirmLeave Confirms the requested household departure (or deletion).
  * @param onLeft Called once after the user has left the household.
@@ -132,6 +143,9 @@ fun SettingsScreen(
     onEditProfile: () -> Unit,
 ) {
   LaunchedEffect(leaveState.left) { if (leaveState.left) onLeft() }
+  // Deleting a private household has its own path and is not blocked here.
+  val leaveNeedsConnection =
+      !LocalSyncStatus.current.isOnline && state.fridgeType != FridgeType.PRIVATE
   Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
     Column(
         modifier =
@@ -150,7 +164,7 @@ fun SettingsScreen(
         )
         ProfileCard(state, onEditProfile)
         AccountCard(state, onSwitchGoogleAccount, onSignOut)
-        HouseholdSection(state, onShowMembers, onLeaveHousehold)
+        HouseholdSection(state, leaveNeedsConnection, onShowMembers, onLeaveHousehold)
         NotificationSettingsEntry(onOpenNotificationSettings)
       }
     }
@@ -159,6 +173,7 @@ fun SettingsScreen(
     LeaveHouseholdDialog(
         state.householdName,
         state.fridgeType == FridgeType.PRIVATE,
+        leaveNeedsConnection,
         leaveState,
         onCancelLeave,
         onConfirmLeave)
@@ -300,6 +315,7 @@ private fun AccountCard(
 @Composable
 private fun HouseholdSection(
     state: SettingsUiState,
+    leaveNeedsConnection: Boolean,
     onShowMembers: () -> Unit,
     onLeaveHousehold: () -> Unit,
 ) {
@@ -330,7 +346,7 @@ private fun HouseholdSection(
           modifier = Modifier.testTag(SettingsTestTags.SHOW_MEMBERS),
       )
       if (state.fridgeType != FridgeType.PRIVATE) {
-        RowDivider()
+        AppRowDivider()
         AppListRow(
             title = state.inviteCode,
             subtitle = stringResource(R.string.settings_invite_code),
@@ -346,11 +362,12 @@ private fun HouseholdSection(
             titleModifier = Modifier.testTag(SettingsTestTags.INVITE_CODE),
         )
       }
-      RowDivider()
+      AppRowDivider()
       AppListRow(
           title = stringResource(R.string.leave_household),
-          titleColor = colors.error,
+          titleColor = if (leaveNeedsConnection) colors.onSurfaceVariant else colors.error,
           onClick = onLeaveHousehold,
+          enabled = !leaveNeedsConnection,
           leading = {
             IconTile(
                 Icons.AutoMirrored.Outlined.ExitToApp,
@@ -360,8 +377,23 @@ private fun HouseholdSection(
           trailing = { Chevron() },
           modifier = Modifier.testTag(SettingsTestTags.LEAVE_HOUSEHOLD),
       )
+      if (leaveNeedsConnection) LeaveOfflineNotice()
     }
   }
+}
+
+/**
+ * Tells the user that leaving a shared household needs a connection, so a disabled button is never
+ * silent.
+ */
+@Composable
+private fun LeaveOfflineNotice() {
+  Text(
+      text = stringResource(R.string.leave_household_offline),
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.testTag(SettingsTestTags.LEAVE_OFFLINE),
+  )
 }
 
 /** A row that opens the notification settings sub-page. */
@@ -409,12 +441,6 @@ private fun Chevron() {
   )
 }
 
-/** The line between two rows of a card. */
-@Composable
-private fun RowDivider() {
-  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-}
-
 /** The text that explains why switching to another Google account failed. */
 private fun SettingsAccountError.messageRes(): Int =
     when (this) {
@@ -427,6 +453,7 @@ private fun SettingsAccountError.messageRes(): Int =
 private fun LeaveHouseholdDialog(
     householdName: String,
     privateFridge: Boolean,
+    leaveNeedsConnection: Boolean,
     state: LeaveHouseholdUiState,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
@@ -445,8 +472,10 @@ private fun LeaveHouseholdDialog(
               else if (privateFridge)
                   stringResource(R.string.delete_private_household_message, householdName)
               else stringResource(R.string.leave_household_message, householdName))
+          // Offline, the explanation replaces a failure message that would only repeat it.
+          if (leaveNeedsConnection && !leaveBlocked) LeaveOfflineNotice()
           state.error
-              ?.takeUnless { leaveBlocked }
+              ?.takeUnless { leaveBlocked || leaveNeedsConnection }
               ?.let { error ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
@@ -489,6 +518,7 @@ private fun LeaveHouseholdDialog(
         } else if (!leaveBlocked) {
           Button(
               onClick = onConfirm,
+              enabled = !leaveNeedsConnection,
               shape = MaterialTheme.shapes.medium,
               colors =
                   ButtonDefaults.buttonColors(
