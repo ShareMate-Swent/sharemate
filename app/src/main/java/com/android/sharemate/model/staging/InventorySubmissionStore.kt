@@ -556,6 +556,7 @@ class AndroidInventorySubmissionStore(
                             }
                           }
                     }))
+    submission.purchasedOn?.let { json.put(Fields.PURCHASED_ON, it.toString()) }
     submission.expense?.let { expense ->
       json
           .put(
@@ -814,7 +815,7 @@ class AndroidInventorySubmissionStore(
                             ?: error("Invalid receipt row cost-sharing choice")
                       } else true,
                   category = category,
-                  expirationDate = row.expirationDate(),
+                  expirationDate = row.calendarDate(Fields.EXPIRATION_DATE),
                   categoryExplicit =
                       row.opt(Fields.CATEGORY_EXPLICIT) as? Boolean ?: (category != null))
             },
@@ -836,18 +837,14 @@ class AndroidInventorySubmissionStore(
             if (json.has(Fields.EXPENSE))
                 ExpenseProgress.valueOf(json.requiredString(Fields.EXPENSE_PROGRESS))
             else ExpenseProgress.QUEUED,
-            sharing = ItemSharing.valueOf(json.optString(Fields.SHARING, ItemSharing.SHARED.name)))
+            sharing = ItemSharing.valueOf(json.optString(Fields.SHARING, ItemSharing.SHARED.name)),
+            purchasedOn = json.calendarDate(Fields.PURCHASED_ON)?.let(ExpirationDates::toLocalDate))
         .also { require(it.ownerId == ownerId && it.householdId == householdId) }
   }
 
-  /**
-   * The row's optional expiration day. Rows saved before it existed have none, and an unreadable
-   * value is dropped rather than losing the whole receipt.
-   */
-  private fun JSONObject.expirationDate() =
-      (opt(Fields.EXPIRATION_DATE) as? String)?.let {
-        (ExpirationDates.parse(it) as? ExpirationInput.Valid)?.date
-      }
+  /** A calendar day may be absent from older receipts. Ignore an unreadable value independently. */
+  private fun JSONObject.calendarDate(field: String) =
+      (opt(field) as? String)?.let { (ExpirationDates.parse(it) as? ExpirationInput.Valid)?.date }
 
   private fun indexKey(scope: String) = "index:$scope"
 

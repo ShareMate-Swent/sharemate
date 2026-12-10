@@ -10,6 +10,7 @@ import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.limitedTo
 import com.android.sharemate.ui.staging.getStagedRows
 import com.android.sharemate.ui.staging.setStagedRows
+import java.time.LocalDate
 
 /** Holds OCR results across Activity recreation; the photo ViewModel owns and cancels the read. */
 class ReceiptScanViewModel(private val reader: ReceiptReader, private val saved: SavedStateHandle) :
@@ -24,11 +25,14 @@ class ReceiptScanViewModel(private val reader: ReceiptReader, private val saved:
 
   /**
    * Reads [uri] in the caller's lifecycle coroutine; failure/cancellation leaves prior items
-   * intact. [beforePublish] durably retains a successful parsed list before it replaces saved
-   * state; failure in that callback also leaves prior items intact.
+   * intact. [beforePublish] durably retains the parsed rows and the optional purchase day before
+   * they replace saved state. Returns the recognized purchase day.
    */
-  suspend fun read(uri: String, beforePublish: suspend (List<StagedItem>) -> Unit = {}) {
-    val products = reader.read(uri)
+  suspend fun read(
+      uri: String,
+      beforePublish: suspend (List<StagedItem>, LocalDate?) -> Unit = { _, _ -> },
+  ): LocalDate? {
+    val (products, purchasedOn) = reader.readReceipt(uri)
     require(products.isNotEmpty()) { "No priced products found" }
     val items =
         products.mapIndexed { index, item ->
@@ -39,10 +43,11 @@ class ReceiptScanViewModel(private val reader: ReceiptReader, private val saved:
               quantity = item.quantity,
               priceCents = item.priceCents)
         }
-    beforePublish(items)
+    beforePublish(items, purchasedOn)
     saved.setStagedRows(ITEMS, items)
     saved[REVIEWED] = false
     saved[PENDING] = true
+    return purchasedOn
   }
 
   /** Acknowledges navigation only after the current screen has opened the review destination. */

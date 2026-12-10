@@ -10,6 +10,7 @@ import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
+import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -27,6 +28,36 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class InventorySubmissionStoreTest {
+  @Test
+  fun purchaseDayRoundTripsInDraftIndependentlyOfScanTimeAndRowExpiry() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val draft =
+        InventorySubmission(
+            id,
+            "alice",
+            "home",
+            listOf(
+                StagedItem(
+                    "row",
+                    "Chips",
+                    expirationDate = ExpirationDates.toDate(LocalDate.of(2026, 12, 20)))),
+            draft = true,
+            purchasedOn = LocalDate.of(2026, 12, 9))
+    store.save(draft)
+    store.saveDetails(ReceiptDetails(id, "alice", "home", "photo", 1_800_000_000_000))
+    val restarted = AndroidInventorySubmissionStore(app, dispatcher)
+
+    assertEquals(draft, restarted.loadById("alice", "home", id))
+    assertEquals(1_800_000_000_000L, restarted.details("alice", "home", id)?.scannedAtMillis)
+    val invalid = store.encode(draft).put(Fields.PURCHASED_ON, "invalid")
+    val restored = restarted.decode(invalid.toString(), "alice", "home")
+    assertNull(restored.purchasedOn)
+    assertEquals(draft.items, restored.items)
+  }
+
   @Test
   fun privateCorrectionAndAcknowledgementSurviveJournalRestart() = runTest {
     val app = RuntimeEnvironment.getApplication()

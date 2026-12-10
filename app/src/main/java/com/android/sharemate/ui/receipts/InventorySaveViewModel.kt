@@ -5,6 +5,7 @@ package com.android.sharemate.ui.receipts
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
@@ -18,8 +19,10 @@ import com.android.sharemate.model.receipt.normalizeReceiptTitle
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptCorrection
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.model.staging.withDefaultExpirationDates
 import com.android.sharemate.ui.staging.PurchaseReview
 import com.android.sharemate.ui.staging.ReviewedPurchase
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -84,6 +87,8 @@ class InventorySaveViewModel(
     private val expenses: ExpenseSubmissionRepository? = null,
     private val itemSharing: ItemSharing = ItemSharing.SHARED,
     recordings: ExpenseRecordings? = null,
+    private val foodDefaults: FoodDefaults? = null,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
   /** Where expense attempts run; by default they end with this ViewModel. */
   private val recordings = recordings ?: ExpenseRecordings(viewModelScope)
@@ -349,14 +354,19 @@ class InventorySaveViewModel(
 
   private fun confirmRows(items: List<StagedItem>, purchase: ReviewedPurchase?): Boolean {
     if (!canSave || !state.value.canConfirm) return false
-    val identity = state.value.submission?.id ?: UUID.randomUUID().toString()
+    val retained = state.value.submission
+    val identity = retained?.id ?: UUID.randomUUID().toString()
+    val finalized =
+        if (retained?.draft == false) items
+        else
+            foodDefaults?.withDefaultExpirationDates(items, today(), retained?.purchasedOn) ?: items
     val submission =
         try {
           InventorySubmission(
               identity,
               userId,
               householdId,
-              items.toList(),
+              finalized,
               expense =
                   purchase?.let {
                     SharedExpense(identity, householdId, it.paidBy, it.totalCents, it.shares)
