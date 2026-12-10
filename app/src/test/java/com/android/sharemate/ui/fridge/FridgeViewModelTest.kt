@@ -2467,6 +2467,35 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun successfulBarcodeLookupSuggestsACategoryForTheProductName() = runTest {
+    val barcode = "4006381333931"
+    catalogResult = Found(ProductDetails(barcode, "chips salee", "Snack Co"))
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(fromAddButton = AddItemMethod.BARCODE)
+
+    vm.confirmBarcodeValue(barcode)
+
+    assertEquals("chips salee — Snack Co", vm.uiState.value.itemName)
+    assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+    assertFalse(vm.uiState.value.itemCategoryExplicit)
+  }
+
+  @Test
+  fun successfulBarcodeLookupPreservesAnExplicitNoCategory() = runTest {
+    val barcode = "4006381333931"
+    catalogResult = Found(ProductDetails(barcode, "chips salee", null))
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(AddItemMethod.MANUAL)
+    vm.updateCategory(null)
+
+    vm.confirmBarcodeValue(barcode)
+
+    assertEquals("chips salee", vm.uiState.value.itemName)
+    assertNull(vm.uiState.value.itemCategory)
+    assertTrue(vm.uiState.value.itemCategoryExplicit)
+  }
+
+  @Test
   fun unknownAmbiguousAndUncategorizedNamesClearAnAutomaticSuggestion() = runTest {
     val vm = categoryViewModel()
     vm.openAddItemDialog(AddItemMethod.MANUAL)

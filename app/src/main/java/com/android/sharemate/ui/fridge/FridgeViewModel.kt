@@ -803,23 +803,27 @@ class FridgeViewModel(
           when (result) {
             is ProductLookupResult.Found -> {
               // The item schema has one editable name, so retain both catalog details there.
-              val name =
+              val details =
                   listOfNotNull(result.product.name, result.product.brand)
                       .map(String::trim)
                       .filter(String::isNotEmpty)
                       .distinct()
-                      .joinToString(" — ")
-              if (name.isEmpty()) {
+              if (details.isEmpty()) {
                 updateBarcodeScanState(generation) {
                   it.copy(barcodeValue = result.product.barcode)
                 }
                 BarcodeLookupError.NO_DETAILS
               } else {
+                val name = details.joinToString(" — ").limitedTo(TextLimits.ITEM_NAME)
                 updateBarcodeScanState(generation) {
+                  val fillName = it.itemName == initial.itemName
                   it.copy(
-                      itemName =
-                          if (it.itemName == initial.itemName) name.limitedTo(TextLimits.ITEM_NAME)
-                          else it.itemName,
+                      itemName = if (fillName) name else it.itemName,
+                      itemCategory =
+                          if (fillName)
+                              categorySuggester.suggestUnlessExplicit(
+                                  details.first(), it.itemCategory, it.itemCategoryExplicit)
+                          else it.itemCategory,
                       barcodeValue = result.product.barcode,
                       formError =
                           if (it.formError == FridgeFormError.NAME_REQUIRED) null else it.formError)

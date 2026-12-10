@@ -146,7 +146,7 @@ class ReceiptDetailNavigationTest {
 
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     assertShown(ReceiptDashboardTestTags.card(DRAFT))
-    compose.onNodeWithTag("receipt_save_draft").assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SAVE_DRAFT).assertDoesNotExist()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertDoesNotExist()
   }
 
