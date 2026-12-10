@@ -85,6 +85,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -593,7 +594,8 @@ class FridgeViewModelTest {
       assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
     }
 
-    assertEquals(4, chatRepository.attempts.size)
+    // Each round sends once on confirmation and retries once on the snapshot that follows.
+    assertEquals(8, chatRepository.attempts.size)
   }
 
   @Test
@@ -747,6 +749,193 @@ class FridgeViewModelTest {
     runCurrent()
     assertEquals(1, chatRepository.activities.size)
     assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun transientActivityFailureIsRetriedAfterReconnectInTheSameSession() = runTest {
+    chatRepository.failure = TransientActivityException(IOException("Offline"))
+    repository.emitItems(listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    assertTrue(chatRepository.activities.isEmpty())
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+
+    // The connection drops and comes back: only the cache flag of the snapshot changes.
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.failure = null
+    repository.emitSync(confirmed = listOf(eaten))
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun statusWriteOnItemDeletedOnServerClearsPendingActivityInTheSameSession() = runTest {
+    repository.emitItems(listOf(milk))
+    repository.statusConfirmation = CompletableDeferred()
+    repository.emitSync(confirmed = listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+
+    // Marked eaten offline: the write waits in the local cache.
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    repository.emitSync(confirmed = emptyList(), pending = setOf("milk"), isFromCache = true)
+    runCurrent()
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+
+    // Back online: a housemate deleted the item, so the server refuses the status write.
+    repository.emitItems(emptyList())
+    repository.emitSync(confirmed = emptyList())
+    runCurrent()
+    repository.statusConfirmation!!.complete(Result.failure(IOException("Not found")))
+    runCurrent()
+
+    assertTrue(chatRepository.attempts.isEmpty())
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun deletionSeenAfterRejectedStatusWriteClearsPendingActivity() = runTest {
+    repository.emitItems(listOf(milk))
+    repository.statusConfirmation = CompletableDeferred()
+    repository.emitSync(confirmed = listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+
+    // The refusal arrives before the snapshot that shows the deletion.
+    repository.statusConfirmation!!.complete(Result.failure(IOException("Not found")))
+    runCurrent()
+    repository.emitItems(emptyList())
+    repository.emitSync(confirmed = emptyList())
+    runCurrent()
+
+    assertTrue(chatRepository.attempts.isEmpty())
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun snapshotDuringAnInFlightSendDoesNotSendTheBadgeTwice() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitItems(listOf(eaten))
+    chatRepository.sendGate = CompletableDeferred()
+    viewModel()
+    runCurrent()
+
+    // A second snapshot arrives while the first replay's send is still in flight.
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.attempts.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun reconnectDuringAFailingSendRetriesWithoutAnotherSnapshot() = runTest {
+    repository.emitItems(listOf(milk))
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failNextSend = TransientActivityException(IOException("Offline"))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    // The reconnect snapshot arrives while the badge send is in flight, then that send fails.
+    repository.emitSync(
+        confirmed = listOf(milk.copy(status = ItemStatus.EATEN)), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN", "milk:EATEN"), chatRepository.attempts.map { it.activityId })
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun replayedSendFailingAfterASkippedSnapshotIsRetried() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitItems(listOf(eaten))
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failNextSend = TransientActivityException(IOException("Offline"))
+    viewModel()
+    runCurrent()
+
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun twoBadgesFailingInTurnDoNotRetryEachOtherWithoutASnapshot() = runTest {
+    val pendingBreadEaten = pendingMilkEaten.copy(id = "bread:EATEN", itemName = bread.name)
+    pendingActivityStore.save(pendingMilkEaten)
+    pendingActivityStore.save(pendingBreadEaten)
+    val eaten = listOf(milk.copy(status = ItemStatus.EATEN), bread.copy(status = ItemStatus.EATEN))
+    repository.emitItems(eaten)
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failure = TransientActivityException(IOException("Offline"))
+    viewModel()
+    runCurrent()
+
+    // A snapshot arrives while the first replay holds the milk send: it skips milk and sends bread.
+    repository.emitSync(confirmed = eaten, isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+    val attemptsAfterRetries = chatRepository.attempts.size
+    advanceUntilIdle()
+
+    // Each badge is sent once per replay and retried once for its own skip, then the queue waits.
+    assertEquals(
+        mapOf("milk:EATEN" to 2, "bread:EATEN" to 2),
+        chatRepository.attempts.groupingBy { it.activityId }.eachCount())
+    assertEquals(attemptsAfterRetries, chatRepository.attempts.size)
+    assertEquals(2, pendingActivityStore.list("test-household", "test-user").size)
+  }
+
+  @Test
+  fun replayWithoutChatKeepsThePendingActivity() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    repository.emitItems(listOf(milk.copy(status = ItemStatus.EATEN)))
+
+    viewModel(chat = null)
+    runCurrent()
+
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+  }
+
+  @Test
+  fun confirmedStatusOfAnUnnamedItemPostsNoBadge() = runTest {
+    val unnamed = milk.copy(name = " ")
+    repository.emitItems(listOf(unnamed))
+    repository.statusConfirmation = CompletableDeferred()
+    val vm = viewModel()
+    runCurrent()
+
+    vm.setItemStatus(unnamed.id, ItemStatus.EATEN)
+    runCurrent()
+    repository.statusConfirmation!!.complete(Result.success(Unit))
+    runCurrent()
+
+    assertEquals(ItemStatus.EATEN, vm.uiState.value.items.single().status)
+    assertTrue(chatRepository.attempts.isEmpty())
   }
 
   @Test
@@ -907,7 +1096,10 @@ class FridgeViewModelTest {
     assertEquals(
         listOf(ItemStatus.EATEN, ItemStatus.DISCARDED), vm.uiState.value.items.map { it.status })
     assertNull(vm.uiState.value.statusError)
-    assertEquals(2, chatRepository.attempts.size)
+    // Milk is dropped after its permanent failure; bread is retried on the next snapshot.
+    assertEquals(
+        listOf("milk:EATEN", "bread:THROWN", "bread:THROWN"),
+        chatRepository.attempts.map { it.activityId })
     assertTrue(chatRepository.activities.isEmpty())
   }
 
@@ -2069,6 +2261,7 @@ class FridgeViewModelTest {
       categorySuggester: CategorySuggester = CategorySuggester { null },
       today: () -> LocalDate = { STATUS_TODAY },
       foodCatalog: FoodCatalog? = null,
+      chat: ChatRepository? = chatRepository,
   ): FridgeViewModel =
       FridgeViewModel(
               items,
@@ -2084,7 +2277,7 @@ class FridgeViewModelTest {
               today = today,
               memberNameRepository = directory,
               currentUserDisplayName = null,
-              chatRepository = chatRepository,
+              chatRepository = chat,
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
@@ -3644,6 +3837,10 @@ class FridgeViewModelTest {
     val attempts = mutableListOf<Activity>()
     var failure: Exception? = null
     var returnNull = false
+    /** When set, every send waits for it, to hold a send in flight. */
+    var sendGate: CompletableDeferred<Unit>? = null
+    /** When set, only the next send throws it. */
+    var failNextSend: Exception? = null
 
     override fun observeMessages(householdId: String): Flow<List<Message>> = flowOf(emptyList())
 
@@ -3673,6 +3870,11 @@ class FridgeViewModelTest {
     ): String? {
       val activity = Activity(householdId, senderId, senderName, type, itemName, activityId)
       attempts += activity
+      sendGate?.await()
+      failNextSend?.let {
+        failNextSend = null
+        throw it
+      }
       failure?.let { throw it }
       if (returnNull) return null
       activities += activity

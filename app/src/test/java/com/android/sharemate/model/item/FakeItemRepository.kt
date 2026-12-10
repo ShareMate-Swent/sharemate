@@ -104,9 +104,16 @@ class FakeItemRepository : ItemRepository {
   val syncSnapshot = MutableStateFlow<FridgeSyncSnapshot?>(null)
   var syncFailure: Exception? = null
 
-  /** Publishes one snapshot in which [confirmed] are acknowledged and [pending] are not. */
-  fun emitSync(confirmed: List<Item>, pending: Set<String> = emptySet()) {
-    syncSnapshot.value = FridgeSyncSnapshot(confirmed, pending)
+  /**
+   * Publishes one snapshot in which [confirmed] are acknowledged and [pending] are not;
+   * [isFromCache] is true for a snapshot served offline from the local cache.
+   */
+  fun emitSync(
+      confirmed: List<Item>,
+      pending: Set<String> = emptySet(),
+      isFromCache: Boolean = false,
+  ) {
+    syncSnapshot.value = FridgeSyncSnapshot(confirmed, pending, isFromCache)
   }
 
   override fun observeFridgeSync(householdId: String, userId: String): Flow<FridgeSyncSnapshot> {
