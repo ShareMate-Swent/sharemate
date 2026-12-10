@@ -8,10 +8,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.Date
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +27,66 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [28])
 class FoodCatalogTest {
   private val catalog = FoodCatalog.fromAssets(RuntimeEnvironment.getApplication())
+
+  @Test
+  fun resolvesMigrosReceiptAndParserFixtureLabels() {
+    val expectedKeys =
+        mapOf(
+            "Knoblauch" to "garlic",
+            "MClass Landjäger ger." to "smoked-landjaeger",
+            " MCLASS\u00a0LANDJAGER  GER. " to "smoked-landjaeger",
+            "Asiago" to "asiago-cheese",
+            "RADIESCHEN" to "red-radish",
+            "Léger Aprikosen Konfit" to "sealed-reduced-sugar-apricot-jam",
+            "LEGER APRIKOSEN KONFIT" to "sealed-reduced-sugar-apricot-jam",
+            "MClass Jog Chocolat" to "chocolate-yogurt",
+            "Nissin Soba Classic" to "classic-instant-yakisoba",
+            "Aenisstängel" to "swiss-anise-biscuits",
+            "Bio Appenzeller" to "appenzeller-cheese",
+            "Croissant" to "butter-croissant",
+            "Pain complet" to "whole-wheat-bread",
+            "Lait 2 litres" to "milk",
+            "Eau 6x1.5L" to "sealed-still-mineral-water")
+
+    expectedKeys.forEach { (label, key) ->
+      assertEquals(label, key, catalog.lookup(label)?.ingredientKey)
+    }
+  }
+
+  @Test
+  fun everyBundledFridgeAliasResolvesToItsOwnKeyWithTheProductionNormalizer() {
+    val context = RuntimeEnvironment.getApplication()
+    val source = context.assets.open("foods-v1.json").bufferedReader().use { it.readText() }
+    val foods = Json.parseToJsonElement(source).jsonObject.getValue("foods").jsonArray
+    val keys = mutableSetOf<String>()
+    var fridgeOnlyCount = 0
+
+    for (food in foods) {
+      val row = food.jsonObject
+      val key = row.getValue("ingredientKey").jsonPrimitive.content
+      val aliases = row["fridgeAliases"]?.jsonArray.orEmpty()
+      assertTrue("Duplicate ingredientKey $key", keys.add(key))
+
+      for (alias in aliases) {
+        val label = alias.jsonPrimitive.content
+        val entry = checkNotNull(catalog.lookup(label)) { "Unresolved fridge alias $label ($key)" }
+        assertEquals(label, key, entry.ingredientKey)
+        if (row["searchName"] == null) {
+          assertNull(label, entry.searchName)
+          assertTrue("Missing image term for $key", entry.imageSearchName?.isNotBlank() == true)
+          assertNotNull("Missing category for $key", entry.category)
+          assertTrue("Invalid duration for $key", (entry.shelfLifeDays ?: 0) > 0)
+        }
+      }
+
+      if (row["searchName"] == null) {
+        assertTrue("Missing fridge aliases for $key", aliases.isNotEmpty())
+        fridgeOnlyCount++
+      }
+    }
+
+    assertTrue("Expected at least 1,000 fridge-only entries", fridgeOnlyCount >= 1000)
+  }
 
   @Test
   fun chipsResolveWithCaseAccentsAndWhitespace() {

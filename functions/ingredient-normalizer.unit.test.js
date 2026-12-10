@@ -99,6 +99,51 @@ test("fridge aliases and fridge-only entries cannot enter the recipe candidate s
   assert.deepEqual(calls, [{ index: 0, name: typo, candidateKeys: ["potato"] }]);
 });
 
+test("the bundled grocery expansion preserves recipe matches and proposer candidates", async () => {
+  const recipeLexicon = foods.filter(({ searchName }) => searchName != null)
+    .map(({ ingredientKey, searchName, aliases }) => ({ ingredientKey, searchName, aliases }));
+  const fridgeOnly = foods.filter(({ searchName }) => searchName == null);
+  const fridgeNames = foods.flatMap(({ fridgeAliases = [] }) => fridgeAliases);
+  assert.ok(fridgeOnly.length >= 1000);
+  for (const food of fridgeOnly) {
+    assert.equal(Object.hasOwn(food, "searchName"), false, food.ingredientKey);
+    assert.equal(Object.hasOwn(food, "aliases"), false, food.ingredientKey);
+  }
+  for (const name of fridgeNames) {
+    assert.equal(exactIngredientKey(name), null, name);
+  }
+
+  function recordingNormalizer(lexicon) {
+    const calls = [];
+    const normalizer = createIngredientNormalizer({
+      lexicon,
+      proposer: async (rows) => {
+        calls.push(rows);
+        return rows.map(({ index }) => ({ index, ingredientKey: null }));
+      },
+    });
+    return { calls, normalizer };
+  }
+
+  const bundled = recordingNormalizer(foods);
+  const recipeOnly = recordingNormalizer(recipeLexicon);
+  const names = [...new Set([
+    "pommee de tterrre",
+    ...fridgeNames,
+    ...fridgeOnly.flatMap(({ ingredientKey, imageSearchName }) => [ingredientKey, imageSearchName]),
+  ])];
+  for (let start = 0; start < names.length; start += 8) {
+    const input = items(...names.slice(start, start + 8));
+    assert.deepEqual(
+      await bundled.normalizer.normalizeBatch(input),
+      await recipeOnly.normalizer.normalizeBatch(input),
+      JSON.stringify(input),
+    );
+  }
+  assert.ok(bundled.calls.some((rows) => rows.some(({ candidateKeys }) => candidateKeys.length > 0)));
+  assert.deepEqual(bundled.calls, recipeOnly.calls);
+});
+
 test("exact keys fold case, accents and whitespace and keep ambiguous aliases unresolved", async () => {
   assert.equal(exactIngredientKey("  PRÉSIDENT  BEURRE  Doux "), "unsalted-butter");
   assert.equal(exactIngredientKey("A\u0308PFEL"), "apple");
