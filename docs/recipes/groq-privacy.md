@@ -5,8 +5,10 @@
 In `functions/index.js`, the callable only reads
 `GROQ_INGREDIENT_NORMALIZATION_API_KEY` when
 `GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED` is exactly `"true"`.
-Keep the production flag unset or `false` until the release owner records all
-activation checks. Supply the key only through approved server-side configuration.
+Keep the production flag unset or `false` until all four checks are completed
+and evidenced in [#748](https://github.com/ShareMate-Swent/sharemate/issues/748),
+the activation issue assigned to `@inespuiattimartinez` under #603. Supply the
+key only through approved server-side configuration.
 When the flag is off or the key is missing, deterministic normalization and
 Spoonacular still work.
 
@@ -28,7 +30,7 @@ See [Groq data controls](https://console.groq.com/docs/your-data) and the
 
 ## Activation checks
 
-1. The recipe release owner verifies Zero Data Retention for the actual Free
+1. The assignee of #748 verifies Zero Data Retention for the actual Free
    project and `/openai/v1/chat/completions` in
    [Groq Data Controls](https://console.groq.com/settings/data-controls). Record
    the project, endpoint and result without exposing the key. Keep the fallback
@@ -44,7 +46,7 @@ See [Groq data controls](https://console.groq.com/docs/your-data) and the
    [deterministic and Spoonacular handling](ingredient-normalization-v1.md#callable-compatibility-and-expiry-matching).
 3. Show the disclosure on the Android recipe suggestions screen before the first
    request that can use Groq. Put the copy in Android string resources.
-4. The recipe release owner records the Free plan, model limits, applicable
+4. The assignee of #748 records the Free plan, model limits, applicable
    [service terms](https://console.groq.com/docs/legal/services-agreement)
    and incremental Firebase costs before enabling the flag.
    [Groq's billing FAQ](https://console.groq.com/docs/billing-faqs) documents the
