@@ -87,27 +87,38 @@ household membership and accepts only `{ householdId, ingredients }`: 1–50 nam
 each at most 80 characters. Android reuses `RecipeIngredientProvider`; empty stock
 returns an empty list locally. Availability and expiry rules are not duplicated.
 
-The callable sends at most 10 results through Spoonacular `findByIngredients`,
-with an 8-second provider timeout inside the 15-second function timeout. It returns
-only `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
-missingIngredientCount, missingIngredients }] }`, plus optional `usedIngredients` as described
-under #345 below. Images may be null. Raw provider diagnostics, ingredient names and credentials
-are never returned or logged. Safe degradation diagnostics contain only a validated recipe ID and reason. Quota errors use `resource-exhausted`, provider timeout
+Since #771 the callable asks Gemini (`gemini-2.5-flash`, one `generateContent` call with a
+JSON response schema) for at most 15 recipes, with a 22-second provider timeout inside the
+30-second function timeout. Ingredient names are sent only as JSON data `[{ index, name }]`,
+and recipe titles and ingredient names are requested in English. The model marks each recipe
+ingredient with the index of an owned ingredient or `null`; the server range-checks those
+indexes and computes `matchingIngredientCount`, `missingIngredientCount`,
+`missingIngredients`, `usedIngredients` and `matchedIngredientIndexesV1` itself (model counts
+are never trusted), then sorts by fewest missing ingredients (stable on ties). Any malformed,
+truncated or blocked model output rejects the whole response as `data-loss`.
+The response shape is unchanged: `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
+missingIngredientCount, missingIngredients, usedIngredients, matchedIngredientIndexesV1 }] }`;
+`imageUrl` is always null. Raw provider text, ingredient names and credentials are never
+returned or logged. Quota errors (HTTP 402/429) use `resource-exhausted`, provider timeout
 uses `deadline-exceeded`, and other provider failures use safe `internal` errors.
 Android maps transport unavailability to `Offline`, other failures to `ServiceError`,
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
 already executing backend request stops or avoids consuming provider quota.
 
-Deployment requires an authorized maintainer to create `SPOONACULAR_API_KEY` using
-Firebase Secret Manager and deploy `suggestRecipes`. This change does not configure
-any real secret or deploy anything. Never put the key in Android resources, BuildConfig,
-source control, test fixtures or CI. Missing configuration fails safely. Configure
-provider attribution according to the selected Spoonacular plan before release;
-quota is shared across the project. Server-side per-UID limits are described below.
-No persistent recipe cache, instructions, new matching algorithm or expiry ranking
-is included. Ingredient names are forwarded without translation.
+Each returned recipe is stored, in one batch before the response, in
+`households/{householdId}/generatedRecipes/{id}` with `title`, `ingredients: [{ name }]`,
+`createdAt` (server timestamp) and `createdBy` (the authenticated UID). Household members
+can read these documents; only the Admin SDK writes them. The 16-digit `id` is random and
+lets `getRecipeDetails` find the suggestion in the same household. Deploy #771 and #772
+together so every new suggestion can be opened.
 
-Deterministic tests need no Spoonacular account or real key:
+Deployment requires an authorized maintainer to create the secret with
+`firebase functions:secrets:set GEMINI_API_KEY` and deploy `suggestRecipes` and
+`getRecipeDetails`. Both callables use this secret. Never put a key in Android resources,
+BuildConfig, source control, test fixtures or CI. Missing configuration fails safely before
+any quota is reserved. Server-side per-UID limits are described below.
+
+Deterministic tests need no Gemini account or real key:
 
 ```sh
 node --test functions/recipes.unit.test.js
@@ -126,7 +137,7 @@ verification or manual emulator test is asserted here.
 
 ### Server-side recipe request limits
 
-Before calling Spoonacular, the service reserves usage atomically in Firestore:
+Before calling the recipe provider, the service reserves usage atomically in Firestore:
 
 - Maximum 10 accepted requests per Firebase Auth UID per UTC calendar day.
 - At least 30 seconds between accepted requests, including across midnight.
@@ -138,7 +149,7 @@ Before calling Spoonacular, the service reserves usage atomically in Firestore:
 - Authentication, input validation, membership and service-key configuration are
   checked before reservation. Exceeding a limit returns a safe `resource-exhausted`.
   A failed/corrupt Firestore reservation returns a safe `internal` and never invokes
-  Spoonacular. Provider failures and timeouts do not refund a committed reservation.
+  the provider. Provider failures and timeouts do not refund a committed reservation.
 
 `recipeRequestBudgets/{sha256(uid)}` stores only the UTC day, accepted count and last
 accepted server time in milliseconds. The existing Firestore rules grant no client
@@ -220,14 +231,13 @@ occurs on selection or clear. Freshness comes from the last explicit request.
 Deploy the extended callable to obtain real usage data. Old responses remain readable and
 cannot receive expiry priority. No real key or deployment is needed by deterministic tests.
 
-### Recipe details (#346)
+### Recipe details (#772)
 
-`getRecipeDetails` uses the real Spoonacular information endpoint, the existing
-server-side secret and a separate author-approved quota: 20 attempts/UID/UTC day,
-2-second cooldown, 60 attempts/project/UTC day. Both counters are reserved atomically;
-existing suggestion limits are unchanged. Optional provider data is mapped without
-inventing quantities or preparation steps. No persistent cache or deployment is
-included. See [the contract, security, quota and verification map](../docs/issue-346-recipe-details.md).
+`getRecipeDetails` checks household membership and reads the suggestion by ID.
+On the first open, it asks Gemini for quantities and preparation steps and stores valid
+details alongside the original suggestion. Later opens read the stored details without
+using generation quota. The separate quota applies only to generation: 20 attempts per
+UID per UTC day, a 2-second cooldown, and 60 attempts per project per UTC day.
 
 ### Recipe recovery and partial offline previews (#347)
 

@@ -68,22 +68,15 @@ exports.deletePrivateHousehold = onCall(
     return deletePrivateHousehold(database(), bucket(), request.auth?.uid, request.data);
   });
 
-// Recipe provider keys stay on the server.
+// Recipe keys are server-only secrets; they are never shipped with Android.
 const { defineSecret } = require("firebase-functions/params");
-const recipeApiKey = defineSecret("SPOONACULAR_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const recipes = require("./recipes");
 exports.suggestRecipes = onCall(
-  { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
+  { region: "europe-west6", secrets: [geminiApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
   (request, response) => recipes.suggestRecipes(
-    database(), request.auth?.uid, request.data, () => recipeApiKey.value(),
-    undefined, undefined, undefined, {
-      signal: response?.signal,
-      // An optional server environment key keeps disabled deployments independent of Groq.
-      groqKey: () => process.env.GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED === "true"
-        ? process.env.GROQ_INGREDIENT_NORMALIZATION_API_KEY
-        : undefined,
-    }));
+    database(), request.auth?.uid, request.data, () => geminiApiKey.value(),
+    undefined, undefined, { signal: response?.signal }));
 
 const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const EATEN_BATCH_FUNCTION = "deliverEatenNotificationBatch";

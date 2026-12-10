@@ -144,6 +144,15 @@ class FirebaseRecipeRepositoryTest {
   }
 
   @Test
+  fun acceptsExactlyTheResultLimitOfGeneratedIds() = runTest {
+    val ids = List(RECIPE_RESULT_LIMIT) { (1_000_000_000_000_000L + it).toString() }
+    val result =
+        repository(mapOf("recipes" to ids.map { row() + ("id" to it) })).suggestRecipes()
+            as RecipeRequestResult.Success
+    assertEquals(ids, result.recipes.map { it.id })
+  }
+
+  @Test
   fun rejectsMalformedResponsesWithoutThrowingToUi() = runTest {
     val invalidRows =
         listOf(
@@ -164,7 +173,7 @@ class FirebaseRecipeRepositoryTest {
             emptyMap<String, Any>(),
             mapOf("recipes" to "bad"),
             mapOf("recipes" to listOf(row(), row())),
-            mapOf("recipes" to List(11) { row() })) +
+            mapOf("recipes" to List(RECIPE_RESULT_LIMIT + 1) { row() + ("id" to "${it + 1}") })) +
             invalidRows.map { mapOf("recipes" to listOf(it)) }
     val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
     for (response in invalidResponses) assertEquals(

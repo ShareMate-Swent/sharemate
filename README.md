@@ -235,6 +235,7 @@ Design notes for the harder parts of the code, in [`docs/`](docs):
   [details](docs/issue-346-recipe-details.md),
   [failure and recovery](docs/issue-347-recipe-recovery.md),
   [ingredient normalization](docs/recipes/ingredient-normalization-v1.md),
+  [Gemini privacy](docs/recipes/gemini-privacy.md),
   [food catalog](docs/recipes/food-catalog-v1.md).
 - Photos: [personal photo storage](docs/personal-photo-storage.md).
 - Items: [item repository](docs/issue-17-item-repository.md),
