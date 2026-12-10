@@ -143,6 +143,7 @@ import com.android.sharemate.ui.navigation.AddItemSheet
 import com.android.sharemate.ui.navigation.AppBottomBar
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.AppRoutes
+import com.android.sharemate.ui.navigation.AppSection
 import com.android.sharemate.ui.navigation.ProfileEntry
 import com.android.sharemate.ui.navigation.ScreenTransitions
 import com.android.sharemate.ui.navigation.ScreenViewModelKeys
@@ -788,7 +789,7 @@ open class MainActivity : ComponentActivity() {
                       }
                     }
                   }
-                  tabGraph(TopLevelDestination.SETTINGS) {
+                  tabGraph(AppSection.Settings) {
                     screen<AppRoutes.Settings> {
                       val leaveViewModel: LeaveHouseholdViewModel =
                           viewModel(
@@ -1058,8 +1059,8 @@ internal fun clearFridgeNavigation(navController: NavHostController) {
   if (graphEntry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.CREATED) == true) {
     graphEntry.viewModelStore.clear()
   }
-  // Only the tabs in the graph: a private fridge registers no chat graph.
-  TopLevelDestination.entries
+  // Only the sections in the graph: a private fridge registers no chat graph.
+  AppSection.all
       .filter { navController.graph.findNode(it.graph) != null }
       .forEach { navController.clearBackStack(it.graph) }
   navController.popBackStack(navController.graph.id, inclusive = true)

@@ -6,8 +6,8 @@ import kotlinx.serialization.Serializable
 /**
  * The typed routes of the app's main navigation graph.
  *
- * Each tab is a nested graph (`...Tab`) whose start is the tab's own screen; the screens opened
- * from a tab are in its graph, as [TopLevelDestination.opens] declares. A route is a class, so a
+ * Each section (a tab or Settings) is a nested graph (`...Tab`) whose start is its own screen; the
+ * screens opened from it are in its graph, as [AppSection.opens] declares. A route is a class, so a
  * typo does not compile.
  */
 object AppRoutes {

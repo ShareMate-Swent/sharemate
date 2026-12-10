@@ -36,14 +36,12 @@ class AppDeepLinksTest {
             "sharemate://app/receipts",
             "sharemate://app/chat",
             "sharemate://app/settings"),
-        TopLevelDestination.entries.map { AppDeepLinks.uri(it) })
+        AppSection.all.map { AppDeepLinks.uri(it) })
   }
 
   @Test
   fun findsTheDestinationOfEachUriAndNothingElse() {
-    TopLevelDestination.entries.forEach {
-      assertEquals(it, AppDeepLinks.destinationOf(AppDeepLinks.uri(it)))
-    }
+    AppSection.all.forEach { assertEquals(it, AppDeepLinks.destinationOf(AppDeepLinks.uri(it))) }
     assertNull(AppDeepLinks.destinationOf("sharemate://app/chat/extra"))
     assertNull(AppDeepLinks.destinationOf("https://app/chat"))
     assertNull(AppDeepLinks.destinationOf(null))
@@ -60,7 +58,7 @@ class AppDeepLinksTest {
 
   @Test
   fun declaresTheSameUriAsItsNavDeepLink() {
-    TopLevelDestination.entries.forEach { destination ->
+    AppSection.all.forEach { destination ->
       assertEquals(
           listOf(AppDeepLinks.uri(destination)),
           AppDeepLinks.navDeepLinks(destination).map { it.uriPattern })
@@ -75,7 +73,7 @@ class AppDeepLinksTest {
       NavHost(navController, startDestination = AppRoutes.FridgeTab) { testAppGraph() }
     }
 
-    TopLevelDestination.entries.forEach { destination ->
+    AppSection.all.forEach { destination ->
       compose.runOnUiThread {
         navController.navigate(
             NavDeepLinkRequest.Builder.fromUri(Uri.parse(AppDeepLinks.uri(destination)))
@@ -83,7 +81,7 @@ class AppDeepLinksTest {
                 .build())
       }
       compose.waitForIdle()
-      assertTrue(destination.name, navController.isOn(destination.start))
+      assertTrue(destination.toString(), navController.isOn(destination.start))
     }
   }
 
@@ -95,11 +93,11 @@ class AppDeepLinksTest {
       NavHost(navController, startDestination = AppRoutes.FridgeTab) { testAppGraph() }
     }
 
-    TopLevelDestination.entries.forEach { destination ->
+    AppSection.all.forEach { destination ->
       val intent = tap(destination, "home")
       compose.runOnUiThread { navController.openDeepLink(intent, FridgeType.SHARED, "home") }
       compose.waitForIdle()
-      assertTrue(destination.name, navController.isOn(destination.start))
+      assertTrue(destination.toString(), navController.isOn(destination.start))
     }
 
     compose.runOnUiThread {
@@ -123,7 +121,7 @@ class AppDeepLinksTest {
     assertTrue(navController.isOn(AppRoutes.Settings))
   }
 
-  private fun tap(destination: TopLevelDestination, household: String) =
+  private fun tap(destination: AppSection, household: String) =
       notificationTapIntent(
           ApplicationProvider.getApplicationContext(),
           MainActivity::class.java,
