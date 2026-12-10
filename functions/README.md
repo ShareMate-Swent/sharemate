@@ -83,31 +83,47 @@ firebase emulators:exec --only auth,firestore,storage,functions --project demo-s
 ## Recipe service (#338)
 
 `suggestRecipes` is an authenticated v2 callable in `europe-west6`. It checks current
-household membership and accepts only `{ householdId, ingredients }`: 1–50 names,
-each at most 80 characters. Android reuses `RecipeIngredientProvider`; empty stock
+household membership and accepts only `{ householdId, ingredients, resultLimit? }`: 1–50
+names, each at most 80 characters, and an optional `resultLimit` from 1 to 15. Without
+`resultLimit` the callable returns at most 10 recipes, the limit installed builds accept;
+current Android builds send 15. Android reuses `RecipeIngredientProvider`; empty stock
 returns an empty list locally. Availability and expiry rules are not duplicated.
 
-The callable sends at most 10 results through Spoonacular `findByIngredients`,
-with an 8-second provider timeout inside the 15-second function timeout. It returns
-only `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
-missingIngredientCount, missingIngredients }] }`, plus optional `usedIngredients` as described
-under #345 below. Images may be null. Raw provider diagnostics, ingredient names and credentials
-are never returned or logged. Safe degradation diagnostics contain only a validated recipe ID and reason. Quota errors use `resource-exhausted`, provider timeout
-uses `deadline-exceeded`, and other provider failures use safe `internal` errors.
+Since #771 the callable asks Gemini (`gemini-3.5-flash-lite`, pinned because
+`gemini-2.5-flash` was retired on 1 December 2026; one `generateContent` call with
+`responseJsonSchema` and `thinkingLevel: "minimal"`) for at most `resultLimit` recipes, with a 22-second provider timeout inside the
+30-second function timeout. Ingredient names are sent only as JSON data `[{ index, name }]`,
+and recipe titles and ingredient names are requested in English. The model marks each recipe
+ingredient with the index of an owned ingredient or `null`; the server range-checks those
+indexes and computes `matchingIngredientCount`, `missingIngredientCount`,
+`missingIngredients`, `usedIngredients` and `matchedIngredientIndexesV1` itself (model counts
+are never trusted), then sorts by fewest missing ingredients (stable on ties). Any malformed,
+truncated or blocked model output rejects the whole response as `data-loss`, and so does a body
+over 1,000,000 UTF-8 bytes: it is read as a stream and reading stops once the limit is passed.
+The response shape is unchanged: `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
+missingIngredientCount, missingIngredients, usedIngredients, matchedIngredientIndexesV1 }] }`;
+`imageUrl` is always null. The callable returns validated recipe fields and logs no
+provider text, ingredient names or credentials. Quota errors (HTTP 402/429) use
+`resource-exhausted`, provider timeout uses `deadline-exceeded`, and other provider
+failures use safe `internal` errors.
 Android maps transport unavailability to `Offline`, other failures to `ServiceError`,
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
 already executing backend request stops or avoids consuming provider quota.
 
-Deployment requires an authorized maintainer to create `SPOONACULAR_API_KEY` using
-Firebase Secret Manager and deploy `suggestRecipes`. This change does not configure
-any real secret or deploy anything. Never put the key in Android resources, BuildConfig,
-source control, test fixtures or CI. Missing configuration fails safely. Configure
-provider attribution according to the selected Spoonacular plan before release;
-quota is shared across the project. Server-side per-UID limits are described below.
-No persistent recipe cache, instructions, new matching algorithm or expiry ranking
-is included. Ingredient names are forwarded without translation.
+Each returned recipe is stored, in one transaction before the response, in
+`households/{householdId}/generatedRecipes/{id}` with `title`, `ingredients: [{ name }]`,
+`createdAt` (server timestamp) and `createdBy` (the authenticated UID). Household members
+can read these documents; only the Admin SDK writes them. The 16-digit `id` is random and
+lets `getRecipeDetails` find the suggestion in the same household. Deploy #771 and #772
+together so every new suggestion can be opened.
 
-Deterministic tests need no Spoonacular account or real key:
+Deployment requires an authorized maintainer to create the secret with
+`firebase functions:secrets:set GEMINI_API_KEY` and deploy `suggestRecipes` and
+`getRecipeDetails`. Both callables use this secret. Never put a key in Android resources,
+BuildConfig, source control, test fixtures or CI. Missing configuration fails safely before
+any quota is reserved. Server-side per-UID limits are described below.
+
+Deterministic tests need no Gemini account or real key:
 
 ```sh
 node --test functions/recipes.unit.test.js
@@ -126,7 +142,7 @@ verification or manual emulator test is asserted here.
 
 ### Server-side recipe request limits
 
-Before calling Spoonacular, the service reserves usage atomically in Firestore:
+Before calling the recipe provider, the service reserves usage atomically in Firestore:
 
 - Maximum 10 accepted requests per Firebase Auth UID per UTC calendar day.
 - At least 30 seconds between accepted requests, including across midnight.
@@ -138,7 +154,7 @@ Before calling Spoonacular, the service reserves usage atomically in Firestore:
 - Authentication, input validation, membership and service-key configuration are
   checked before reservation. Exceeding a limit returns a safe `resource-exhausted`.
   A failed/corrupt Firestore reservation returns a safe `internal` and never invokes
-  Spoonacular. Provider failures and timeouts do not refund a committed reservation.
+  the provider. Provider failures and timeouts do not refund a committed reservation.
 
 `recipeRequestBudgets/{sha256(uid)}` stores only the UTC day, accepted count and last
 accepted server time in milliseconds. The existing Firestore rules grant no client
@@ -162,53 +178,22 @@ Per-UID protection does not impose an overall project budget across multiple acc
 
 ### Recipe ordering and missing-name contract
 
-Android stably sorts by `missingIngredientCount` ascending (zero first). The callable
-forwards valid `missedIngredients[].name` as `missingIngredients` in provider order;
-it does not recompute matches or rank recipes. Older responses without this field remain
-readable as count-only. The updated callable must be deployed for cards to display real
-missing-ingredient names; names are never inferred from counts.
-
-The provider request explicitly uses `ranking=2` (minimize missing ingredients), as documented
-at https://spoonacular.com/food-api/docs#search-recipes-by-ingredients. This selects a result
-pool consistent with full matches first; it is still a bounded ten-result search, not an
-exhaustive guarantee that every possible complete match will be returned. Partial matches
-can still be returned: ranking is not a full-match filter. Android applies
-`fullMatchesFirst` from `RecipeOrdering.kt` once per response; ties preserve repository order, with no extra matched
-count or title tie-breaker.
-
-Malformed cosmetic missing-name metadata degrades only the affected recipe to count-only.
-The backend omits `missingIngredients` for that row, rather than sending an inconsistent
-empty array with a positive count. Android independently applies the same fallback to
-malformed present lists; absent legacy fields remain count-only without a diagnostic.
-Non-list, count mismatch, non-string, blank and over-length entries emit only the validated
-recipe ID and a fixed reason (`not-list`, `count-mismatch`, or `invalid-name`). Diagnostic
-callbacks are injectable; no provider text, ingredient names or credentials are logged.
-Invalid counts, IDs, titles and images still reject the complete response. Valid names
-are trimmed before validation and accept up to 200 useful characters. Sorting always uses the unchanged validated count.
-
-All missing names remain readable: no arbitrary ingredient-count limit or UI ellipsis is
-introduced, because #343 requires listing what is missing. Spoonacular does not document a
-per-recipe missing-name maximum in this endpoint. The existing one-million-character response bound,
-ten-recipe limit and per-name length validation remain; very large cards can require scrolling.
-The separator is localized, and a Compose regression covers a long list with double font size.
+The callable derives `missingIngredients` and `missingIngredientCount` from the validated
+ingredient rows in each of the at most 15 suggestions. Android keeps the same stable sort by
+ascending missing count, with complete matches first. Older responses with absent or invalid
+missing names can still show their validated count. Cards list the missing names with a
+localized separator and allow scrolling for long lists.
 
 ### Expiring food priority (#345)
 
-Spoonacular findByIngredients documents `usedIngredients[].name`:
-https://spoonacular.com/food-api/docs#search-recipes-by-ingredients
-The callable optionally returns `usedIngredients: [{ name }]`, validating names and their
-count against `matchingIngredientCount`. No IDs, quantities, originalName aliases or raw
-provider fields are forwarded. Missing usage remains unknown for legacy compatibility;
-malformed present usage is omitted for that recipe, with a fixed diagnostic reason.
-Android handles malformed usage on the same per-card basis.
+The callable returns sorted, distinct `matchedIngredientIndexesV1` from valid `ownedIndex`
+values. Each index maps to one name in the original request. `usedIngredients: [{ name }]`
+contains the same matched names from the submitted stock for clients using name matching.
 
-Android obtains names and expiry from one request-time RecipeIngredientExpiryProvider
-snapshot, reusing preferences/defaults and ExpirationDates.status(). It compares structured
-used names with available EXPIRED or EXPIRES_SOON stocks using exact normalized names
-(NFKC, whitespace, trim and Locale.ROOT). Distinct plurals and qualified names remain
-unmatched unless they are equal after this normalization. Broader normalization is tracked
-in [#598](https://github.com/ShareMate-Swent/sharemate/issues/598). A duplicate stock name
-qualifies if any of its available stocks is expired or expires soon.
+Android maps these indexes to the available stocks in its request-time snapshot and applies
+the expiry preferences. A name backed by multiple stocks qualifies if any of them is
+`EXPIRED` or `EXPIRES_SOON`. Older responses with absent or invalid indexes use exact
+normalized-name matching when their `usedIngredients` are valid.
 
 Enabling the option stably puts qualifying recipes first and preserves #343's default
 ordering within both groups. The expiry day counts as expired. Unknown dates and missing
@@ -217,17 +202,18 @@ suggestion request with or without the option; discarding an item removes it fro
 request and priority. Stock status is not a food-safety assessment. No new provider request
 occurs on selection or clear. Freshness comes from the last explicit request.
 
-Deploy the extended callable to obtain real usage data. Old responses remain readable and
-cannot receive expiry priority. No real key or deployment is needed by deterministic tests.
+### Recipe details (#772)
 
-### Recipe details (#346)
+`getRecipeDetails` checks household membership and reads the suggestion by ID.
+On the first open, it sends the stored title and ingredient names to Gemini for quantities
+and preparation steps. It stores complete, valid details alongside the suggestion. Later
+opens use the stored details without spending generation quota. The callable returns
+`not_found` before any generation for missing IDs, including older saved previews.
 
-`getRecipeDetails` uses the real Spoonacular information endpoint, the existing
-server-side secret and a separate author-approved quota: 20 attempts/UID/UTC day,
-2-second cooldown, 60 attempts/project/UTC day. Both counters are reserved atomically;
-existing suggestion limits are unchanged. Optional provider data is mapped without
-inventing quantities or preparation steps. No persistent cache or deployment is
-included. See [the contract, security, quota and verification map](../docs/issue-346-recipe-details.md).
+Detail generation has a 12-second provider timeout inside the 18-second callable timeout.
+The separate generation quota allows 20 attempts per UID per UTC day, with a 2-second
+per-UID cooldown, and 60 attempts per project per UTC day. See the
+[Gemini privacy note](../docs/recipes/gemini-privacy.md).
 
 ### Recipe recovery and partial offline previews (#347)
 

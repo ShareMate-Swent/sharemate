@@ -28,7 +28,7 @@ function comparisonName(name) {
 function indexAliases(lexicon) {
   const aliases = new Map();
   for (const entry of lexicon) {
-    // Fridge-only rows have no Spoonacular term. Only recipe names enter this index.
+    // Fridge-only rows have no search name. Only recipe names enter this index.
     if (entry.searchName == null) continue;
     const names = [entry.searchName, ...(entry.aliases ?? [])].filter(isQueryName).map(comparisonName);
     for (const name of new Set(names)) {

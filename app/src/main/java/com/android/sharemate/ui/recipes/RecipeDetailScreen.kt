@@ -43,7 +43,7 @@ import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.theme.Dimens
 import java.text.NumberFormat
 
-/** The detail screen of the Spoonacular recipe [id], or null for an id the service refuses. */
+/** Opens the details of the recipe [id] when the id is valid. */
 internal fun recipeDetailRoute(id: String): AppRoutes.RecipeDetail? =
     if (isRecipeDetailId(id)) AppRoutes.RecipeDetail(id) else null
 

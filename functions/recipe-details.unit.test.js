@@ -1,65 +1,245 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { getRecipeDetails, mapDetails, recipeId, httpsUrl } = require("./recipe-details");
+const { getRecipeDetails, recipeId } = require("./recipe-details");
 const { reserveRecipeDetail, detailBudgetRefs, DETAIL_POLICY } = require("./recipe-detail-budget");
 const data = { householdId: "home", recipeId: "12" };
-const recipe = { id: 12, title: "Soup", image: "https://example.org/image.jpg", sourceUrl: "https://example.org/recipe",
-  extendedIngredients: [{ name: "Rice", amount: 2, unit: "cups", original: "2 cups rice" }],
-  analyzedInstructions: [{ name: "Sauce", steps: [{ number: 2, step: "Mix" }, { number: 1, step: "Rest" }] }] };
-function store(members = ["alice"]) {
+const suggestion = { title: "Soup", ingredients: [{ name: "Rice", ownedIndex: 0 }], createdBy: "alice" };
+const generated = { ingredients: [{ index: 0, amount: 2, unit: "cups" }], steps: ["Mix", "Rest"] };
+const recipePath = "households/home/generatedRecipes/12";
+function store(members = ["alice"], initial = suggestion) {
   const values = new Map(); let queue = Promise.resolve();
-  return { values, collection: name => ({ doc: id => ({ path: name + "/" + id,
-    get: async () => ({ data: () => ({ memberIds: members }) }) }) }),
+  const homes = new Map([["households/home", { memberIds: members }]]);
+  if (initial) values.set(recipePath, initial);
+  const reads = [];
+  const snapshot = path => ({
+    exists: values.has(path) || homes.has(path),
+    data: () => values.get(path) ?? homes.get(path),
+  });
+  const collection = name => ({ doc: id => {
+    const path = name + "/" + id;
+    return { path, get: async () => { reads.push(path); return snapshot(path); },
+      collection: child => collection(path + "/" + child) };
+  } });
+  return { values, homes, reads, collection,
     runTransaction(run) {
       const next = queue.then(async () => {
         const writes = [];
-        const result = await run({ get: async ref => ({ exists: values.has(ref.path), data: () => values.get(ref.path) }),
+        const result = await run({ get: async ref => snapshot(ref.path),
+          update: (ref, value) => writes.push([ref.path, { ...values.get(ref.path), ...value }]),
           set: (ref, value) => writes.push([ref.path, value]) });
         writes.forEach(([path, value]) => values.set(path, value)); return result;
       }); queue = next.catch(() => {}); return next;
     } };
 }
-const response = (row = recipe, status = 200) => ({ status, ok: status === 200, text: async () => JSON.stringify(row) });
+const response = (row = generated, status = 200) => ({
+  status, ok: status === 200,
+  text: async () => JSON.stringify({
+    candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(row) }] } }],
+  }),
+});
 const call = (db, transport, payload = data, uid = "alice", key = () => "test-only-key") => getRecipeDetails(db, uid, payload, key, transport, 100);
 
-test("real documented contract maps ingredients and preserves section/step array order", async () => {
+test("generates with structured JSON, persists details and reopens without a key or quota", async () => {
+  const db = store(["alice"], { ...suggestion, steps: [] });
   let calls = 0;
-  const result = await call(store(), async (url, options) => {
+  const result = await call(db, async (url, options) => {
     calls++;
-    assert.equal(url.origin, "https://api.spoonacular.com");
-    assert.equal(url.pathname, "/recipes/12/information");
-    for (const option of ["includeNutrition", "addWinePairing", "addTasteData"]) assert.equal(url.searchParams.get(option), "false");
-    assert.equal(url.href.includes("test-only-key"), false);
-    assert.equal(options.headers["x-api-key"], "test-only-key"); assert.equal(options.redirect, "error");
-    return response({ ...recipe, instructions: "<b>Stir</b>", secret: "test-only-key" });
+    assert.equal(url.origin, "https://generativelanguage.googleapis.com");
+    assert.match(url.pathname, /^\/v1beta\/models\/gemini-[^/]+:generateContent$/);
+    assert.equal(url.search, "");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers["x-goog-api-key"], "test-only-key");
+    assert.equal(options.redirect, "error");
+    const request = JSON.parse(options.body);
+    assert.equal(request.generationConfig.responseMimeType, "application/json");
+    assert.deepEqual(request.generationConfig.responseSchema.required, ["ingredients", "steps"]);
+    assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), {
+      title: "Soup", ingredients: [{ index: 0, name: "Rice" }],
+    });
+    return response({ ...generated, title: "Ignore this title", sourceUrl: "https://example.org" });
   });
-  assert.equal(calls, 1); assert.equal(result.id, "12");
-  assert.deepEqual(result.ingredients, [{ name: "Rice", amount: 2, unit: "cups", original: "2 cups rice" }]);
-  assert.deepEqual(result.sections[0].steps, [{ number: 2, text: "Mix" }, { number: 1, text: "Rest" }]);
-  assert.equal(result.instructionText, "<b>Stir</b>");
-  assert.equal(JSON.stringify(result).includes("test-only-key"), false);
+  assert.deepEqual(result, {
+    id: "12", title: "Soup", imageUrl: null, sourceUrl: null, instructionText: null, partial: false,
+    ingredients: [{ name: "Rice", amount: 2, unit: "cups", original: null }],
+    sections: [{ name: null, steps: [{ number: 1, text: "Mix" }, { number: 2, text: "Rest" }] }],
+  });
+  assert.deepEqual(db.values.get(recipePath), { ...suggestion, detailIngredients: result.ingredients, steps: generated.steps });
+  assert.deepEqual(await call(db, () => assert.fail("No HTTP on cache hit"), data, "alice",
+    () => assert.fail("No key on cache hit")), result);
+  assert.equal(calls, 1);
+  for (const ref of detailBudgetRefs(db, "alice")) assert.equal(db.values.get(ref.path).count, 1);
 });
-test("missing and malformed optional data preserve usable content and explicit absence", () => {
-  const absent = mapDetails({ id: 12, title: "Soup" }, "12");
-  assert.deepEqual(absent.ingredients, []); assert.deepEqual(absent.sections, []);
-  assert.equal(absent.imageUrl, null); assert.equal(absent.sourceUrl, null); assert.equal(absent.instructionText, null);
-  const partial = mapDetails({ ...recipe, image: "file:///secret", sourceUrl: "javascript:alert(1)",
-    extendedIngredients: [null, { name: "Rice" }, { name: "Salt", amount: -1, unit: null }],
-    analyzedInstructions: [null, { name: "Sauce", steps: [{ step: "" }, { number: 5, step: "Mix" }] },
-      { name: "Rice", steps: [{ number: 1, step: "Boil" }] }] }, "12");
-  assert.equal(partial.partial, true); assert.equal(partial.imageUrl, null); assert.equal(partial.sourceUrl, null);
-  assert.deepEqual(partial.ingredients.map(i => i.amount), [null, null]);
-  assert.deepEqual(partial.sections.map(s => s.name), ["Sauce", "Rice"]);
-  assert.equal(partial.sections[0].steps[0].number, 5);
-  assert.equal(mapDetails({ id: 12, title: "Soup", instructions: "<ol><li>Mix</li></ol>" }, "12").instructionText, "<ol><li>Mix</li></ol>");
-  assert.deepEqual(mapDetails({ ...recipe, extendedIngredients: "bad", analyzedInstructions: {} }, "12").sections, []);
+
+test("missing recipes and IDs scoped to another household never reserve or call Gemini", async () => {
+  const db = store();
+  db.homes.set("households/other", { memberIds: ["alice"] });
+  for (const payload of [{ ...data, householdId: "other" }, { ...data, recipeId: "13" }]) {
+    await assert.rejects(call(db, () => assert.fail("No HTTP"), payload), { code: "not-found" });
+  }
+  db.reads.length = 0;
+  await assert.rejects(call(db, () => assert.fail("No HTTP"), data, "bob"), { code: "permission-denied" });
+  assert.deepEqual(db.reads, ["households/home"]);
+  assert.equal(db.values.size, 1);
 });
-test("strict required identity and title, canonical safe IDs and safe source URLs", () => {
+
+test("a legacy preview ID returns the existing recovery reason before checking the key or quota", async () => {
+  const db = store();
+  const payload = { ...data, recipeId: "847261" };
+  const noCall = () => assert.fail("Missing recipe must not access Gemini or its key");
+  await assert.rejects(call(db, noCall, payload, "alice", noCall), {
+    code: "not-found",
+    details: { version: 1, reason: "not_found" },
+  });
+  assert.deepEqual(db.reads, ["households/home", "households/home/generatedRecipes/847261"]);
+  for (const ref of detailBudgetRefs(db, "alice")) assert.equal(db.values.has(ref.path), false);
+});
+
+test("partial model output is returned without caching", async () => {
+  const db = store();
+  const partial = await call(db, async () => response({ ...generated, steps: ["Mix", " "] }));
+  assert.equal(partial.partial, true);
+  assert.deepEqual(partial.sections[0].steps, [{ number: 1, text: "Mix" }]);
+  assert.deepEqual(db.values.get(recipePath), suggestion);
+});
+
+test("links reordered measurements to the stored ingredient names and order", async () => {
+  const input = { ...suggestion, ingredients: [{ name: "Rice" }, { name: "Salt" }] };
+  const db = store(["alice"], input);
+  const row = { ...generated, ingredients: [
+    { index: 1, name: "Pasta", amount: null, unit: null },
+    { index: 0, amount: 2, unit: "cups" },
+  ] };
+  const result = await call(db, async () => response(row));
+  assert.equal(result.partial, false);
+  assert.deepEqual(result.ingredients, [
+    { name: "Rice", amount: 2, unit: "cups", original: null },
+    { name: "Salt", amount: null, unit: null, original: null },
+  ]);
+  assert.deepEqual(db.values.get(recipePath).detailIngredients, result.ingredients);
+});
+
+test("rejects substituted, missing, duplicate or out-of-range ingredient rows without caching", async () => {
+  const [rice] = generated.ingredients;
+  const salt = { index: 1, amount: null, unit: null };
+  const input = { ...suggestion, ingredients: [{ name: "Rice" }, { name: "Salt" }] };
+  for (const ingredients of [
+    [{ name: "Pasta", amount: 2, unit: "cups" }, salt],
+    [rice],
+    [rice, rice],
+    [rice, { ...salt, index: 2 }],
+  ]) {
+    const db = store(["alice"], input);
+    await assert.rejects(call(db, async () => response({ ...generated, ingredients })), { code: "data-loss" });
+    assert.deepEqual(db.values.get(recipePath), input);
+  }
+});
+
+test("replaces cached details whose ingredient names do not match the suggestion", async () => {
+  const db = store(["alice"], { ...suggestion,
+    detailIngredients: [{ name: "Pasta", amount: 2, unit: "cups" }], steps: ["Boil pasta"] });
+  const result = await call(db, async () => response());
+  assert.equal(result.ingredients[0].name, "Rice");
+  assert.deepEqual(db.values.get(recipePath).steps, generated.steps);
+});
+
+test("concurrent first opens return the same committed steps", async () => {
+  const db = store(["alice", "bob"]);
+  let release;
+  const bothRequested = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  const transport = async () => {
+    const request = ++calls;
+    if (calls === 2) release();
+    await bothRequested;
+    return response({ ...generated, steps: ["Step " + request] });
+  };
+  const [first, second] = await Promise.all([
+    getRecipeDetails(db, "alice", data, () => "key", transport),
+    getRecipeDetails(db, "bob", data, () => "key", transport),
+  ]);
+  assert.equal(calls, 2);
+  assert.deepEqual(first, second);
+  assert.deepEqual(db.values.get(recipePath).steps, [first.sections[0].steps[0].text]);
+});
+
+test("revocation or deletion during generation denies complete and partial responses", async () => {
+  for (const [change, code] of [
+    [db => db.homes.set("households/home", { memberIds: [] }), "permission-denied"],
+    [db => db.values.delete(recipePath), "not-found"],
+  ]) {
+    for (const steps of [generated.steps, ["Mix", " "]]) {
+      const db = store();
+      await assert.rejects(call(db, async () => { change(db); return response({ ...generated, steps }); }), { code });
+      assert.equal(db.values.get(recipePath)?.steps, undefined);
+    }
+  }
+});
+test("invalid measurement metadata and steps produce partial, consecutively numbered details", async () => {
+  const input = {
+    ...suggestion,
+    ingredients: [{ name: " Rice " }, { name: "Salt" }, { name: "Water" }, { name: "Pepper" }],
+  };
+  const db = store(["alice"], input);
+  const modelOutput = {
+    ingredients: [
+      { index: 0 },
+      { index: 1, amount: -1, unit: null },
+      { index: 2, amount: 0, unit: "" },
+      { index: 3, amount: null, unit: null },
+    ],
+    steps: [" ", " Mix ", null, "Rest"],
+  };
+  const partial = await call(db, async () => response(modelOutput));
+  assert.equal(partial.partial, true);
+  assert.deepEqual(partial.ingredients, [
+    { name: "Rice", amount: null, unit: null, original: null },
+    { name: "Salt", amount: null, unit: null, original: null },
+    { name: "Water", amount: 0, unit: null, original: null },
+    { name: "Pepper", amount: null, unit: null, original: null },
+  ]);
+  assert.deepEqual(partial.sections, [
+    { name: null, steps: [{ number: 1, text: "Mix" }, { number: 2, text: "Rest" }] },
+  ]);
+  assert.deepEqual(db.values.get(recipePath), input);
+});
+
+test("canonical numeric IDs include legacy and generated recipes", () => {
   for (const id of [null, 1, "0", "01", "-1", "1.5", "1e3", "../12", " 12", "9007199254740992"]) assert.equal(recipeId(id), false);
   for (const id of ["1", "12", "9007199254740991"]) assert.equal(recipeId(id), true);
-  for (const url of [null, "", "https://", "javascript:alert(1)", "file:///a", "content://a", "intent://a", "http://a", "https://user:pass@example.org"]) assert.equal(httpsUrl(url), null);
-  for (const row of [null, {}, { ...recipe, id: 13 }, { ...recipe, title: " " }, { ...recipe, title: "x".repeat(201) }]) assert.throws(() => mapDetails(row, "12"), { code: "data-loss" });
+});
+
+test("missing or unusable generated detail arrays fail without caching", async () => {
+  for (const output of [null, {}, { ...generated, ingredients: "invalid" },
+    { ...generated, ingredients: [null] }, { ...generated, steps: [] },
+    { ...generated, steps: ["x".repeat(10001)] }]) {
+    const db = store();
+    await assert.rejects(call(db, async () => response(output)), { code: "data-loss" });
+    assert.deepEqual(db.values.get(recipePath), suggestion);
+  }
+});
+
+test("cached details keep null metadata and normalize stored integer amounts", async () => {
+  const db = store(["alice"], {
+    ...suggestion,
+    title: " Soup ",
+    ingredients: [{ name: "Rice" }, { name: "Salt" }],
+    detailIngredients: [{ name: "Rice", amount: 2n, unit: "cups" }, { name: "Salt", amount: null, unit: null }],
+    steps: generated.steps,
+  });
+  const noCall = () => assert.fail("Cached details must not access Gemini or its key");
+  const details = await call(db, noCall, data, "alice", noCall);
+  assert.equal(details.title, "Soup");
+  assert.equal(details.partial, false);
+  assert.deepEqual(details.ingredients, [
+    { name: "Rice", amount: 2, unit: "cups", original: null },
+    { name: "Salt", amount: null, unit: null, original: null },
+  ]);
+  assert.equal(db.values.size, 1);
+  for (const title of [" ", "x".repeat(201)]) {
+    db.values.set(recipePath, { ...db.values.get(recipePath), title });
+    await assert.rejects(call(db, noCall, data, "alice", noCall), { code: "data-loss" });
+  }
 });
 test("invalid input, authentication, access and unconfigured key never reserve or call provider", async () => {
   const never = () => assert.fail("No HTTP expected");
@@ -72,21 +252,23 @@ test("invalid input, authentication, access and unconfigured key never reserve o
     ["alice", ["alice"], data, () => "", "failed-precondition"],
     ["alice", ["alice"], data, () => { throw Error("secret"); }, "failed-precondition"],
   ]) {
-    const db = store(members); await assert.rejects(call(db, never, payload, uid, key), { code }); assert.equal(db.values.size, 0);
+    const db = store(members); await assert.rejects(call(db, never, payload, uid, key), { code }); assert.equal(db.values.size, 1);
   }
   const broken = { collection: () => { throw Error("private diagnostic"); } };
   await assert.rejects(call(broken, never), e => e.code === "internal" && !JSON.stringify(e).includes("private"));
 });
 test("failures keep reservations, safe error codes, and cooldown rejection precedes HTTP", async () => {
-  for (const [status, code] of [[404, "not-found"], [402, "resource-exhausted"], [429, "resource-exhausted"], [500, "unavailable"]]) {
+  for (const [status, code] of [[404, "unavailable"], [429, "resource-exhausted"], [500, "unavailable"]]) {
     const db = store(); let calls = 0;
     const transport = async () => { calls++; return response({ private: "secret" }, status); };
     await assert.rejects(call(db, transport), e => e.code === code && !JSON.stringify(e).includes("secret"));
     await assert.rejects(call(db, transport), { code: "resource-exhausted" }); assert.equal(calls, 1);
-    for (const value of db.values.values()) assert.equal(value.count, 1);
+    for (const ref of detailBudgetRefs(db, "alice")) assert.equal(db.values.get(ref.path).count, 1);
   }
-  for (const text of ["not json", "x".repeat(1000001), JSON.stringify({ id: 13, title: "Wrong" })]) {
-    await assert.rejects(call(store(), async () => ({ ok: true, text: async () => text })), { code: "data-loss" });
+  for (const text of ["not json", "é".repeat(300000), "{}", '{"candidates":[{"finishReason":"MAX_TOKENS"}]}']) {
+    const db = store();
+    await assert.rejects(call(db, async () => ({ ok: true, text: async () => text })), { code: "data-loss" });
+    assert.deepEqual(db.values.get(recipePath), suggestion);
   }
   await assert.rejects(call(store(), async () => { throw Error("secret"); }), e => e.code === "unavailable" && !JSON.stringify(e).includes("secret"));
 });
@@ -96,7 +278,7 @@ test("timeout covers HTTP and body; storage failure never calls provider", async
     await assert.rejects(getRecipeDetails(db, "alice", data, () => "key", async (_, options) => {
       signal = options.signal; return body ? { ok: true, text: () => new Promise(() => {}) } : new Promise(() => {});
     }, 5), { code: "deadline-exceeded" }); assert.equal(signal.aborted, true);
-    assert.equal([...db.values.values()][0].count, 1);
+    assert.equal(db.values.get(detailBudgetRefs(db, "alice")[0].path).count, 1);
   }
   const db = store(); db.runTransaction = async () => { throw Error("secret"); };
   await assert.rejects(call(db, () => assert.fail("No HTTP")), e => e.code === "internal" && !JSON.stringify(e).includes("secret"));
@@ -129,11 +311,42 @@ test("concurrent reservations cannot bypass user cooldown or global daily ceilin
 });
 
 
-test("optional bounds cap total steps while preserving original numbers and order", () => {
-  const steps = Array.from({length:250}, (_,i)=>({number:i+1,step:"Step "+i}));
-  const mapped=mapDetails({...recipe,analyzedInstructions:[{name:"One",steps},{name:"Two",steps:[{number:1,step:"Overflow"}]}]},"12");
-  assert.equal(mapped.partial,true); assert.equal(mapped.sections.length,1);
-  assert.equal(mapped.sections[0].steps.length,250); assert.equal(mapped.sections[0].steps[249].text,"Step 249");
+test("steps at the cap are complete; overflow is partial and stays out of the cache", async () => {
+  const limit = 250;
+  for (const count of [limit - 1, limit, limit + 1]) {
+    const db = store();
+    const steps = Array.from({ length: count }, (_, i) => "Step " + i);
+    const details = await call(db, async () => response({ ...generated, steps }));
+    const accepted = Math.min(count, limit);
+    assert.equal(details.partial, count > limit);
+    assert.equal(details.sections.length, 1);
+    assert.equal(details.sections[0].steps.length, accepted);
+    assert.deepEqual(details.sections[0].steps.at(-1), { number: accepted, text: "Step " + (accepted - 1) });
+    assert.deepEqual(db.values.get(recipePath).steps, count <= limit ? steps : undefined);
+  }
+});
+
+test("accepts stored ingredients through the measurement cap and rejects overflow before generation", async () => {
+  const limit = 250;
+  const input = {
+    ...suggestion,
+    ingredients: Array.from({ length: limit + 1 }, (_, index) => ({ name: `Ingredient ${index}` })),
+  };
+  for (const count of [limit - 1, limit]) {
+    const ingredients = input.ingredients.slice(0, count);
+    const db = store(["alice"], { ...input, ingredients });
+    const measurements = ingredients.map((_, index) => ({ index, amount: null, unit: null }));
+    const details = await call(db, async () => response({ ...generated, ingredients: measurements }));
+    assert.equal(details.partial, false);
+    assert.deepEqual(details.ingredients.map(item => item.name), ingredients.map(item => item.name));
+    assert.deepEqual(db.values.get(recipePath).detailIngredients, details.ingredients);
+  }
+
+  const db = store(["alice"], input);
+  const noCall = () => assert.fail("Oversized suggestions must not access Gemini or its key");
+  await assert.rejects(call(db, noCall, data, "alice", noCall), { code: "data-loss" });
+  assert.equal(db.values.size, 1);
+  assert.deepEqual(db.values.get(recipePath), input);
 });
 
 

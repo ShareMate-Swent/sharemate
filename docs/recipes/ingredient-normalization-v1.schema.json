@@ -32,31 +32,6 @@
         ]
       }
     },
-    "groqItems": {
-      "type": "array", "minItems": 1, "maxItems": 8,
-      "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["index", "name", "candidateKeys"],
-        "properties": {
-          "index": {"$ref": "#/$defs/index"}, "name": {"$ref": "#/$defs/searchName"},
-          "candidateKeys": {"type": "array", "minItems": 1, "maxItems": 5,
-            "uniqueItems": true, "items": {"$ref": "#/$defs/key"}}
-        }
-      }
-    },
-    "groqResponse": {
-      "type": "object", "additionalProperties": false, "required": ["proposals"],
-      "properties": {"proposals": {
-        "type": "array", "maxItems": 8,
-        "items": {
-          "type": "object", "additionalProperties": false, "required": ["index", "ingredientKey"],
-          "properties": {
-            "index": {"$ref": "#/$defs/index"},
-            "ingredientKey": {"anyOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]}
-          }
-        }
-      }}
-    },
     "matchedIngredientIndexesV1": {
       "type": "array", "maxItems": 50, "uniqueItems": true, "items": {"$ref": "#/$defs/index"}
     }

@@ -13,7 +13,13 @@ import kotlinx.coroutines.withTimeout
 
 /** Shared ceiling for recipe titles and ingredient names in the callable contract. */
 internal const val MAX_RECIPE_TEXT_LENGTH = 200
-internal const val RECIPE_RESULT_LIMIT = 10
+/**
+ * Maximum recipes per response; must match RESULT_LIMIT in functions/gemini-recipes.js. This build
+ * opts in to it with [RESULT_LIMIT_PARAMETER]; older builds send none and get at most 10.
+ */
+internal const val RECIPE_RESULT_LIMIT = 15
+/** Optional `suggestRecipes` request field asking for up to [RECIPE_RESULT_LIMIT] recipes. */
+internal const val RESULT_LIMIT_PARAMETER = "resultLimit"
 internal const val MAX_RECIPE_URL_LENGTH = 2048
 
 /** Backend ceiling on request ingredients; must match MAX_INGREDIENTS in functions/recipes.js. */
@@ -63,7 +69,11 @@ internal constructor(
       { names ->
         functions()
             .getHttpsCallable("suggestRecipes")
-            .call(mapOf("householdId" to householdId, "ingredients" to names))
+            .call(
+                mapOf(
+                    "householdId" to householdId,
+                    "ingredients" to names,
+                    RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
             .await()
             .data
       },
