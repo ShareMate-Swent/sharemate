@@ -35,6 +35,19 @@ object C {
     const val fridge_edit_prefix = "fridge_edit_"
     const val fridge_eaten_prefix = "fridge_eaten_"
     const val fridge_discard_prefix = "fridge_discard_"
+
+    /** The background revealed while a fridge row is swiped left to mark it as eaten. */
+    const val fridge_swipe_eaten_background = "fridge_swipe_eaten_background"
+
+    /** The background revealed while a fridge row is swiped right to mark it as thrown away. */
+    const val fridge_swipe_discard_background = "fridge_swipe_discard_background"
+
+    /** The info button next to the fridge sort and owner filters, which explains the swipes. */
+    const val fridge_swipe_info_button = "fridge_swipe_info_button"
+
+    /** The dialog explaining the fridge swipes, and its button that closes it. */
+    const val fridge_swipe_info_dialog = "fridge_swipe_info_dialog"
+    const val fridge_swipe_info_close = "fridge_swipe_info_close"
     const val fridge_status_error = "fridge_status_error"
     const val fridge_category_input = "fridge_category_input"
     const val fridge_expiration_input = "fridge_expiration_input"
@@ -68,6 +81,9 @@ object C {
         "fridge_category_option_${category?.name ?: "NONE"}"
 
     fun fridgeFilterOwner(ownerId: String) = "fridge_filter_owner_$ownerId"
+
+    /** The swipeable container of the fridge row of the item with this ID. */
+    fun fridgeSwipe(itemId: String) = "fridge_swipe_$itemId"
 
     fun fridgeProductSquare(itemId: String) = "fridge_product_square_$itemId"
 
