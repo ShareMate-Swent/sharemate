@@ -1,8 +1,10 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.push
 
 import android.content.res.Resources
 import com.android.sharemate.R
+import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.notifications.AppNotification
 import com.android.sharemate.notifications.AppNotificationType
 import com.android.sharemate.ui.navigation.AppDeepLinks
@@ -38,8 +40,19 @@ internal class PushNotificationFormatter(private val resources: Resources) {
       val text: String? = null,
   )
 
-  private fun chatContent(data: Map<String, String>) =
-      Content(sender(data), TopLevelDestination.CHAT, preview(data[TEXT].orEmpty()))
+  /**
+   * A chat message shows its sender and a preview. An incident reuses it, with a title saying who
+   * reported it and its description as the preview.
+   */
+  private fun chatContent(data: Map<String, String>): Content {
+    val title =
+        if (data[MESSAGE_TYPE] == MessageType.INCIDENT.name) {
+          resources.getString(R.string.notification_incident_title, sender(data))
+        } else {
+          sender(data)
+        }
+    return Content(title, TopLevelDestination.CHAT, preview(data[TEXT].orEmpty()))
+  }
 
   private fun eatenContent(data: Map<String, String>): Content? {
     val count = positiveCount(data) ?: return null
@@ -84,6 +97,7 @@ internal class PushNotificationFormatter(private val resources: Resources) {
     const val HOUSEHOLD_ID = "householdId"
     private const val EVENT_ID = "eventId"
     private const val TYPE = "type"
+    private const val MESSAGE_TYPE = "messageType"
     private const val SENDER_NAME = "senderName"
     private const val COUNT = "count"
     private const val TEXT = "text"
