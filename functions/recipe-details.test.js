@@ -27,9 +27,9 @@ test("opens a stored suggestion and enforces membership, quota and client rules"
       const text = JSON.stringify({
         recipes: [{ title: "Soup", ingredients: [{ name: "Rice", ownedIndex: 0 }] }],
       });
-      return { ok: true, text: async () => JSON.stringify({
+      return new Response(JSON.stringify({
         candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
-      }) };
+      }));
     });
   assert.equal(suggestions.recipes.length, 1);
   const [{ id }] = suggestions.recipes;
