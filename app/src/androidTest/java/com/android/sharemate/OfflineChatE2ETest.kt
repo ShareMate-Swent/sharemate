@@ -16,6 +16,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.chat.MessageFields
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.ui.auth.AuthTestTags
 import com.android.sharemate.ui.chat.ChatTestTags
@@ -52,7 +53,7 @@ class OfflineChatE2ETest {
           memberAlias = "m3-chat-member-${UUID.randomUUID()}"
           ownerId = FirebaseEmulator.signInAs(ownerAlias)
           val households = HouseholdRepositoryFirestore(FirebaseEmulator.firestore)
-          val household = runBlocking { households.createHousehold("Chat E2E", ownerId) }
+          val household = runBlocking { households.createHousehold(HOUSEHOLD_NAME, ownerId) }
           householdId = household.id
           val memberId = FirebaseEmulator.signInAs(memberAlias)
           runBlocking { households.joinHousehold(household.inviteCode, memberId) }
@@ -93,8 +94,9 @@ class OfflineChatE2ETest {
     val queued = Tasks.await(messages.get(Source.CACHE), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     assertEquals(1, queued.size())
     val messageId = queued.documents.single().id
-    assertEquals(MESSAGE, queued.documents.single().getString(TEXT_FIELD))
-    assertNull(FirebaseEmulator.documentFields("households/$householdId/messages/$messageId"))
+    assertEquals(MESSAGE, queued.documents.single().getString(MessageFields.TEXT))
+    val messagePath = messages.document(messageId).path
+    assertNull(FirebaseEmulator.documentFields(messagePath))
 
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
     compose.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
@@ -103,13 +105,17 @@ class OfflineChatE2ETest {
     waitForTag(ChatTestTags.SENDING, unmerged = true)
 
     Tasks.await(FirebaseEmulator.firestore.enableNetwork(), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-    val confirmed = Tasks.await(messages.get(Source.SERVER), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-    assertEquals(1, confirmed.size())
-    assertEquals(messageId, confirmed.documents.single().id)
-    assertEquals(ownerId, confirmed.documents.single().getString(SENDER_ID_FIELD))
+    val reconnected =
+        Tasks.await(messages.get(Source.SERVER), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    assertEquals(1, reconnected.size())
+    assertEquals(messageId, reconnected.documents.single().id)
+    assertEquals(ownerId, reconnected.documents.single().getString(MessageFields.SENDER_ID))
     compose.waitUntil(UI_TIMEOUT_MILLIS) {
       compose.onAllNodesWithTag(ChatTestTags.SENDING, true).fetchSemanticsNodes().isEmpty()
     }
+    val stored = checkNotNull(FirebaseEmulator.documentFields(messagePath))
+    assertEquals(MESSAGE, stored.getJSONObject(MessageFields.TEXT).getString(STRING_VALUE))
+    assertEquals(ownerId, stored.getJSONObject(MessageFields.SENDER_ID).getString(STRING_VALUE))
 
     compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
     FirebaseEmulator.signOut()
@@ -122,6 +128,9 @@ class OfflineChatE2ETest {
     assertEquals(
         1, compose.onAllNodesWithTag(ChatTestTags.OTHER_MESSAGE).fetchSemanticsNodes().size)
     assertEquals(1, compose.onAllNodesWithText(MESSAGE).fetchSemanticsNodes().size)
+    val delivered = Tasks.await(messages.get(Source.SERVER), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    assertEquals(1, delivered.size())
+    assertEquals(messageId, delivered.documents.single().id)
   }
 
   private fun waitForTag(tag: String, unmerged: Boolean = false) {
@@ -132,8 +141,8 @@ class OfflineChatE2ETest {
 
   private companion object {
     const val MESSAGE = "Can you check the milk tonight?"
-    const val TEXT_FIELD = "text"
-    const val SENDER_ID_FIELD = "senderId"
+    const val HOUSEHOLD_NAME = "Chat E2E"
+    const val STRING_VALUE = "stringValue"
     const val UI_TIMEOUT_MILLIS = 20_000L
     const val TASK_TIMEOUT_SECONDS = 20L
   }
