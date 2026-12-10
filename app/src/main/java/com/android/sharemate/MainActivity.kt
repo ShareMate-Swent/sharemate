@@ -709,6 +709,7 @@ open class MainActivity : ComponentActivity() {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
                             expenseRecordings = shareMateApp.expenseRecordings,
+                            foodCatalog = shareMateApp.foodCatalog,
                             onBack = { navController.leave(AppRoutes.Receipts) })
                       }
                     }

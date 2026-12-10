@@ -4,6 +4,7 @@ package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
@@ -15,6 +16,8 @@ import com.android.sharemate.model.receipt.normalizeReceiptTitle
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.model.staging.withDefaultExpirationDates
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -46,6 +49,8 @@ class ReceiptHistoryViewModel(
     private val synchronization: ReceiptHistorySync,
     private val now: () -> Long,
     private val itemSharing: ItemSharing = ItemSharing.SHARED,
+    private val foodCatalog: FoodCatalog? = null,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
   private val mutableReceipts = MutableStateFlow<List<RetainedReceipt>>(emptyList())
   private var accessEnded = false
@@ -197,9 +202,13 @@ class ReceiptHistoryViewModel(
    * Retains a scan before the picker releases its source; exposes failures and propagates them to
    * the picker.
    */
-  suspend fun retainScan(uri: String, items: List<StagedItem>): String =
+  suspend fun retainScan(
+      uri: String,
+      items: List<StagedItem>,
+      purchasedOn: LocalDate? = null,
+  ): String =
       try {
-        addDraft(uri, items).also { mutableScanToReview.value = it }
+        addDraft(uri, items, purchasedOn).also { mutableScanToReview.value = it }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
@@ -254,10 +263,21 @@ class ReceiptHistoryViewModel(
   }
 
   /** Retains a new OCR result and its photo before publishing it to the history. */
-  suspend fun addDraft(sourceUri: String, items: List<StagedItem>): String {
+  suspend fun addDraft(
+      sourceUri: String,
+      items: List<StagedItem>,
+      purchasedOn: LocalDate? = null,
+  ): String {
     val id = UUID.randomUUID().toString()
     val submission =
-        InventorySubmission(id, ownerId, householdId, items, draft = true, sharing = itemSharing)
+        InventorySubmission(
+            id,
+            ownerId,
+            householdId,
+            items,
+            draft = true,
+            sharing = itemSharing,
+            purchasedOn = purchasedOn)
     val photoUri = photos.retain(sourceUri, id)
     try {
       store.save(submission)
@@ -290,7 +310,13 @@ class ReceiptHistoryViewModel(
           if (current?.submission?.draft != true) return@withLock false
           val updated =
               InventorySubmission(
-                  id, ownerId, householdId, items, draft = true, sharing = itemSharing)
+                  id,
+                  ownerId,
+                  householdId,
+                  items,
+                  draft = true,
+                  sharing = itemSharing,
+                  purchasedOn = current.submission.purchasedOn)
           store.save(updated)
           val details =
               if (title != null) {
@@ -326,9 +352,12 @@ class ReceiptHistoryViewModel(
   fun confirm(id: String, items: List<StagedItem>) {
     val current = receipts.value.firstOrNull { it.submission.id == id } ?: return
     if (!current.submission.draft || !submissions.add(id)) return
+    val finalized =
+        foodCatalog?.withDefaultExpirationDates(items, today(), current.submission.purchasedOn)
+            ?: items
     val submission =
         try {
-          InventorySubmission(id, ownerId, householdId, items, sharing = itemSharing)
+          InventorySubmission(id, ownerId, householdId, finalized, sharing = itemSharing)
         } catch (_: IllegalArgumentException) {
           submissions.remove(id)
           setPhase(id, InventorySavePhase.FAILED)
