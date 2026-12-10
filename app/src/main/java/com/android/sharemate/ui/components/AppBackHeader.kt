@@ -27,6 +27,7 @@ import com.android.sharemate.ui.theme.Dimens
  * @param testTag Test tag of the button.
  * @param modifier Applied to the button.
  * @param contentDescription Accessible label for the destination-specific back action.
+ * @param enabled Whether the button can be tapped; while it cannot, the arrow is dimmed.
  */
 @Composable
 fun AppBackButton(
@@ -34,11 +35,16 @@ fun AppBackButton(
     testTag: String,
     modifier: Modifier = Modifier,
     contentDescription: String = stringResource(R.string.back),
+    enabled: Boolean = true,
 ) {
+  val onSurface = MaterialTheme.colorScheme.onSurface
   Surface(
       onClick = onBack,
+      enabled = enabled,
       shape = CircleShape,
       color = MaterialTheme.colorScheme.surface,
+      contentColor =
+          if (enabled) onSurface else onSurface.copy(alpha = ComponentLayout.disabledContentAlpha),
       shadowElevation = ComponentLayout.backButtonElevation,
       modifier = modifier.size(ComponentLayout.backButtonSize).testTag(testTag),
   ) {
