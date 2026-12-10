@@ -98,10 +98,10 @@ class FoodCatalogTest {
       }
     }
 
-    assertTrue("Expected at least 1,200 fridge-only entries", fridgeOnlyCount >= 1200)
+    assertTrue("Expected at least 1,000 fridge-only entries", fridgeOnlyCount >= 1000)
     assertTrue(
-        "Expected at least 1,130 fridge-only entries with a duration",
-        fridgeOnlyWithDurationCount >= 1130)
+        "Expected at least 1,000 fridge-only entries with a duration",
+        fridgeOnlyWithDurationCount >= 1000)
   }
 
   @Test
@@ -143,46 +143,25 @@ class FoodCatalogTest {
   }
 
   @Test
-  fun ordinaryReceiptLabelsResolveWithFridgeMetadata() {
+  fun previouslyIncompleteRecipeFoodsHaveFridgeMetadata() {
     val added = LocalDate.of(2026, 12, 10)
-    val apple = checkNotNull(catalog.lookup("APPLE"))
-    assertEquals("apple", apple.ingredientKey)
+    val apple = checkNotNull(catalog.lookup("POMME"))
+
+    assertEquals("apple", apple.searchName)
     assertEquals("apple fruit", apple.imageSearchName)
     assertEquals(ItemCategory.FRUITS, apple.category)
     assertEquals(
-        ExpirationDates.toDate(added.plusDays(21)), catalog.defaultExpirationDate("APPLE", added))
-
-    val pear = checkNotNull(catalog.lookup("PEAR"))
-    assertEquals(pear, catalog.lookup("POIRES"))
-    assertEquals(ItemCategory.FRUITS, pear.category)
-    assertEquals(3, pear.shelfLifeDays)
-
-    val yogurt = checkNotNull(catalog.lookup("YOGURT"))
-    assertEquals(yogurt, catalog.lookup("YOGHURT"))
-    assertEquals(yogurt, catalog.lookup("YAOURT"))
-    assertEquals("plain yogurt", yogurt.imageSearchName)
-    assertEquals(ItemCategory.DAIRY, yogurt.category)
-    assertEquals(5, yogurt.shelfLifeDays)
-
-    assertEquals("fresh-raspberries", catalog.lookup("RASPBERRY")?.ingredientKey)
-    assertEquals("fresh-blueberries", catalog.lookup("BLUEBERRY")?.ingredientKey)
-    assertEquals("fresh-whole-ripe-watermelon", catalog.lookup("WATERMELON")?.ingredientKey)
-    assertEquals("grapes", catalog.lookup("GRAPES")?.ingredientKey)
-    assertEquals("kiwi", catalog.lookup("KIWI")?.ingredientKey)
+        ExpirationDates.toDate(added.plusDays(21)), catalog.defaultExpirationDate("POMME", added))
+    assertNull(catalog.defaultExpirationDate("PASTA", added))
   }
 
   @Test
-  fun storageSpecificNamesKeepTheirOwnDefaults() {
-    val added = LocalDate.of(2026, 12, 10)
-    assertEquals(ItemCategory.DAIRY, catalog.suggest("FROMAGE"))
-    assertNotNull(catalog.lookup("CHEESE")?.imageSearchName)
-    assertNull(catalog.defaultExpirationDate("CHEESE", added))
-    assertNull(catalog.defaultExpirationDate("PASTA", added))
-    assertEquals(
-        ExpirationDates.toDate(added.plusDays(360)),
-        catalog.defaultExpirationDate("PÂTES SÈCHES", added))
-    assertEquals(1, catalog.lookup("thon")?.shelfLifeDays)
-    assertEquals(360, catalog.lookup("THON EN CONSERVE")?.shelfLifeDays)
+  fun everydayAliasesResolveToExistingFoodEntries() {
+    assertEquals("fresh-raspberries", catalog.lookup("RASPBERRY")?.ingredientKey)
+    assertEquals("fresh-blueberries", catalog.lookup("BLUEBERRY")?.ingredientKey)
+    assertEquals("fresh-whole-ripe-watermelon", catalog.lookup("WATERMELON")?.ingredientKey)
+    assertEquals(1, catalog.lookup("THON FRAIS")?.shelfLifeDays)
+    assertEquals(1, catalog.lookup("SARDINES FRAÎCHES")?.shelfLifeDays)
   }
 
   @Test

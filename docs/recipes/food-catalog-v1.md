@@ -783,33 +783,23 @@ estimate in the [Purdue guide][purdue].
 `salted-caramel-ice-cream`, `stracciatella-ice-cream`, `strawberry-ice-cream`,
 `strawberry-sorbet`, `vanilla-ice-cream`.
 
-## Everyday grocery labels
+## Defaults for the existing recipe entries
 
-The everyday entries cover generic French and English grocery labels. A label
-such as `RASPBERRY` is an alias of the existing fresh raspberry entry. A label
-such as `PEAR` has its own entry because it covers multiple varieties. Labels
-with conflicting meanings across languages, such as `raisins` and `prunes`,
-can be entered with their form (for example `raisins frais` or `raisins secs`).
-New entries supply fridge metadata and leave the recipe lexicon unchanged.
+All 44 recipe entries now carry an image term and a fridge category. Their
+recipe keys, provider search terms and recipe aliases stay the same.
+The extra labels in the fridge index also let a bare `RASPBERRY` or
+`BLUEBERRY` resolve to an existing fresh-food entry.
 
-| Products with new defaults | Days | Storage assumption and source |
+| Products with new default durations | Days | Storage form and source |
 | --- | ---: | --- |
-| Apples, bananas, citrus, ripe stone fruit, pears, table grapes, kiwis and soft berries | 1–21 | Whole fresh produce. Refrigerate ripe fruit according to the [NDSU guide][ndsu] and the [Virginia Tech produce table][produce]. |
-| Fresh vegetables and herbs | 1–7 | Whole fresh produce stored as directed in the [NDSU][ndsu], [Virginia Tech][produce] and [Texas A&M][texas] tables. Keep whole potatoes, sweet potatoes, garlic and onions in a cool, dry, ventilated area. |
-| Raw poultry, ground meat and fresh fish or seafood | 1 | Refrigerate at or below 4 °C. See the [federal cold storage chart][cold] and [USDA seafood guide][seafood]. |
-| Raw whole cuts, refrigerated cooked chicken, ham, bacon and deli slices | 3 | Keep covered at or below 4 °C. Uses the lower bounds for the relevant cuts or leftovers in the [federal cold storage chart][cold]. |
-| Smoked salmon | 2 | Refrigerated retail smoked salmon at or below 4 °C. Follow the shorter use-by or after-opening instruction on the pack. See [FoodKeeper]. |
-| Dairy, plant drinks and prepared eggs | 2–60 | Keep covered at or below 4 °C. Applies to raw separated eggs, hard-boiled eggs, commercial milk, cream, yogurt, cheeses, margarine and opened plant drinks. Use the [NDSU guide][ndsu], [Nebraska guide][unl] and [FoodKeeper]. The range includes 4 days for opened condensed milk and 60 for margarine. |
-| Fresh unfilled bread and brioche | 2 | Keep covered at room temperature. See the [USDA bread guidance][bread-source]. |
-| Dry grains, pasta, seeds, nuts, dried fruit and baking ingredients | 29–360 | Use a cool, dry pantry with closed containers and follow package instructions after opening. The shorter offsets follow the [Migros grocery minimum][migros-storage]. Plain dry rice uses 180 days to cover brown rice. See the [Clemson guide][clemson]. |
-| Chocolate, honey, vinegar, oil and dry spices | 30–360 | Store dry goods in closed containers and oils in a cool, dark place. Uses the [Clemson guide][clemson], [Penn State guide][penn-state-pantry] and [Texas A&M chart][texas]. |
-| Commercial canned groceries | 360 | Intact and unopened, kept in a cool, dry pantry. See the [USDA canned goods guidance][cans]. |
-| Frozen vegetables, fruit, fish, pizza and desserts | 29–240 | Keep at or below −18 °C. These are quality offsets based on the [NDSU guide][ndsu], [Nebraska guide][unl] and [FoodKeeper]. |
+| Apples, ripe bananas, citrus and strawberries | 1–21 | Whole fruit stored as directed in the [NDSU guide][ndsu] and [Virginia Tech produce table][produce]. The one-day strawberry default uses the low end of the 1–2 day refrigerated strawberry row in Table 1. |
+| Vegetables | 2–7 | Whole fresh produce, stored as directed in the [NDSU][ndsu], [Virginia Tech][produce] and [Texas A&M][texas] tables. Keep whole potatoes, sweet potatoes, garlic and onions cool, dry and ventilated. |
+| Milk, cream, plain yogurt, mozzarella, Parmesan and cream cheese | 5–21 | Store covered at or below 4 °C according to [FoodKeeper], the [Nebraska guide][unl] and the dairy rows above. |
+| Bread, flour, black pepper, salt, sugar and olive oil | 2–360 | Sealed or covered pantry staples. See the [USDA bread guide][bread-source], [Migros dry grocery minimum][migros-storage], [Texas A&M chart][texas] and [Penn State pantry guide][penn-state-pantry]. |
 
-General labels such as `cheese`, `rice` and `pasta` still resolve to an image
-term and category. Their default date is blank because the names alone do not
-establish which storage conditions apply. Explicit dry rice and dry pasta
-labels provide a pantry default.
+Generic `RICE` and `PASTA` labels still match for images and categories.
+The default date is blank because the label can mean either a dry or cooked
+product. Other existing dates stay as recorded above.
 
 [cold]: https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts
 [ndsu]: https://www.ndsu.edu/agriculture/extension/publications/food-storage-guide-answers-question
