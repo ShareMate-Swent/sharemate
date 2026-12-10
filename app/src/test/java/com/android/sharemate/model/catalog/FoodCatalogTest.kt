@@ -98,7 +98,7 @@ class FoodCatalogTest {
       }
     }
 
-    assertTrue("Expected at least 1,100 fridge-only entries", fridgeOnlyCount >= 1100)
+    assertTrue("Expected at least 1,200 fridge-only entries", fridgeOnlyCount >= 1200)
     assertTrue(
         "Expected at least 1,000 fridge-only entries with a duration",
         fridgeOnlyWithDurationCount >= 1000)
@@ -189,6 +189,19 @@ class FoodCatalogTest {
     }
     assertEquals(1, catalog.lookup("Thon frais")?.shelfLifeDays)
     assertEquals(1, catalog.lookup("CERISES")?.shelfLifeDays)
+  }
+
+  @Test
+  fun explicitDryAndCannedLabelsUseTheirOwnDefaults() {
+    val added = LocalDate.of(2026, 12, 10)
+
+    assertNull(catalog.defaultExpirationDate("PASTA", added))
+    assertEquals(
+        ExpirationDates.toDate(added.plusDays(360)),
+        catalog.defaultExpirationDate("PÂTES SÈCHES", added))
+    assertNull(catalog.defaultExpirationDate("THON", added))
+    assertEquals(360, catalog.lookup("THON EN CONSERVE")?.shelfLifeDays)
+    assertEquals(360, catalog.lookup("SARDINES EN BOÎTE")?.shelfLifeDays)
   }
 
   @Test

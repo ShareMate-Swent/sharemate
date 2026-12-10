@@ -8008,6 +8008,656 @@
       "fridgeAliases": ["spaghetti", "spaghettis"],
       "imageSearchName": "spaghetti pasta",
       "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "macaroni",
+      "fridgeAliases": ["macaroni", "macaronis"],
+      "imageSearchName": "macaroni pasta",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "penne",
+      "fridgeAliases": ["penne", "pennes"],
+      "imageSearchName": "penne pasta",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "passata",
+      "fridgeAliases": ["passata", "coulis de tomate", "purée de tomate"],
+      "imageSearchName": "tomato passata",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "tomato-paste",
+      "fridgeAliases": ["tomato paste", "concentré de tomate"],
+      "imageSearchName": "tomato paste",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "soup",
+      "fridgeAliases": ["soup", "soupe", "soupes"],
+      "imageSearchName": "soup in a bowl",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "vegetable-soup",
+      "fridgeAliases": ["vegetable soup", "soupe de légumes", "soupe aux légumes"],
+      "imageSearchName": "vegetable soup",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "tomato-soup",
+      "fridgeAliases": ["tomato soup", "soupe à la tomate", "soupe de tomates"],
+      "imageSearchName": "tomato soup",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "broth",
+      "fridgeAliases": ["broth", "bouillon"],
+      "imageSearchName": "broth in a bowl",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "stock-cube",
+      "fridgeAliases": ["stock cube", "stock cubes", "bouillon cube", "cube de bouillon", "cubes de bouillon"],
+      "imageSearchName": "stock cube",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "pesto",
+      "fridgeAliases": ["pesto", "sauce pesto"],
+      "imageSearchName": "basil pesto",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "soy-sauce",
+      "fridgeAliases": ["soy sauce", "sauce soja", "sauce de soja"],
+      "imageSearchName": "soy sauce",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "hot-sauce",
+      "fridgeAliases": ["hot sauce", "sauce piquante"],
+      "imageSearchName": "hot sauce",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "barbecue-sauce",
+      "fridgeAliases": ["barbecue sauce", "BBQ sauce", "sauce barbecue", "sauce BBQ"],
+      "imageSearchName": "barbecue sauce",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "salad-dressing",
+      "fridgeAliases": ["salad dressing", "sauce à salade", "sauce salade"],
+      "imageSearchName": "salad dressing",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "vinaigrette",
+      "fridgeAliases": ["vinaigrette"],
+      "imageSearchName": "vinaigrette dressing",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "olives",
+      "fridgeAliases": ["olive", "olives"],
+      "imageSearchName": "table olives",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "pickles",
+      "fridgeAliases": ["pickles", "pickle", "cornichon", "cornichons"],
+      "imageSearchName": "pickled cucumbers",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "capers",
+      "fridgeAliases": ["capers", "caper", "câpre", "câpres"],
+      "imageSearchName": "jar of capers",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "vegetable-oil",
+      "fridgeAliases": ["vegetable oil", "huile végétale"],
+      "imageSearchName": "bottle of vegetable oil",
+      "category": "PANTRY",
+      "shelfLifeDays": 30
+    },
+    {
+      "ingredientKey": "sunflower-oil",
+      "fridgeAliases": ["sunflower oil", "huile de tournesol"],
+      "imageSearchName": "sunflower oil",
+      "category": "PANTRY",
+      "shelfLifeDays": 30
+    },
+    {
+      "ingredientKey": "canola-oil",
+      "fridgeAliases": ["canola oil", "rapeseed oil", "huile de colza"],
+      "imageSearchName": "canola oil",
+      "category": "PANTRY",
+      "shelfLifeDays": 30
+    },
+    {
+      "ingredientKey": "sesame-oil",
+      "fridgeAliases": ["sesame oil", "huile de sésame"],
+      "imageSearchName": "sesame oil",
+      "category": "PANTRY",
+      "shelfLifeDays": 30
+    },
+    {
+      "ingredientKey": "coconut-oil",
+      "fridgeAliases": ["coconut oil", "huile de coco", "huile de noix de coco"],
+      "imageSearchName": "coconut oil",
+      "category": "PANTRY",
+      "shelfLifeDays": 30
+    },
+    {
+      "ingredientKey": "sesame-seeds",
+      "fridgeAliases": ["sesame seeds", "sesame seed", "graines de sésame", "sésame"],
+      "imageSearchName": "sesame seeds",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "pumpkin-seeds",
+      "fridgeAliases": ["pumpkin seeds", "pumpkin seed", "graines de courge", "graines de citrouille"],
+      "imageSearchName": "pumpkin seeds",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "sunflower-seeds",
+      "fridgeAliases": ["sunflower seeds", "sunflower seed", "graines de tournesol"],
+      "imageSearchName": "sunflower seeds",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "pistachio",
+      "fridgeAliases": ["pistachio", "pistachios", "pistache", "pistaches"],
+      "imageSearchName": "shelled pistachios",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "walnut",
+      "fridgeAliases": ["walnut", "walnuts", "noix"],
+      "imageSearchName": "walnut kernels",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "almond",
+      "fridgeAliases": ["almond", "almonds", "amande", "amandes"],
+      "imageSearchName": "shelled almonds",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "hazelnut",
+      "fridgeAliases": ["hazelnut", "hazelnuts", "noisette", "noisettes"],
+      "imageSearchName": "shelled hazelnuts",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "cashew",
+      "fridgeAliases": ["cashew", "cashews", "noix de cajou"],
+      "imageSearchName": "cashew nuts",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "peanut",
+      "fridgeAliases": ["peanut", "peanuts", "cacahuète", "cacahuètes", "arachide", "arachides"],
+      "imageSearchName": "shelled peanuts",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "mixed-nuts",
+      "fridgeAliases": ["mixed nuts", "mélange de noix", "assortiment de noix"],
+      "imageSearchName": "mixed nuts",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "raisins",
+      "fridgeAliases": ["dried raisins", "raisins secs", "raisin sec", "dried grapes"],
+      "imageSearchName": "dried raisins",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "dried-dates",
+      "fridgeAliases": ["dried dates", "dried date", "dattes séchées", "dattes sèches"],
+      "imageSearchName": "dried dates",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "dried-figs",
+      "fridgeAliases": ["dried figs", "dried fig", "figues séchées", "figues sèches"],
+      "imageSearchName": "dried figs",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "cocoa-powder",
+      "fridgeAliases": ["cocoa powder", "poudre de cacao", "cacao en poudre", "cocoa"],
+      "imageSearchName": "cocoa powder",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "chocolate",
+      "fridgeAliases": ["chocolate", "chocolat"],
+      "imageSearchName": "chocolate bar",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "breakfast-cereal",
+      "fridgeAliases": ["breakfast cereal", "cereal", "cereals", "céréales", "céréales petit déjeuner"],
+      "imageSearchName": "breakfast cereal",
+      "category": "PANTRY",
+      "shelfLifeDays": 60
+    },
+    {
+      "ingredientKey": "crackers",
+      "fridgeAliases": ["crackers", "cracker", "biscuits apéritifs", "biscuit apéritif"],
+      "imageSearchName": "savory crackers",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "biscuits",
+      "fridgeAliases": ["biscuits", "biscuit", "cookies", "cookie"],
+      "imageSearchName": "sweet biscuits",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "waffle",
+      "fridgeAliases": ["waffle", "waffles", "gaufre", "gaufres"],
+      "imageSearchName": "waffle",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "pancake",
+      "fridgeAliases": ["pancake", "pancakes"],
+      "imageSearchName": "pancake",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "crepe",
+      "fridgeAliases": ["crepe", "crepes"],
+      "imageSearchName": "plain crepe",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "cake",
+      "fridgeAliases": ["cake", "gâteau", "gâteaux"],
+      "imageSearchName": "plain cake",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "muffin",
+      "fridgeAliases": ["muffin", "muffins"],
+      "imageSearchName": "plain muffin",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "brioche",
+      "fridgeAliases": ["brioche", "brioches"],
+      "imageSearchName": "brioche bread",
+      "category": "PANTRY",
+      "shelfLifeDays": 2
+    },
+    {
+      "ingredientKey": "tortilla",
+      "fridgeAliases": ["tortilla", "tortillas", "wraps", "galette wrap"],
+      "imageSearchName": "tortilla flatbread",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "breadcrumb",
+      "fridgeAliases": ["breadcrumb", "breadcrumbs", "chapelure"],
+      "imageSearchName": "breadcrumbs",
+      "category": "PANTRY",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "puff-pastry",
+      "fridgeAliases": ["puff pastry", "pâte feuilletée"],
+      "imageSearchName": "puff pastry",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "shortcrust-pastry",
+      "fridgeAliases": ["shortcrust pastry", "pâte brisée"],
+      "imageSearchName": "shortcrust pastry",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "pizza-dough",
+      "fridgeAliases": ["pizza dough", "pâte à pizza"],
+      "imageSearchName": "pizza dough",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "pizza",
+      "fridgeAliases": ["pizza", "pizzas"],
+      "imageSearchName": "plain cheese pizza",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "quiche",
+      "fridgeAliases": ["quiche", "quiches"],
+      "imageSearchName": "quiche",
+      "category": "PANTRY"
+    },
+    {
+      "ingredientKey": "nutmeg",
+      "fridgeAliases": ["nutmeg", "muscade", "noix de muscade"],
+      "imageSearchName": "whole nutmeg spice",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "cinnamon",
+      "fridgeAliases": ["cinnamon", "cannelle"],
+      "imageSearchName": "cinnamon spice",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "paprika",
+      "fridgeAliases": ["paprika"],
+      "imageSearchName": "paprika spice",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "curry-powder",
+      "fridgeAliases": ["curry powder", "curry", "épices curry"],
+      "imageSearchName": "curry powder",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "cumin",
+      "fridgeAliases": ["cumin"],
+      "imageSearchName": "cumin spice",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "turmeric",
+      "fridgeAliases": ["turmeric", "curcuma"],
+      "imageSearchName": "turmeric spice",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "bread-roll",
+      "fridgeAliases": ["bread roll", "bread rolls", "petit pain", "petits pains"],
+      "imageSearchName": "bread roll",
+      "category": "PANTRY",
+      "shelfLifeDays": 2
+    },
+    {
+      "ingredientKey": "white-bread",
+      "fridgeAliases": ["white bread", "pain blanc"],
+      "imageSearchName": "white bread",
+      "category": "PANTRY",
+      "shelfLifeDays": 2
+    },
+    {
+      "ingredientKey": "dry-rice",
+      "fridgeAliases": ["dry rice", "uncooked rice", "riz sec", "riz cru"],
+      "imageSearchName": "uncooked rice grains",
+      "category": "PANTRY",
+      "shelfLifeDays": 180
+    },
+    {
+      "ingredientKey": "dry-pasta",
+      "fridgeAliases": ["dry pasta", "dried pasta", "pâtes sèches", "pâtes crues"],
+      "imageSearchName": "dried pasta",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "canned-tuna",
+      "fridgeAliases": ["canned tuna", "tuna can", "thon en boîte", "boîte de thon", "thon en conserve"],
+      "imageSearchName": "canned tuna",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "canned-sardines",
+      "fridgeAliases": ["canned sardines", "sardines en boîte", "sardines en conserve"],
+      "imageSearchName": "canned sardines",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "canned-tomatoes",
+      "fridgeAliases": ["canned tomatoes", "tinned tomatoes", "tomates en boîte", "tomates en conserve"],
+      "imageSearchName": "canned tomatoes",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "canned-corn",
+      "fridgeAliases": ["canned corn", "tinned corn", "maïs en boîte", "maïs en conserve"],
+      "imageSearchName": "canned sweetcorn",
+      "category": "PANTRY",
+      "shelfLifeDays": 360
+    },
+    {
+      "ingredientKey": "water",
+      "fridgeAliases": ["water", "eau"],
+      "imageSearchName": "drinking water in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "apple-juice",
+      "fridgeAliases": ["apple juice", "jus de pomme", "jus de pommes"],
+      "imageSearchName": "apple juice in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "orange-juice",
+      "fridgeAliases": ["orange juice", "jus d'orange", "jus d’orange"],
+      "imageSearchName": "orange juice in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "grape-juice",
+      "fridgeAliases": ["grape juice", "jus de raisin"],
+      "imageSearchName": "grape juice in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "fruit-juice",
+      "fridgeAliases": ["fruit juice", "jus de fruit", "jus de fruits"],
+      "imageSearchName": "fruit juice in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "iced-tea",
+      "fridgeAliases": ["iced tea", "ice tea", "thé glacé"],
+      "imageSearchName": "iced tea in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "coffee",
+      "fridgeAliases": ["coffee", "café", "Kaffee"],
+      "imageSearchName": "cup of coffee",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "tea",
+      "fridgeAliases": ["tea", "thé"],
+      "imageSearchName": "cup of tea",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "soda",
+      "fridgeAliases": ["soda", "sodas", "soft drink", "boisson gazeuse"],
+      "imageSearchName": "soft drink in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "lemonade",
+      "fridgeAliases": ["lemonade", "limonade"],
+      "imageSearchName": "lemonade in a glass",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "beer",
+      "fridgeAliases": ["beer", "bière", "bières", "Bier"],
+      "imageSearchName": "glass of beer",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "wine",
+      "fridgeAliases": ["wine", "vin"],
+      "imageSearchName": "glass of wine",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "cider",
+      "fridgeAliases": ["cider", "cidre"],
+      "imageSearchName": "glass of cider",
+      "category": "DRINKS"
+    },
+    {
+      "ingredientKey": "chocolate-milk",
+      "fridgeAliases": ["chocolate milk", "lait chocolaté"],
+      "imageSearchName": "chocolate milk",
+      "category": "DRINKS",
+      "shelfLifeDays": 5
+    },
+    {
+      "ingredientKey": "oat-milk",
+      "fridgeAliases": ["oat milk", "oat drink", "lait d'avoine", "boisson d'avoine"],
+      "imageSearchName": "oat milk in a glass",
+      "category": "DRINKS",
+      "shelfLifeDays": 5
+    },
+    {
+      "ingredientKey": "soy-milk",
+      "fridgeAliases": ["soy milk", "soya milk", "lait de soja", "boisson soja", "boisson de soja"],
+      "imageSearchName": "soy milk in a glass",
+      "category": "DRINKS",
+      "shelfLifeDays": 5
+    },
+    {
+      "ingredientKey": "almond-milk",
+      "fridgeAliases": ["almond milk", "lait d'amande", "boisson aux amandes"],
+      "imageSearchName": "almond milk in a glass",
+      "category": "DRINKS",
+      "shelfLifeDays": 5
+    },
+    {
+      "ingredientKey": "frozen-vegetables",
+      "fridgeAliases": ["frozen vegetables", "légumes surgelés", "légumes congelés"],
+      "imageSearchName": "frozen mixed vegetables",
+      "category": "FROZEN",
+      "shelfLifeDays": 240
+    },
+    {
+      "ingredientKey": "frozen-fruit",
+      "fridgeAliases": ["frozen fruit", "frozen fruits", "fruits surgelés", "fruits congelés"],
+      "imageSearchName": "frozen fruit",
+      "category": "FROZEN",
+      "shelfLifeDays": 240
+    },
+    {
+      "ingredientKey": "frozen-berries",
+      "fridgeAliases": ["frozen berries", "baies surgelées", "fruits rouges surgelés"],
+      "imageSearchName": "frozen berries",
+      "category": "FROZEN",
+      "shelfLifeDays": 240
+    },
+    {
+      "ingredientKey": "frozen-pizza",
+      "fridgeAliases": ["frozen pizza", "pizza surgelée", "pizzas surgelées"],
+      "imageSearchName": "frozen pizza",
+      "category": "FROZEN",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "frozen-fries",
+      "fridgeAliases": ["frozen fries", "frites surgelées", "frites congelées"],
+      "imageSearchName": "frozen french fries",
+      "category": "FROZEN",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "frozen-fish",
+      "fridgeAliases": ["frozen fish", "poisson surgelé", "poissons surgelés"],
+      "imageSearchName": "frozen fish fillets",
+      "category": "FROZEN",
+      "shelfLifeDays": 29
+    },
+    {
+      "ingredientKey": "ice-cream",
+      "fridgeAliases": ["ice cream", "glace", "crème glacée"],
+      "imageSearchName": "scoops of ice cream",
+      "category": "FROZEN",
+      "shelfLifeDays": 60
+    },
+    {
+      "ingredientKey": "sorbet",
+      "fridgeAliases": ["sorbet", "sorbets"],
+      "imageSearchName": "scoops of sorbet",
+      "category": "FROZEN",
+      "shelfLifeDays": 60
+    },
+    {
+      "ingredientKey": "blackcurrant",
+      "fridgeAliases": ["blackcurrant", "blackcurrants", "cassis"],
+      "imageSearchName": "blackcurrant",
+      "category": "FRUITS"
+    },
+    {
+      "ingredientKey": "redcurrant",
+      "fridgeAliases": ["redcurrant", "redcurrants", "groseille", "groseilles"],
+      "imageSearchName": "redcurrant",
+      "category": "FRUITS"
+    },
+    {
+      "ingredientKey": "pomegranate",
+      "fridgeAliases": ["pomegranate", "pomegranates", "grenade", "grenades"],
+      "imageSearchName": "pomegranate",
+      "category": "FRUITS"
+    },
+    {
+      "ingredientKey": "passion-fruit",
+      "fridgeAliases": ["passion fruit", "passion fruits", "fruit de la passion", "fruits de la passion"],
+      "imageSearchName": "passion fruit",
+      "category": "FRUITS"
+    },
+    {
+      "ingredientKey": "beetroot",
+      "fridgeAliases": ["beetroot", "beet", "beets", "betterave", "betteraves"],
+      "imageSearchName": "beetroot",
+      "category": "VEGETABLES",
+      "shelfLifeDays": 7
+    },
+    {
+      "ingredientKey": "butternut-squash",
+      "fridgeAliases": ["butternut squash", "courge butternut", "butternut"],
+      "imageSearchName": "butternut squash",
+      "category": "VEGETABLES"
+    },
+    {
+      "ingredientKey": "chard",
+      "fridgeAliases": ["chard", "blette", "blettes", "bette", "bettes"],
+      "imageSearchName": "Swiss chard",
+      "category": "VEGETABLES"
     }
   ]
 }

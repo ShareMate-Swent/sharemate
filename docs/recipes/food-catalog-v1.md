@@ -825,6 +825,21 @@ in [Virginia Tech Table 1][produce] applies to room-temperature storage.
 The existing entry for a whole ripe cantaloupe keeps that documented
 one-day offset. General `FIG` also has no default.
 
+## Everyday foods, second batch
+
+Dry and canned labels distinguish storage forms. `PÂTES SÈCHES` keeps a
+pantry offset. `THON EN CONSERVE` and `SARDINES EN BOÎTE` use the sealed
+can offset. General blackcurrant and redcurrant labels leave the date blank.
+
+| Products with default durations | Days | Storage form and source |
+| --- | ---: | --- |
+| Fresh unfilled bread and brioche | 2 | Covered at room temperature. See the [USDA bread guidance][bread-source]. |
+| Dry grains, pasta, seeds, nuts, dried fruit and baking ingredients | 29–360 | Closed containers in a cool, dry pantry. The shorter offsets follow the [Migros grocery minimum][migros-storage]. Dry rice uses 180 days to cover brown rice. See the [Clemson guide][clemson]. |
+| Chocolate, honey, vinegar, oil and dry spices | 30–360 | Closed dry containers, with oil kept cool and dark. See [Clemson][clemson], [Penn State][penn-state-pantry] and [Texas A&M][texas]. |
+| Commercial canned groceries | 360 | Intact unopened cans in a cool, dry pantry. See the [USDA canned goods guidance][cans]. |
+| Frozen groceries | 29–240 | Quality offsets at or below −18 °C. See the [NDSU guide][ndsu], [Nebraska guide][unl] and [FoodKeeper]. |
+| Plant drinks and chocolate milk | 5 | Keep covered at or below 4 °C after opening. See the milk and nondairy milk rows in the [Nebraska guide][unl] and the UHT guidance above. |
+
 [cold]: https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts
 [ndsu]: https://www.ndsu.edu/agriculture/extension/publications/food-storage-guide-answers-question
 [FoodKeeper]: https://www.foodsafety.gov/keep-food-safe/foodkeeper-app
