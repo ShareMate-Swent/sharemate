@@ -6,18 +6,25 @@ package com.android.sharemate.ui.auth
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.auth.AuthError
 import com.android.sharemate.model.auth.AuthException
 import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
+import com.android.sharemate.ui.components.ComponentLayout
 import com.android.sharemate.ui.theme.ShareMateTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -189,6 +196,42 @@ class AuthWelcomeScreenTest {
     compose.onNodeWithTag(AuthTestTags.WELCOME).assertExists()
   }
 
+  @Test
+  fun theAuthButtonsMayWrapOnANarrowScreenWithTheLargestFont() {
+    compose.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(
+          LocalDensity provides Density(density.density, fontScale = LARGEST_FONT_SCALE)) {
+            ShareMateTheme {
+              Box(Modifier.width(NARROW_SCREEN_WIDTH)) {
+                val vm =
+                    androidx.lifecycle.viewmodel.compose.viewModel {
+                      AuthViewModel(WelcomeRepository())
+                    }
+                AuthGate(vm, googleTokenProvider = { null }) { Text("Private content") }
+              }
+            }
+          }
+    }
+    listOf(AuthTestTags.GOOGLE_SIGN_IN, AuthTestTags.WELCOME_LOGIN).forEach {
+      assertEquals(it, ComponentLayout.WRAPPED_LINES, labelLayout(it).layoutInput.maxLines)
+    }
+    compose.onNodeWithTag(AuthTestTags.WELCOME_LOGIN).performScrollTo().performClick()
+    assertEquals(
+        ComponentLayout.WRAPPED_LINES, labelLayout(AuthTestTags.SUBMIT).layoutInput.maxLines)
+  }
+
+  /** The text layout of the label inside the button with [buttonTag]. */
+  private fun labelLayout(buttonTag: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose
+        .onNode(
+            hasAnyAncestor(hasTestTag(buttonTag)) and hasText("", substring = true),
+            useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    return layouts.first()
+  }
+
   private class WelcomeRepository : AuthRepository {
     override val session = MutableStateFlow<AuthSession?>(null)
     val calls = mutableListOf<Pair<String, String>>()
@@ -234,3 +277,9 @@ class AuthWelcomeScreenTest {
             "${app.getString(R.string.auth_new_here)} ${app.getString(R.string.auth_create_account)}")
   }
 }
+
+/** The largest font scale of the phone settings, which makes a label wrap on a narrow screen. */
+private const val LARGEST_FONT_SCALE = 2f
+
+/** The width of a small phone, so the labels of the auth buttons have to wrap. */
+private val NARROW_SCREEN_WIDTH = 240.dp

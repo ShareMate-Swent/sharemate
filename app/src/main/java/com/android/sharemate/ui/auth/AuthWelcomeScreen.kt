@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.toSize
 import com.android.sharemate.R
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppSecondaryButton
+import com.android.sharemate.ui.components.ComponentLayout
 import com.android.sharemate.ui.startup.LocalLaunchState
 import com.android.sharemate.ui.startup.LocalLaunchVisible
 import com.android.sharemate.ui.startup.ShareMateBrand
@@ -141,11 +142,13 @@ private fun WelcomeActions(
             onClick = onGoogleSignIn,
             enabled = !isLoading,
             leadingContent = { GoogleLogo() },
+            labelMaxLines = ComponentLayout.WRAPPED_LINES,
             modifier = Modifier.testTag(AuthTestTags.GOOGLE_SIGN_IN))
         AppSecondaryButton(
             text = stringResource(R.string.auth_sign_in_with_email),
             onClick = onLogIn,
             enabled = !isLoading,
+            labelMaxLines = ComponentLayout.WRAPPED_LINES,
             modifier = Modifier.testTag(AuthTestTags.WELCOME_LOGIN))
         AuthLink(
             prompt = stringResource(R.string.auth_new_here),

@@ -59,6 +59,16 @@ class CommonComponentsTest {
     return layouts.single()
   }
 
+  /** The text layout of the node showing [label], to check how many lines it may use. */
+  private fun labelLayout(label: String): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+    return layouts.single()
+  }
+
   /** Checks the area that receives taps, which can be larger than the visible shape. */
   private fun assertTouchTarget(tag: String) {
     compose.onNodeWithTag(tag).assertTouchTargetIsAtLeastTheMinimum()
@@ -84,6 +94,42 @@ class CommonComponentsTest {
     }
     compose.onNodeWithTag("primary").assertHeightIsEqualTo(Dimens.buttonHeight)
     compose.onNodeWithTag("secondary").assertHeightIsEqualTo(Dimens.buttonHeight)
+  }
+
+  @Test
+  fun buttonsThatMayWrapGrowWhenTheirContentIsTallerThanTheMinimumHeight() {
+    val tallContent = Dimens.buttonHeight * 2
+    show {
+      AppPrimaryButton(
+          "Save",
+          {},
+          Modifier.testTag("wrapped"),
+          leadingContent = { Box(Modifier.size(tallContent)) },
+          labelMaxLines = ComponentLayout.WRAPPED_LINES)
+      AppPrimaryButton(
+          "Save",
+          {},
+          Modifier.testTag("single"),
+          leadingContent = { Box(Modifier.size(tallContent)) })
+    }
+    compose.onNodeWithTag("wrapped").assertHeightIsAtLeast(tallContent)
+    compose.onNodeWithTag("single").assertHeightIsEqualTo(Dimens.buttonHeight)
+  }
+
+  @Test
+  fun buttonLabelsUseOneLineUnlessMoreAreAsked() {
+    show {
+      AppPrimaryButton("Primary default", {})
+      AppSecondaryButton("Secondary default", {})
+      AppPrimaryButton("Primary wrapped", {}, labelMaxLines = ComponentLayout.WRAPPED_LINES)
+      AppSecondaryButton("Secondary wrapped", {}, labelMaxLines = ComponentLayout.WRAPPED_LINES)
+    }
+    listOf("Primary default", "Secondary default").forEach {
+      assertEquals(it, ComponentLayout.SINGLE_LINE, labelLayout(it).layoutInput.maxLines)
+    }
+    listOf("Primary wrapped", "Secondary wrapped").forEach {
+      assertEquals(it, ComponentLayout.WRAPPED_LINES, labelLayout(it).layoutInput.maxLines)
+    }
   }
 
   @Test

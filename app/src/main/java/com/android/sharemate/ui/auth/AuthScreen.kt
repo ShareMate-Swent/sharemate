@@ -42,6 +42,7 @@ import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
 import com.android.sharemate.ui.components.AppBackButton
 import com.android.sharemate.ui.components.AppPrimaryButton
+import com.android.sharemate.ui.components.ComponentLayout
 import com.android.sharemate.ui.theme.Dimens
 
 /** Tags shared by the authentication screens and their tests. */
@@ -239,6 +240,7 @@ private fun AuthActions(state: AuthUiState, onSubmit: () -> Unit, onSwitchMode: 
             text = stringResource(submitLabel(pseudoOnly, signingUp)),
             onClick = onSubmit,
             enabled = canSubmit(state),
+            labelMaxLines = ComponentLayout.WRAPPED_LINES,
             modifier = Modifier.testTag(AuthTestTags.SUBMIT))
         if (!pseudoOnly) {
           AuthLink(
