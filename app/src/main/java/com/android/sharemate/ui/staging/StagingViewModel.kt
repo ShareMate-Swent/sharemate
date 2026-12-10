@@ -5,6 +5,7 @@ package com.android.sharemate.ui.staging
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpirationInput
 import com.android.sharemate.model.item.ItemCategory
@@ -99,14 +100,14 @@ data class StagingUiState(
  * For receipt history, supply [receiptRevision] so edits are restored only against the same rows
  * and durable revision.
  *
- * @param suggestCategory Offline catalog lookup supplied for editable receipt drafts.
+ * @param categorySuggester Offline catalog lookup supplied for editable receipt drafts.
  */
 class StagingViewModel(
     private val initialItems: List<StagedItem>,
     purchaseReview: PurchaseReview? = null,
     private val savedState: SavedStateHandle? = null,
     private val receiptRevision: Long? = null,
-    private val suggestCategory: ((String) -> ItemCategory?)? = null,
+    private val categorySuggester: CategorySuggester? = null,
 ) : ViewModel() {
   init {
     require(initialItems.map { it.id }.toSet().size == initialItems.size) {
@@ -140,8 +141,10 @@ class StagingViewModel(
   }
 
   private fun StagedItem.withSuggestedCategory(): StagedItem {
-    if (categoryExplicit || category != null) return this
-    return suggestCategory?.invoke(name)?.let { copy(category = it) } ?: this
+    if (category != null) return this
+    return categorySuggester?.suggestUnlessExplicit(name, null, categoryExplicit)?.let {
+      copy(category = it)
+    } ?: this
   }
 
   /**
@@ -264,8 +267,8 @@ class StagingViewModel(
   fun updateDraftName(name: String) = updateDraft {
     val limitedName = name.limitedTo(TextLimits.ITEM_NAME)
     val category =
-        if (!it.categoryExplicit && limitedName != it.name && suggestCategory != null)
-            suggestCategory.invoke(limitedName)
+        if (limitedName != it.name && categorySuggester != null)
+            categorySuggester.suggestUnlessExplicit(limitedName, it.category, it.categoryExplicit)
         else it.category
     it.copy(name = limitedName, category = category, error = null)
   }

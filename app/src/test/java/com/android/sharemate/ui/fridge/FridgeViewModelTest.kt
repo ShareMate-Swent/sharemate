@@ -11,6 +11,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.Message
@@ -2054,7 +2055,7 @@ class FridgeViewModelTest {
       pendingStore: PendingFridgeActivityStore = pendingActivityStore,
       items: ItemRepository = repository,
       photoCache: FridgeImageCacheSession? = null,
-      suggestCategory: (String) -> ItemCategory? = { null },
+      categorySuggester: CategorySuggester = CategorySuggester { null },
   ): FridgeViewModel =
       FridgeViewModel(
               items,
@@ -2074,7 +2075,7 @@ class FridgeViewModelTest {
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
-              suggestCategory = suggestCategory,
+              categorySuggester = categorySuggester,
           )
           .also { viewModelStore.put("fridge", it) }
 
@@ -2452,6 +2453,20 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun manuallyTypingAfterABarcodeLookupMissSuggestsACategory() = runTest {
+    val vm = categoryViewModel()
+    vm.openAddItemDialog(fromAddButton = AddItemMethod.BARCODE)
+    vm.barcodeScanOpened()
+    assertTrue(runCatching { vm.confirmBarcodeValue("4006381333931") }.isFailure)
+    assertEquals(BarcodeLookupError.NOT_FOUND, vm.uiState.value.barcodeLookupError)
+    assertFalse(vm.uiState.value.closeOnBarcodeCancel)
+
+    vm.updateName("chips salee")
+    assertEquals(ItemCategory.PANTRY, vm.uiState.value.itemCategory)
+    assertFalse(vm.uiState.value.itemCategoryExplicit)
+  }
+
+  @Test
   fun unknownAmbiguousAndUncategorizedNamesClearAnAutomaticSuggestion() = runTest {
     val vm = categoryViewModel()
     vm.openAddItemDialog(AddItemMethod.MANUAL)
@@ -2540,7 +2555,7 @@ class FridgeViewModelTest {
             ]}
             """
                 .trimIndent())
-    return viewModel(suggestCategory = { catalog.lookup(it)?.category })
+    return viewModel(categorySuggester = catalog)
   }
 
   @Test

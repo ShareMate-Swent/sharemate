@@ -5,7 +5,6 @@
 package com.android.sharemate.ui.fridge
 
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -44,13 +43,11 @@ import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
 import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
 import com.android.sharemate.model.item.RefusedWriteExplainer
-import com.android.sharemate.model.sync.SyncStatus
 import com.android.sharemate.model.user.ExpirationPreferencesProvider
 import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.navigation.AddItemMethod
-import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
 import java.util.Date
@@ -94,8 +91,8 @@ class FridgeScreenTest {
   }
 
   @Test
-  fun offlineManualFormShowsTheBundledCategoryAndKeepsNoCategoryAfterRename() {
-    showScreen(items = emptyList(), syncStatus = SyncStatus.Offline)
+  fun manualFormShowsTheBundledCategoryAndKeepsNoCategoryAfterRename() {
+    showScreen(items = emptyList())
     compose.runOnIdle { viewModel.openAddItemDialog(fromAddButton = AddItemMethod.MANUAL) }
     val name = compose.onNodeWithTag(C.Tag.fridge_name_input)
     val category = compose.onNodeWithTag(C.Tag.fridge_category_input)
@@ -252,10 +249,7 @@ class FridgeScreenTest {
         .assertDoesNotExist()
   }
 
-  private fun showScreen(
-      items: List<Item> = inventory,
-      syncStatus: SyncStatus = SyncStatus.Online
-  ) {
+  private fun showScreen(items: List<Item> = inventory) {
     compose.runOnUiThread {
       repository = ScreenItemRepository(items)
       val imageRepository =
@@ -287,18 +281,12 @@ class FridgeScreenTest {
               memberNameRepository =
                   testMemberNameRepository(mapOf("alice" to "Alice", "bob" to "Bob")),
               currentUserDisplayName = null,
-              suggestCategory = {
-                val app = compose.activity.application as ShareMateApplication
-                app.foodCatalog.lookup(it)?.category
-              },
+              categorySuggester =
+                  (compose.activity.application as ShareMateApplication).foodCatalog,
           )
       compose.activity.viewModelStore.put("fridge-screen-test", viewModel)
     }
-    compose.setContent {
-      CompositionLocalProvider(LocalSyncStatus provides syncStatus) {
-        ShareMateTheme { FridgeScreen(viewModel = viewModel) }
-      }
-    }
+    compose.setContent { ShareMateTheme { FridgeScreen(viewModel = viewModel) } }
     compose.waitUntil(5_000) {
       !viewModel.uiState.value.isLoading && viewModel.visibleItems.value.size == items.size
     }

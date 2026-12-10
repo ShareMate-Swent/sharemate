@@ -34,7 +34,7 @@ class StagingViewModelTest {
             StagedItem("scan-2", "beurre doux", category = ItemCategory.OTHER),
             StagedItem("scan-3", "beurre"),
             StagedItem("scan-4", "avoine"))
-    val vm = StagingViewModel(rows, suggestCategory = { foodCatalog.lookup(it)?.category })
+    val vm = StagingViewModel(rows, categorySuggester = foodCatalog)
     assertEquals(
         listOf(ItemCategory.PANTRY, ItemCategory.OTHER, null, null),
         vm.state.value.items.map { it.category })
@@ -47,7 +47,7 @@ class StagingViewModelTest {
 
   @Test
   fun manualRowRecalculatesUntilTheUserPicksEvenTheSameCategory() {
-    val vm = StagingViewModel(emptyList(), suggestCategory = { foodCatalog.lookup(it)?.category })
+    val vm = StagingViewModel(emptyList(), categorySuggester = foodCatalog)
     vm.startAdding()
     vm.updateDraftName("chips salee")
     assertEquals(ItemCategory.PANTRY, vm.state.value.draft?.category)
@@ -64,6 +64,46 @@ class StagingViewModelTest {
     assertEquals("chips salee", item.name)
     assertEquals(ItemCategory.DAIRY, item.category)
     assertTrue(item.categoryExplicit)
+  }
+
+  @Test
+  fun barcodeRowsGetAnAutomaticCategoryAndKeepAnyPrefilledChoice() {
+    val vm = StagingViewModel(emptyList(), categorySuggester = foodCatalog)
+    val chips = StagedItem("barcode-1", "chips salee", priceCents = 100)
+    val prefilled =
+        chips.copy(id = "barcode-2", category = ItemCategory.OTHER, categoryExplicit = true)
+    vm.appendBarcode(chips)
+    vm.appendBarcode(prefilled)
+
+    assertEquals(
+        listOf(chips.copy(category = ItemCategory.PANTRY, categoryExplicit = false), prefilled),
+        vm.confirmedItems())
+  }
+
+  @Test
+  fun renamingReopenedRowsChangesOnlyTheAutomaticCategory() {
+    val automatic =
+        StagedItem(
+            "first",
+            "chips salee",
+            priceCents = 100,
+            category = ItemCategory.PANTRY,
+            categoryExplicit = false)
+    val cleared = automatic.copy(id = "second", category = null, categoryExplicit = true)
+    val vm = StagingViewModel(listOf(automatic, cleared), categorySuggester = foodCatalog)
+
+    vm.startEditing(automatic.id)
+    vm.updateDraftName("beurre doux")
+    vm.saveDraft()
+    vm.startEditing(cleared.id)
+    vm.updateDraftName("beurre doux")
+    vm.saveDraft()
+
+    assertEquals(
+        listOf(
+            automatic.copy(name = "beurre doux", category = ItemCategory.DAIRY),
+            cleared.copy(name = "beurre doux")),
+        vm.confirmedItems())
   }
 
   @Test

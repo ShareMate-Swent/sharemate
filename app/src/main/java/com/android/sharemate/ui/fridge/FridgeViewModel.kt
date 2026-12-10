@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.chat.PendingFridgeActivity
@@ -100,7 +101,7 @@ internal data class FridgeScreenState(
  * @param activitySenderName Name displayed for activity messages sent by the current user.
  * @param pendingActivityStore Optional durable queue replayed after process restarts. A null store
  *   disables badge replay; it does not change normal status updates.
- * @param suggestCategory Offline lookup of the default category for a manually entered name.
+ * @param categorySuggester Offline lookup for names typed when creating an item.
  */
 class FridgeViewModel(
     private val itemRepository: ItemRepository,
@@ -122,7 +123,7 @@ class FridgeViewModel(
     private val activitySenderName: String = currentUserDisplayName.orEmpty(),
     private val pendingActivityStore: PendingFridgeActivityStore? = null,
     private val photoCache: FridgeImageCacheSession? = null,
-    private val suggestCategory: (String) -> ItemCategory? = { null },
+    private val categorySuggester: CategorySuggester = CategorySuggester { null },
 ) : ViewModel() {
   private val supportsSharing = fridgeType == FridgeType.SHARED
   private val ownerNames =
@@ -945,8 +946,9 @@ class FridgeViewModel(
   fun updateName(name: String) = updateDraft {
     val limitedName = name.limitedTo(TextLimits.ITEM_NAME)
     val category =
-        if (it.addButtonMethod == AddItemMethod.MANUAL && !it.itemCategoryExplicit)
-            suggestCategory(limitedName)
+        if (it.editingItemId == null)
+            categorySuggester.suggestUnlessExplicit(
+                limitedName, it.itemCategory, it.itemCategoryExplicit)
         else it.itemCategory
     it.copy(itemName = limitedName, itemCategory = category, formError = null)
   }

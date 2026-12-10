@@ -10,7 +10,6 @@ import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
-import com.android.sharemate.ui.staging.StagingViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -123,26 +122,19 @@ class InventorySubmissionStoreTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
     val store = AndroidInventorySubmissionStore(app, dispatcher)
     val id = java.util.UUID.randomUUID().toString()
-    val chips = StagedItem("first", "chips salee", priceCents = 100)
-    val rows = listOf(chips, chips.copy(id = "second"))
-    val catalog = mapOf("chips salee" to ItemCategory.PANTRY, "beurre doux" to ItemCategory.DAIRY)
-    val review = StagingViewModel(rows, suggestCategory = catalog::get)
-    review.startEditing("first")
-    review.updateDraftCategory(null)
-    review.saveDraft()
-    val chosen = checkNotNull(review.confirmedItems())
-    store.save(InventorySubmission(id, "alice", "home", chosen, draft = true))
+    val suggested =
+        StagedItem(
+            "first",
+            "chips salee",
+            priceCents = 100,
+            category = ItemCategory.PANTRY,
+            categoryExplicit = false)
+    val cleared = suggested.copy(id = "second", category = null, categoryExplicit = true)
+    val draft = InventorySubmission(id, "alice", "home", listOf(suggested, cleared), draft = true)
+    store.save(draft)
 
-    val reopened = AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id)!!
-    val resumed = StagingViewModel(reopened.items, suggestCategory = catalog::get)
-    assertEquals(chosen, resumed.confirmedItems())
-    resumed.startEditing("first")
-    resumed.updateDraftName("beurre doux")
-    assertNull(resumed.state.value.draft?.category)
-    resumed.saveDraft()
-    resumed.startEditing("second")
-    resumed.updateDraftName("beurre doux")
-    assertEquals(ItemCategory.DAIRY, resumed.state.value.draft?.category)
+    assertEquals(
+        draft, AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id))
   }
 
   @Test

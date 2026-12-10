@@ -80,8 +80,7 @@ class StagedItemEditDialogTest {
     val catalog = FoodCatalog.fromAssets(composeTestRule.activity)
     val vm =
         StagingViewModel(
-            listOf(StagedItem("ocr", "chips salee", priceCents = 150)),
-            suggestCategory = { catalog.lookup(it)?.category })
+            listOf(StagedItem("ocr", "chips salee", priceCents = 150)), categorySuggester = catalog)
     composeTestRule.setContent {
       MaterialTheme { StagingScreen(viewModel = vm, onConfirm = {}, onBack = {}) }
     }

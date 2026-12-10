@@ -30,6 +30,8 @@ data class FridgeUiState(
     val itemName: String = "",
     /** Effective category shown by the picker and saved with the item. */
     val itemCategory: ItemCategory? = null,
+    /** Whether the form was prefilled or the user picked a category, including "No category". */
+    val itemCategoryExplicit: Boolean = false,
     /** Category of the item when its edit form opened, to save the category only if it changed. */
     val originalItemCategory: ItemCategory? = null,
     /** Name of the item when its edit form opened, to save the name only if it changed. */
@@ -74,8 +76,6 @@ data class FridgeUiState(
     val currentUserId: String? = null,
     /** Sanitized own-profile and server-confirmed peer names used by the Owner filter. */
     val ownerNames: Map<String, String> = emptyMap(),
-    /** Whether the form was prefilled or the user picked a category, including "No category". */
-    val itemCategoryExplicit: Boolean = false,
 )
 
 internal fun FridgeUiState.resetItemFields(): FridgeUiState =
