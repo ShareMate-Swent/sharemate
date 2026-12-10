@@ -130,7 +130,7 @@ async function requestGeneratedDetails(transport, apiKey, title, ingredients, si
       },
     }),
   });
-  if (response.status === 429) throw recipeError("provider_quota");
+  if ([402, 429].includes(response.status)) throw recipeError("provider_quota");
   if (!response.ok) throw recipeError("service");
   const body = await response.text();
   if (Buffer.byteLength(body) > MAX_PROVIDER_BYTES) throw recipeError("malformed");
