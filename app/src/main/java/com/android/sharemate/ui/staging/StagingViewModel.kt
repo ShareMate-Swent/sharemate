@@ -5,6 +5,9 @@ package com.android.sharemate.ui.staging
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.android.sharemate.model.item.ExpirationDates
+import com.android.sharemate.model.item.ExpirationInput
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.PriceInput
 import com.android.sharemate.model.staging.Prices
@@ -22,9 +25,16 @@ enum class StagedItemError {
   NAME_REQUIRED,
   INVALID_QUANTITY,
   INVALID_PRICE,
+  INVALID_EXPIRATION_DATE,
 }
 
-/** Values typed in the item dialog. A null [itemId] identifies a new row. */
+/**
+ * Values typed in the item dialog. A null [itemId] identifies a new row.
+ *
+ * @property category The picked category, or null for none.
+ * @property expirationDate The picked day as `YYYY-MM-DD`, or blank for none (see
+ *   [ExpirationDates.parse]).
+ */
 data class StagedItemDraft(
     val itemId: String?,
     val name: String,
@@ -32,6 +42,8 @@ data class StagedItemDraft(
     val price: String,
     val error: StagedItemError? = null,
     val includedInExpense: Boolean = true,
+    val category: ItemCategory? = null,
+    val expirationDate: String = "",
 ) {
   /** Blank prices are allowed for rows saved to inventory without sharing their cost. */
   internal fun acceptsPrice(input: PriceInput): Boolean =
@@ -229,6 +241,8 @@ class StagingViewModel(
                   quantity = item.quantity.toString(),
                   price = Prices.format(item.priceCents),
                   includedInExpense = item.includedInExpense,
+                  category = item.category,
+                  expirationDate = ExpirationDates.formatInput(item.expirationDate),
               ))
     }
   }
@@ -250,6 +264,14 @@ class StagingViewModel(
     it.copy(includedInExpense = included, error = null)
   }
 
+  /** Changes the draft's category; null removes it. */
+  fun updateDraftCategory(category: ItemCategory?) = updateDraft { it.copy(category = category) }
+
+  /** Changes the draft's expiration day, given as `YYYY-MM-DD`; blank removes it. */
+  fun updateDraftExpirationDate(date: String) = updateDraft {
+    it.copy(expirationDate = date, error = null)
+  }
+
   private fun updateDraft(update: (StagedItemDraft) -> StagedItemDraft) {
     mutableState.update { state -> state.draft?.let { state.copy(draft = update(it)) } ?: state }
   }
@@ -261,11 +283,13 @@ class StagingViewModel(
       val name = draft.name.trim()
       val quantity = ItemQuantity.parse(draft.quantity)
       val price = Prices.parse(draft.price)
+      val expiration = ExpirationDates.parse(draft.expirationDate)
       val error =
           when {
             name.isEmpty() -> StagedItemError.NAME_REQUIRED
             quantity == null -> StagedItemError.INVALID_QUANTITY
             !draft.acceptsPrice(price) -> StagedItemError.INVALID_PRICE
+            expiration == ExpirationInput.Invalid -> StagedItemError.INVALID_EXPIRATION_DATE
             else -> null
           }
       if (error != null) return@updateRows state.copy(draft = draft.copy(error = error))
@@ -276,6 +300,8 @@ class StagingViewModel(
               quantity = checkNotNull(quantity),
               priceCents = (price as? PriceInput.Valid)?.cents,
               includedInExpense = draft.includedInExpense,
+              category = draft.category,
+              expirationDate = (expiration as? ExpirationInput.Valid)?.date,
           )
       val items =
           if (draft.itemId == null) state.items + updated

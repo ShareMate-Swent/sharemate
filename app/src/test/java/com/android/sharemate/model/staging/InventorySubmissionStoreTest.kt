@@ -1,11 +1,14 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.staging
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -83,6 +86,60 @@ class InventorySubmissionStoreTest {
     assertEquals(correction.copy(rejected = true), restarted.pendingCorrection("alice", "home", id))
     restarted.saveCorrection(correction)
     assertFalse(restarted.pendingCorrection("alice", "home", id)!!.rejected)
+  }
+
+  @Test
+  fun rowCategoryAndExpirationDateSurviveJournalRestart() = runTest {
+    val app = RuntimeEnvironment.getApplication()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val store = AndroidInventorySubmissionStore(app, dispatcher)
+    val id = java.util.UUID.randomUUID().toString()
+    val day = ExpirationDates.toDate(java.time.LocalDate.of(2027, 3, 14))
+    val items =
+        listOf(
+            StagedItem(
+                "milk",
+                "Milk",
+                priceCents = 100,
+                category = ItemCategory.DAIRY,
+                expirationDate = day),
+            StagedItem("bread", "Bread", priceCents = 200))
+    val draft = InventorySubmission(id, "alice", "home", items, draft = true)
+    store.save(draft)
+    assertEquals(
+        draft, AndroidInventorySubmissionStore(app, dispatcher).loadById("alice", "home", id))
+
+    val rows = store.encode(draft).getJSONArray(Fields.ROWS)
+    assertEquals("DAIRY", rows.getJSONObject(0).get(Fields.CATEGORY))
+    assertEquals("2027-03-14", rows.getJSONObject(0).get(Fields.EXPIRATION_DATE))
+    assertFalse(rows.getJSONObject(1).has(Fields.CATEGORY))
+    assertFalse(rows.getJSONObject(1).has(Fields.EXPIRATION_DATE))
+  }
+
+  @Test
+  fun rowsWithoutOrWithUnreadableDetailsStillDecode() {
+    val store = AndroidInventorySubmissionStore(RuntimeEnvironment.getApplication())
+    val id = java.util.UUID.randomUUID().toString()
+    val receipt =
+        InventorySubmission(id, "alice", "home", listOf(StagedItem("milk", "Milk", 1, 100)))
+    val payload = store.encode(receipt)
+    val row = payload.getJSONArray(Fields.ROWS).getJSONObject(0)
+    assertEquals(receipt, store.decode(payload.toString(), "alice", "home"))
+
+    row.put(Fields.CATEGORY, JSONObject.NULL).put(Fields.EXPIRATION_DATE, JSONObject.NULL)
+    val nulls = store.decode(payload.toString(), "alice", "home").items.single()
+    assertNull(nulls.category)
+    assertNull(nulls.expirationDate)
+
+    row.put(Fields.CATEGORY, 3).put(Fields.EXPIRATION_DATE, 1_700_000_000_000L)
+    val numbers = store.decode(payload.toString(), "alice", "home").items.single()
+    assertNull(numbers.category)
+    assertNull(numbers.expirationDate)
+
+    row.put(Fields.CATEGORY, "fruit").put(Fields.EXPIRATION_DATE, "2027-02-30")
+    val legacy = store.decode(payload.toString(), "alice", "home").items.single()
+    assertEquals(ItemCategory.FRUITS, legacy.category)
+    assertNull(legacy.expirationDate)
   }
 
   @Test

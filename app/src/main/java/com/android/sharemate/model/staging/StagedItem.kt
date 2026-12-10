@@ -2,6 +2,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.staging
 
+import com.android.sharemate.model.item.ItemCategory
+import java.util.Date
+
 /**
  * An item waiting on the staging screen, before it is saved to the fridge and recorded as an
  * expense. Scanners (US-29) produce these items and the save flow (US-25) consumes them.
@@ -11,6 +14,9 @@ package com.android.sharemate.model.staging
  * @property quantity Number of units; at least one.
  * @property priceCents Total price in cents, or null when the scan found no price.
  * @property includedInExpense The row's cost-sharing choice, independent of fridge visibility.
+ * @property category Category given to the fridge item, or null for none.
+ * @property expirationDate Expiration day of the fridge item as midnight UTC (see
+ *   `ExpirationDates`), or null for none.
  */
 data class StagedItem(
     val id: String,
@@ -18,6 +24,8 @@ data class StagedItem(
     val quantity: Int = 1,
     val priceCents: Long? = null,
     val includedInExpense: Boolean = true,
+    val category: ItemCategory? = null,
+    val expirationDate: Date? = null,
 ) {
   init {
     require(name.isNotBlank()) { "A staged item needs a name" }
