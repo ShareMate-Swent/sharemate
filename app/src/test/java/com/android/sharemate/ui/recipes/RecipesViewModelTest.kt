@@ -38,9 +38,9 @@ class RecipesViewModelTest : RecipeClock {
           .also { store.put("recipes", it) }
 
   @Test
-  fun fullMatchesFirstThenMissingCountAscendingWithStableTies() = runTest {
-    fun recipe(id: String, missing: Int) =
-        RecipeSuggestion(id, id, null, 2, missing, List(missing) { "Ingredient $it" })
+  fun bestMatchShareFirstWithStableTies() = runTest {
+    fun recipe(id: String, missing: Int, matching: Int = 2) =
+        RecipeSuggestion(id, id, null, matching, missing, List(missing) { "Ingredient $it" })
     val input =
         listOf(
             recipe("many-first", 3),
@@ -49,7 +49,8 @@ class RecipesViewModelTest : RecipeClock {
             recipe("two", 2),
             recipe("one-second", 1),
             recipe("full-second", 0),
-            recipe("many-second", 3))
+            recipe("many-second", 3),
+            recipe("big-partial", 3, matching = 8))
     val originalOrder = input.map { it.id }
     val vm = model(FakeRecipeRepository(RecipeRequestResult.Success(input), delayMillis = 0))
     vm.requestRecipes()
@@ -58,6 +59,7 @@ class RecipesViewModelTest : RecipeClock {
         listOf(
             "full-first",
             "full-second",
+            "big-partial",
             "one-first",
             "one-second",
             "two",

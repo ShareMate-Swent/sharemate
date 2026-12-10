@@ -18,7 +18,7 @@ const USED_INGREDIENTS = "usedIngredients";
 const INGREDIENT_NAME = "name";
 const PARAM_NUMBER = "number";
 const PARAM_RANKING = "ranking";
-const RANKING_MINIMIZE_MISSING = "2";
+const RANKING_MAXIMIZE_USED = "1";
 // Shared ceiling for recipe titles and missing-ingredient names in the application contract.
 const MAX_RECIPE_TEXT_LENGTH = 200;
 const CALLABLE_TIMEOUT_SECONDS = 15;
@@ -211,8 +211,8 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     const url = new URL("https://api.spoonacular.com/recipes/findByIngredients");
     url.searchParams.set("ingredients", terms.join(","));
     url.searchParams.set(PARAM_NUMBER, String(RESULT_LIMIT));
-    // Rank the bounded provider result pool by missing ingredients before Android's stable sort.
-    url.searchParams.set(PARAM_RANKING, RANKING_MINIMIZE_MISSING);
+    // Select the bounded provider result pool by used ingredients; Android then orders it by match share.
+    url.searchParams.set(PARAM_RANKING, RANKING_MAXIMIZE_USED);
     return await withinTimeout(signal, remaining, recipeError("timeout"), async bounded => {
       const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: bounded, redirect: "error" });
       bounded.throwIfAborted();
@@ -231,4 +231,4 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
   }
 }
 module.exports = { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH,
-  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING };
+  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MAXIMIZE_USED };

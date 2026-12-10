@@ -157,7 +157,7 @@ internal constructor(
       when (result) {
         is RecipeRequestResult.Success ->
             RecipesUiState.Success(
-                fullMatchesFirst(result.recipes).map {
+                bestMatchesFirst(result.recipes).map {
                   RecipeCardData(
                       it.id,
                       it.title,

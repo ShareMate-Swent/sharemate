@@ -162,19 +162,21 @@ Per-UID protection does not impose an overall project budget across multiple acc
 
 ### Recipe ordering and missing-name contract
 
-Android stably sorts by `missingIngredientCount` ascending (zero first). The callable
-forwards valid `missedIngredients[].name` as `missingIngredients` in provider order;
+Android stably sorts by the share of matched ingredients,
+`matchingIngredientCount / (matchingIngredientCount + missingIngredientCount)`, descending.
+A full match has the top share; recipes with an equal share put the larger matched count first.
+The callable forwards valid `missedIngredients[].name` as `missingIngredients` in provider order;
 it does not recompute matches or rank recipes. Older responses without this field remain
 readable as count-only. The updated callable must be deployed for cards to display real
 missing-ingredient names; names are never inferred from counts.
 
-The provider request explicitly uses `ranking=2` (minimize missing ingredients), as documented
+The provider request explicitly uses `ranking=1` (maximize used ingredients), as documented
 at https://spoonacular.com/food-api/docs#search-recipes-by-ingredients. This selects a result
-pool consistent with full matches first; it is still a bounded ten-result search, not an
-exhaustive guarantee that every possible complete match will be returned. Partial matches
-can still be returned: ranking is not a full-match filter. Android applies
-`fullMatchesFirst` from `RecipeOrdering.kt` once per response; ties preserve repository order, with no extra matched
-count or title tie-breaker.
+pool of the recipes that use most of the household's ingredients; it is still a bounded
+ten-result search, not an exhaustive guarantee that every possible complete match will be
+returned. Partial matches can still be returned: ranking is not a full-match filter. Android
+applies `bestMatchesFirst` from `RecipeOrdering.kt` once per response; remaining ties preserve
+repository order, with no title tie-breaker.
 
 Malformed cosmetic missing-name metadata degrades only the affected recipe to count-only.
 The backend omits `missingIngredients` for that row, rather than sending an inconsistent

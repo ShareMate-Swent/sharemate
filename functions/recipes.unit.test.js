@@ -2,7 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH,
-  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING } = require("./recipes");
+  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MAXIMIZE_USED } = require("./recipes");
 const fixtures = require("../docs/recipes/ingredient-normalization-v1.fixtures.json");
 const { $defs: schema } = require("../docs/recipes/ingredient-normalization-v1.schema.json");
 const secret = "test-secret-not-a-real-key";
@@ -66,7 +66,7 @@ test("maps only the application contract and keeps the key out of URLs and respo
     assert.equal(url.pathname, "/recipes/findByIngredients");
     assert.equal(url.searchParams.get("ingredients"), "milk,apple");
     assert.equal(url.searchParams.get(PARAM_NUMBER), "10");
-    assert.equal(url.searchParams.get(PARAM_RANKING), RANKING_MINIMIZE_MISSING);
+    assert.equal(url.searchParams.get(PARAM_RANKING), RANKING_MAXIMIZE_USED);
     assert.equal(options.headers["x-api-key"], secret);
     assert.equal(options.redirect, "error");
     assert.equal(url.toString().includes(secret), false);

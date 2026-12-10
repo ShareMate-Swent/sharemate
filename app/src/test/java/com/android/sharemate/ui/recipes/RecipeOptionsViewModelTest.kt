@@ -19,12 +19,12 @@ import org.junit.Test
 class RecipeOptionsViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private val store = ViewModelStore()
-  // Equal missing counts isolate option behavior from the independent default-ranking policy.
+  // Equal matching and missing counts isolate option behavior from the default match-share ranking.
   private val input =
       listOf(
           RecipeSuggestion("z", "Zucchini", null, 2, 1),
-          RecipeSuggestion("a", "apple", null, 1, 1),
-          RecipeSuggestion("a2", "APPLE", null, 3, 1),
+          RecipeSuggestion("a", "apple", null, 2, 1),
+          RecipeSuggestion("a2", "APPLE", null, 2, 1),
       )
   private var calls = 0
   private var response: RecipeRequestResult = RecipeRequestResult.Success(input)
