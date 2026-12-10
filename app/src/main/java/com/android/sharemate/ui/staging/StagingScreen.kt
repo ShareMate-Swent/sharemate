@@ -70,6 +70,7 @@ import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.AppTag
+import com.android.sharemate.ui.fridge.labelRes
 import com.android.sharemate.ui.receipts.ReceiptHeader
 import com.android.sharemate.ui.receipts.ReceiptProgress
 import com.android.sharemate.ui.theme.Dimens
@@ -273,6 +274,8 @@ fun StagingScreen(
             onNameChange = viewModel::updateDraftName,
             onQuantityChange = viewModel::updateDraftQuantity,
             onPriceChange = viewModel::updateDraftPrice,
+            onCategoryChange = viewModel::updateDraftCategory,
+            onExpirationDateChange = viewModel::updateDraftExpirationDate,
             onSave = viewModel::saveDraft,
             onCancel = viewModel::cancelEditing,
             onCostSharingChange =
@@ -827,6 +830,7 @@ private fun StagedItemCard(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        StagedCategoryLabel(item)
       }
       Spacer(Modifier.width(Dimens.spacingS))
       Text(
@@ -912,6 +916,7 @@ private fun CompactItemRow(
                       stringResource(R.string.staging_price, Prices.format(price))),
                   color = colors.onSurfaceVariant,
                   style = MaterialTheme.typography.bodySmall)
+          StagedCategoryLabel(item)
         }
         if (onCostSharingChange != null) {
           CostSharingToggle(
@@ -922,4 +927,14 @@ private fun CompactItemRow(
               item.name)
         }
       }
+}
+
+@Composable
+private fun StagedCategoryLabel(item: StagedItem) {
+  item.category?.let {
+    Text(
+        stringResource(it.labelRes()),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall)
+  }
 }

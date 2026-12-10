@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.push
 
 import android.app.Notification
@@ -68,6 +69,21 @@ class PushMessagingServiceTest {
     assertEquals(AppNotificationChannel.CHAT.id, posted.channelId)
     assertEquals("Inès", posted.extras.getCharSequence(Notification.EXTRA_TITLE))
     assertEquals("Do we need milk?", posted.extras.getCharSequence(Notification.EXTRA_TEXT))
+    assertEquals(
+        "sharemate://app/chat?householdId=home",
+        shadowOf(posted.contentIntent).savedIntent.dataString)
+  }
+
+  @Test
+  fun anIncidentPushPostsAChatNotificationThatOpensTheChat() {
+    receiveChatPushAs(
+        "alice", chat + mapOf("messageType" to "INCIDENT", "text" to "The sink is leaking"))
+
+    val posted = postedNotifications.single()
+    assertEquals(AppNotificationChannel.CHAT.id, posted.channelId)
+    assertEquals(
+        "Inès reported an incident", posted.extras.getCharSequence(Notification.EXTRA_TITLE))
+    assertEquals("The sink is leaking", posted.extras.getCharSequence(Notification.EXTRA_TEXT))
     assertEquals(
         "sharemate://app/chat?householdId=home",
         shadowOf(posted.contentIntent).savedIntent.dataString)

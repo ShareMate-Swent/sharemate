@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { onCall } = require("firebase-functions/v2/https");
 const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
 
@@ -100,9 +101,7 @@ exports.notifyHouseholdChat = onHouseholdNotification(
       await notifications.queueEaten(db, queue, householdId, messageId, message.senderId);
       return;
     }
-    const content = notifications.chatNotification(message);
-    if (content) await notifications.sendToHousehold(db, messaging, householdId, messageId,
-      uid => uid === message.senderId ? null : content);
+    await notifications.handleChatMessage(db, messaging, householdId, messageId, message);
   });
 
 exports.notifyHouseholdItem = onHouseholdNotification("items/{itemId}",

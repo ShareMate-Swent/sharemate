@@ -144,6 +144,7 @@ import com.android.sharemate.ui.navigation.AddItemSheet
 import com.android.sharemate.ui.navigation.AppBottomBar
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.AppRoutes
+import com.android.sharemate.ui.navigation.AppSection
 import com.android.sharemate.ui.navigation.ProfileEntry
 import com.android.sharemate.ui.navigation.ScreenTransitions
 import com.android.sharemate.ui.navigation.ScreenViewModelKeys
@@ -609,10 +610,6 @@ open class MainActivity : ComponentActivity() {
                         }
                         FridgeScreen(
                             viewModel = fridgeViewModel,
-                            onSuggestRecipes = {
-                              recipes.requestRecipes()
-                              navController.selectTab(TopLevelDestination.RECIPES)
-                            },
                             householdName = household.name,
                             headerTrailing = {
                               ProfileEntry(
@@ -703,6 +700,7 @@ open class MainActivity : ComponentActivity() {
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },
+                            categorySuggester = shareMateApp.foodCatalog,
                             scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
                             onScanReceiptRequestHandled = {
                               addItemMenu.requestHandled(AddItemMethod.RECEIPT)
@@ -710,7 +708,8 @@ open class MainActivity : ComponentActivity() {
                             onScanReceiptCancelled = {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
-                            expenseRecordings = shareMateApp.expenseRecordings)
+                            expenseRecordings = shareMateApp.expenseRecordings,
+                            onBack = { navController.leave(AppRoutes.Receipts) })
                       }
                     }
                     screen<AppRoutes.Balances> {
@@ -792,7 +791,7 @@ open class MainActivity : ComponentActivity() {
                       }
                     }
                   }
-                  tabGraph(TopLevelDestination.SETTINGS) {
+                  tabGraph(AppSection.Settings) {
                     screen<AppRoutes.Settings> {
                       val leaveViewModel: LeaveHouseholdViewModel =
                           viewModel(
@@ -989,6 +988,7 @@ open class MainActivity : ComponentActivity() {
                       foodImageSelector = foodImageSelector,
                       barcodeScanner = createBarcodeScanner(),
                       productCatalogRepository = createProductCatalogRepository(),
+                      categorySuggester = shareMateApp.foodCatalog,
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
@@ -1061,8 +1061,8 @@ internal fun clearFridgeNavigation(navController: NavHostController) {
   if (graphEntry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.CREATED) == true) {
     graphEntry.viewModelStore.clear()
   }
-  // Only the tabs in the graph: a private fridge registers no chat graph.
-  TopLevelDestination.entries
+  // Only the sections in the graph: a private fridge registers no chat graph.
+  AppSection.all
       .filter { navController.graph.findNode(it.graph) != null }
       .forEach { navController.clearBackStack(it.graph) }
   navController.popBackStack(navController.graph.id, inclusive = true)

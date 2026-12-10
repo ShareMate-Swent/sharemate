@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.item
@@ -96,6 +97,50 @@ class FirebaseInventorySubmissionTest {
     assertFalse(write.confirmation.isCompleted)
     task.setResult(null)
     assertTrue(write.confirmation.await().isSuccess)
+  }
+
+  @Test
+  fun fridgeItemsKeepTheRowCategoryAndExpirationDate() = runTest {
+    val repository = repository()
+    val day = ExpirationDates.toDate(java.time.LocalDate.of(2027, 3, 14))
+    val first =
+        StagedItem(
+            "first",
+            "beurre doux",
+            priceCents = 100,
+            category = ItemCategory.DAIRY,
+            expirationDate = day,
+            categoryExplicit = false)
+    val second =
+        first.copy(id = "second", category = null, expirationDate = null, categoryExplicit = true)
+    val detailed = InventorySubmission(ID, "owner", "home", listOf(first, second))
+    val refs =
+        detailed.items.indices.map { index ->
+          mock(DocumentReference::class.java).also {
+            `when`(items.document(detailed.itemId(index))).thenReturn(it)
+          }
+        }
+    repository.addItems(detailed) as ItemWrite.Queued
+    val saved =
+        refs.map { ref ->
+          ArgumentCaptor.forClass(Map::class.java)
+              .also { verify(batch).set(eq(ref), it.capture()) }
+              .value
+        }
+    assertEquals(ItemCategory.DAIRY.name, saved[0][ItemFields.CATEGORY])
+    assertEquals(day, saved[0][ItemFields.EXPIRATION_DATE])
+    assertNull(saved[1][ItemFields.CATEGORY])
+    assertNull(saved[1][ItemFields.EXPIRATION_DATE])
+    assertEquals(listOf("beurre doux", "beurre doux"), saved.map { it[ItemFields.NAME] })
+
+    val markerData = ArgumentCaptor.forClass(Map::class.java)
+    verify(batch).set(eq(marker), markerData.capture())
+    @Suppress("UNCHECKED_CAST") val rows = markerData.value[Fields.ROWS] as List<Map<String, Any?>>
+    assertFalse(rows.first().containsKey(Fields.CATEGORY))
+    assertFalse(rows.first().containsKey(Fields.EXPIRATION_DATE))
+    // Category provenance belongs to the draft journal. Keep it out of Firestore writes.
+    assertTrue(rows.none { it.containsKey(Fields.CATEGORY_EXPLICIT) })
+    assertTrue(saved.none { it.containsKey(Fields.CATEGORY_EXPLICIT) })
   }
 
   @Test

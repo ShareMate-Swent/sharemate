@@ -52,7 +52,7 @@ class AppNavigationTest {
     }
   }
 
-  private fun linkTo(destination: TopLevelDestination) =
+  private fun linkTo(destination: AppSection) =
       notificationTapIntent(
           ApplicationProvider.getApplicationContext(),
           MainActivity::class.java,
@@ -69,7 +69,7 @@ class AppNavigationTest {
   @Test
   fun otherLinksInAPrivateFridgeStillOpenTheirScreen() {
     compose.runOnIdle { nav.selectTab(TopLevelDestination.RECEIPTS) }
-    compose.runOnIdle { nav.openDeepLink(linkTo(TopLevelDestination.SETTINGS), FridgeType.PRIVATE) }
+    compose.runOnIdle { nav.openDeepLink(linkTo(AppSection.Settings), FridgeType.PRIVATE) }
     compose.runOnIdle { assertTrue(nav.isOn(AppRoutes.Settings)) }
   }
 
@@ -103,7 +103,7 @@ class AppNavigationTest {
 
   @Test
   fun backArrowOfSettingsOpenedByANotificationShowsTheFridge() {
-    compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(TopLevelDestination.SETTINGS))) }
+    compose.runOnIdle { assertTrue(nav.handleDeepLink(linkTo(AppSection.Settings))) }
     compose.runOnIdle {
       assertTrue(nav.isOn(AppRoutes.Settings))
       // Settings is alone: popping it would leave an empty screen.

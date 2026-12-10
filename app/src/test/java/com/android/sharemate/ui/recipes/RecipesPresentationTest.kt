@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import android.graphics.Color
@@ -106,6 +107,8 @@ class RecipesPresentationTest {
             onBackToFridge = { recoveries++ },
             onSignIn = { recoveries++ },
             onAccess = { recoveries++ },
+            onSuggestRecipes = {},
+            canSuggestRecipes = true,
         )
       }
     }

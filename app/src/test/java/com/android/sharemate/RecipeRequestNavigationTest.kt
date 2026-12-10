@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.content.ComponentName
@@ -78,11 +79,13 @@ class RecipeRequestNavigationTest {
       shadowOf(android.os.Looper.getMainLooper()).idle()
       firebase.observedHouseholds.size >= expected
     }
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.fridge_screen_container).assertIsDisplayed()
   }
 
+  /** Suggestions are requested from the Recipes page, never from the fridge. */
   private fun request() {
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
+    tab(NavigationTestTags.RECIPES_TAB)
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
   }
 
   private fun tab(tag: String) {
@@ -98,14 +101,16 @@ class RecipeRequestNavigationTest {
   }
 
   @Test
-  fun buttonNavigatesAndRecompositionTabReturnAndRecreationDoNotRepeatRequest() {
+  fun suggestButtonRequestsOnceAndRecompositionTabReturnAndRecreationDoNotRepeatRequest() {
     resolve()
     tab(NavigationTestTags.RECIPES_TAB)
     compose.onNodeWithTag(RecipesTestTags.IDLE).assertIsDisplayed()
     assertCalls(0)
     tab(NavigationTestTags.FRIDGE_TAB)
+    tab(NavigationTestTags.RECIPES_TAB)
+    assertCalls(0)
     request()
-    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).assertIsSelected()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsNotEnabled()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
     assertCalls(1)
     compose.runOnIdle {
@@ -168,19 +173,37 @@ class RecipeRequestNavigationTest {
   }
 
   @Test
-  fun anotherButtonPressWhileLoadingCoalescesTheSameRequest() {
+  fun suggestButtonIsDisabledWhileLoadingEvenAfterATabReturn() {
     resolve()
     request()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsNotEnabled().performClick()
     tab(NavigationTestTags.FRIDGE_TAB)
     request()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsNotEnabled()
     assertCalls(1)
     compose.runOnIdle { assertEquals(0, RecipeNavigationFixture.cancelled) }
     complete(RecipeRequestResult.Success(emptyList()))
     compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsEnabled()
     tab(NavigationTestTags.FRIDGE_TAB)
     tab(NavigationTestTags.RECIPES_TAB)
     compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
     assertCalls(1)
+  }
+
+  @Test
+  fun suggestButtonAsksAgainAfterSuccessAndAfterAnError() {
+    resolve()
+    request()
+    complete(RecipeRequestResult.Success(listOf(soup)))
+    compose.onNodeWithTag(RecipesTestTags.card("soup")).assertIsDisplayed()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
+    assertCalls(2)
+    complete(RecipeRequestResult.Offline)
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsEnabled().performClick()
+    assertCalls(3)
+    complete(RecipeRequestResult.Success(emptyList()))
+    compose.onNodeWithTag(RecipesTestTags.EMPTY).assertIsDisplayed()
   }
 
   @Test
@@ -261,7 +284,7 @@ class RecipeRequestNavigationTest {
     request()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
     compose.runOnIdle { firebase.setSession(null) }
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertDoesNotExist()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).assertDoesNotExist()
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertDoesNotExist()
     compose.runOnIdle { assertEquals(1, RecipeNavigationFixture.cancelled) }
     compose.runOnIdle {
