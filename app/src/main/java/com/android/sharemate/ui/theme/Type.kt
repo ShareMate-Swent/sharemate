@@ -2,37 +2,24 @@
 package com.android.sharemate.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.android.sharemate.R
 
-/** Weights of Plus Jakarta Sans that the design system uses. */
-internal val PlusJakartaSansWeights =
-    listOf(
-        FontWeight.Normal,
-        FontWeight.Medium,
-        FontWeight.SemiBold,
-        FontWeight.Bold,
-        FontWeight.ExtraBold)
-
 /**
- * Plus Jakarta Sans, the app's typeface. It ships as one variable font (SIL Open Font License, from
- * google/fonts), so each weight is the same file with a different `wght` axis value.
+ * Plus Jakarta Sans, the app's typeface. Each weight uses a static font so Android can load the
+ * requested face without applying a runtime font variation.
  */
-@OptIn(ExperimentalTextApi::class)
 val PlusJakartaSans: FontFamily =
     FontFamily(
-        PlusJakartaSansWeights.map { weight ->
-          Font(
-              resId = R.font.plus_jakarta_sans,
-              weight = weight,
-              variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
-        })
+        Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
+        Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+        Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+        Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+        Font(R.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold))
 
 private fun style(
     size: Int,

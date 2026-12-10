@@ -29,6 +29,14 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [28])
 class ShareMateThemeTest {
+  private val fontResourcesByWeight =
+      mapOf(
+          FontWeight.Normal to R.font.plus_jakarta_sans_regular,
+          FontWeight.Medium to R.font.plus_jakarta_sans_medium,
+          FontWeight.SemiBold to R.font.plus_jakarta_sans_semibold,
+          FontWeight.Bold to R.font.plus_jakarta_sans_bold,
+          FontWeight.ExtraBold to R.font.plus_jakarta_sans_extrabold)
+
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   private class Captured(
@@ -169,19 +177,15 @@ class ShareMateThemeTest {
         }
 
     styles.forEach { assertEquals(PlusJakartaSans, it.fontFamily) }
-    styles.forEach { assertTrue(it.fontWeight in PlusJakartaSansWeights) }
+    styles.forEach { assertTrue(it.fontWeight in fontResourcesByWeight) }
   }
 
   @Test
-  fun eachFontWeightSetsTheMatchingWeightAxisOfTheVariableFont() {
-    val fonts = (PlusJakartaSans as FontListFontFamily).fonts.filterIsInstance<ResourceFont>()
+  fun eachFontWeightUsesItsOwnStaticResource() {
+    val fonts = (PlusJakartaSans as FontListFontFamily).fonts
 
-    PlusJakartaSansWeights.forEach { weight: FontWeight ->
-      val font = fonts.single { it.weight == weight }
-      assertEquals(R.font.plus_jakarta_sans, font.resId)
-      val axis = font.variationSettings.settings.single { it.axisName == "wght" }
-      assertEquals(weight.weight.toFloat(), axis.toVariationValue(null), 0f)
-    }
+    assertEquals(fontResourcesByWeight.size, fonts.size)
+    assertEquals(fontResourcesByWeight, fonts.associate { (it as ResourceFont).weight to it.resId })
   }
 
   @Test
