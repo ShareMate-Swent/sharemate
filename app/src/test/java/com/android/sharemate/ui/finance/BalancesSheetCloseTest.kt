@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -456,17 +457,17 @@ class BalancesSheetCloseTest {
   }
 
   @Test
-  fun aNewDebtThatCannotBeSavedKeepsTheReviewOpen() {
-    // The queue is not known yet: the debt is refused at once and the review stays open.
-    val queue = FakeQueue(known = false)
-    val dialogs = reviewNewDebt(queue)
-    compose.mainClock.autoAdvance = false
+  fun aNewDebtCannotBeReviewedWhileTheQueueIsUnknown() {
+    val model = ManualDebtViewModel(FakeQueue(known = false), null, "home", "me") { "operation" }
+    val dialogs = ManualDebtDialogState(opened = true)
+    compose.setContent {
+      MaterialTheme { ManualDebtDialogs(model, recipients, emptyList(), emptyMap(), dialogs) }
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Ben").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
 
-    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
-    finishSlidingDown()
-
-    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertIsDisplayed()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
     assertTrue(dialogs.opened)
-    assertEquals(emptyList<SharedExpense>(), queue.added)
   }
 }
