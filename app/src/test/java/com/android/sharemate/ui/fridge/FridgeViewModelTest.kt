@@ -822,6 +822,53 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun snapshotDuringAnInFlightSendDoesNotSendTheBadgeTwice() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitItems(listOf(eaten))
+    chatRepository.sendGate = CompletableDeferred()
+    viewModel()
+    runCurrent()
+
+    // A second snapshot arrives while the first replay's send is still in flight.
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.attempts.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun replayWithoutChatKeepsThePendingActivity() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    repository.emitItems(listOf(milk.copy(status = ItemStatus.EATEN)))
+
+    viewModel(chat = null)
+    runCurrent()
+
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+  }
+
+  @Test
+  fun confirmedStatusOfAnUnnamedItemPostsNoBadge() = runTest {
+    val unnamed = milk.copy(name = " ")
+    repository.emitItems(listOf(unnamed))
+    repository.statusConfirmation = CompletableDeferred()
+    val vm = viewModel()
+    runCurrent()
+
+    vm.setItemStatus(unnamed.id, ItemStatus.EATEN)
+    runCurrent()
+    repository.statusConfirmation!!.complete(Result.success(Unit))
+    runCurrent()
+
+    assertEquals(ItemStatus.EATEN, vm.uiState.value.items.single().status)
+    assertTrue(chatRepository.attempts.isEmpty())
+  }
+
+  @Test
   fun pendingStoreRemoveFailureDoesNotFailStatusChange() = runTest {
     repository.emitItems(listOf(milk))
     pendingActivityStore.removeFailure = IOException("Cannot remove")
@@ -2144,6 +2191,7 @@ class FridgeViewModelTest {
       categorySuggester: CategorySuggester = CategorySuggester { null },
       today: () -> LocalDate = { STATUS_TODAY },
       foodCatalog: FoodCatalog? = null,
+      chat: ChatRepository? = chatRepository,
   ): FridgeViewModel =
       FridgeViewModel(
               items,
@@ -2159,7 +2207,7 @@ class FridgeViewModelTest {
               today = today,
               memberNameRepository = directory,
               currentUserDisplayName = null,
-              chatRepository = chatRepository,
+              chatRepository = chat,
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
@@ -3719,6 +3767,8 @@ class FridgeViewModelTest {
     val attempts = mutableListOf<Activity>()
     var failure: Exception? = null
     var returnNull = false
+    /** When set, every send waits for it, to hold a send in flight. */
+    var sendGate: CompletableDeferred<Unit>? = null
 
     override fun observeMessages(householdId: String): Flow<List<Message>> = flowOf(emptyList())
 
@@ -3748,6 +3798,7 @@ class FridgeViewModelTest {
     ): String? {
       val activity = Activity(householdId, senderId, senderName, type, itemName, activityId)
       attempts += activity
+      sendGate?.await()
       failure?.let { throw it }
       if (returnNull) return null
       activities += activity
