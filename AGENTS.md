@@ -154,7 +154,11 @@ API 37 images, so use API 34 or 35 locally.
 
 ## Agent workflow
 
-Non-trivial work goes through four roles, each a separate agent run (or a human doing that step):
+Non-trivial work goes through four roles, each a separate agent run (or a human doing that step).
+They are defined as Claude Code subagents in [`.claude/agents/`](.claude/agents) (`analyst.md`,
+`developer.md`, `tester.md`, `reviewer.md`); the wiki page
+[Agentic pipeline](https://github.com/ShareMate-Swent/sharemate/wiki/Agentic-pipeline) explains
+how to run them.
 
 1. **Analyst:** turns the issue or user story into a spec: goal, numbered acceptance criteria,
    files to change in `model/` and `ui/`, what must stay unchanged, repository interfaces needed,
