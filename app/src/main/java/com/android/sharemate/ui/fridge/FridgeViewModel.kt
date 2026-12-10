@@ -189,8 +189,9 @@ class FridgeViewModel(
   private val latestStatusWrites = mutableMapOf<String, Any>()
   private val pendingActivityDispatches = mutableSetOf<String>()
   // Activities whose status write was issued by this ViewModel: their own confirmation handler
-  // publishes or drops them, so replay must not touch them while the write is in flight. One that
-  // failed transiently stays claimed and is retried by the next ViewModel's replay.
+  // publishes or drops them, so replay must not touch them while the write is in flight. Once the
+  // handler is done the claim is released, so one that failed transiently is retried by the replay
+  // of the next sync snapshot, such as the one a reconnect emits.
   private val inFlightActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
   /** Pending write badges observed by the visible fridge cards. */
@@ -442,7 +443,6 @@ class FridgeViewModel(
     // Claimed before anything is persisted so a concurrent replay never drops this entry.
     pendingActivity?.let { inFlightActivityIds += it.id }
     var confirmationTracked = false
-    var keepClaim = false
     viewModelScope.launch {
       try {
         if (uiState.value.items.none {
@@ -460,9 +460,7 @@ class FridgeViewModel(
             confirmationTracked = true
             trackConfirmation(
                 write,
-                onComplete = {
-                  if (!keepClaim) pendingActivity?.let { inFlightActivityIds -= it.id }
-                },
+                onComplete = { pendingActivity?.let { inFlightActivityIds -= it.id } },
                 onFailure = {
                   viewModelScope.launch { pendingActivity?.let { removePendingActivity(it) } }
                   explainRefusal(itemId, item.name, RefusedWrite.STATUS) {
@@ -470,9 +468,7 @@ class FridgeViewModel(
                   }
                 },
                 onSuccess = {
-                  if (latestStatusWrites[itemId] === operation) {
-                    keepClaim = postActivity(itemId, status)
-                  }
+                  if (latestStatusWrites[itemId] === operation) postActivity(itemId, status)
                 })
           }
         }
@@ -488,27 +484,26 @@ class FridgeViewModel(
     }
   }
 
-  /** Publishes a confirmed action; returns true when its entry is kept for a later attempt. */
-  private suspend fun postActivity(itemId: String, status: ItemStatus): Boolean {
-    if (chatRepository == null) return false
+  /**
+   * Publishes a confirmed action. A transient send failure keeps its entry, which the next sync
+   * snapshot's replay retries.
+   */
+  private suspend fun postActivity(itemId: String, status: ItemStatus) {
+    if (chatRepository == null) return
     val item =
         uiState.value.items.firstOrNull { it.id == itemId && it.householdId == householdId }
             ?: run {
               removePendingActivity(buildPendingActivity(itemId, "", status))
-              return false
+              return
             }
-    if (fridgeType != FridgeType.SHARED) return false
+    if (fridgeType != FridgeType.SHARED) return
     val expectedStatus = if (status == ItemStatus.EATEN) ItemStatus.EATEN else ItemStatus.DISCARDED
-    if (item.status != expectedStatus) {
+    if (item.status != expectedStatus || item.sharing != ItemSharing.SHARED) {
       removePendingActivity(buildPendingActivity(itemId, item.name, status))
-      return false
+      return
     }
-    if (item.sharing != ItemSharing.SHARED) {
-      removePendingActivity(buildPendingActivity(itemId, item.name, status))
-      return false
-    }
-    val pending = pendingActivity(itemId, item.name, status, item.sharing) ?: return false
-    return sendPendingActivity(pending, item.name)
+    val pending = pendingActivity(itemId, item.name, status, item.sharing) ?: return
+    sendPendingActivity(pending, item.name)
   }
 
   private fun pendingActivity(
@@ -611,15 +606,12 @@ class FridgeViewModel(
     sendPendingActivity(activity, item.name)
   }
 
-  /** Sends [activity]; returns true when a transient failure kept its entry for a later attempt. */
-  private suspend fun sendPendingActivity(
-      activity: PendingFridgeActivity,
-      itemName: String,
-  ): Boolean {
-    val repository = chatRepository ?: return false
-    if (activity.id in pendingActivityDispatches) return false
+  /** Sends [activity] and drops its entry, unless a transient failure keeps it for a retry. */
+  private suspend fun sendPendingActivity(activity: PendingFridgeActivity, itemName: String) {
+    val repository = chatRepository ?: return
+    if (activity.id in pendingActivityDispatches) return
     pendingActivityDispatches += activity.id
-    return try {
+    try {
       // A null result is permanent: drop the entry. A thrown failure is transient: keep it.
       if (repository.sendActivity(
           activity.householdId,
@@ -632,12 +624,10 @@ class FridgeViewModel(
         Log.w(TAG, ACTIVITY_SEND_FAILURE_MESSAGE)
       }
       removePendingActivity(activity)
-      false
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (failure: Exception) {
       Log.w(TAG, ACTIVITY_SEND_FAILURE_MESSAGE, failure)
-      true
     } finally {
       pendingActivityDispatches -= activity.id
     }

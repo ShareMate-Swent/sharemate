@@ -593,7 +593,8 @@ class FridgeViewModelTest {
       assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
     }
 
-    assertEquals(4, chatRepository.attempts.size)
+    // Each round sends once on confirmation and retries once on the snapshot that follows.
+    assertEquals(8, chatRepository.attempts.size)
   }
 
   @Test
@@ -746,6 +747,77 @@ class FridgeViewModelTest {
     viewModel(pendingStore = pendingActivityStore)
     runCurrent()
     assertEquals(1, chatRepository.activities.size)
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun transientActivityFailureIsRetriedAfterReconnectInTheSameSession() = runTest {
+    chatRepository.failure = TransientActivityException(IOException("Offline"))
+    repository.emitItems(listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    assertTrue(chatRepository.activities.isEmpty())
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+
+    // The connection drops and comes back: only the cache flag of the snapshot changes.
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.failure = null
+    repository.emitSync(confirmed = listOf(eaten))
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun statusWriteOnItemDeletedOnServerClearsPendingActivityInTheSameSession() = runTest {
+    repository.emitItems(listOf(milk))
+    repository.statusConfirmation = CompletableDeferred()
+    repository.emitSync(confirmed = listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+
+    // Marked eaten offline: the write waits in the local cache.
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    repository.emitSync(confirmed = emptyList(), pending = setOf("milk"), isFromCache = true)
+    runCurrent()
+    assertEquals(1, pendingActivityStore.list("test-household", "test-user").size)
+
+    // Back online: a housemate deleted the item, so the server refuses the status write.
+    repository.emitItems(emptyList())
+    repository.emitSync(confirmed = emptyList())
+    runCurrent()
+    repository.statusConfirmation!!.complete(Result.failure(IOException("Not found")))
+    runCurrent()
+
+    assertTrue(chatRepository.attempts.isEmpty())
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun deletionSeenAfterRejectedStatusWriteClearsPendingActivity() = runTest {
+    repository.emitItems(listOf(milk))
+    repository.statusConfirmation = CompletableDeferred()
+    repository.emitSync(confirmed = listOf(milk))
+    val vm = viewModel(pendingStore = pendingActivityStore)
+    runCurrent()
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+
+    // The refusal arrives before the snapshot that shows the deletion.
+    repository.statusConfirmation!!.complete(Result.failure(IOException("Not found")))
+    runCurrent()
+    repository.emitItems(emptyList())
+    repository.emitSync(confirmed = emptyList())
+    runCurrent()
+
+    assertTrue(chatRepository.attempts.isEmpty())
     assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
   }
 
@@ -907,7 +979,10 @@ class FridgeViewModelTest {
     assertEquals(
         listOf(ItemStatus.EATEN, ItemStatus.DISCARDED), vm.uiState.value.items.map { it.status })
     assertNull(vm.uiState.value.statusError)
-    assertEquals(2, chatRepository.attempts.size)
+    // Milk is dropped after its permanent failure; bread is retried on the next snapshot.
+    assertEquals(
+        listOf("milk:EATEN", "bread:THROWN", "bread:THROWN"),
+        chatRepository.attempts.map { it.activityId })
     assertTrue(chatRepository.activities.isEmpty())
   }
 
