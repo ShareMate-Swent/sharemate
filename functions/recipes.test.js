@@ -40,6 +40,7 @@ test("real authenticated membership authorizes mapping; revocation and outsiders
   const result = await suggestRecipes(db, member, data, () => "test-key", transport);
   assert.equal(result.recipes[0].title, "Soup");
   assert.deepEqual(result.recipes[0].usedIngredients, [{ name: "milk" }]);
+  assert.deepEqual(result.recipes[0].matchedIngredientIndexesV1, [0]);
   assert.deepEqual(result.recipes[0].missingIngredients, ["Salt"]);
   assert.equal(result.recipes[0].missingIngredientCount, 1);
   await home.update({ memberIds: [] });
