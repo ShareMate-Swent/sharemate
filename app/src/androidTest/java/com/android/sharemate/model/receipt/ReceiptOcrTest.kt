@@ -1,4 +1,5 @@
 // Co-authored-by: Codex
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.receipt
 
 import android.graphics.Bitmap
@@ -40,7 +41,7 @@ class ReceiptOcrTest {
           }
       listOf(
               "MARKET",
-              "2    APPLE      3.60",
+              "2    APPLE     @ 1.80   3.60",
               "Knoblauch       0.90 1",
               "Asiago          3.15 2",
               "TOTAL           7.65")

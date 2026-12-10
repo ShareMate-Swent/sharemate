@@ -6,6 +6,7 @@ import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.receipt.leadingReceiptCount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -62,7 +63,6 @@ private val receiptQuantityPrefix =
     Regex("""^$RECEIPT_NUMBER\h*[x×](?:\h+|$)""", RegexOption.IGNORE_CASE)
 private val receiptQuantitySuffix =
     Regex("""(?:^|\h+)[x×]\h*$RECEIPT_NUMBER$""", RegexOption.IGNORE_CASE)
-private val receiptBareCountPrefix = Regex("^[1-9][0-9]? ")
 private val receiptPackageSuffix =
     Regex(
         """(?:^|\h+)(?:$RECEIPT_NUMBER$RECEIPT_MULTIPLIER)?$RECEIPT_NUMBER\h*(?:mg|kg|g|ml|cl|dl|l)\h*$""",
@@ -75,8 +75,7 @@ private fun FoodCatalog.receiptImageQuery(name: String): String {
   val withoutQuantity =
       receiptQuantitySuffix.replace(receiptQuantityPrefix.replace(withoutPrice, ""), "")
   val query = receiptPackageSuffix.replace(withoutQuantity, "").trim()
-  val count = receiptBareCountPrefix.find(query) ?: return query
-  val withoutCount = query.substring(count.range.last + 1)
+  val count = leadingReceiptCount(query) ?: return query
   // A bare number can be part of a product name, so preserve known full aliases.
-  return if (!containsAlias(query) && lookup(withoutCount) != null) withoutCount else query
+  return if (!containsAlias(query) && lookup(count.label) != null) count.label else query
 }

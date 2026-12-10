@@ -150,7 +150,7 @@ class ReceiptParserTest {
     val lines =
         listOf(
             positionedLine(20, 10 to "2"),
-            positionedLine(20, 45 to "APPLE", 200 to "3.60"),
+            positionedLine(20, 45 to "APPLE", 140 to "@", 150 to "1.80", 200 to "3.60"),
             positionedLine(40, 10 to "7", 19 to "Up", 200 to "2.50"),
             positionedLine(60, 10 to "1664", 60 to "BLANC", 200 to "4.00"),
             positionedLine(80, 10 to "2", 45 to "x", 54 to "100g", 80 to "Chocolat", 200 to "3.00"),

@@ -141,7 +141,7 @@ class InventorySaveViewModelTest {
 
     imageResponse.complete(FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.HTTP, 403))
     runCurrent()
-    assertEquals(listOf("potato chips"), terms)
+    assertEquals(listOf("potato chips", "CHIPS SALEE"), terms)
     assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
     assertEquals(expected, repository.savedItems)
     assertTrue(repository.imagesWritten.isEmpty())

@@ -38,7 +38,6 @@ data class ReceiptItem(val name: String, val priceCents: Long?, val quantity: In
 internal object ReceiptParser {
   private const val COUNT_OPERATORS = "x×*"
   private const val MAX_WHOLE_DIGITS = 7
-  private const val MAX_SCANNED_QUANTITY = 99
   private const val MAX_ROW_GAP_HEIGHTS = 2
   private const val MAX_DETAIL_INDENT_HEIGHTS = 4
   private const val TABLE_ROW_CENTER_TOLERANCE = 0.75
@@ -65,7 +64,6 @@ internal object ReceiptParser {
       )
   private val count =
       Regex("""(?<!\S)([-−]?\d+(?:[.,]\d+)?)\s*$COUNT_MARKER""", RegexOption.IGNORE_CASE)
-  private val bareLeadingCount = Regex("""^\d+ """)
   private val countOrMeasurementPrefix =
       Regex("""^(?:$COUNT_MARKER|$MEASUREMENT_UNIT)""", RegexOption.IGNORE_CASE)
   private val unitPrefix = Regex("""(?:^|\s)(?:[x×*@]|à)\s*$""", RegexOption.IGNORE_CASE)
@@ -372,18 +370,17 @@ internal object ReceiptParser {
   ) {
     fun withSeparatedQuantity(lines: List<ReceiptLine>): ParsedRow {
       if (hasCount || !printedTotal || price == null) return this
-      val prefix = bareLeadingCount.find(name)?.value ?: return this
-      val quantity =
-          prefix.trimEnd().toIntOrNull()?.takeIf { it in 1..MAX_SCANNED_QUANTITY } ?: return this
-      val label = name.removePrefix(prefix)
+      val (quantity, label) = leadingReceiptCount(name) ?: return this
       if (label.firstOrNull()?.isLetter() != true ||
           countOrMeasurementPrefix.containsMatchIn(label))
           return this
+      // A separate number may be a short article code. Verify it against the printed prices.
+      if (unitPrice == null || unitPrice == 0L || unitPrice * quantity != price) return this
       val words = lines.flatMap { it.words }.sortedBy(ReceiptWord::left)
       val countWord = words.firstOrNull() ?: return this
       val productWord = words.getOrNull(1) ?: return this
       // Ordinary spacing also occurs inside names such as 7 Up.
-      if (countWord.text != prefix.trim() ||
+      if (countWord.text != quantity.toString() ||
           productWord.left - countWord.right < maxOf(countWord.height, productWord.height))
           return this
       return copy(name = label, quantity = quantity, hasCount = true)

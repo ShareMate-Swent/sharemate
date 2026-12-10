@@ -62,10 +62,18 @@ class FoodImageSelector(
     }
   }
 
-  /** Uses the catalog's image term for automatic search when available. */
+  /** Tries the catalog term first, then runs the same lookup for a different original title. */
   suspend fun selectAutomatic(title: String): FoodImageSelection {
-    val query = catalog?.lookup(title)?.imageSearchName?.trim()?.takeIf(String::isNotEmpty) ?: title
-    return findAutomatic(query) ?: FoodImageSelection.Generic
+    val term = catalog?.lookup(title)?.imageSearchName?.trim()?.takeIf(String::isNotEmpty)
+    if (term != null) {
+      findAutomatic(term)?.let {
+        return it
+      }
+      if (term.equals(title.trim().replace(titleWhitespace, " "), ignoreCase = true)) {
+        return FoodImageSelection.Generic
+      }
+    }
+    return findAutomatic(title) ?: FoodImageSelection.Generic
   }
 
   // Expand the candidate pool on empty results, deadlines and temporary service failures.
@@ -113,3 +121,4 @@ class FoodImageSelector(
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private val HTTP_SERVER_ERROR_CODES = 500..599
+private val titleWhitespace = Regex("""[\s\p{Z}]+""")

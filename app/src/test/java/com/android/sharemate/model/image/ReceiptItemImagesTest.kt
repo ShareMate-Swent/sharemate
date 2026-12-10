@@ -38,21 +38,25 @@ class ReceiptItemImagesTest {
             """)
     val cases =
         listOf(
-            "2 APPLE" to listOf("apple fruit"),
-            "2 x APPLE" to listOf("apple fruit"),
-            "2\u00a0APPLE 150 G" to listOf("apple fruit"),
+            "2 APPLE" to listOf("apple fruit", "APPLE"),
+            "2 x APPLE" to listOf("apple fruit", "APPLE"),
+            "2\u00a0APPLE 150 G" to listOf("apple fruit", "APPLE"),
+            "99 APPLE" to listOf("apple fruit", "APPLE"),
+            "0 APPLE" to listOf("0 APPLE"),
+            "02 APPLE" to listOf("02 APPLE"),
+            "100 APPLE" to listOf("100 APPLE"),
             "2 UNKNOWN" to listOf("2 UNKNOWN"),
             "2 CREAM" to listOf("2 CREAM"),
             "2 APPLE SODA" to listOf("2 APPLE SODA"),
-            "7 Up 150 G" to listOf("lemon soda"),
-            "2 x 7 Up 500 ML" to listOf("lemon soda"),
-            "7 Up 2 x 150 G" to listOf("lemon soda"),
-            "7 Up 150 G x 3" to listOf("lemon soda"),
+            "7 Up 150 G" to listOf("lemon soda", "7 Up"),
+            "2 x 7 Up 500 ML" to listOf("lemon soda", "7 Up"),
+            "7 Up 2 x 150 G" to listOf("lemon soda", "7 Up"),
+            "7 Up 150 G x 3" to listOf("lemon soda", "7 Up"),
             "1.69 x Président camembert 2" to listOf("Président camembert 2"),
             "1664 BLANC 500 ML" to listOf("1664 BLANC"),
             "Lait 1.5% 1 L" to listOf("Lait 1.5%"),
-            "CHF 1.69 7 Up 150 G" to listOf("lemon soda"),
-            "7 Up 150 G 1.69 CHF" to listOf("lemon soda"))
+            "CHF 1.69 7 Up 150 G" to listOf("lemon soda", "7 Up"),
+            "7 Up 150 G 1.69 CHF" to listOf("lemon soda", "7 Up"))
     for ((label, expectedTerms) in cases) {
       val terms = mutableListOf<String>()
       val images =
