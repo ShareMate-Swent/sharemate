@@ -2,13 +2,13 @@
 package com.android.sharemate.ui.fridge
 
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
 import com.android.sharemate.model.household.FridgeType
@@ -52,16 +53,19 @@ class FridgeSwipeTest {
   private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
   private fun showFridge(
+      layoutDirection: LayoutDirection = LayoutDirection.Ltr,
       onStatusChange: ((String, ItemStatus) -> Unit)? = { id, status -> changes += id to status },
   ) {
     composeRule.setContent {
-      ShareMateTheme {
-        FridgeScreen(
-            modifier = Modifier.width(360.dp),
-            uiState = uiState,
-            expiryStatuses = emptyMap(),
-            onStatusChange = onStatusChange,
-            onBarcodeDetected = {})
+      CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        ShareMateTheme {
+          FridgeScreen(
+              modifier = Modifier.width(360.dp),
+              uiState = uiState,
+              expiryStatuses = emptyMap(),
+              onStatusChange = onStatusChange,
+              onBarcodeDetected = {})
+        }
       }
     }
   }
@@ -86,12 +90,102 @@ class FridgeSwipeTest {
     assertTrue("$right is not at the list's end $listRight", listRight - right <= ICON_BUTTON_INSET)
   }
 
-  @OptIn(ExperimentalMaterial3Api::class)
   @Test
-  fun eachSwipeDirectionGivesItsStatus() {
-    assertEquals(ItemStatus.EATEN, swipeStatus(SwipeToDismissBoxValue.EndToStart))
-    assertEquals(ItemStatus.DISCARDED, swipeStatus(SwipeToDismissBoxValue.StartToEnd))
-    assertNull(swipeStatus(SwipeToDismissBoxValue.Settled))
+  fun onlyAReleasePastTheThresholdGivesAStatus() {
+    val threshold = 56f
+
+    assertEquals(ItemStatus.EATEN, swipeStatus(-threshold - 1f, threshold))
+    assertEquals(ItemStatus.EATEN, swipeStatus(-threshold, threshold))
+    assertNull(swipeStatus(-threshold + 1f, threshold))
+    assertNull(swipeStatus(0f, threshold))
+    assertNull(swipeStatus(threshold - 1f, threshold))
+    assertEquals(ItemStatus.DISCARDED, swipeStatus(threshold, threshold))
+    assertEquals(ItemStatus.DISCARDED, swipeStatus(threshold + 1f, threshold))
+  }
+
+  @Test
+  fun aFastButShortFlingChangesNothing() {
+    showFridge()
+    val left = row("milk").getUnclippedBoundsInRoot().left
+    val short = with(composeRule.density) { SHORT_DRAG.toPx() }
+
+    composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk")).performTouchInput {
+      swipeLeft(startX = centerX, endX = centerX - short, durationMillis = FAST_FLING_MILLIS)
+    }
+    composeRule.onNodeWithTag(C.Tag.fridgeSwipe("eggs")).performTouchInput {
+      swipeRight(startX = centerX, endX = centerX + short, durationMillis = FAST_FLING_MILLIS)
+    }
+
+    composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+    assertEquals(left, row("milk").getUnclippedBoundsInRoot().left)
+  }
+
+  @Test
+  fun aCancelledDragPastTheThresholdChangesNothingAndTheRowComesBack() {
+    showFridge()
+    val left = row("milk").getUnclippedBoundsInRoot().left
+    val distance = with(composeRule.density) { LONG_DRAG.toPx() }
+
+    composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk")).performTouchInput {
+      down(center)
+      moveBy(Offset(-distance, 0f))
+      cancel()
+    }
+
+    composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+    assertEquals(left, row("milk").getUnclippedBoundsInRoot().left)
+    composeRule.onNodeWithTag(C.Tag.fridge_swipe_eaten_background).assertDoesNotExist()
+  }
+
+  @Test
+  fun physicalDirectionsAreKeptInRightToLeftLayouts() {
+    showFridge(layoutDirection = LayoutDirection.Rtl)
+
+    swipe("milk", left = true)
+    swipe("eggs", left = false)
+
+    composeRule.runOnIdle {
+      assertEquals(listOf("milk" to ItemStatus.EATEN, "eggs" to ItemStatus.DISCARDED), changes)
+    }
+  }
+
+  @Test
+  fun theActionShowsOnThePhysicalSideTheRowLeavesInRightToLeftLayouts() {
+    showFridge(layoutDirection = LayoutDirection.Rtl)
+    val distance = with(composeRule.density) { LONG_DRAG.toPx() }
+    val swipeable = composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk"))
+    val rowBounds = swipeable.getUnclippedBoundsInRoot()
+
+    swipeable.performTouchInput {
+      down(center)
+      moveBy(Offset(-distance, 0f))
+    }
+    val label =
+        composeRule
+            .onNodeWithText(string(R.string.fridge_eaten), useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+    swipeable.performTouchInput { up() }
+
+    // Dragged left, the row uncovers its right side, where "Eaten" must be written.
+    assertTrue(label.left > (rowBounds.left + rowBounds.right) / 2)
+  }
+
+  @Test
+  fun aRowDisabledDuringADragSpringsBackWithoutChangingTheItem() {
+    showFridge()
+    val left = row("milk").getUnclippedBoundsInRoot().left
+    val distance = with(composeRule.density) { LONG_DRAG.toPx() }
+    val swipeable = composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk"))
+
+    swipeable.performTouchInput {
+      down(center)
+      moveBy(Offset(-distance, 0f))
+    }
+    composeRule.runOnIdle { uiState = uiState.copy(isSaving = true) }
+    swipeable.performTouchInput { up() }
+
+    composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+    assertEquals(left, row("milk").getUnclippedBoundsInRoot().left)
   }
 
   @Test
@@ -270,7 +364,7 @@ class FridgeSwipeTest {
   }
 
   private companion object {
-    /** Below Material's 56dp positional threshold for dismissing a row. */
+    /** Below the 56dp swipe threshold. */
     val SHORT_DRAG = 20.dp
 
     /** Well past that threshold. */
@@ -278,6 +372,9 @@ class FridgeSwipeTest {
 
     /** Slow enough to stay under the velocity that dismisses a row whatever the distance. */
     const val SLOW_DRAG_MILLIS = 2_000L
+
+    /** Fast enough that Material's swipe-to-dismiss would have taken it as a fling. */
+    const val FAST_FLING_MILLIS = 50L
 
     /** How far a Material icon button's bounds may end inside its 48dp touch target. */
     val ICON_BUTTON_INSET = 4.dp

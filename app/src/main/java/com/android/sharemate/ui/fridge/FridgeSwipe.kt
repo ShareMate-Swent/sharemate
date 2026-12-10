@@ -1,61 +1,73 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import com.android.sharemate.R
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
- * The status a swipe in [direction] gives a fridge item: to the left (end to start) it is eaten, to
- * the right (start to end) it is thrown away; null when the row settles back in place.
+ * The status a row released at [offset] pixels gives its item, or null when the row was not dragged
+ * far enough. [offset] is physical, whatever the layout direction: negative to the left, which
+ * marks the item as eaten, positive to the right, which marks it as thrown away. Only the distance
+ * counts, from [threshold] pixels on: a fast but short swipe does nothing.
  */
-@OptIn(
-    ExperimentalMaterial3Api::class) // SwipeToDismissBoxValue is still experimental in Material 3.
-internal fun swipeStatus(direction: SwipeToDismissBoxValue): ItemStatus? =
-    when (direction) {
-      SwipeToDismissBoxValue.EndToStart -> ItemStatus.EATEN
-      SwipeToDismissBoxValue.StartToEnd -> ItemStatus.DISCARDED
-      SwipeToDismissBoxValue.Settled -> null
+internal fun swipeStatus(offset: Float, threshold: Float): ItemStatus? =
+    when {
+      offset <= -threshold -> ItemStatus.EATEN
+      offset >= threshold -> ItemStatus.DISCARDED
+      else -> null
     }
 
 /**
  * A fridge row that the user marks as eaten by swiping it to the left, or as thrown away by swiping
- * it to the right, past the threshold. The action shows behind the row while it moves. The row
- * always springs back: the status write goes through [onStatusChange], and the row leaves the list
- * once the item is no longer active, or stays when the write is refused. The row's menu keeps the
- * same actions for TalkBack users. Swiping is off while [enabled] is false.
+ * it to the right. The action shows behind the row while it moves, and is taken only when the row
+ * is released at least [FridgeLayout.swipeThreshold] away from its place: a short fling or a
+ * cancelled drag does nothing. Directions are physical, so they stay the same in right-to-left
+ * layouts, as the info dialog describes them. The row always springs back: the item leaves the list
+ * once its status is written, or stays when the write is refused. The row's menu keeps the same
+ * actions for TalkBack users. Swiping is off while [enabled] is false.
  *
  * @param itemId Identifies the row in tests.
  * @param enabled Whether the item's status can be changed now.
  * @param onStatusChange Marks the item with the status the swipe chose.
  * @param content The row itself, drawn on the surface colour so the background stays hidden.
  */
-@OptIn(ExperimentalMaterial3Api::class) // SwipeToDismissBox is still experimental in Material 3.
 @Composable
 internal fun SwipeableFridgeItem(
     itemId: String,
@@ -65,39 +77,67 @@ internal fun SwipeableFridgeItem(
 ) {
   val currentOnStatusChange by rememberUpdatedState(onStatusChange)
   val currentEnabled by rememberUpdatedState(enabled)
-  val state =
-      rememberSwipeToDismissBoxState(
-          confirmValueChange = { value ->
-            if (currentEnabled) swipeStatus(value)?.let(currentOnStatusChange)
-            // Never stay swiped away: the list removes the row once the status is written.
-            false
-          })
-  SwipeToDismissBox(
-      state = state,
-      modifier = Modifier.testTag(C.Tag.fridgeSwipe(itemId)),
-      enableDismissFromStartToEnd = enabled,
-      enableDismissFromEndToStart = enabled,
-      backgroundContent = { swipeStatus(state.dismissDirection)?.let { SwipeBackground(it) } },
-  ) {
-    Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() }
+  val threshold = with(LocalDensity.current) { FridgeLayout.swipeThreshold.toPx() }
+  val scope = rememberCoroutineScope()
+  var offset by remember(itemId) { mutableFloatStateOf(0f) }
+  var settling by remember(itemId) { mutableStateOf<Job?>(null) }
+  fun springBack() {
+    settling?.cancel()
+    settling = scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+  }
+  // A drag interrupted by the row being disabled gets no end event: put the row back.
+  LaunchedEffect(enabled) { if (!enabled && offset != 0f) springBack() }
+  val gesture =
+      if (enabled) {
+        Modifier.pointerInput(itemId) {
+          detectHorizontalDragGestures(
+              onDragStart = { settling?.cancel() },
+              onDragEnd = {
+                if (currentEnabled) swipeStatus(offset, threshold)?.let(currentOnStatusChange)
+                springBack()
+              },
+              onDragCancel = { springBack() },
+          ) { change, dragAmount ->
+            change.consume()
+            val width = size.width.toFloat()
+            offset = (offset + dragAmount).coerceIn(-width, width)
+          }
+        }
+      } else {
+        Modifier
+      }
+  Box(Modifier.testTag(C.Tag.fridgeSwipe(itemId)).then(gesture)) {
+    val preview =
+        when {
+          offset < 0f -> ItemStatus.EATEN
+          offset > 0f -> ItemStatus.DISCARDED
+          else -> null
+        }
+    preview?.let { SwipeBackground(it, Modifier.matchParentSize()) }
+    Box(
+        Modifier.absoluteOffset { IntOffset(offset.roundToInt(), 0) }
+            .background(MaterialTheme.colorScheme.surface)) {
+          content()
+        }
   }
 }
 
-/** Shown behind a row while it is swiped: what releasing it will do. */
+/** Shown behind a row while it is swiped: what releasing it far enough will do. */
 @Composable
-private fun SwipeBackground(status: ItemStatus) {
+private fun SwipeBackground(status: ItemStatus, modifier: Modifier) {
   val eaten = status == ItemStatus.EATEN
   val colors = if (eaten) ShareMateTheme.statusColors.fresh else ShareMateTheme.statusColors.expired
   Box(
       modifier =
-          Modifier.fillMaxSize()
+          modifier
               .background(colors.container)
               .padding(horizontal = Dimens.spacingM)
               .testTag(
                   if (eaten) C.Tag.fridge_swipe_eaten_background
                   else C.Tag.fridge_swipe_discard_background),
-      // The action is revealed on the side the row leaves: eaten on the right, thrown on the left.
-      contentAlignment = if (eaten) Alignment.CenterEnd else Alignment.CenterStart,
+      // The action shows on the physical side the row leaves: eaten on the right, thrown on the
+      // left, in every layout direction.
+      contentAlignment = if (eaten) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft,
   ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
