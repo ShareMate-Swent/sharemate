@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,15 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -40,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,24 +41,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.android.sharemate.R
 import com.android.sharemate.ui.theme.Dimens
 import com.android.sharemate.ui.theme.ShareMateTheme
-
-/** Round back button at the top of the log in and sign up forms. */
-@Composable
-internal fun AuthBackButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
-  IconButton(
-      onClick = onClick,
-      enabled = enabled,
-      colors =
-          IconButtonDefaults.iconButtonColors(
-              containerColor = MaterialTheme.colorScheme.surface,
-              contentColor = MaterialTheme.colorScheme.onSurface),
-      modifier = modifier.size(AuthLayout.backButtonSize)) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.auth_back))
-      }
-}
 
 /**
  * A text field with its label above it, as in the redesign: a rounded field on the surface color
@@ -130,34 +103,6 @@ internal fun AuthTextField(
           color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
   }
-}
-
-/** Colors of the main call to action: the accent color. */
-@Composable internal fun authPrimaryButtonColors(): ButtonColors = ButtonDefaults.buttonColors()
-
-/** Colors of the secondary call to action: a white card-like button. */
-@Composable
-internal fun authSecondaryButtonColors(): ButtonColors =
-    ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface)
-
-/** A full-width button of the entry flow, with the design system's rounded shape. */
-@Composable
-internal fun AuthButton(
-    onClick: () -> Unit,
-    enabled: Boolean,
-    colors: ButtonColors,
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-  Button(
-      onClick = onClick,
-      enabled = enabled,
-      colors = colors,
-      shape = MaterialTheme.shapes.medium,
-      modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
-      content = content)
 }
 
 /**

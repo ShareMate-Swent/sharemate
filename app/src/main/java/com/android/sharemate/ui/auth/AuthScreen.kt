@@ -40,6 +40,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.android.sharemate.R
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
+import com.android.sharemate.ui.components.AppBackButton
+import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.theme.Dimens
 
 /** Tags shared by the authentication screens and their tests. */
@@ -123,10 +125,11 @@ private fun AuthForm(
   val credentialsEnabled = !state.isLoading && !pseudoOnly
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
     onBack?.let {
-      AuthBackButton(
-          onClick = it,
-          enabled = credentialsEnabled,
-          modifier = Modifier.testTag(AuthTestTags.BACK))
+      AppBackButton(
+          onBack = it,
+          testTag = AuthTestTags.BACK,
+          contentDescription = stringResource(R.string.auth_back),
+          enabled = credentialsEnabled)
     }
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
       Text(
@@ -204,6 +207,23 @@ private fun AuthForm(
   }
 }
 
+/**
+ * Whether the submit button can be tapped: not while loading, nor before a pending profile has a
+ * session.
+ */
+private fun canSubmit(state: AuthUiState): Boolean =
+    !state.isLoading &&
+        !state.isRestoringSession &&
+        (state.pendingProfileUpdate == null || state.session != null)
+
+/** The label of the submit button: saving a pseudo, signing up or logging in. */
+private fun submitLabel(pseudoOnly: Boolean, signingUp: Boolean): Int =
+    when {
+      pseudoOnly -> R.string.auth_save_pseudo
+      signingUp -> R.string.auth_sign_up
+      else -> R.string.auth_log_in
+    }
+
 /** Submit button and mode switch link, at the bottom of the screen. */
 @Composable
 private fun AuthActions(state: AuthUiState, onSubmit: () -> Unit, onSwitchMode: () -> Unit) {
@@ -215,19 +235,11 @@ private fun AuthActions(state: AuthUiState, onSubmit: () -> Unit, onSwitchMode: 
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
         if (state.isLoading || state.isRestoringSession)
             CircularProgressIndicator(Modifier.testTag(AuthTestTags.LOADING))
-        AuthButton(
+        AppPrimaryButton(
+            text = stringResource(submitLabel(pseudoOnly, signingUp)),
             onClick = onSubmit,
-            enabled =
-                !state.isLoading &&
-                    !state.isRestoringSession &&
-                    (state.pendingProfileUpdate == null || state.session != null),
-            colors = authPrimaryButtonColors(),
-            modifier = Modifier.testTag(AuthTestTags.SUBMIT)) {
-              Text(
-                  stringResource(
-                      if (pseudoOnly) R.string.auth_save_pseudo
-                      else if (signingUp) R.string.auth_sign_up else R.string.auth_log_in))
-            }
+            enabled = canSubmit(state),
+            modifier = Modifier.testTag(AuthTestTags.SUBMIT))
         if (!pseudoOnly) {
           AuthLink(
               prompt =

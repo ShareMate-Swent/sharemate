@@ -15,12 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,11 +37,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.toSize
 import com.android.sharemate.R
+import com.android.sharemate.ui.components.AppPrimaryButton
+import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.startup.LocalLaunchState
 import com.android.sharemate.ui.startup.LocalLaunchVisible
 import com.android.sharemate.ui.startup.ShareMateBrand
 import com.android.sharemate.ui.theme.Dimens
-import com.android.sharemate.ui.theme.ShareMateBrandColors
 
 /**
  * First screen of the entry flow: the handwritten brand, the app's pitch, and the ways to get in.
@@ -137,24 +136,17 @@ private fun WelcomeActions(
         if (isLoading) {
           CircularProgressIndicator(Modifier.testTag(AuthTestTags.GOOGLE_LOADING))
         }
-        AuthButton(
+        AppPrimaryButton(
+            text = stringResource(R.string.auth_google_sign_in),
             onClick = onGoogleSignIn,
             enabled = !isLoading,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = ShareMateBrandColors.mintName, contentColor = Color.White),
-            modifier = Modifier.testTag(AuthTestTags.GOOGLE_SIGN_IN)) {
-              GoogleLogo()
-              Spacer(Modifier.width(Dimens.spacingS))
-              Text(stringResource(R.string.auth_google_sign_in))
-            }
-        AuthButton(
+            leadingContent = { GoogleLogo() },
+            modifier = Modifier.testTag(AuthTestTags.GOOGLE_SIGN_IN))
+        AppSecondaryButton(
+            text = stringResource(R.string.auth_sign_in_with_email),
             onClick = onLogIn,
             enabled = !isLoading,
-            colors = authSecondaryButtonColors(),
-            modifier = Modifier.testTag(AuthTestTags.WELCOME_LOGIN)) {
-              Text(stringResource(R.string.auth_sign_in_with_email))
-            }
+            modifier = Modifier.testTag(AuthTestTags.WELCOME_LOGIN))
         AuthLink(
             prompt = stringResource(R.string.auth_new_here),
             action = stringResource(R.string.auth_create_account),
