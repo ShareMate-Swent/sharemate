@@ -1,10 +1,29 @@
 // Co-authored-by: Codex
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.receipt
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReceiptParserTest {
+  @Test
+  fun readsTheDatePrintedOnTheMigrosTicketAndAcceptsRepeatedDates() {
+    val payment = "TOTAL 36.95\nM CARD\n14.08.2013 10:12\nDatum: 14.08.2013 10:13"
+
+    assertEquals(LocalDate.of(2013, 8, 14), ReceiptParser.purchaseDay(payment))
+    assertEquals(LocalDate.of(2026, 12, 9), ReceiptParser.purchaseDay("Date: 9/12/2026"))
+    assertEquals(LocalDate.of(2026, 12, 9), ReceiptParser.purchaseDay("Data 09-12-2026"))
+  }
+
+  @Test
+  fun leavesInvalidUnrelatedAndConflictingDatesUnknown() {
+    assertNull(ReceiptParser.purchaseDay("TOTAL 5.20\n31.02.2026\nLot 09.12.2026"))
+    assertNull(ReceiptParser.purchaseDay("Date: 09.12.2026\n10.12.2026 09:15"))
+    assertNull(ReceiptParser.purchaseDay("09/12/26\n9.12/2026"))
+  }
+
   private fun parseRows(vararg rows: String) =
       ReceiptParser.parse(
           rows.mapIndexed { index, row -> ReceiptLine(row, 0, index * 20, index * 20 + 10) })

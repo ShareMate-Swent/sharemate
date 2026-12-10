@@ -708,7 +708,8 @@ open class MainActivity : ComponentActivity() {
                             onScanReceiptCancelled = {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
-                            expenseRecordings = shareMateApp.expenseRecordings)
+                            expenseRecordings = shareMateApp.expenseRecordings,
+                            foodCatalog = shareMateApp.foodCatalog)
                       }
                     }
                     screen<AppRoutes.Balances> {

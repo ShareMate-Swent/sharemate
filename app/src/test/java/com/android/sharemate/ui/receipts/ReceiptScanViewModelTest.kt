@@ -1,5 +1,6 @@
 // Co-authored-by: Codex
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.core.os.bundleOf
@@ -7,10 +8,12 @@ import androidx.lifecycle.SavedStateHandle
 import com.android.sharemate.model.receipt.ReceiptItem
 import com.android.sharemate.model.receipt.ReceiptLine
 import com.android.sharemate.model.receipt.ReceiptParser
+import com.android.sharemate.model.receipt.ReceiptReadResult
 import com.android.sharemate.model.receipt.ReceiptReader
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.ui.staging.StagingViewModel
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -28,15 +31,25 @@ class ReceiptScanViewModelTest {
                 ReceiptLine("Lait 2 x 2.40 4.80", 0, 0, 10),
                 ReceiptLine("Pommes 0.350 kg @4.00/kg", 0, 20, 30)))
     val saved = SavedStateHandle()
-    val model = ReceiptScanViewModel(ReceiptReader { parsed }, saved)
+    val purchaseDay = LocalDate.of(2026, 12, 9)
+    val reader =
+        object : ReceiptReader {
+          override suspend fun read(uri: String) = error("Scan the rows and purchase day together")
+
+          override suspend fun readReceipt(uri: String) = ReceiptReadResult(parsed, purchaseDay)
+        }
+    val model = ReceiptScanViewModel(reader, saved)
     val expected =
         listOf(StagedItem("0", "Lait", 2, 480), StagedItem("1", "Pommes 0.350 kg", 1, null))
     var retained: List<StagedItem>? = null
-    model.read("content://receipt") { items ->
-      assertTrue(model.currentItems().isEmpty())
-      assertFalse(model.needsReview.value)
-      retained = items
-    }
+    val recognizedDay =
+        model.read("content://receipt") { items, day ->
+          assertTrue(model.currentItems().isEmpty())
+          assertFalse(model.needsReview.value)
+          assertEquals(purchaseDay, day)
+          retained = items
+        }
+    assertEquals(purchaseDay, recognizedDay)
     assertEquals(expected, retained)
     assertEquals(expected, model.currentItems())
     val beforeEditing =
