@@ -1,13 +1,13 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { addAbortListener } = require("node:events");
+const { MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 
 const URL = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = "openai/gpt-oss-20b";
 const HTTP_TIMEOUT_MILLIS = 1500;
 const MAX_ITEMS = 8;
 const MAX_CANDIDATES = 5;
-const MAX_INDEX = 49;
-const MAX_NAME_LENGTH = 80;
+const MAX_INDEX = MAX_INGREDIENTS - 1;
 const MAX_KEY_LENGTH = 64;
 const KEY_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*(?![\s\S])/;
 const UNSAFE_NAME = /[,\u0000-\u001f\u007f]/;
@@ -34,7 +34,7 @@ function prepareBatch(items) {
     if (!hasKeys(item, "index", "name", "candidateKeys")) return null;
     const { index, name, candidateKeys } = item;
     if (!Number.isInteger(index) || index < 0 || index > MAX_INDEX || candidates.has(index) ||
-        typeof name !== "string" || !name.trim() || name.length > MAX_NAME_LENGTH || UNSAFE_NAME.test(name) ||
+        typeof name !== "string" || !name.trim() || name.length > MAX_INGREDIENT_NAME_LENGTH || UNSAFE_NAME.test(name) ||
         !Array.isArray(candidateKeys) || candidateKeys.length < 1 || candidateKeys.length > MAX_CANDIDATES) {
       return null;
     }
