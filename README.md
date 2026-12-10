@@ -97,8 +97,12 @@ Compose screen  ──observes──▶  ViewModel  ──calls──▶  Reposi
   corrections and deletion), household push notifications and cleanup after a household is
   deleted. See [functions/README.md](functions/README.md).
 - **Security rules:** [`firestore.rules`](firestore.rules) and [`storage.rules`](storage.rules)
-  restrict every document to the members of its household; the rules are tested against the
-  emulator.
+  are written per resource. Shared household data (shared items, receipts, expenses, chat,
+  incidents and their photos) is limited to current household members, and a member's public
+  profile to the people who share a household with them. Personal items, account settings, push
+  tokens, receipt drafts and avatars are limited to their owner. A signed-in user can look up an
+  invite code they already know before joining, but cannot list codes. The rules are tested
+  against the emulator.
 
 ## Repository structure
 
@@ -135,6 +139,11 @@ docs/                 design notes for the harder parts (see below)
    without extra setup.
 3. Run the `app` configuration on an emulator or a phone (API 28+). Use an emulator image with
    Google Play services for Google sign-in and push notifications.
+4. Google sign-in only works if the SHA-1 fingerprint of the certificate that signed the build is
+   registered in Firebase. A local debug build is signed with your own debug keystore: get its
+   SHA-1 with `./gradlew signingReport` and ask a team member with access to the Firebase project
+   to add it under **Project settings → Your apps → Android app**. Without it, sign-in fails with
+   a developer error; use the CI-signed APK below to test sign-in instead.
 
 To install the release build instead, download the
 [latest APK](https://github.com/ShareMate-Swent/sharemate/releases/latest/download/sharemate.apk).
@@ -169,9 +178,10 @@ The init script points the test build at the `demo-sharemate-ci` emulator projec
 tests that call Cloud Functions reach the real project and fail. Running instrumented tests
 uninstalls the app from the emulator.
 
-**Cloud Functions tests:**
+**Cloud Functions tests** (install the Functions dependencies once after cloning):
 
 ```bash
+npm --prefix functions install
 firebase emulators:exec --only auth,firestore,storage,functions --project demo-sharemate "npm --prefix functions test"
 ```
 
