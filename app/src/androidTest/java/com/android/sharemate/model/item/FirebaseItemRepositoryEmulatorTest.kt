@@ -201,6 +201,38 @@ class FirebaseItemRepositoryEmulatorTest {
   }
 
   @Test
+  fun personalPhotoAttachmentWithoutNameReachesItemRenamedAfterAdd() = runBlocking {
+    val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    confirm(repository.updateItem(id, ItemEdit(name = FieldEdit.Changed("Oat milk"))))
+    val photo = ItemImage(reference = "itemPhotos/$id/00000000-0000-0000-0000-000000000001")
+
+    assertEquals(ItemImageUpdateResult.Updated, repository.updateItemImageIfAbsent(id, null, photo))
+
+    val stored = await(document(id).get(Source.SERVER)).toItemOrNull()
+    assertEquals("Oat milk", stored?.name)
+    assertEquals(photo, stored?.image)
+  }
+
+  @Test
+  fun attachmentWithoutNameIgnoresDeletedAndIllustratedItems() = runBlocking {
+    val illustrated =
+        idOf(
+            repository.addItem(
+                Item(name = "Milk", ownerId = owner, image = lookupImage, householdId = homeId)))
+    val deleted =
+        idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
+    confirm(repository.deleteItemQueued(deleted))
+    val photo = ItemImage(reference = "itemPhotos/x/00000000-0000-0000-0000-000000000001")
+
+    for (id in listOf(illustrated, deleted)) {
+      assertEquals(
+          ItemImageUpdateResult.Ignored, repository.updateItemImageIfAbsent(id, null, photo))
+    }
+    assertEquals(lookupImage, await(document(illustrated).get(Source.SERVER)).toItemOrNull()?.image)
+    assertFalse(await(document(deleted).get(Source.SERVER)).exists())
+  }
+
+  @Test
   fun imageAttachmentIgnoresDeletedItemWithoutRecreatingIt() = runBlocking {
     val id = idOf(repository.addItem(Item(name = "Milk", ownerId = owner, householdId = homeId)))
     confirm(repository.deleteItemQueued(id))

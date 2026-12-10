@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import com.android.sharemate.model.image.FridgeImageCacheSession
@@ -125,8 +126,9 @@ class PersonalPhotoController(
               val reference = storage.upload(itemId, file).getOrThrow()
               ensureActive()
               when (val result =
+                  // A chosen photo follows the item id: a rename must not discard it.
                   items.updateItemImageIfAbsent(
-                      itemId, name, ItemImage(reference = reference.path))) {
+                      itemId, expectedName = null, ItemImage(reference = reference.path))) {
                 ItemImageUpdateResult.Updated -> true
                 ItemImageUpdateResult.Ignored -> {
                   storage.delete(reference)
