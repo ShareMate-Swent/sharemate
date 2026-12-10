@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import android.content.ActivityNotFoundException
@@ -7,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +84,9 @@ fun RecipeDetailScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
   val online by viewModel.online.collectAsStateWithLifecycle()
+  val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+  val limitReached by viewModel.favoriteLimitReached.collectAsStateWithLifecycle()
+  val recipeId = (state as? RecipeDetailUiState.Success)?.recipe?.id
   RecipeDetailContent(
       state,
       onBack,
@@ -88,10 +94,28 @@ fun RecipeDetailScreen(
       remainingMillis = remaining,
       retryEnabled = online != false,
       onSignIn = onSignIn,
-      onAccess = onAccess)
+      onAccess = onAccess,
+      favorite = RecipeDetailFavorite(recipeId in favoriteIds, limitReached),
+      onToggleFavorite = viewModel::toggleFavorite)
 }
 
-/** Scrollable text-only provider content; missing data never receives invented defaults. */
+/**
+ * Favourite state of the displayed detail.
+ *
+ * @property isFavorite Whether the recipe is a favourite: a filled star.
+ * @property limitReached Whether a star was refused because the favourites limit is reached.
+ */
+internal data class RecipeDetailFavorite(
+    val isFavorite: Boolean = false,
+    val limitReached: Boolean = false,
+)
+
+/**
+ * Scrollable text-only provider content; missing data never receives invented defaults.
+ *
+ * [favorite] drives the star shown next to a loaded recipe's title; the star is hidden while
+ * [onToggleFavorite] is null or the recipe is not loaded.
+ */
 @Composable
 internal fun RecipeDetailContent(
     state: RecipeDetailUiState,
@@ -103,6 +127,8 @@ internal fun RecipeDetailContent(
     retryEnabled: Boolean = true,
     onSignIn: () -> Unit = onBack,
     onAccess: () -> Unit = onBack,
+    favorite: RecipeDetailFavorite = RecipeDetailFavorite(),
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
   Column(Modifier.fillMaxSize().padding(horizontal = Dimens.screenHorizontalPadding)) {
     TextButton(onClick = onBack, modifier = Modifier.testTag(RecipeDetailTags.BACK)) {
@@ -135,7 +161,8 @@ internal fun RecipeDetailContent(
               detail = true,
               retryEnabled = retryEnabled)
       is RecipeDetailUiState.Success ->
-          DetailBody(state.recipe, onSource, imageLoader, Modifier.weight(1f))
+          DetailBody(
+              state.recipe, onSource, imageLoader, Modifier.weight(1f), favorite, onToggleFavorite)
     }
   }
 }
@@ -146,14 +173,24 @@ private fun DetailBody(
     onSource: ((String) -> Boolean)?,
     imageLoader: ImageLoader,
     modifier: Modifier,
+    favorite: RecipeDetailFavorite,
+    onToggleFavorite: (() -> Unit)?,
 ) {
   Column(
       modifier.verticalScroll(rememberScrollState()).testTag(RecipeDetailTags.CONTENT),
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-        Text(
-            recipe.title,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.testTag(RecipeDetailTags.TITLE).semantics { heading() })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+              recipe.title,
+              style = MaterialTheme.typography.headlineSmall,
+              modifier =
+                  Modifier.weight(1f).testTag(RecipeDetailTags.TITLE).semantics { heading() })
+          onToggleFavorite?.let {
+            RecipeFavoriteToggle(
+                recipe.title, favorite.isFavorite, it, tag = RecipeDetailTags.FAVORITE)
+          }
+        }
+        if (favorite.limitReached) RecipeFavoritesFullMessage(RecipeDetailTags.FAVORITE_FULL)
         RecipeImage(recipe.title, recipe.id, recipe.imageUrl, imageLoader, allowDiskCache = false)
         if (recipe.partial) Text(stringResource(R.string.recipe_detail_partial))
         IngredientsSection(recipe.ingredients)
@@ -247,6 +284,10 @@ object RecipeDetailTags {
   const val CONTENT = "recipe_detail_content"
   /** Provider recipe title. */
   const val TITLE = "recipe_detail_title"
+  /** Star that adds or removes the loaded recipe from the favourites. */
+  const val FAVORITE = "recipe_detail_favorite"
+  /** Message shown when a star was refused because the favourites limit is reached. */
+  const val FAVORITE_FULL = "recipe_detail_favorite_full"
   /** Fallback instructions or their absence. */
   const val INSTRUCTIONS_TEXT = "recipe_detail_instructions"
   /** Validated external source action. */

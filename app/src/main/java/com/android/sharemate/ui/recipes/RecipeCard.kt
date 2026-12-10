@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.foundation.Image
@@ -6,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +51,8 @@ private const val TITLE_MAX_LINES = 3
  * One labelled action opens details; images inside the summary have no competing action.
  *
  * @param onClick Activates the card to open its recipe details.
+ * @param isFavorite Whether the recipe is a favourite: a filled star.
+ * @param onToggleFavorite Stars or unstars the recipe; null hides the star.
  */
 @Composable
 fun RecipeCard(
@@ -56,6 +60,8 @@ fun RecipeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
   val openLabel = stringResource(R.string.recipe_detail_open, data.title)
   Card(
@@ -76,13 +82,21 @@ fun RecipeCard(
         Column(
             Modifier.padding(Dimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs)) {
-              Text(
-                  data.title,
-                  style = MaterialTheme.typography.titleMedium,
-                  maxLines = TITLE_MAX_LINES,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier =
-                      Modifier.testTag(RecipesTestTags.title(data.id)).semantics { heading() })
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    data.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = TITLE_MAX_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.weight(1f).testTag(RecipesTestTags.title(data.id)).semantics {
+                          heading()
+                        })
+                onToggleFavorite?.let {
+                  RecipeFavoriteToggle(
+                      data.title, isFavorite, it, tag = RecipesTestTags.favorite(data.id))
+                }
+              }
               Text(
                   pluralStringResource(
                       R.plurals.recipes_matching_ingredients,

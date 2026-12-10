@@ -37,6 +37,7 @@ fun RecipesScreen(
   val selectedOption by viewModel.selectedOption.collectAsStateWithLifecycle()
   val remaining by viewModel.retryRemainingMillis.collectAsStateWithLifecycle()
   val canSuggest by viewModel.canRequestRecipes.collectAsStateWithLifecycle()
+  val favorites by viewModel.favoritesState.collectAsStateWithLifecycle()
   Column(modifier.fillMaxSize()) {
     if (isDemo) {
       Text(
@@ -59,7 +60,10 @@ fun RecipesScreen(
           remainingMillis = remaining,
           onBackToFridge = onBackToFridge,
           onSignIn = onSignIn,
-          onAccess = onAccess)
+          onAccess = onAccess,
+          favorites = favorites,
+          onToggleFavorite = viewModel::toggleFavorite,
+          onShowFavorites = viewModel::showFavorites)
     }
   }
 }

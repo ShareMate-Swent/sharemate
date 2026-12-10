@@ -359,7 +359,8 @@ open class MainActivity : ComponentActivity() {
                 RecipesViewModel(
                     createRecipeRepository(session.uid, household.id),
                     previews = createRecipePreviewStore(session.uid, household.id),
-                    presentation = RecipePresentation())
+                    presentation = RecipePresentation(),
+                    favorites = createRecipeFavorites(session.uid, household.id))
               }
             })
   }
@@ -676,7 +677,9 @@ open class MainActivity : ComponentActivity() {
                                           invalidatePreviews = { reason ->
                                             suggestions.accessRevoked(reason)
                                             store.clear()
-                                          })
+                                          },
+                                          favorites =
+                                              createRecipeFavorites(session.uid, household.id))
                                     }
                                   })
                       LaunchedEffect(detail, route.id) {

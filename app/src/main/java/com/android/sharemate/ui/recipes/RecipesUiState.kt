@@ -1,6 +1,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
+import com.android.sharemate.model.recipes.FavoriteRecipe
 import com.android.sharemate.model.recipes.RecipeFailure
 import com.android.sharemate.model.recipes.RecipeFailureReason
 import com.android.sharemate.model.recipes.RecipePreviewSnapshot
@@ -19,12 +21,30 @@ data class RecipeCardData(
     val missingIngredients: List<String> = emptyList(),
     /** Derived from exact structured usage and the request-time fridge snapshot. */
     val usesExpiringIngredients: Boolean = false,
+    /** Used and missing ingredient names, stored with the recipe when it is starred. */
+    val ingredientNames: List<String> = emptyList(),
 ) {
   init {
     require(matchingIngredientCount >= 0 && missingIngredientCount >= 0) {
       "Ingredient counts must be non-negative"
     }
   }
+}
+
+/**
+ * Favourites shown by the Recipes tab, independent of the suggestion request state.
+ *
+ * @property items Stored favourites, newest first.
+ * @property showing Whether the Favorites view replaces the suggestions.
+ * @property limitReached Whether the last add was refused because the limit is reached.
+ */
+data class RecipeFavoritesUiState(
+    val items: List<FavoriteRecipe> = emptyList(),
+    val showing: Boolean = false,
+    val limitReached: Boolean = false,
+) {
+  /** IDs of [items], to mark starred cards. */
+  val ids: Set<String> = items.mapTo(mutableSetOf()) { it.id }
 }
 
 /** Typed reason used for feedback and retry eligibility. */

@@ -1,8 +1,12 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.recipes.FavoriteRecipe
+import com.android.sharemate.model.recipes.MAX_FAVORITE_INGREDIENTS
+import com.android.sharemate.model.recipes.NoRecipeFavorites
 import com.android.sharemate.model.recipes.RecipeClock
 import com.android.sharemate.model.recipes.RecipeDetail
 import com.android.sharemate.model.recipes.RecipeDetailFailure
@@ -10,10 +14,15 @@ import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeDetailResult
 import com.android.sharemate.model.recipes.RecipeFailure
 import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipeFavoritesRepository
 import com.android.sharemate.model.recipes.SystemRecipeClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 sealed interface RecipeDetailUiState {
   data object Loading : RecipeDetailUiState
@@ -35,6 +44,7 @@ class RecipeDetailViewModel(
     clock: RecipeClock = SystemRecipeClock,
     private val invalidatePreviews: suspend (RecipeFailureReason) -> Unit = {},
     invalidations: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
+    favorites: RecipeFavoritesRepository = NoRecipeFavorites,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipeDetailUiState>(RecipeDetailUiState.Loading)
   val uiState = mutableState.asStateFlow()
@@ -47,6 +57,27 @@ class RecipeDetailViewModel(
   val online = connectivity.asStateFlow()
   private var accessLost = false
   private var recoveryFailure: RecipeFailure? = null
+  private val favoriteActions = RecipeFavoriteActions(viewModelScope, favorites)
+
+  /** IDs of this user's favourites in this household; access failures never clear them. */
+  val favoriteIds: StateFlow<Set<String>> =
+      favoriteActions.items
+          .map { items -> items.mapTo(mutableSetOf()) { it.id } }
+          .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+  /** True after a star was refused because the favourites limit is reached. */
+  val favoriteLimitReached: StateFlow<Boolean> = favoriteActions.limitReached
+
+  /** Stars or unstars the loaded recipe; does nothing unless details loaded successfully. */
+  fun toggleFavorite() {
+    val recipe = (mutableState.value as? RecipeDetailUiState.Success)?.recipe ?: return
+    favoriteActions.toggle(recipe.id) {
+      FavoriteRecipe(
+          recipe.id,
+          recipe.title,
+          recipe.ingredients.map { it.name }.take(MAX_FAVORITE_INGREDIENTS))
+    }
+  }
 
   init {
     viewModelScope.launch {
