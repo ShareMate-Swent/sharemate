@@ -57,7 +57,6 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
-import kotlin.math.abs
 
 /** Stable semantics identifiers for balance rendering and interaction tests. */
 object BalancesTestTags {
@@ -207,28 +206,21 @@ private fun BalancesHeader(onBack: (() -> Unit)?) {
   }
 }
 
-/** The user's net balance in large type, with what it means above it and [actions] below it. */
+/**
+ * The user's signed net balance in large type, with [actions] below it. The sign alone says the
+ * direction, so no "You owe" label sits above it.
+ */
 @Composable
 private fun BalanceHero(state: BalancesUiState.Ready, actions: (@Composable () -> Unit)?) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
   val cents = state.summary.netBalancesCents[state.currentUserId] ?: 0L
-  val amount = formatFinanceAmount(abs(cents), locale)
   Column(
       Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingXxs)) {
         Text(
-            stringResource(
-                when {
-                  cents > 0 -> R.string.balances_hero_owed
-                  cents < 0 -> R.string.balances_hero_owe
-                  else -> R.string.balances_hero_settled
-                }),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge)
-        Text(
-            if (cents > 0) stringResource(R.string.balances_positive_amount, amount) else amount,
+            formatSignedFinanceAmount(cents, locale),
             Modifier.testTag(BalancesTestTags.SUMMARY),
             color = colors.onSurface,
             textAlign = TextAlign.Center,
@@ -288,10 +280,10 @@ private fun DebtRow(debt: Debt, state: BalancesUiState.Ready, onSettle: ((Debt) 
   val tag: Pair<String, StatusColor> =
       when {
         youOwe ->
-            formatFinanceAmount(-debt.amountCents, locale) to ShareMateTheme.statusColors.expired
+            formatSignedFinanceAmount(-debt.amountCents, locale) to
+                ShareMateTheme.statusColors.expired
         owedToYou ->
-            stringResource(R.string.balances_positive_amount, amount) to
-                ShareMateTheme.statusColors.fresh
+            formatSignedFinanceAmount(debt.amountCents, locale) to ShareMateTheme.statusColors.fresh
         else -> amount to AppTagDefaults.colors()
       }
   Column {
@@ -408,3 +400,26 @@ internal fun formatFinanceAmount(cents: Long, locale: Locale): String =
           maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
         }
         .format(BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE))
+
+/**
+ * Formats exact integer cents as a signed balance with the currency code after the number, such as
+ * `+30.00 CHF`, `-92.88 CHF` or `0.00 CHF`. The number keeps the [locale]'s separators; the sign is
+ * explicit so a debt never reads like a credit.
+ */
+internal fun formatSignedFinanceAmount(cents: Long, locale: Locale): String {
+  val value = BigDecimal.valueOf(cents, FinanceAmounts.DECIMAL_SCALE)
+  val number =
+      NumberFormat.getNumberInstance(locale)
+          .apply {
+            minimumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+            maximumFractionDigits = FinanceAmounts.DECIMAL_SCALE
+          }
+          .format(value.abs())
+  val sign =
+      when {
+        cents > 0 -> "+"
+        cents < 0 -> "-"
+        else -> ""
+      }
+  return "$sign$number ${FinanceAmounts.CURRENCY_CODE}"
+}
