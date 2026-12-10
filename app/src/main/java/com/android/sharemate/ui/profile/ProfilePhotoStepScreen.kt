@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +53,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.R
+import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.photo.PhotoPickerViewModel
 import com.android.sharemate.ui.photo.rememberPhotoGalleryLauncher
 import com.android.sharemate.ui.theme.Dimens
@@ -233,21 +232,18 @@ internal fun ProfilePhotoStepContent(
         }
       }
       val retry = state.error == ProfilePhotoError.UPLOAD_FAILED
-      Button(
+      AppPrimaryButton(
+          text =
+              stringResource(
+                  if (retry) R.string.profile_photo_retry else R.string.profile_photo_save),
           onClick = onSave,
           enabled = enabled && state.photo != null,
-          shape = MaterialTheme.shapes.medium,
+          loading = state.isUploading,
           modifier =
-              Modifier.fillMaxWidth()
-                  .padding(top = Dimens.spacingM)
-                  .heightIn(min = Dimens.buttonHeight)
+              Modifier.padding(top = Dimens.spacingM)
                   .testTag(
                       if (retry) ProfilePhotoStepTestTags.RETRY else ProfilePhotoStepTestTags.SAVE),
-      ) {
-        Text(
-            stringResource(
-                if (retry) R.string.profile_photo_retry else R.string.profile_photo_save))
-      }
+      )
     }
   }
 }
