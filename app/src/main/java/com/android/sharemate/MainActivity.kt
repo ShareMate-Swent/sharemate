@@ -68,6 +68,7 @@ import com.android.sharemate.model.household.DeletedHouseholdStore
 import com.android.sharemate.model.household.FirebasePrivateHouseholdDeletionRepository
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.household.LeaveHouseholdAction
@@ -227,6 +228,10 @@ open class MainActivity : ComponentActivity() {
           recipePreviews.invalidate().join()
           fridgeImageCache.purgeAccount(it)
         })
+  }
+  /** Treats connectivity that is not known yet as online, like every other offline gate. */
+  private val householdEntryGuard: HouseholdEntryGuard by lazy {
+    HouseholdEntryGuard(isOnline = { syncStatusHost.syncStatusMonitor.state.value.isOnline })
   }
   private val householdRepository: HouseholdRepository by lazy {
     val lifecycle = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
@@ -495,6 +500,7 @@ open class MainActivity : ComponentActivity() {
             profileRepository,
             profilePhotoRepository,
             deletedHouseholdStore,
+            householdEntryGuard,
             googleTokenProvider = { googleSignIn.getIdToken(this@MainActivity) },
             modifier =
                 Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container }) {
@@ -709,6 +715,7 @@ open class MainActivity : ComponentActivity() {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
                             expenseRecordings = shareMateApp.expenseRecordings,
+                            foodDefaults = shareMateApp.foodCatalog,
                             onBack = { navController.leave(AppRoutes.Receipts) })
                       }
                     }
@@ -992,6 +999,7 @@ open class MainActivity : ComponentActivity() {
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
+                      foodDefaults = shareMateApp.foodCatalog,
                       expirationPreferences = expirationPreferencesProvider,
                       pseudoRepository = pseudoRepository,
                       memberNameRepository = memberNameRepository,

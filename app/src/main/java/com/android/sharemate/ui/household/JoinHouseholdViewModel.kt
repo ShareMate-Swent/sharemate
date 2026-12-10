@@ -5,6 +5,8 @@ package com.android.sharemate.ui.household
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.auth.AuthRepository
+import com.android.sharemate.model.household.HouseholdEntryGuard
+import com.android.sharemate.model.household.HouseholdOfflineException
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InviteCodeGenerator
 import kotlinx.coroutines.CancellationException
@@ -18,7 +20,10 @@ import kotlinx.coroutines.launch
 enum class JoinHouseholdError {
   NO_SESSION,
   INVALID_CODE,
-  JOIN_FAILED
+  JOIN_FAILED,
+
+  /** The device was offline, so nothing was sent. */
+  OFFLINE
 }
 
 /** State shown by the join-household screen. */
@@ -29,10 +34,14 @@ data class JoinHouseholdUiState(
     val error: JoinHouseholdError? = null,
 )
 
-/** Joins the currently authenticated user to a household. */
+/**
+ * Joins the currently authenticated user to a household. The call goes through [entryGuard]: it
+ * never starts offline and never waits longer than the guard's bound.
+ */
 class JoinHouseholdViewModel(
     private val householdRepository: HouseholdRepository,
     private val authRepository: AuthRepository,
+    private val entryGuard: HouseholdEntryGuard,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(JoinHouseholdUiState())
   val state = mutableState.asStateFlow()
@@ -57,11 +66,13 @@ class JoinHouseholdViewModel(
         if (session == null) {
           mutableState.update { it.copy(error = JoinHouseholdError.NO_SESSION) }
         } else {
-          householdRepository.joinHousehold(current.inviteCode, session.uid)
+          entryGuard.run { householdRepository.joinHousehold(current.inviteCode, session.uid) }
           mutableState.update { it.copy(joined = true) }
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
+      } catch (_: HouseholdOfflineException) {
+        mutableState.update { it.copy(error = JoinHouseholdError.OFFLINE) }
       } catch (_: IllegalArgumentException) {
         mutableState.update { it.copy(error = JoinHouseholdError.INVALID_CODE) }
       } catch (_: Exception) {

@@ -5,6 +5,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
 import java.util.concurrent.atomic.AtomicInteger
@@ -30,6 +31,7 @@ class JoinHouseholdViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private lateinit var repository: RecordingRepository
   private lateinit var auth: FakeAuthRepository
+  private val onlineGuard = HouseholdEntryGuard(isOnline = { true })
 
   @Before
   fun setUp() {
@@ -45,7 +47,7 @@ class JoinHouseholdViewModelTest {
 
   @Test
   fun validCodeIsJoined() = runTest {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateInviteCode("ab23cd")
     viewModel.joinHousehold()
     advanceUntilIdle()
@@ -55,21 +57,21 @@ class JoinHouseholdViewModelTest {
 
   @Test
   fun lowercaseIsAcceptedAndLongInputIsTruncated() {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateInviteCode("ab12cd789")
     assertEquals("AB12CD", viewModel.state.value.inviteCode)
   }
 
   @Test
   fun punctuationWhitespaceNonAsciiLettersAndDigitsAreRejected() {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateInviteCode("a-!b 1_2cé١")
     assertEquals("AB12C", viewModel.state.value.inviteCode)
   }
 
   @Test
   fun invalidCodeShowsSpecificError() = runTest {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     repository.failure = IllegalArgumentException("invalid invite code")
     viewModel.updateInviteCode("ABC234")
     viewModel.joinHousehold()
@@ -80,7 +82,7 @@ class JoinHouseholdViewModelTest {
 
   @Test
   fun otherFailureShowsGenericErrorAndCanBeRetried() = runTest {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     repository.failure = IllegalStateException("unavailable")
     viewModel.updateInviteCode("ABC234")
     viewModel.joinHousehold()
@@ -95,7 +97,7 @@ class JoinHouseholdViewModelTest {
   @Test
   fun noSessionDoesNotCallRepository() = runTest {
     auth.sessionState.value = null
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     viewModel.updateInviteCode("ABC234")
     viewModel.joinHousehold()
     advanceUntilIdle()
@@ -105,7 +107,7 @@ class JoinHouseholdViewModelTest {
 
   @Test
   fun loadingPreventsDoubleSubmission() = runTest {
-    val viewModel = JoinHouseholdViewModel(repository, auth)
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
     repository.gate = CompletableDeferred()
     viewModel.updateInviteCode("ABC234")
     viewModel.joinHousehold()
@@ -116,6 +118,59 @@ class JoinHouseholdViewModelTest {
     repository.gate!!.complete(Unit)
     advanceUntilIdle()
     assertFalse(viewModel.state.value.isLoading)
+  }
+
+  @Test
+  fun offlineBeforeTheCallSendsNothingAndShowsTheOfflineError() = runTest {
+    var online = false
+    val viewModel =
+        JoinHouseholdViewModel(repository, auth, HouseholdEntryGuard(isOnline = { online }))
+    viewModel.updateInviteCode("ABC234")
+    viewModel.joinHousehold()
+    advanceUntilIdle()
+
+    assertEquals(JoinHouseholdError.OFFLINE, viewModel.state.value.error)
+    assertEquals(0, repository.joinCalls.get())
+    assertFalse(viewModel.state.value.isLoading)
+    assertFalse(viewModel.state.value.joined)
+
+    online = true
+    viewModel.joinHousehold()
+    advanceUntilIdle()
+    assertTrue(viewModel.state.value.joined)
+    assertEquals(1, repository.joinCalls.get())
+  }
+
+  @Test
+  fun aLateJoinFailsEndsLoadingAndCanBeRetriedWithTheSameCode() = runTest {
+    val viewModel =
+        JoinHouseholdViewModel(
+            repository, auth, HouseholdEntryGuard(isOnline = { true }, timeoutMillis = 1_000L))
+    repository.gate = CompletableDeferred()
+    viewModel.updateInviteCode("ABC234")
+    viewModel.joinHousehold()
+    advanceUntilIdle()
+
+    assertEquals(JoinHouseholdError.JOIN_FAILED, viewModel.state.value.error)
+    assertFalse(viewModel.state.value.isLoading)
+    assertFalse(viewModel.state.value.joined)
+
+    repository.gate = null
+    viewModel.joinHousehold()
+    advanceUntilIdle()
+    assertTrue(viewModel.state.value.joined)
+    assertEquals(listOf("ABC234" to "user-1", "ABC234" to "user-1"), repository.joined)
+  }
+
+  @Test
+  fun anInvalidCodeIsNotConfusedWithOffline() = runTest {
+    repository.failure = IllegalArgumentException("Invalid invite code")
+    val viewModel = JoinHouseholdViewModel(repository, auth, onlineGuard)
+    viewModel.updateInviteCode("ABC234")
+    viewModel.joinHousehold()
+    advanceUntilIdle()
+
+    assertEquals(JoinHouseholdError.INVALID_CODE, viewModel.state.value.error)
   }
 
   private class FakeAuthRepository(session: AuthSession?) : AuthRepository {

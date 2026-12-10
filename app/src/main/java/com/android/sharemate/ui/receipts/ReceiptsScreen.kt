@@ -31,6 +31,7 @@ import androidx.navigation.compose.*
 import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.catalog.CategorySuggester
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -61,6 +62,7 @@ import com.android.sharemate.ui.staging.StagingScreen
 import com.android.sharemate.ui.staging.StagingViewModel
 import com.android.sharemate.ui.sync.LocalSyncStatus
 import com.android.sharemate.ui.theme.Dimens
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -85,6 +87,7 @@ import kotlinx.coroutines.launch
  * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
  *   leaving a receipt stops its recording until the sync worker replays it.
  * @param categorySuggester Offline category lookup used for receipt drafts.
+ * @param foodDefaults Supplies offline expiry defaults for newly confirmed receipts.
  * @param onBack Leaves Receipts from the back arrow of its header; null hides the arrow.
  */
 @Composable
@@ -107,6 +110,7 @@ fun ReceiptsScreen(
     onScanReceiptCancelled: () -> Boolean = { false },
     expenseRecordings: ExpenseRecordings? = null,
     categorySuggester: CategorySuggester? = null,
+    foodDefaults: FoodDefaults? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
@@ -156,6 +160,7 @@ fun ReceiptsScreen(
                       synchronization =
                           ReceiptHistorySync(store, receiptCloudRepository, userId, householdId),
                       now = System::currentTimeMillis,
+                      foodDefaults = foodDefaults,
                       itemSharing =
                           if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL)
                 }
@@ -221,6 +226,7 @@ fun ReceiptsScreen(
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
           expenseRecordings = expenseRecordings,
+          foodDefaults = foodDefaults,
           onBack = onBack,
           userId = userId,
           householdId = householdId,
@@ -264,6 +270,7 @@ internal fun ReceiptHistoryFlow(
     barcodePhoto: PhotoPickerViewModel? = null,
     expenseRecordings: ExpenseRecordings? = null,
     categorySuggester: CategorySuggester? = null,
+    foodDefaults: FoodDefaults? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current.applicationContext
@@ -415,7 +422,8 @@ internal fun ReceiptHistoryFlow(
                               itemSharing =
                                   if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
                               // The list opens before the expense is recorded: keep recording.
-                              recordings = expenseRecordings)
+                              recordings = expenseRecordings,
+                              foodDefaults = foodDefaults)
                         }
                       })
             } else null
@@ -807,9 +815,9 @@ internal fun ReceiptHistoryFlow(
   // Whether the last confirmation read the photo but could not save it: a save failure, which the
   // "Unreadable photo" screen must not report as an unreadable receipt.
   var scanSaveFailed by rememberSaveable { mutableStateOf(false) }
-  val retain: suspend (String, List<StagedItem>) -> Unit = { uri, items ->
+  val retain: suspend (String, List<StagedItem>, LocalDate?) -> Unit = { uri, items, purchasedOn ->
     try {
-      history.retainScan(uri, items)
+      history.retainScan(uri, items, purchasedOn)
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (failure: Exception) {
@@ -822,7 +830,7 @@ internal fun ReceiptHistoryFlow(
   else if (unreadable)
       ReceiptUnreadablePhoto(photo, scanSaveFailed) {
         scanSaveFailed = false
-        photo.confirm { selection -> retain(selection.uri, emptyList()) }
+        photo.confirm { selection -> retain(selection.uri, emptyList(), null) }
       }
   else
       PhotoPickerDialog(
@@ -833,20 +841,22 @@ internal fun ReceiptHistoryFlow(
                   if (scanSaveFailed) R.string.receipt_scan_save_failed
                   else R.string.receipt_unreadable),
           onSaveDraft = { selection ->
-            val items =
+            val (items, purchasedOn) =
                 try {
-                  scan.read(selection.uri)
-                  scan.currentItems()
+                  val day = scan.read(selection.uri)
+                  scan.currentItems() to day
                 } catch (cancelled: CancellationException) {
                   throw cancelled
                 } catch (_: Exception) {
-                  emptyList()
+                  emptyList<StagedItem>() to null
                 }
-            history.addDraft(selection.uri, items)
+            history.addDraft(selection.uri, items, purchasedOn)
           },
           onImageConfirmed = { selection ->
             scanSaveFailed = false
-            scan.read(selection.uri) { items -> retain(selection.uri, items) }
+            scan.read(selection.uri) { items, purchasedOn ->
+              retain(selection.uri, items, purchasedOn)
+            }
           })
   expandedPhotoUri?.let { uri -> ExpandedReceiptPhoto(uri) { expandedPhotoUri = null } }
 }

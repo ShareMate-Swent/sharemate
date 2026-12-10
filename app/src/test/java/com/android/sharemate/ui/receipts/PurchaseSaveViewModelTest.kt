@@ -3,6 +3,7 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModelStore
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.staging.InventorySubmissionStore
@@ -12,6 +13,7 @@ import com.android.sharemate.model.staging.ReceiptSubmissionStore
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.ui.staging.ReviewedPurchase
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -648,10 +650,21 @@ class PurchaseSaveViewModelTest {
       sharing: ItemSharing = ItemSharing.SHARED,
       correctionRepository: ExpenseSubmissionRepository? = expenses,
       recordings: ExpenseRecordings? = null,
+      foodCatalog: FoodCatalog? = null,
+      today: () -> LocalDate = LocalDate::now,
   ): InventorySaveViewModel {
     val journal = receipt?.let { ReceiptSubmissionStore(store, it.id, it.ownerId) } ?: store
     return InventorySaveViewModel(
-            inventory, journal, uid, home, canSave, correctionRepository, sharing, recordings)
+            inventory,
+            journal,
+            uid,
+            home,
+            canSave,
+            correctionRepository,
+            sharing,
+            recordings,
+            foodCatalog,
+            today)
         .also { vm ->
           ViewModelStore().also {
             owners += it
@@ -675,6 +688,64 @@ class PurchaseSaveViewModelTest {
   private fun TestScope.restart(): InventorySaveViewModel {
     owners.last().clear()
     return model()
+  }
+
+  @Test
+  fun sharedPurchaseUsesPrintedDayFromRetainedDraftConfirmedTheNextDay() = runTest {
+    val catalog =
+        FoodCatalog.fromJson(
+            """{"foods":[{"ingredientKey":"milk","aliases":["Edited milk"],"shelfLifeDays":2}]}""")
+    val purchasedOn = LocalDate.of(2026, 12, 9)
+    val draft =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            draft = true,
+            purchasedOn = purchasedOn)
+    store.saved = draft
+    val vm = model(receipt = draft, foodCatalog = catalog, today = { purchasedOn.plusDays(1) })
+    assertEquals(draft, vm.state.value.submission)
+
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+
+    val submitted = inventory.calls.single()
+    assertEquals(draft.id, submitted.id)
+    assertEquals(purchase.shares, submitted.expense?.shares)
+    assertEquals(
+        ExpirationDates.toDate(purchasedOn.plusDays(2)), submitted.items.single().expirationDate)
+    assertEquals(submitted, store.saved)
+  }
+
+  @Test
+  fun purchaseWithoutPrintedDateKeepsTheFirstExpiryOnNextDayRetryAfterRestart() = runTest {
+    val catalog =
+        FoodCatalog.fromJson(
+            """{"foods":[{"ingredientKey":"milk","aliases":["Edited milk"],"shelfLifeDays":2}]}""")
+    var today = LocalDate.of(2026, 12, 31)
+    val vm = model(foodCatalog = catalog, today = { today })
+    assertTrue(vm.beginNewScan(rows))
+    assertNull(store.saved?.items?.single()?.expirationDate)
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+    val retained = inventory.calls.single()
+    assertEquals(retained, store.saved)
+    assertEquals(
+        ExpirationDates.toDate(LocalDate.of(2027, 1, 2)), retained.items.single().expirationDate)
+
+    owners.last().clear()
+    today = today.plusDays(1)
+    inventory.status.value = InventorySubmissionStatus.MISSING
+    val reopened = model(foodCatalog = catalog, today = { today })
+    assertEquals(InventorySavePhase.FAILED, reopened.state.value.phase)
+    inventory.status.value = InventorySubmissionStatus.PENDING
+    reopened.retry()
+    runCurrent()
+
+    assertEquals(listOf(retained, retained), inventory.calls)
+    assertEquals(retained, store.saved)
   }
 
   @Test

@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -28,8 +31,11 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.household.Household
+import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.InMemoryHouseholdRepository
+import com.android.sharemate.model.sync.SyncStatus
+import com.android.sharemate.ui.sync.LocalSyncStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,7 +235,11 @@ class CreateHouseholdScreenTest {
 
   @Test
   fun noSessionKeepsFormEditableWithoutCreationRecoveryHint() {
-    val viewModel = CreateHouseholdViewModel(TestHouseholdRepository(), TestAuthRepository(null))
+    val viewModel =
+        CreateHouseholdViewModel(
+            TestHouseholdRepository(),
+            TestAuthRepository(null),
+            HouseholdEntryGuard(isOnline = { true }))
     composeTestRule.setContent {
       MaterialTheme { CreateHouseholdScreen(viewModel, onContinue = {}, onBack = {}) }
     }
@@ -336,8 +346,120 @@ class CreateHouseholdScreenTest {
     assertEquals("ABC123", send?.getStringExtra(Intent.EXTRA_TEXT))
   }
 
+  @Test
+  fun offlineDisablesCreateAndExplainsWhy() {
+    val repository = TestHouseholdRepository()
+    showWith(SyncStatus.Offline, createViewModel(repository))
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).performTextInput("Kitchen")
+
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.OFFLINE).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.household_offline))
+        .assertIsDisplayed()
+    assertEquals(0, repository.createdTypes.size)
+  }
+
+  @Test
+  fun onlineEnablesCreateWithoutTheOfflineMessage() = assertCreateEnabledWhen(SyncStatus.Online)
+
+  @Test fun syncingCountsAsOnlineAndEnablesCreate() = assertCreateEnabledWhen(SyncStatus.Syncing)
+
+  private fun assertCreateEnabledWhen(status: SyncStatus) {
+    showWith(status, createViewModel())
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).performTextInput("Kitchen")
+
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).assertIsEnabled()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun connectivityNotKnownYetIsTreatedAsOnline() {
+    val viewModel = createViewModel()
+    composeTestRule.setContent {
+      MaterialTheme { CreateHouseholdScreen(viewModel, onContinue = {}, onBack = {}) }
+    }
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).performTextInput("Kitchen")
+
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).assertIsEnabled()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.OFFLINE).assertDoesNotExist()
+  }
+
+  @Test
+  fun anAttemptRefusedOfflineLeavesTheFormEditableAndTheMessageFollowsTheConnectivity() {
+    var online = true
+    val status = mutableStateOf<SyncStatus>(SyncStatus.Online)
+    val viewModel =
+        CreateHouseholdViewModel(
+            TestHouseholdRepository(),
+            TestAuthRepository(),
+            HouseholdEntryGuard(isOnline = { online }))
+    showWith(status, viewModel)
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).performTextInput("Kitchen")
+    online = false
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).performClick()
+    composeTestRule.waitForIdle()
+    status.value = SyncStatus.Offline
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.OFFLINE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).assertIsEnabled()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.TYPE_PRIVATE).assertIsEnabled()
+    assertChangeRequestHintIsShown(false)
+
+    // The connection returns: the message goes, although the failure state is still there.
+    online = true
+    status.value = SyncStatus.Online
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.OFFLINE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).assertIsEnabled()
+  }
+
+  @Test
+  fun offlineAfterAnUnknownOutcomeStillExplainsWhyTheFieldsAreLocked() {
+    var online = true
+    val status = mutableStateOf<SyncStatus>(SyncStatus.Online)
+    val repository = TestHouseholdRepository(failure = IllegalStateException("lost"))
+    val viewModel =
+        CreateHouseholdViewModel(
+            repository, TestAuthRepository(), HouseholdEntryGuard(isOnline = { online }))
+    showWith(status, viewModel)
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).performTextInput("Kitchen")
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.ERROR).assertIsDisplayed()
+
+    online = false
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.CREATE).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(CreateHouseholdTestTags.NAME).assertIsNotEnabled()
+    assertChangeRequestHintIsShown(true)
+    assertEquals(1, repository.createdTypes.size)
+  }
+
+  private fun assertChangeRequestHintIsShown(shown: Boolean) {
+    val hint =
+        composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(R.string.create_household_change_request_hint))
+    if (shown) hint.assertIsDisplayed() else hint.assertDoesNotExist()
+  }
+
+  private fun showWith(status: SyncStatus, viewModel: CreateHouseholdViewModel) =
+      showWith(mutableStateOf(status), viewModel)
+
+  private fun showWith(status: State<SyncStatus>, viewModel: CreateHouseholdViewModel) {
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalSyncStatus provides status.value) {
+        MaterialTheme { CreateHouseholdScreen(viewModel, onContinue = {}, onBack = {}) }
+      }
+    }
+  }
+
   private fun createViewModel(repository: TestHouseholdRepository = TestHouseholdRepository()) =
-      CreateHouseholdViewModel(repository, TestAuthRepository())
+      CreateHouseholdViewModel(
+          repository, TestAuthRepository(), HouseholdEntryGuard(isOnline = { true }))
 
   private class TestAuthRepository(
       session: AuthSession? = AuthSession("user-1", "user@example.com")

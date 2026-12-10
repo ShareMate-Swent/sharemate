@@ -1,7 +1,10 @@
 // Co-authored-by: Codex
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.receipt
 
 import com.android.sharemate.model.finance.FinanceAmounts.CENTS_PER_UNIT
+import java.time.DateTimeException
+import java.time.LocalDate
 
 /** Vertical bounds allow OCR blocks for names and prices to be read as one printed row. */
 internal data class ReceiptLine(
@@ -78,11 +81,34 @@ internal object ReceiptParser {
           """^(?:migros|totalenergies|date|caisse|caissier|kasse|cashier)\b""",
           RegexOption.IGNORE_CASE,
       )
+  private val printedPurchaseDate =
+      Regex(
+          """^(?:(?:date|datum|data)\s*:?\s*)?(\d{1,2})\h*([./-])\h*(\d{1,2})\h*\2\h*(\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$""",
+          RegexOption.IGNORE_CASE,
+      )
   private val quantityHeaders = setOf("quant", "quantité", "qty", "menge", "anzahl")
   private val unitPriceHeaders = setOf("prix", "price", "preis", "einzelpreis")
   private val discountHeaders = setOf("rabais", "remise", "discount", "rabatt")
   private val totalHeaders = setOf("total", "betrag", "summe")
   private val tableQuantity = Regex("""[-−]?\d+(?:[.,]\d+)?(?:\s*(?:kg|g))?""")
+
+  /** Reads one unambiguous day with a four-digit year, including dates repeated at payment. */
+  fun purchaseDay(text: String): LocalDate? =
+      text
+          .lineSequence()
+          .mapNotNull { line -> printedPurchaseDate.matchEntire(line.trim()) }
+          .mapNotNull { match ->
+            val (day, _, month, year) = match.destructured
+            try {
+              LocalDate.of(year.toInt(), month.toInt(), day.toInt()).takeIf { it.year > 0 }
+            } catch (_: DateTimeException) {
+              null
+            }
+          }
+          .distinct()
+          .take(2)
+          .toList()
+          .singleOrNull()
 
   /**
    * Recognizes explicit x/pcs counts, adjacent quantity details and unit prices marked by x/@/à or
