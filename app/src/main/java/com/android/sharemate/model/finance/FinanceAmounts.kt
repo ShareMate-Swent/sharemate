@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
 import java.text.DecimalFormatSymbols
@@ -11,6 +12,18 @@ import java.util.Locale
 object FinanceAmounts {
   const val CURRENCY_CODE = "CHF"
   const val DECIMAL_SCALE = 2
+
+  /** Written before a positive signed balance, so a credit never reads like a debt. */
+  const val SIGN_POSITIVE = "+"
+
+  /** Written before a negative signed balance. */
+  const val SIGN_NEGATIVE = "-"
+
+  /** A zero balance carries no sign. */
+  const val SIGN_NONE = ""
+
+  /** Separates the number from [CURRENCY_CODE] when the code follows it, as in `15.00 CHF`. */
+  const val AMOUNT_CURRENCY_SEPARATOR = " "
   internal const val MAX_EXPENSE_CENTS = 100_000_000L
   internal const val CENTS_PER_UNIT = 100L
   private val INPUT = Regex("[0-9]+(?:\\.[0-9]{1,$DECIMAL_SCALE})?")

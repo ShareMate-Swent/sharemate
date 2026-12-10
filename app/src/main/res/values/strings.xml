@@ -298,7 +298,6 @@
     <string name="balances_you">You</string>
     <string name="balances_member">Member %1$s</string>
     <string name="balances_you_owe">You owe %1$s %2$s</string>
-    <string name="balances_positive_amount">+%1$s</string>
 
     <string name="chat_title">Chat</string>
     <string name="chat_empty">No messages yet. Say hello!</string>
@@ -353,9 +352,6 @@
     <string name="profile_photo_skip">Skip</string>
     <string name="profile_photo_upload_failed">Your photo could not be uploaded. Your account is ready, so you can retry or skip.</string>
     <string name="balances_back">Back to receipts</string>
-    <string name="balances_hero_owed">You are owed</string>
-    <string name="balances_hero_owe">You owe</string>
-    <string name="balances_hero_settled">All settled up</string>
     <string name="balances_row_you_owe">You owe %1$s</string>
     <string name="balances_row_owes_you">Owes you</string>
     <string name="balances_row_between">%1$s owes %2$s</string>
