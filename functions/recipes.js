@@ -4,8 +4,6 @@ const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-e
 const { MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
-const { createGroqProposer } = require("./ingredient-groq");
-const { reserveNormalizationAttempt } = require("./ingredient-normalization-budget");
 const ingredientNormalizer = require("./ingredient-normalizer");
 const RESULT_LIMIT = 10;
 const MISSING_NAME_REASONS = Object.freeze({ NOT_LIST: "not-list", COUNT_MISMATCH: "count-mismatch", INVALID_NAME: "invalid-name" });
@@ -23,7 +21,6 @@ const RANKING_MINIMIZE_MISSING = "2";
 const MAX_RECIPE_TEXT_LENGTH = 200;
 const CALLABLE_TIMEOUT_SECONDS = 15;
 const TIMEOUT_MILLIS = 8000;
-const GROQ_TIMEOUT_MILLIS = 2000;
 const PROVIDER_CONTROL_CHARACTERS = /\p{Cc}/u;
 
 /** Cosmetic metadata degrades one card only; diagnostics contain no provider text. */
@@ -135,38 +132,10 @@ async function withinTimeout(signal, timeoutMillis, error, operation) {
   }
 }
 
-/** A slow budget commit may still count, but it can never trigger late HTTP. */
-function groqProposer(db, uid, { groqKey, groqTransport, deadline, now }) {
-  let key;
-  try {
-    key = groqKey?.();
-  } catch {
-    return null;
-  }
-  if (typeof key !== "string" || !key.trim()) return null;
-  const propose = createGroqProposer({ key, transport: groqTransport });
-  return async (items, { signal }) => {
-    const started = now();
-    if (deadline - started < GROQ_TIMEOUT_MILLIS + TIMEOUT_MILLIS) return [];
-    const expires = started + GROQ_TIMEOUT_MILLIS;
-    return withinTimeout(signal, GROQ_TIMEOUT_MILLIS, new Error("Normalization timed out"),
-      async bounded => {
-        const granted = await reserveNormalizationAttempt(db, uid, Date.now());
-        if (!granted || bounded.aborted || now() >= expires) return [];
-        const proposals = await propose(items, { signal: bounded });
-        return now() < expires ? proposals : [];
-      });
-  };
-}
-
-function normalizerFor(proposer) {
-  return proposer ? ingredientNormalizer.createIngredientNormalizer({ proposer }) : ingredientNormalizer;
-}
-
 /** HTTP transport is injectable; production always uses the fixed HTTPS provider endpoint. */
 async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMillis = TIMEOUT_MILLIS,
   diagnostic = (id, reason) => console.warn({ recipeId: id, reason }),
-  { signal, groqKey, groqTransport, createNormalizer = normalizerFor, now = () => performance.now() } = {}) {
+  { signal, createNormalizer = () => ingredientNormalizer, now = () => performance.now() } = {}) {
   const deadline = now() + CALLABLE_TIMEOUT_SECONDS * 1000;
   signal?.throwIfAborted();
   if (!uid) throw recipeError("authentication");
@@ -198,8 +167,7 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     eligibleAt = await untilAbort(signal, () => reserveRecipeRequest(db, uid));
     let decisions;
     try {
-      const proposer = groqProposer(db, uid, { groqKey, groqTransport, deadline, now });
-      decisions = await untilAbort(signal, () => createNormalizer(proposer).normalizeBatch(items, { signal }));
+      decisions = await untilAbort(signal, () => createNormalizer().normalizeBatch(items, { signal }));
     } catch {
       signal?.throwIfAborted();
       decisions = [];

@@ -323,7 +323,7 @@ test("checks canonical query terms after exact and fuzzy matching", async () => 
 // The V1 response fixtures use two one-edit inputs that P1 resolves without a proposer.
 // Keep their indexes and candidate keys and use three-edit inputs to exercise the boundary.
 const fallbackNames = new Map([[3, "pommee de tterrre"], [5, "laiittt entier"]]);
-for (const fixture of fixtures.groqCases) {
+for (const fixture of fixtures.proposerCases) {
   test(`V1 proposal fixture: ${fixture.case}`, async () => {
     const offered = fixture.items.map(row => ({ ...row, name: fallbackNames.get(row.index) }));
     const batch = offered.map(({ index, name }) => ({ index, name }));

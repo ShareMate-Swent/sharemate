@@ -6,24 +6,21 @@ const { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, MAX_INGREDIENTS, MAX_INGREDIEN
 const fixtures = require("../docs/recipes/ingredient-normalization-v1.fixtures.json");
 const { $defs: schema } = require("../docs/recipes/ingredient-normalization-v1.schema.json");
 const secret = "test-secret-not-a-real-key";
-const groqSecret = "test-groq-key";
-const groqTypo = "pommee de tterrre";
 const data = { householdId: "home", ingredients: ["milk", "apple"] };
 const row = { id: 12, title: "Soup", image: "https://example.org/soup.jpg", usedIngredientCount: 2, missedIngredientCount: 1, missedIngredients: [{ name: "salt" }] };
 const db = (members = ["alice"]) => {
   const budgets = new Map();
-  const normalizationBudgets = new Map();
-  const counters = { recipe: 0, groq: 0 };
+  const counters = { recipe: 0 };
   return {
-    budgets, normalizationBudgets, counters,
+    budgets, counters,
     collection(name) {
-      assert.ok(["households", "recipeRequestBudgets", "ingredientNormalizationBudgets"].includes(name));
+      assert.ok(["households", "recipeRequestBudgets"].includes(name));
       return { doc(id) {
         if (name === "households") {
           assert.ok(["home", "other-home"].includes(id));
           return { get: async () => ({ data: () => members === null ? undefined : { memberIds: members } }) };
         }
-        return { id, slots: name === "recipeRequestBudgets" ? budgets : normalizationBudgets };
+        return { id, slots: budgets };
       } };
     },
     async runTransaction(run) {
@@ -31,12 +28,8 @@ const db = (members = ["alice"]) => {
       const snapshot = ({ id, slots }) => ({ exists: slots.has(id), data: () => slots.get(id) });
       const result = await run({
         get: async ref => { counters.recipe++; return snapshot(ref); },
-        getAll: async (...refs) => { counters.groq++; return refs.map(snapshot); },
         set: (ref, value) => writes.push([ref, value]),
       });
-      if (writes.some(([ref]) => ref.slots === normalizationBudgets)) {
-        await this.beforeNormalizationCommit?.();
-      }
       writes.forEach(([{ id, slots }, value]) => slots.set(id, value));
       return result;
     },
@@ -250,12 +243,6 @@ function using(...names) {
   return { ...row, usedIngredientCount: names.length, usedIngredients: names.map(name => ({ name })) };
 }
 
-function groqResponse(proposals) {
-  return { ok: true, json: async () => ({ choices: [{
-    finish_reason: "stop", message: { content: JSON.stringify({ proposals }) },
-  }] }) };
-}
-
 function assertWireIndexes(indexes, submittedCount) {
   assert.ok(Array.isArray(indexes));
   assert.ok(indexes.length <= schema.matchedIngredientIndexesV1.maxItems);
@@ -271,7 +258,6 @@ for (const fixture of fixtures.queryCases) {
     const store = db();
     const inputs = [];
     let calls = 0;
-    let keyReads = 0;
     const result = await request(store, fixture.items.map(({ name }) => name), async url => {
       calls++;
       assert.equal(url.searchParams.get("ingredients"), fixture.fallbackSearchNames.join(","));
@@ -281,13 +267,10 @@ for (const fixture of fixtures.queryCases) {
         inputs.push(...items);
         throw Error("normalizer unavailable");
       } }),
-      groqKey: () => { keyReads++; return groqSecret; },
-      groqTransport: () => assert.fail("No fallback HTTP expected"),
     });
     assert.deepEqual(inputs, fixture.normalizerItems);
     assert.equal(calls, fixture.spoonacularCalls);
-    assert.deepEqual(store.counters, { recipe: fixture.spoonacularReservations, groq: 0 });
-    assert.equal(keyReads, fixture.spoonacularCalls);
+    assert.deepEqual(store.counters, { recipe: fixture.spoonacularReservations });
     if (fixture.response) assert.deepEqual(result, fixture.response);
     else {
       const indexes = result.recipes[0].matchedIngredientIndexesV1;
@@ -304,7 +287,7 @@ test("all-excluded input still requires a valid request and authorized household
     const store = db();
     const ingredients = ["salt,pepper", ...fixture.items.map(({ name }) => name)];
     await assert.rejects(request(store, ingredients, never), { code: fixture.expectedError });
-    assert.deepEqual(store.counters, { recipe: 0, groq: 0 });
+    assert.deepEqual(store.counters, { recipe: 0 });
   }
 });
 
@@ -368,192 +351,14 @@ test("V1 schema bounds agree with the callable's index and UTF-16 limits", async
   await assert.rejects(request(db(), [...ingredients, "apple"], () => assert.fail()), { code: "invalid-argument" });
 });
 
-test("an eligible Groq batch reserves once, then accepted keys drive one Spoonacular query", async () => {
-  const store = db();
-  const ingredients = ["lait entir", "sel, poivre", groqTypo, "potato"];
-  const calls = [];
-  const { recipes } = await request(store, ingredients, async url => {
-    calls.push("spoonacular");
-    assert.equal(url.searchParams.get("ingredients"), "whole milk,potato");
-    return response([using("potatoes")]);
-  }, {
-    groqKey: () => groqSecret,
-    groqTransport: async (url, options) => {
-      calls.push("groq");
-      assert.equal(new URL(url).origin, "https://api.groq.com");
-      assert.equal(options.headers.authorization, `Bearer ${groqSecret}`);
-      const input = JSON.parse(JSON.parse(options.body).messages[1].content);
-      assert.deepEqual(input, [{ index: 2, name: groqTypo, candidateKeys: ["potato"] }]);
-      assert.equal(store.normalizationBudgets.get("project").count, 1);
-      return groqResponse([{ index: 2, ingredientKey: "potato" }]);
-    },
-  });
-  assert.deepEqual(calls, ["groq", "spoonacular"]);
-  assert.deepEqual(store.counters, { recipe: 1, groq: 1 });
-  assert.deepEqual(recipes[0].matchedIngredientIndexesV1, [2, 3]);
-});
-
-test("Groq remains optional for missing config, ineligible names and a tight callable budget", async () => {
-  for (const [ingredients, groqKey, elapsed] of [
-    [[groqTypo], undefined, 0],
-    [[groqTypo], () => " ", 0],
-    [[groqTypo], () => { throw Error("secret not available"); }, 0],
-    [["apple", "creem", "zqxvf"], () => groqSecret, 0],
-    [[groqTypo], () => groqSecret, CALLABLE_TIMEOUT_SECONDS * 1000 - 9999],
-  ]) {
-    const store = db();
-    let now = 0;
-    const collection = store.collection;
-    store.collection = name => {
-      now = elapsed;
-      return collection(name);
-    };
-    let calls = 0;
-    await request(store, ingredients, async url => {
-      calls++;
-      assert.equal(url.searchParams.get("ingredients"), ingredients.join(","));
-      return response([]);
-    }, { groqKey, now: () => now, groqTransport: () => assert.fail("Unexpected Groq call") });
-    assert.equal(calls, 1);
-    assert.deepEqual(store.counters, { recipe: 1, groq: 0 });
-  }
-});
-
-test("Spoonacular quota rejection prevents Groq spending and keeps recovery metadata", async () => {
+test("a Spoonacular cooldown rejection keeps recovery metadata without a provider call", async () => {
   const store = db();
   await request(store, ["apple"], async () => response([]));
   const never = () => assert.fail("Unexpected provider call");
-  let keyReads = 0;
-  await assert.rejects(request(store, [groqTypo], never, {
-    groqKey: () => { keyReads++; return groqSecret; }, groqTransport: never,
-  }),
+  await assert.rejects(request(store, ["potato"], never),
     error => error.code === "resource-exhausted" && error.details.version === 1 &&
       error.details.reason === "cooldown" && error.details.retryAfterMillis > 0);
-  assert.deepEqual(store.counters, { recipe: 2, groq: 0 });
-  assert.equal(keyReads, 0);
-});
-
-test("refused, failed and invalid Groq attempts keep deterministic matches", async () => {
-  for (const mode of ["refused", "storage", "429", "invalid", "late response", "late commit"]) {
-    const store = db();
-    let now = 0;
-    if (mode === "refused") {
-      const timestamp = Date.now();
-      store.normalizationBudgets.set("project", {
-        count: 1, lastAcceptedAt: timestamp, day: new Date(timestamp).toISOString().slice(0, 10),
-      });
-    } else if (mode === "storage") {
-      store.beforeNormalizationCommit = () => { throw Error("storage failed"); };
-    } else if (mode === "late commit") {
-      store.beforeNormalizationCommit = () => { now = 2000; };
-    }
-    let calls = 0;
-    const { recipes } = await request(store, [groqTypo, "lait entir"], async url => {
-      assert.equal(url.searchParams.get("ingredients"), `${groqTypo},whole milk`);
-      return response([using("potato", "whole milk")]);
-    }, {
-      groqKey: () => groqSecret, now: () => now,
-      groqTransport: async () => {
-        calls++;
-        if (mode === "429") return { ok: false, status: 429 };
-        if (mode === "late response") now = 2000;
-        return groqResponse([{ index: 0, ingredientKey: mode === "invalid" ? "orange" : "potato" }]);
-      },
-    });
-    assert.deepEqual(recipes[0].matchedIngredientIndexesV1, [1]);
-    assert.deepEqual(store.counters, { recipe: 1, groq: 1 });
-    assert.equal(calls, ["429", "invalid", "late response"].includes(mode) ? 1 : 0);
-    assert.equal(store.normalizationBudgets.size, mode === "refused" ? 1 : mode === "storage" ? 0 : 2);
-  }
-});
-
-test("a late Groq reservation stays charged and cannot delay or dispatch after the deadline", { timeout: 1000 }, async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const store = db();
-  const reserving = Promise.withResolvers();
-  const commit = Promise.withResolvers();
-  store.beforeNormalizationCommit = () => {
-    reserving.resolve();
-    return commit.promise;
-  };
-  let groqCalls = 0;
-  const pending = request(store, [groqTypo], async url => {
-    assert.equal(url.searchParams.get("ingredients"), groqTypo);
-    return response([]);
-  }, {
-    groqKey: () => groqSecret,
-    groqTransport: async () => { groqCalls++; return groqResponse([]); },
-  });
-  await reserving.promise;
-  t.mock.timers.tick(2000);
-  assert.deepEqual(await pending, { recipes: [] });
-  commit.resolve();
-  await new Promise(setImmediate);
-  assert.equal(groqCalls, 0);
-  assert.equal(store.normalizationBudgets.get("project").count, 1);
-});
-
-test("Groq HTTP stops at 1.5 seconds and the callable still searches", { timeout: 1000 }, async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const dispatched = Promise.withResolvers();
-  const store = db();
-  const pending = request(store, [groqTypo], async url => {
-    assert.equal(url.searchParams.get("ingredients"), groqTypo);
-    return response([]);
-  }, {
-    groqKey: () => groqSecret,
-    groqTransport: (_, { signal }) => {
-      dispatched.resolve(signal);
-      return new Promise(() => {});
-    },
-  });
-  const signal = await dispatched.promise;
-  t.mock.timers.tick(1499);
-  assert.equal(signal.aborted, false);
-  t.mock.timers.tick(1);
-  assert.deepEqual(await pending, { recipes: [] });
-  assert.equal(signal.aborted, true);
-  assert.equal(store.normalizationBudgets.get("project").count, 1);
-});
-
-test("Spoonacular keeps its full eight-second HTTP window after a slow Groq reservation", { timeout: 1000 }, async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const store = db();
-  const reserving = Promise.withResolvers();
-  const commit = Promise.withResolvers();
-  const groqDispatch = Promise.withResolvers();
-  const spoonDispatch = Promise.withResolvers();
-  store.beforeNormalizationCommit = () => {
-    reserving.resolve();
-    return commit.promise;
-  };
-  let now = 0;
-  const pending = request(store, [groqTypo], (_, { signal }) => {
-    spoonDispatch.resolve(signal);
-    return new Promise(() => {});
-  }, {
-    groqKey: () => groqSecret,
-    groqTransport: (_, { signal }) => {
-      groqDispatch.resolve(signal);
-      return new Promise(() => {});
-    },
-    now: () => now,
-  });
-  await reserving.promise;
-  now = 1200;
-  t.mock.timers.tick(now);
-  commit.resolve();
-  const groqSignal = await groqDispatch.promise;
-  now = 2000;
-  t.mock.timers.tick(800);
-  assert.equal(groqSignal.aborted, true);
-  const spoonSignal = await spoonDispatch.promise;
-  t.mock.timers.tick(7999);
-  assert.equal(spoonSignal.aborted, false);
-  t.mock.timers.tick(1);
-  await assert.rejects(pending, error => error.code === "deadline-exceeded" &&
-    error.details.reason === "timeout" && error.details.retryAfterMillis > 0);
-  assert.equal(spoonSignal.aborted, true);
+  assert.deepEqual(store.counters, { recipe: 2 });
 });
 
 test("an exhausted callable budget stops provider dispatch and returns the typed timeout", async () => {
@@ -569,56 +374,39 @@ test("an exhausted callable budget stops provider dispatch and returns the typed
   }), error => error.code === "deadline-exceeded" && error.details.reason === "timeout");
 });
 
-test("client cancellation aborts an in-flight Groq attempt without starting Spoonacular", { timeout: 1000 }, async () => {
+test("client cancellation during normalization rejects without starting Spoonacular", { timeout: 1000 }, async () => {
   const controller = new AbortController();
-  const dispatched = Promise.withResolvers();
+  const normalizing = Promise.withResolvers();
   let calls = 0;
-  const pending = request(db(), [groqTypo], async () => { calls++; return response([]); }, {
+  const pending = request(db(), ["potato"], async () => { calls++; return response([]); }, {
     signal: controller.signal,
-    groqKey: () => groqSecret,
-    groqTransport: (_, { signal }) => {
-      dispatched.resolve(signal);
+    createNormalizer: () => ({ normalizeBatch: () => {
+      normalizing.resolve();
       return new Promise(() => {});
-    },
+    } }),
   });
-  const signal = await dispatched.promise;
+  await normalizing.promise;
   const reason = new Error("client closed");
   controller.abort(reason);
   await assert.rejects(pending, error => error === reason);
-  assert.equal(signal.aborted, true);
   assert.equal(calls, 0);
 });
 
-test("the callable passes the disconnect signal and requires explicit Groq server opt-in", async t => {
+test("the callable passes only the disconnect signal to the recipe provider", async t => {
   const { suggestRecipes: callable } = require("./index");
   const recipes = require("./recipes");
   const stop = new AbortController();
-  const previousKey = process.env.GROQ_INGREDIENT_NORMALIZATION_API_KEY;
-  const previousFlag = process.env.GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED;
   t.after(() => {
-    for (const [key, value] of [["GROQ_INGREDIENT_NORMALIZATION_API_KEY", previousKey],
-      ["GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED", previousFlag]]) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
     const { deleteApp, getApps } = require("firebase-admin/app");
     return Promise.all(getApps().map(deleteApp));
   });
-  const keys = [];
   t.mock.method(recipes, "suggestRecipes", async (_, uid, payload, key, transport, timeout, diagnostic, options) => {
     assert.equal(uid, "alice");
     assert.equal(payload, data);
-    assert.equal(options.signal, stop.signal);
-    keys.push(options.groqKey());
+    assert.deepEqual(options, { signal: stop.signal });
     return { recipes: [] };
   });
-  process.env.GROQ_INGREDIENT_NORMALIZATION_API_KEY = groqSecret;
-  delete process.env.GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED;
   const req = { auth: { uid: "alice" }, data };
-  const reply = { signal: stop.signal };
-  assert.deepEqual(await callable.run(req, reply), { recipes: [] });
-  process.env.GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED = "true";
-  await callable.run(req, reply);
-  assert.deepEqual(keys, [undefined, groqSecret]);
+  assert.deepEqual(await callable.run(req, { signal: stop.signal }), { recipes: [] });
   assert.equal(callable.__endpoint.timeoutSeconds, CALLABLE_TIMEOUT_SECONDS);
 });
