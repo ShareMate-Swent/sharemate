@@ -18,6 +18,15 @@ class ReceiptParserTest {
   }
 
   @Test
+  fun readsPrintedDateWhenOcrInsertsSpacesAroundSeparators() {
+    val text = "TICKET DE TEST SHAREMATE\nDate: 09.12. 2026 10:12\nBEURRE DOUX\n3.90"
+
+    assertEquals(LocalDate.of(2026, 12, 9), ReceiptParser.purchaseDay(text))
+    assertEquals(LocalDate.of(2026, 12, 9), ReceiptParser.purchaseDay("09 . 12 . 2026"))
+    assertNull(ReceiptParser.purchaseDay("09.12/ 2026"))
+  }
+
+  @Test
   fun leavesInvalidUnrelatedAndConflictingDatesUnknown() {
     assertNull(ReceiptParser.purchaseDay("TOTAL 5.20\n31.02.2026\nLot 09.12.2026"))
     assertNull(ReceiptParser.purchaseDay("Date: 09.12.2026\n10.12.2026 09:15"))

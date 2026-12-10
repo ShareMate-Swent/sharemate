@@ -83,7 +83,7 @@ internal object ReceiptParser {
       )
   private val printedPurchaseDate =
       Regex(
-          """^(?:(?:date|datum|data)\s*:?\s*)?(\d{1,2})([./-])(\d{1,2})\2(\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$""",
+          """^(?:(?:date|datum|data)\s*:?\s*)?(\d{1,2})\h*([./-])\h*(\d{1,2})\h*\2\h*(\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$""",
           RegexOption.IGNORE_CASE,
       )
   private val quantityHeaders = setOf("quant", "quantité", "qty", "menge", "anzahl")
