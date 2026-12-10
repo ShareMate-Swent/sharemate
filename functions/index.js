@@ -68,7 +68,7 @@ exports.deletePrivateHousehold = onCall(
     return deletePrivateHousehold(database(), bucket(), request.auth?.uid, request.data);
   });
 
-// Recipe keys are server-only secrets; they are never shipped with Android.
+// Both recipe callables share the server-only Gemini key.
 const { defineSecret } = require("firebase-functions/params");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const recipes = require("./recipes");

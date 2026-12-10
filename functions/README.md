@@ -98,9 +98,10 @@ are never trusted), then sorts by fewest missing ingredients (stable on ties). A
 truncated or blocked model output rejects the whole response as `data-loss`.
 The response shape is unchanged: `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
 missingIngredientCount, missingIngredients, usedIngredients, matchedIngredientIndexesV1 }] }`;
-`imageUrl` is always null. Raw provider text, ingredient names and credentials are never
-returned or logged. Quota errors (HTTP 402/429) use `resource-exhausted`, provider timeout
-uses `deadline-exceeded`, and other provider failures use safe `internal` errors.
+`imageUrl` is always null. The callable returns validated recipe fields and logs no
+provider text, ingredient names or credentials. Quota errors (HTTP 402/429) use
+`resource-exhausted`, provider timeout uses `deadline-exceeded`, and other provider
+failures use safe `internal` errors.
 Android maps transport unavailability to `Offline`, other failures to `ServiceError`,
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
 already executing backend request stops or avoids consuming provider quota.
@@ -173,53 +174,22 @@ Per-UID protection does not impose an overall project budget across multiple acc
 
 ### Recipe ordering and missing-name contract
 
-Android stably sorts by `missingIngredientCount` ascending (zero first). The callable
-forwards valid `missedIngredients[].name` as `missingIngredients` in provider order;
-it does not recompute matches or rank recipes. Older responses without this field remain
-readable as count-only. The updated callable must be deployed for cards to display real
-missing-ingredient names; names are never inferred from counts.
-
-The provider request explicitly uses `ranking=2` (minimize missing ingredients), as documented
-at https://spoonacular.com/food-api/docs#search-recipes-by-ingredients. This selects a result
-pool consistent with full matches first; it is still a bounded ten-result search, not an
-exhaustive guarantee that every possible complete match will be returned. Partial matches
-can still be returned: ranking is not a full-match filter. Android applies
-`fullMatchesFirst` from `RecipeOrdering.kt` once per response; ties preserve repository order, with no extra matched
-count or title tie-breaker.
-
-Malformed cosmetic missing-name metadata degrades only the affected recipe to count-only.
-The backend omits `missingIngredients` for that row, rather than sending an inconsistent
-empty array with a positive count. Android independently applies the same fallback to
-malformed present lists; absent legacy fields remain count-only without a diagnostic.
-Non-list, count mismatch, non-string, blank and over-length entries emit only the validated
-recipe ID and a fixed reason (`not-list`, `count-mismatch`, or `invalid-name`). Diagnostic
-callbacks are injectable; no provider text, ingredient names or credentials are logged.
-Invalid counts, IDs, titles and images still reject the complete response. Valid names
-are trimmed before validation and accept up to 200 useful characters. Sorting always uses the unchanged validated count.
-
-All missing names remain readable: no arbitrary ingredient-count limit or UI ellipsis is
-introduced, because #343 requires listing what is missing. Spoonacular does not document a
-per-recipe missing-name maximum in this endpoint. The existing one-million-character response bound,
-ten-recipe limit and per-name length validation remain; very large cards can require scrolling.
-The separator is localized, and a Compose regression covers a long list with double font size.
+The callable derives `missingIngredients` and `missingIngredientCount` from the validated
+ingredient rows in each of the at most 15 suggestions. Android keeps the same stable sort by
+ascending missing count, with complete matches first. Older responses with absent or invalid
+missing names can still show their validated count. Cards list the missing names with a
+localized separator and allow scrolling for long lists.
 
 ### Expiring food priority (#345)
 
-Spoonacular findByIngredients documents `usedIngredients[].name`:
-https://spoonacular.com/food-api/docs#search-recipes-by-ingredients
-The callable optionally returns `usedIngredients: [{ name }]`, validating names and their
-count against `matchingIngredientCount`. No IDs, quantities, originalName aliases or raw
-provider fields are forwarded. Missing usage remains unknown for legacy compatibility;
-malformed present usage is omitted for that recipe, with a fixed diagnostic reason.
-Android handles malformed usage on the same per-card basis.
+The callable returns sorted, distinct `matchedIngredientIndexesV1` from valid `ownedIndex`
+values. Each index maps to one name in the original request. `usedIngredients: [{ name }]`
+contains the same matched names from the submitted stock for clients using name matching.
 
-Android obtains names and expiry from one request-time RecipeIngredientExpiryProvider
-snapshot, reusing preferences/defaults and ExpirationDates.status(). It compares structured
-used names with available EXPIRED or EXPIRES_SOON stocks using exact normalized names
-(NFKC, whitespace, trim and Locale.ROOT). Distinct plurals and qualified names remain
-unmatched unless they are equal after this normalization. Broader normalization is tracked
-in [#598](https://github.com/ShareMate-Swent/sharemate/issues/598). A duplicate stock name
-qualifies if any of its available stocks is expired or expires soon.
+Android maps these indexes to the available stocks in its request-time snapshot and applies
+the expiry preferences. A name backed by multiple stocks qualifies if any of them is
+`EXPIRED` or `EXPIRES_SOON`. Older responses with absent or invalid indexes use exact
+normalized-name matching when their `usedIngredients` are valid.
 
 Enabling the option stably puts qualifying recipes first and preserves #343's default
 ordering within both groups. The expiry day counts as expired. Unknown dates and missing
@@ -228,16 +198,18 @@ suggestion request with or without the option; discarding an item removes it fro
 request and priority. Stock status is not a food-safety assessment. No new provider request
 occurs on selection or clear. Freshness comes from the last explicit request.
 
-Deploy the extended callable to obtain real usage data. Old responses remain readable and
-cannot receive expiry priority. No real key or deployment is needed by deterministic tests.
-
 ### Recipe details (#772)
 
 `getRecipeDetails` checks household membership and reads the suggestion by ID.
-On the first open, it asks Gemini for quantities and preparation steps and stores valid
-details alongside the original suggestion. Later opens read the stored details without
-using generation quota. The separate quota applies only to generation: 20 attempts per
-UID per UTC day, a 2-second cooldown, and 60 attempts per project per UTC day.
+On the first open, it sends the stored title and ingredient names to Gemini for quantities
+and preparation steps. It stores complete, valid details alongside the suggestion. Later
+opens use the stored details without spending generation quota. The callable returns
+`not_found` before any generation for missing IDs, including older saved previews.
+
+Detail generation has a 12-second provider timeout inside the 18-second callable timeout.
+The separate generation quota allows 20 attempts per UID per UTC day, with a 2-second
+per-UID cooldown, and 60 attempts per project per UTC day. See the
+[Gemini privacy note](../docs/recipes/gemini-privacy.md).
 
 ### Recipe recovery and partial offline previews (#347)
 
