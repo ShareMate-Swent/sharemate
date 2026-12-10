@@ -1,0 +1,270 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.android.sharemate.model.recipes
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class RecipeFavoritesStoreTest {
+  private val context: Context = RuntimeEnvironment.getApplication()
+  private val raw
+    get() = context.getSharedPreferences("recipe_favorites", Context.MODE_PRIVATE)
+
+  private fun recipe(
+      id: String,
+      title: String = "Title $id",
+      names: List<String> = listOf("rice")
+  ) = FavoriteRecipe(id, title, names)
+
+  private fun key(user: String, home: String) = JSONArray(listOf(user, home)).toString()
+
+  private fun TestScope.store(base: Context = context) =
+      SharedPreferencesRecipeFavorites(base, StandardTestDispatcher(testScheduler))
+
+  private suspend fun RecipeFavoritesRepository.ids() = favorites.first().map { it.id }
+
+  /** The rules shared by the real store and [FakeRecipeFavorites]. */
+  private suspend fun assertFavoriteRules(repo: RecipeFavoritesRepository) {
+    for (bad in
+        listOf(
+            recipe("0"),
+            recipe("abc"),
+            recipe("1", " "),
+            recipe("1", "t".repeat(201)))) assertFalse(repo.add(bad))
+    assertTrue(repo.ids().isEmpty())
+    val long = "n".repeat(MAX_RECIPE_TEXT_LENGTH)
+    val names = listOf(" ", "", "x".repeat(201), long) + (1..40).map { "item$it" }
+    assertTrue(repo.add(recipe("1", "t".repeat(200), names)))
+    assertEquals(listOf(long) + (1..29).map { "item$it" }, repo.favorites.first()[0].ingredients)
+    (2..49).forEach { assertTrue(repo.add(recipe("$it"))) }
+    assertEquals(49, repo.ids().size)
+    assertTrue(repo.add(recipe("50")))
+    assertFalse(repo.add(recipe("51")))
+    assertTrue(repo.add(recipe("7", "Other title")))
+    assertEquals((50 downTo 1).map { "$it" }, repo.ids())
+    assertEquals("Title 7", repo.favorites.first().single { it.id == "7" }.title)
+    repo.remove("999")
+    repo.remove("1")
+    assertTrue(repo.add(recipe("51")))
+    assertEquals(listOf("51", "50"), repo.ids().take(2))
+    assertEquals(50, repo.ids().size)
+  }
+
+  @Test
+  fun storeAndFakeFollowTheSameRules() = runTest {
+    assertFavoriteRules(store().bind("alice", "home"))
+    assertFavoriteRules(FakeRecipeFavorites())
+  }
+
+  @Test
+  fun favoritesSurviveANewInstanceAndAreSharedPerScopeOnly() = runTest {
+    val favorites = store()
+    val first = favorites.bind("alice", "home")
+    val second = favorites.bind("alice", "home")
+    val seen = mutableListOf<List<String>>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      first.favorites.collect { list -> seen += list.map { it.id } }
+    }
+    first.add(recipe("1"))
+    second.add(recipe("2"))
+    testScheduler.advanceUntilIdle()
+    assertEquals(listOf("2", "1"), seen.last())
+    second.remove("1")
+    assertEquals(listOf("2"), first.ids())
+    assertEquals(listOf("2"), store().bind("alice", "home").ids())
+    assertTrue(favorites.bind("bob", "home").ids().isEmpty())
+    assertTrue(favorites.bind("alice", "other").ids().isEmpty())
+  }
+
+  @Test
+  fun blankBindArgumentsAreRejected() = runTest {
+    for ((user, home) in listOf("" to "h", " " to "h", "u" to "", "u" to " ")) assertThrows(
+        IllegalArgumentException::class.java) {
+          store().bind(user, home)
+        }
+  }
+
+  @Test
+  fun refusedDuplicateAndAbsentChangesDoNotWrite() = runTest {
+    val disk = FlakyContext(context)
+    val repo = store(disk).bind("alice", "home")
+    assertTrue(repo.add(recipe("1")))
+    assertEquals(1, disk.commits)
+    assertFalse(repo.add(recipe("x")))
+    assertTrue(repo.add(recipe("1")))
+    repo.remove("2")
+    assertEquals(1, disk.commits)
+  }
+
+  @Test
+  fun concurrentTogglesEndConsistentWithDisk() = runTest {
+    val repo = SharedPreferencesRecipeFavorites(context, Dispatchers.IO).bind("alice", "home")
+    val added = (1..60).map { async(Dispatchers.Default) { repo.add(recipe("$it")) } }.awaitAll()
+    assertEquals(MAX_RECIPE_FAVORITES, added.count { it })
+    (1..40)
+        .map { i ->
+          async(Dispatchers.Default) {
+            if (i % 2 == 0) repo.remove("$i") else repo.add(recipe("$i"))
+          }
+        }
+        .awaitAll()
+    val ids = repo.ids()
+    assertEquals(ids.distinct(), ids)
+    assertTrue(ids.size <= MAX_RECIPE_FAVORITES)
+    assertEquals(ids, store().bind("alice", "home").ids())
+  }
+
+  @Test
+  fun retainHouseholdsDropsOnlyUnlistedHomesOfThatUser() = runTest {
+    val favorites = store()
+    for ((user, home) in
+        listOf("alice" to "h1", "alice" to "h2", "alice" to "h3", "bob" to "h2")) favorites
+        .bind(user, home)
+        .add(recipe("1"))
+    val malformed = listOf("not-json", "[\"alice\"]", "[\"alice\",2]")
+    malformed.forEach { raw.edit().putString(it, "x").commit() }
+    val seen = mutableListOf<List<FavoriteRecipe>>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      favorites.bind("alice", "h2").favorites.collect { seen += it }
+    }
+    favorites.retainHouseholds("alice", setOf("h1"))
+    testScheduler.advanceUntilIdle()
+    assertEquals(emptyList<FavoriteRecipe>(), seen.last())
+    val reopened = store()
+    assertEquals(listOf("1"), reopened.bind("alice", "h1").ids())
+    assertTrue(reopened.bind("alice", "h3").ids().isEmpty())
+    assertEquals(listOf("1"), reopened.bind("bob", "h2").ids())
+    assertTrue(malformed.all(raw::contains))
+    favorites.retainHouseholds("alice", emptySet())
+    assertTrue(favorites.bind("alice", "h1").ids().isEmpty())
+    assertEquals(listOf("1"), store().bind("bob", "h2").ids())
+  }
+
+  @Test
+  fun corruptDataReadsAsEmptyOrValidOnlyAndIsReplacedByTheNextWrite() = runTest {
+    val valid = """{"id":"1","title":"Rice","ingredients":["rice"]}"""
+    val cap =
+        MAX_RECIPE_FAVORITES *
+            (80 +
+                MAX_RECIPE_TEXT_LENGTH * (1 + MAX_FAVORITE_INGREDIENTS) +
+                MAX_FAVORITE_INGREDIENTS * 3) *
+            6 + 1024
+    fun padded(length: Int): String {
+      val head = """{"version":1,"recipes":[$valid],"pad":""""
+      return head + "p".repeat(length - head.length - 2) + "\"}"
+    }
+    val mixed =
+        """[$valid,{"id":"x","title":"A","ingredients":[]},"row",{"id":"2","title":"",""" +
+            """"ingredients":[]},{"id":"3","title":"B","ingredients":"no"},""" +
+            """{"id":"4","title":"C","ingredients":[1,"egg"]},$valid]"""
+    val cases: List<Pair<String, List<String>>> =
+        listOf(
+            "not json" to emptyList(),
+            "[$valid]" to emptyList(),
+            """{"version":2,"recipes":[$valid]}""" to emptyList(),
+            """{"version":"1","recipes":[$valid]}""" to emptyList(),
+            """{"version":1}""" to emptyList(),
+            """{"version":1,"recipes":$mixed}""" to listOf("1", "4"),
+            padded(cap) to listOf("1"),
+            padded(cap + 1) to emptyList(),
+        )
+    for ((stored, expected) in cases) {
+      raw.edit().putString(key("alice", "home"), stored).commit()
+      val repo = store().bind("alice", "home")
+      assertEquals(stored.take(40), expected, repo.ids())
+      assertEquals(stored, raw.getString(key("alice", "home"), null))
+      assertTrue(repo.add(recipe("9")))
+      assertEquals(listOf("9") + expected, store().bind("alice", "home").ids())
+    }
+    raw.edit().putInt(key("alice", "home"), 5).commit()
+    val repo = store().bind("alice", "home")
+    assertTrue(repo.ids().isEmpty())
+    assertEquals(5, raw.getInt(key("alice", "home"), 0))
+    assertTrue(repo.add(recipe("9")))
+    assertEquals(listOf("9"), store().bind("alice", "home").ids())
+  }
+
+  @Test
+  fun failedWritesKeepTheVisibleStateAndLogNoPersonalData() = runTest {
+    val disk = FlakyContext(context)
+    val favorites = store(disk)
+    val repo = favorites.bind("secret-uid", "secret-home")
+    assertTrue(repo.add(recipe("123456", "Secret title")))
+    for (failure in listOf<() -> Boolean>({ false }, { error("disk full") })) {
+      disk.onCommit = failure
+      assertFalse(repo.add(recipe("654321", "Hidden title")))
+      repo.remove("123456")
+      favorites.retainHouseholds("secret-uid", emptySet())
+      assertEquals(listOf("123456"), repo.ids())
+    }
+    val seen = mutableListOf<List<String>>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      repo.favorites.collect { list -> seen += list.map { it.id } }
+    }
+    disk.failList = true
+    disk.onCommit = { true }
+    favorites.retainHouseholds("secret-uid", emptySet())
+    testScheduler.advanceUntilIdle()
+    assertEquals(listOf("123456"), seen.last())
+    assertEquals(listOf("123456"), store().bind("secret-uid", "secret-home").ids())
+    val logs = ShadowLog.getLogsForTag("RecipeFavorites").map { "${it.msg} ${it.throwable}" }
+    assertTrue(logs.isNotEmpty())
+    for (secret in
+        listOf("123456", "654321", "Secret", "Hidden", "secret-uid", "secret-home")) assertTrue(
+        logs.none { it.contains(secret) })
+  }
+
+  @Test
+  fun noRecipeFavoritesIsEmptyAndRefusesChanges() = runTest {
+    assertFalse(NoRecipeFavorites.add(recipe("1")))
+    NoRecipeFavorites.remove("1")
+    assertTrue(NoRecipeFavorites.ids().isEmpty())
+  }
+
+  /** Context whose SharedPreferences count commits and can refuse them or fail to list keys. */
+  private class FlakyContext(base: Context) : ContextWrapper(base) {
+    var commits = 0
+    var onCommit: () -> Boolean = { true }
+    var failList = false
+
+    override fun getApplicationContext(): Context = this
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+      val real = super.getSharedPreferences(name, mode)
+      return object : SharedPreferences by real {
+        override fun getAll(): Map<String, *> = if (failList) error("unreadable") else real.all
+
+        override fun edit(): SharedPreferences.Editor {
+          val editor = real.edit()
+          return object : SharedPreferences.Editor by editor {
+            override fun commit(): Boolean {
+              commits++
+              return onCommit() && editor.commit()
+            }
+          }
+        }
+      }
+    }
+  }
+}

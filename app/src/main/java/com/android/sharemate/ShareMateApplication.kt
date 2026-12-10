@@ -11,6 +11,7 @@ import com.android.sharemate.model.household.LeftHouseholdMemory
 import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.ReceiptItemImages
+import com.android.sharemate.model.recipes.SharedPreferencesRecipeFavorites
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
 import com.android.sharemate.model.sync.OFFLINE_BANNER_DEBOUNCE_MS
@@ -47,6 +48,12 @@ open class ShareMateApplication : Application(), SyncStatusHost {
    * both must read and write the same memory (#691).
    */
   internal val leftHouseholds = LeftHouseholdMemory()
+
+  /**
+   * Favourite recipes on this device. App-scoped so every screen and every activity after a
+   * rotation share one in-memory state per user and household.
+   */
+  internal val recipeFavorites by lazy { SharedPreferencesRecipeFavorites(this, Dispatchers.IO) }
 
   /** Bundled food metadata shared by forms that need offline lookup. */
   internal val foodCatalog by lazy { FoodCatalog.fromAssets(this) }
