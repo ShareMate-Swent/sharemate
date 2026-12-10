@@ -85,6 +85,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -879,6 +880,34 @@ class FridgeViewModelTest {
 
     assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
     assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun twoBadgesFailingInTurnDoNotRetryEachOtherWithoutASnapshot() = runTest {
+    val pendingBreadEaten = pendingMilkEaten.copy(id = "bread:EATEN", itemName = bread.name)
+    pendingActivityStore.save(pendingMilkEaten)
+    pendingActivityStore.save(pendingBreadEaten)
+    val eaten = listOf(milk.copy(status = ItemStatus.EATEN), bread.copy(status = ItemStatus.EATEN))
+    repository.emitItems(eaten)
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failure = TransientActivityException(IOException("Offline"))
+    viewModel()
+    runCurrent()
+
+    // A snapshot arrives while the first replay holds the milk send: it skips milk and sends bread.
+    repository.emitSync(confirmed = eaten, isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+    val attemptsAfterRetries = chatRepository.attempts.size
+    advanceUntilIdle()
+
+    // Each badge is sent once per replay and retried once for its own skip, then the queue waits.
+    assertEquals(
+        mapOf("milk:EATEN" to 2, "bread:EATEN" to 2),
+        chatRepository.attempts.groupingBy { it.activityId }.eachCount())
+    assertEquals(attemptsAfterRetries, chatRepository.attempts.size)
+    assertEquals(2, pendingActivityStore.list("test-household", "test-user").size)
   }
 
   @Test

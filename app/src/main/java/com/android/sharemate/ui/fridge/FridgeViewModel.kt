@@ -193,8 +193,9 @@ class FridgeViewModel(
   // handler is done the claim is released, so one that failed transiently is retried by the replay
   // of the next sync snapshot, such as the one a reconnect emits.
   private val inFlightActivityIds = mutableSetOf<String>()
-  // Busy activities a sync snapshot had to skip. Replay runs again for them once they are free, so
-  // a transient failure is retried even when the reconnect snapshot came during the send.
+  // Busy activities a sync snapshot had to skip. Each is replayed alone once it is free, so a
+  // transient failure is retried even when the reconnect snapshot came during the send. Only a
+  // snapshot records a skip, so retries never schedule each other.
   private val skippedActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
   /** Pending write badges observed by the visible fridge cards. */
@@ -566,14 +567,22 @@ class FridgeViewModel(
     }
   }
 
-  private suspend fun flushPendingActivities() {
+  /**
+   * Replays the queued activities against the latest snapshot, or only the one with [onlyId]. A
+   * full replay records the busy activities it skips; a single retry leaves a busy one to the send
+   * that holds it.
+   */
+  private suspend fun flushPendingActivities(onlyId: String? = null) {
     val store = pendingActivityStore ?: return
     if (fridgeType != FridgeType.SHARED) return
     val sync = latestSync ?: return
     try {
       store.list(householdId, userId).forEach { activity ->
-        if (isActivityBusy(activity.id)) skippedActivityIds += activity.id
-        else replayPendingActivity(activity, sync)
+        when {
+          onlyId != null && activity.id != onlyId -> Unit
+          !isActivityBusy(activity.id) -> replayPendingActivity(activity, sync)
+          onlyId == null -> skippedActivityIds += activity.id
+        }
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
@@ -586,10 +595,10 @@ class FridgeViewModel(
   private fun isActivityBusy(activityId: String) =
       activityId in inFlightActivityIds || activityId in pendingActivityDispatches
 
-  /** Replays the latest snapshot once [activityId] is free, if a snapshot skipped it meanwhile. */
+  /** Replays [activityId] alone once it is free, if a snapshot skipped it meanwhile. */
   private fun replayIfSkipped(activityId: String) {
     if (isActivityBusy(activityId) || !skippedActivityIds.remove(activityId)) return
-    viewModelScope.launch { flushPendingActivities() }
+    viewModelScope.launch { flushPendingActivities(onlyId = activityId) }
   }
 
   /**
