@@ -104,6 +104,8 @@ touching anything that writes shared data. In short:
 
 Instrumented tests need the Firebase emulators started from the repository root:
 `firebase emulators:start --only auth,firestore,storage,functions --project demo-sharemate-ci`.
+On a fresh clone, run `npm --prefix functions install` first (for both the emulators and the
+Functions tests), otherwise the Functions emulator cannot load the backend.
 Without the `--init-script`, tests that call Cloud Functions reach the real project and fail.
 Running them uninstalls the app from the emulator. CI uses an API 34 emulator; Espresso fails on
 API 37 images, so use API 34 or 35 locally.

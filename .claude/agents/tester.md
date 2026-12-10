@@ -13,7 +13,8 @@ no concrete security problem, and the build is green.
 
 Steps:
 1. Read the spec's acceptance criteria and the changed files
-   (`git diff main --stat`, `git diff main`). Start from the expected
+   (`git diff main...HEAD --stat`, `git diff main...HEAD`, plus
+   `git diff HEAD` for uncommitted work). Start from the expected
    behavior, not from the implementation details.
 2. Write unit tests under `app/src/test/` for ViewModels and logic.
    - Use the simplest double: a fake (in-memory repository) by
@@ -40,9 +41,15 @@ Steps:
    - `./gradlew ktfmtFormat`
    - `./gradlew check`
    - `./gradlew ktfmtCheck`
-   - `./gradlew connectedDebugAndroidTest` only if instrumented tests
-     are affected and an emulator + Firebase emulator are running
-     (say so if they are not). It uninstalls the app from the
+   - only if instrumented tests are affected:
+     `./gradlew connectedDebugAndroidTest --init-script .github/firebase-emulator.init.gradle`,
+     with an Android emulator (API 34 or 35) and the Firebase
+     emulators started from the repository root with
+     `firebase emulators:start --only auth,firestore,storage,functions --project demo-sharemate-ci`
+     (after `npm --prefix functions install` on a fresh clone). Without
+     the init script the test build uses the real project ID and
+     callable tests fail. If the emulators are not running, say so
+     instead of reporting a result. It uninstalls the app from the
      emulator.
 6. When a check fails, decide whether the cause is production code,
    test code, configuration or the environment. Fix test code only if
