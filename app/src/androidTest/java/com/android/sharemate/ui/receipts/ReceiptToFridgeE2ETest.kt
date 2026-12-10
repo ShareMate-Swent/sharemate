@@ -11,7 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -64,6 +64,7 @@ import com.android.sharemate.model.user.FirebaseExpirationPreferencesRepository
 import com.android.sharemate.resources.C
 import com.android.sharemate.ui.finance.BalancesRoute
 import com.android.sharemate.ui.finance.BalancesTestTags
+import com.android.sharemate.ui.finance.formatSignedFinanceAmount
 import com.android.sharemate.ui.fridge.FridgeScreen
 import com.android.sharemate.ui.fridge.FridgeUiState
 import com.android.sharemate.ui.fridge.FridgeViewModel
@@ -81,6 +82,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -117,88 +119,48 @@ class ReceiptToFridgeE2ETest {
 
   @Test
   fun barcodeAndReviewedReceiptItemsAppearInAnotherMembersFridgeExactlyOnce() {
-    val receipt = ReceiptReader {
-      ReceiptParser.parse(
-          listOf(
-              ReceiptLine("Article", 10, 10, 20),
-              ReceiptLine("Quant.", 140, 10, 20),
-              ReceiptLine("Prix", 200, 10, 20),
-              ReceiptLine("Total", 340, 10, 20),
-              ReceiptLine("Milk", 10, 30, 40),
-              ReceiptLine("2", 149, 30, 40),
-              ReceiptLine("2.40", 200, 30, 40),
-              ReceiptLine("4.80", 340, 30, 40),
-              ReceiptLine("Bread", 10, 50, 60),
-              ReceiptLine("1", 149, 50, 60),
-              ReceiptLine("3.10", 200, 50, 60),
-              ReceiptLine("3.10", 340, 50, 60),
-              ReceiptLine("Total CHF 7.90", 10, 70, 80)))
-    }
     saveReceipt(
-        receipt,
-        writePhoto = { file ->
-          val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-          try {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-          } finally {
-            bitmap.recycle()
-          }
-        },
+        sharedReceiptReader(),
+        writePhoto = ::writeTinyPng,
         verifyDraft = { rows ->
-          assertEquals(listOf("Milk" to 2, "Bread" to 1), rows.map { it.name to it.quantity })
-          assertEquals(listOf(480L, 310L), rows.map { it.priceCents })
+          assertEquals(
+              listOf(MILK_NAME to MILK_QUANTITY, BREAD_NAME to BREAD_QUANTITY),
+              rows.map { it.name to it.quantity })
+          assertEquals(listOf(MILK_TOTAL_CENTS, BREAD_TOTAL_CENTS), rows.map { it.priceCents })
         },
         editReview = {
           compose.onNodeWithTag(StagingTestTags.item("0")).performClick()
-          compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Oat milk")
+          compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement(OAT_MILK_NAME)
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
           // Rows are deleted from their "Edit item" dialog.
           compose.onNodeWithTag(StagingTestTags.item("1")).performScrollTo().performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.DELETE).performClick()
           compose.onNodeWithTag(StagingTestTags.ADD).performClick()
-          compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement("Coffee")
+          compose.onNodeWithTag(StagedItemEditTestTags.NAME).performTextReplacement(COFFEE_NAME)
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsNotEnabled()
-          compose.onNodeWithTag(StagedItemEditTestTags.PRICE).performTextReplacement("4.60")
+          compose
+              .onNodeWithTag(StagedItemEditTestTags.PRICE)
+              .performTextReplacement(amountInput(COFFEE_TOTAL_CENTS))
           compose.onNodeWithTag(StagedItemEditTestTags.SAVE).assertIsEnabled().performClick()
           compose.onNodeWithTag(StagedItemEditTestTags.DIALOG).assertDoesNotExist()
         },
         verifySavedRows = { rows ->
-          assertEquals(listOf("Oat milk" to 2, "Coffee" to 1), rows.map { it.name to it.quantity })
-          assertEquals(listOf(480L, 460L), rows.map { it.priceCents })
+          assertEquals(
+              listOf(OAT_MILK_NAME to MILK_QUANTITY, COFFEE_NAME to BREAD_QUANTITY),
+              rows.map { it.name to it.quantity })
+          assertEquals(listOf(MILK_TOTAL_CENTS, COFFEE_TOTAL_CENTS), rows.map { it.priceCents })
         })
   }
 
   /** A reviewed shared receipt updates inventory and both members' debt after a partial payment. */
   @Test
   fun reviewedSharedReceiptAndPartialRepaymentUpdateBothBalances() {
-    val receipt = ReceiptReader {
-      ReceiptParser.parse(
-          listOf(
-              ReceiptLine("Article", 10, 10, 20),
-              ReceiptLine("Quant.", 140, 10, 20),
-              ReceiptLine("Prix", 200, 10, 20),
-              ReceiptLine("Total", 340, 10, 20),
-              ReceiptLine("Milk", 10, 30, 40),
-              ReceiptLine("2", 149, 30, 40),
-              ReceiptLine("2.40", 200, 30, 40),
-              ReceiptLine("4.80", 340, 30, 40),
-              ReceiptLine("Bread", 10, 50, 60),
-              ReceiptLine("1", 149, 50, 60),
-              ReceiptLine("3.10", 200, 50, 60),
-              ReceiptLine("3.10", 340, 50, 60),
-              ReceiptLine("Total CHF 7.90", 10, 70, 80)))
-    }
     saveReceipt(
-        receipt,
-        writePhoto = { file ->
-          val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-          try {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-          } finally {
-            bitmap.recycle()
-          }
+        sharedReceiptReader(),
+        writePhoto = ::writeTinyPng,
+        verifyDraft = { rows ->
+          assertEquals(listOf(MILK_TOTAL_CENTS, BREAD_TOTAL_CENTS), rows.map { it.priceCents })
         },
-        verifyDraft = { rows -> assertEquals(listOf(480L, 310L), rows.map { it.priceCents }) },
         editReview = {
           // Bread enters the fridge but remains a personal cost on this shared receipt.
           compose.onNodeWithTag(StagingTestTags.costSharing("1")).performScrollTo().performClick()
@@ -256,7 +218,8 @@ class ReceiptToFridgeE2ETest {
             override suspend fun savePublicProfile(profile: UserProfile) = error("unused")
 
             override fun observeMembers(householdId: String) =
-                flowOf(listOf(UserProfile(ownerId, "Alice"), UserProfile(member.uid, "Bob")))
+                flowOf(
+                    listOf(UserProfile(ownerId, OWNER_NAME), UserProfile(member.uid, MEMBER_NAME)))
           }
       val history =
           ReceiptHistoryViewModel(
@@ -298,7 +261,7 @@ class ReceiptToFridgeE2ETest {
                     purchaseReview =
                         if (financialPurchase)
                             PurchaseReview(
-                                members = mapOf(ownerId to "Alice", member.uid to "Bob"),
+                                members = mapOf(ownerId to OWNER_NAME, member.uid to MEMBER_NAME),
                                 paidBy = ownerId,
                                 currentUserId = ownerId)
                         else null)
@@ -408,17 +371,19 @@ class ReceiptToFridgeE2ETest {
           }
         }
         assertEquals(saved.id, before.expenses.single().id)
-        assertEquals(480L, before.expenses.single().totalAmountCents)
+        assertEquals(MILK_TOTAL_CENTS, before.expenses.single().totalAmountCents)
         assertEquals(
-            -240L,
+            -MEMBER_SHARE_CENTS,
             BalanceCalculator.calculate(before, listOf(ownerId, member.uid))
                 .netBalancesCents[member.uid])
         compose.runOnIdle { screen.value = Screen.MEMBER_BALANCES }
-        waitForBalance("2.40")
+        waitForBalance(-MEMBER_SHARE_CENTS)
         compose.onNodeWithText(context.getString(R.string.settlement_action)).performClick()
-        compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT).performTextReplacement("1.00")
+        compose
+            .onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
+            .performTextReplacement(amountInput(REPAYMENT_CENTS))
         compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).performClick()
-        waitForBalance("1.40")
+        waitForBalance(-REMAINING_CENTS)
         val after = runBlocking {
           withTimeout(TIMEOUT) {
             memberLedger.observeHouseholdFinances(household.id).first {
@@ -426,16 +391,28 @@ class ReceiptToFridgeE2ETest {
             }
           }
         }
-        assertEquals(100L, after.settlements.single().amountCents)
+        assertEquals(REPAYMENT_CENTS, after.settlements.single().amountCents)
         assertEquals(1, after.expenses.size)
         assertEquals(
-            -140L,
+            -REMAINING_CENTS,
             BalanceCalculator.calculate(after, listOf(ownerId, member.uid))
                 .netBalancesCents[member.uid])
         compose.runOnIdle { screen.value = Screen.OWNER_BALANCES }
-        waitForBalance("1.40")
+        waitForBalance(REMAINING_CENTS)
         compose.runOnIdle { screen.value = Screen.RECEIPTS }
-        assertEquals(1, history.receipts.value.size)
+        compose.waitForIdle()
+        assertEquals(saved.id, history.receipts.value.single().submission.id)
+        val reread = runBlocking {
+          withTimeout(TIMEOUT) {
+            ownerLedger.observeHouseholdFinances(household.id).first { it.isSynced }
+          }
+        }
+        assertEquals(saved.id, reread.expenses.single().id)
+        assertEquals(REPAYMENT_CENTS, reread.settlements.single().amountCents)
+        assertEquals(
+            -REMAINING_CENTS,
+            BalanceCalculator.calculate(reread, listOf(ownerId, member.uid))
+                .netBalancesCents[member.uid])
       }
     } finally {
       compose.runOnIdle { screen.value = Screen.OWNER_FRIDGE }
@@ -504,18 +481,68 @@ class ReceiptToFridgeE2ETest {
     OWNER_BALANCES,
   }
 
-  private fun waitForBalance(amount: String) {
+  private fun waitForBalance(cents: Long) {
+    val amount =
+        formatSignedFinanceAmount(cents, compose.activity.resources.configuration.locales[0])
     compose.waitUntil(TIMEOUT) {
       compose
-          .onAllNodes(hasTestTag(BalancesTestTags.SUMMARY) and hasText(amount, substring = true))
+          .onAllNodes(hasTestTag(BalancesTestTags.SUMMARY) and hasText(amount))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains(amount, substring = true)
+    compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextEquals(amount)
   }
+
+  private fun sharedReceiptReader() = ReceiptReader {
+    ReceiptParser.parse(
+        listOf(
+            ReceiptLine("Article", 10, 10, 20),
+            ReceiptLine("Quant.", 140, 10, 20),
+            ReceiptLine("Prix", 200, 10, 20),
+            ReceiptLine("Total", 340, 10, 20),
+            ReceiptLine(MILK_NAME, 10, 30, 40),
+            ReceiptLine(MILK_QUANTITY.toString(), 149, 30, 40),
+            ReceiptLine(amountInput(MILK_UNIT_CENTS), 200, 30, 40),
+            ReceiptLine(amountInput(MILK_TOTAL_CENTS), 340, 30, 40),
+            ReceiptLine(BREAD_NAME, 10, 50, 60),
+            ReceiptLine(BREAD_QUANTITY.toString(), 149, 50, 60),
+            ReceiptLine(amountInput(BREAD_TOTAL_CENTS), 200, 50, 60),
+            ReceiptLine(amountInput(BREAD_TOTAL_CENTS), 340, 50, 60),
+            ReceiptLine(
+                "Total CHF ${amountInput(MILK_TOTAL_CENTS + BREAD_TOTAL_CENTS)}", 10, 70, 80)))
+  }
+
+  private fun writeTinyPng(file: File) {
+    val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+    try {
+      file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun amountInput(cents: Long) =
+      "%d.%02d".format(Locale.ROOT, cents / CENTS_PER_UNIT, cents % CENTS_PER_UNIT)
 
   private companion object {
     const val TIMEOUT = 90_000L
     const val OLIVE_OIL_NAME = "Olive oil"
+    const val MILK_NAME = "Milk"
+    const val BREAD_NAME = "Bread"
+    const val OAT_MILK_NAME = "Oat milk"
+    const val COFFEE_NAME = "Coffee"
+    const val OWNER_NAME = "Alice"
+    const val MEMBER_NAME = "Bob"
+    const val CENTS_PER_UNIT = 100L
+    const val MILK_TOTAL_CENTS = 480L
+    const val BREAD_TOTAL_CENTS = 310L
+    const val COFFEE_TOTAL_CENTS = 460L
+    const val REPAYMENT_CENTS = 100L
+    const val MILK_QUANTITY = 2
+    const val BREAD_QUANTITY = 1
+    const val PARTICIPANT_COUNT = 2
+    const val MILK_UNIT_CENTS = MILK_TOTAL_CENTS / MILK_QUANTITY
+    const val MEMBER_SHARE_CENTS = MILK_TOTAL_CENTS / PARTICIPANT_COUNT
+    const val REMAINING_CENTS = MEMBER_SHARE_CENTS - REPAYMENT_CENTS
   }
 }
