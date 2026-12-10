@@ -131,7 +131,7 @@ test("revocation or deletion during generation prevents a cache write", async ()
     assert.equal(db.values.get(recipePath)?.steps, undefined);
   }
 });
-test("malformed generated rows preserve usable details in order without caching", async () => {
+test("malformed generated rows are skipped and usable steps are numbered consecutively", async () => {
   const db = store();
   const modelOutput = {
     ingredients: [
@@ -152,7 +152,7 @@ test("malformed generated rows preserve usable details in order without caching"
     { name: "Pepper", amount: null, unit: null, original: null },
   ]);
   assert.deepEqual(partial.sections, [
-    { name: null, steps: [{ number: 2, text: "Mix" }, { number: 4, text: "Rest" }] },
+    { name: null, steps: [{ number: 1, text: "Mix" }, { number: 2, text: "Rest" }] },
   ]);
   assert.deepEqual(db.values.get(recipePath), suggestion);
 });

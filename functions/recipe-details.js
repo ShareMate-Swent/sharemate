@@ -46,12 +46,13 @@ function mapGeneratedDetails(id, title, ingredients, steps) {
     if ((item.amount !== null && amount === null) || (item.unit !== null && unit === null)) partial = true;
     return [{ name, amount, unit, original: null }];
   });
-  const stepRows = steps.slice(0, MAX_STEPS).flatMap((step, index) => {
+  const instructions = steps.slice(0, MAX_STEPS).flatMap(step => {
     const instruction = text(step);
     if (!instruction) { partial = true; return []; }
-    return [{ number: index + 1, text: instruction }];
+    return [instruction];
   });
-  if (!ingredientRows.length || !stepRows.length) throw recipeError("malformed");
+  if (!ingredientRows.length || !instructions.length) throw recipeError("malformed");
+  const stepRows = instructions.map((instruction, index) => ({ number: index + 1, text: instruction }));
   return {
     id, title: recipeTitle, imageUrl: null, sourceUrl: null, instructionText: null,
     ingredients: ingredientRows, sections: [{ name: null, steps: stepRows }], partial,
