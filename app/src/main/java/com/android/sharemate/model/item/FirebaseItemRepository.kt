@@ -195,7 +195,7 @@ class FirebaseItemRepository(
 
   override suspend fun updateItemImageIfAbsent(
       itemId: String,
-      expectedName: String,
+      expectedName: String?,
       image: ItemImage
   ): ItemImageUpdateResult {
     if (itemId.isBlank() || '/' in itemId) {
@@ -207,7 +207,7 @@ class FirebaseItemRepository(
           .runTransaction { transaction ->
             val snapshot = transaction.get(document)
             if (!snapshot.exists() ||
-                snapshot.getString(ItemFields.NAME) != expectedName ||
+                (expectedName != null && snapshot.getString(ItemFields.NAME) != expectedName) ||
                 snapshot.get(ItemFields.IMAGE) != null) {
               ItemImageUpdateResult.Ignored
             } else {

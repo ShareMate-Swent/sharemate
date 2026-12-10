@@ -709,6 +709,7 @@ open class MainActivity : ComponentActivity() {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
                             expenseRecordings = shareMateApp.expenseRecordings,
+                            foodDefaults = shareMateApp.foodCatalog,
                             onBack = { navController.leave(AppRoutes.Receipts) })
                       }
                     }
@@ -992,6 +993,7 @@ open class MainActivity : ComponentActivity() {
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
+                      foodDefaults = shareMateApp.foodCatalog,
                       expirationPreferences = expirationPreferencesProvider,
                       pseudoRepository = pseudoRepository,
                       memberNameRepository = memberNameRepository,

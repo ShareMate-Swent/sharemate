@@ -8,6 +8,7 @@ import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
+import java.time.LocalDate
 import java.util.Collections
 import java.util.UUID
 
@@ -24,6 +25,8 @@ class InventorySubmission(
     val expenseProgress: ExpenseProgress = ExpenseProgress.QUEUED,
     /** Selected from the household type and retained for offline replay. */
     val sharing: ItemSharing = ItemSharing.SHARED,
+    /** Purchase day retained with a reviewed draft until the expiry dates are finalized. */
+    val purchasedOn: LocalDate? = null,
 ) {
   val items: List<StagedItem> = Collections.unmodifiableList(ArrayList(items))
 
@@ -75,7 +78,8 @@ class InventorySubmission(
           expense == other.expense &&
           inventoryConfirmed == other.inventoryConfirmed &&
           expenseProgress == other.expenseProgress &&
-          sharing == other.sharing
+          sharing == other.sharing &&
+          purchasedOn == other.purchasedOn
 
   override fun hashCode(): Int =
       listOf(
@@ -87,12 +91,22 @@ class InventorySubmission(
               expense,
               inventoryConfirmed,
               expenseProgress,
-              sharing)
+              sharing,
+              purchasedOn)
           .hashCode()
 
   fun withProgress(confirmed: Boolean, progress: ExpenseProgress = expenseProgress) =
       InventorySubmission(
-          id, ownerId, householdId, items, draft, expense, confirmed, progress, sharing)
+          id,
+          ownerId,
+          householdId,
+          items,
+          draft,
+          expense,
+          confirmed,
+          progress,
+          sharing,
+          purchasedOn)
 
   companion object {
     /** Product policy keeps one atomic batch and its retained receipt comfortably bounded. */
@@ -131,6 +145,7 @@ object InventorySubmissionFields {
   /** Whether a row's category came from a selection or prefill. */
   const val CATEGORY_EXPLICIT = "categoryExplicit"
   const val EXPIRATION_DATE = "expirationDate"
+  const val PURCHASED_ON = "purchasedOn"
   const val DRAFT = "draft"
   const val SHARING = "sharing"
   const val EXPENSE = "expense"

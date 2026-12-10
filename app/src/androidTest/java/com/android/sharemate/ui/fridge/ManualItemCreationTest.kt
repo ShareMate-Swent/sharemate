@@ -472,14 +472,16 @@ class ManualItemCreationTest {
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
-        expectedName: String,
+        expectedName: String?,
         image: ItemImage
     ): ItemImageUpdateResult {
       var result: ItemImageUpdateResult = ItemImageUpdateResult.Ignored
       items.update { current ->
         result = ItemImageUpdateResult.Ignored
         current.map {
-          if (it.id == itemId && it.name == expectedName && it.image == null) {
+          if (it.id == itemId &&
+              (expectedName == null || it.name == expectedName) &&
+              it.image == null) {
             result = ItemImageUpdateResult.Updated
             it.copy(image = image)
           } else it
