@@ -783,6 +783,65 @@ estimate in the [Purdue guide][purdue].
 `salted-caramel-ice-cream`, `stracciatella-ice-cream`, `strawberry-ice-cream`,
 `strawberry-sorbet`, `vanilla-ice-cream`.
 
+## Defaults for the existing recipe entries
+
+All 44 recipe entries now carry an image term and a fridge category. Their
+recipe keys, provider search terms and recipe aliases stay the same.
+The extra labels in the fridge index also let a bare `RASPBERRY` or
+`BLUEBERRY` resolve to an existing fresh-food entry.
+
+| Products with new default durations | Days | Storage form and source |
+| --- | ---: | --- |
+| Apples, ripe bananas, citrus and strawberries | 1–21 | Whole fruit stored as directed in the [NDSU guide][ndsu] and [Virginia Tech produce table][produce]. The one-day strawberry default uses the low end of the 1–2 day refrigerated strawberry row in Table 1. |
+| Vegetables | 2–7 | Whole fresh produce, stored as directed in the [NDSU][ndsu], [Virginia Tech][produce] and [Texas A&M][texas] tables. Keep whole potatoes, sweet potatoes, garlic and onions cool, dry and ventilated. |
+| Milk, cream, plain yogurt, mozzarella, Parmesan and cream cheese | 5–21 | Store covered at or below 4 °C according to [FoodKeeper], the [Nebraska guide][unl] and the dairy rows above. |
+| Bread, flour, black pepper, salt, sugar and olive oil | 2–360 | Sealed or covered pantry staples. See the [USDA bread guide][bread-source], [Migros dry grocery minimum][migros-storage], [Texas A&M chart][texas] and [Penn State pantry guide][penn-state-pantry]. |
+
+Generic `RICE` and `PASTA` labels still match for images and categories.
+The default date is blank because the label can mean either a dry or cooked
+product. Other existing dates stay as recorded above.
+
+## Everyday groceries
+
+### Fresh groceries and dairy
+
+A general label can have a category and image term while leaving expiry
+to the package or the user. This applies to `FISH` / `POISSON`, `TUNA` /
+`THON`, `SARDINES` and `SAUCISSES`. The same rule applies to other labels
+that leave fresh, frozen, canned, raw or cooked forms ambiguous. The explicit
+fresh tuna and sardine aliases keep the documented one-day refrigerated raw
+default. See the [USDA seafood guide][seafood] and [federal cold storage chart][cold].
+
+| Products with default durations | Days | Storage form and source |
+| --- | ---: | --- |
+| Cherries | 1 | Whole fresh cherries kept refrigerated. The `Cherries` row in the refrigerator section of [Virginia Tech Table 1][produce] gives 1–2 days. |
+| Pears, kiwis, stone fruit, table grapes and mandarins | 3–7 | Whole produce, refrigerated after ripening where applicable. See the [Virginia Tech produce table][produce] and [NDSU guide][ndsu]. |
+| Fresh vegetables and herbs | 2–7 | Store as directed by the [Virginia Tech][produce], [NDSU][ndsu] and [Texas A&M][texas] tables. |
+| Cooked chicken, steaks, chops and bacon | 3 | Refrigerated at or below 4 °C. See the corresponding leftover, whole-cut and bacon rows in the [federal cold storage chart][cold]. |
+| Smoked salmon | 2 | Refrigerated retail product. Follow any shorter use-by or after-opening instruction. See [FoodKeeper]. |
+| Dairy and eggs | 2–60 | Keep covered at or below 4 °C. See the egg, milk, cheese and margarine rows in the [NDSU guide][ndsu] and [Nebraska guide][unl]. |
+| Vinegar, honey, peanut butter and dry grains | 29–360 | Keep closed in a cool, dry pantry. See the [Clemson guide][clemson], [Texas A&M chart][texas] and [Migros grocery minimum][migros-storage]. |
+
+`MELON` is a general label and has no default. The 1–2 day melons row
+in [Virginia Tech Table 1][produce] applies to room-temperature storage.
+The existing entry for a whole ripe cantaloupe keeps that documented
+one-day offset. General `FIG` also has no default.
+
+### Pantry, drinks and frozen groceries
+
+Dry and canned labels distinguish storage forms. `PÂTES SÈCHES` keeps a
+pantry offset. `THON EN CONSERVE` and `SARDINES EN BOÎTE` use the sealed
+can offset. General blackcurrant and redcurrant labels leave the date blank.
+
+| Products with default durations | Days | Storage form and source |
+| --- | ---: | --- |
+| Fresh unfilled bread and brioche | 2 | Covered at room temperature. See the [USDA bread guidance][bread-source]. |
+| Dry grains, pasta, seeds, nuts, dried fruit and baking ingredients | 29–360 | Closed containers in a cool, dry pantry. The shorter offsets follow the [Migros grocery minimum][migros-storage]. Dry rice uses 180 days to cover brown rice. See the [Clemson guide][clemson]. |
+| Chocolate, honey, vinegar, oil and dry spices | 30–360 | Closed dry containers, with oil kept cool and dark. See [Clemson][clemson], [Penn State][penn-state-pantry] and [Texas A&M][texas]. |
+| Commercial canned groceries | 360 | Intact unopened cans in a cool, dry pantry. See the [USDA canned goods guidance][cans]. |
+| Frozen groceries | 29–240 | Quality offsets at or below −18 °C. See the [NDSU guide][ndsu], [Nebraska guide][unl] and [FoodKeeper]. |
+| Plant drinks and chocolate milk | 5 | Keep covered at or below 4 °C after opening. See the milk and nondairy milk rows in the [Nebraska guide][unl] and the UHT guidance above. |
+
 [cold]: https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts
 [ndsu]: https://www.ndsu.edu/agriculture/extension/publications/food-storage-guide-answers-question
 [FoodKeeper]: https://www.foodsafety.gov/keep-food-safe/foodkeeper-app
@@ -806,3 +865,4 @@ estimate in the [Purdue guide][purdue].
 [cans]: https://ask.fsis.usda.gov/article/How-long-can-you-keep-canned-goods
 [burrata]: https://cdn.api.groupe-pomona.fr/public/products/0196598/branch/pf/medias/burrata-17-mg-120-g_0196598_pf_technical.pdf#page=2
 [stracciatella]: https://www.hanos.be/fr/product/von-burrata-stracciatella-40708320
+[penn-state-pantry]: https://extension.psu.edu/storing-staple-ingredients-in-the-kitchen

@@ -60,32 +60,48 @@ class FoodCatalogTest {
     val foods = Json.parseToJsonElement(source).jsonObject.getValue("foods").jsonArray
     val keys = mutableSetOf<String>()
     var fridgeOnlyCount = 0
+    var fridgeOnlyWithDurationCount = 0
 
     for (food in foods) {
       val row = food.jsonObject
       val key = row.getValue("ingredientKey").jsonPrimitive.content
       val aliases = row["fridgeAliases"]?.jsonArray.orEmpty()
+      val fridgeOnly = row["searchName"] == null
+      val days = row["shelfLifeDays"]?.jsonPrimitive?.content?.toInt()
       assertTrue("Duplicate ingredientKey $key", keys.add(key))
 
       for (alias in aliases) {
         val label = alias.jsonPrimitive.content
         val entry = checkNotNull(catalog.lookup(label)) { "Unresolved fridge alias $label ($key)" }
         assertEquals(label, key, entry.ingredientKey)
-        if (row["searchName"] == null) {
+        if (fridgeOnly) {
           assertNull(label, entry.searchName)
           assertTrue("Missing image term for $key", entry.imageSearchName?.isNotBlank() == true)
           assertNotNull("Missing category for $key", entry.category)
-          assertTrue("Invalid duration for $key", (entry.shelfLifeDays ?: 0) > 0)
+          assertEquals("Duration for $key", days, entry.shelfLifeDays)
         }
       }
 
-      if (row["searchName"] == null) {
+      if (days != null) {
+        assertTrue("Invalid duration for $key", days > 0)
+      }
+      if (fridgeOnly) {
         assertTrue("Missing fridge aliases for $key", aliases.isNotEmpty())
         fridgeOnlyCount++
+        if (days != null) {
+          fridgeOnlyWithDurationCount++
+        }
+      } else {
+        val entry = checkNotNull(catalog.lookup(row.getValue("searchName").jsonPrimitive.content))
+        assertTrue("Missing image term for $key", entry.imageSearchName?.isNotBlank() == true)
+        assertNotNull("Missing category for $key", entry.category)
       }
     }
 
-    assertTrue("Expected at least 1,000 fridge-only entries", fridgeOnlyCount >= 1000)
+    assertTrue("Expected at least 1,200 fridge-only entries", fridgeOnlyCount >= 1200)
+    assertTrue(
+        "Expected at least 1,000 fridge-only entries with a duration",
+        fridgeOnlyWithDurationCount >= 1000)
   }
 
   @Test
@@ -127,13 +143,65 @@ class FoodCatalogTest {
   }
 
   @Test
-  fun metadataIsOptionalForARecognizedFood() {
-    val apple = checkNotNull(catalog.lookup("pomme"))
+  fun previouslyIncompleteRecipeFoodsHaveFridgeMetadata() {
+    val added = LocalDate.of(2026, 12, 10)
+    val apple = checkNotNull(catalog.lookup("POMME"))
 
-    assertEquals("apple", apple.ingredientKey)
-    assertNull(apple.imageSearchName)
-    assertNull(apple.category)
-    assertNull(apple.shelfLifeDays)
+    assertEquals("apple", apple.searchName)
+    assertEquals("apple fruit", apple.imageSearchName)
+    assertEquals(ItemCategory.FRUITS, apple.category)
+    assertEquals(
+        ExpirationDates.toDate(added.plusDays(21)), catalog.defaultExpirationDate("POMME", added))
+    assertNull(catalog.defaultExpirationDate("PASTA", added))
+  }
+
+  @Test
+  fun everydayAliasesResolveToExistingFoodEntries() {
+    assertEquals("fresh-raspberries", catalog.lookup("RASPBERRY")?.ingredientKey)
+    assertEquals("fresh-blueberries", catalog.lookup("BLUEBERRY")?.ingredientKey)
+    assertEquals("fresh-whole-ripe-watermelon", catalog.lookup("WATERMELON")?.ingredientKey)
+    assertEquals(1, catalog.lookup("THON FRAIS")?.shelfLifeDays)
+    assertEquals(1, catalog.lookup("SARDINES FRAÎCHES")?.shelfLifeDays)
+  }
+
+  @Test
+  fun everydayFridgeFoodsResolveInFrenchAndEnglish() {
+    val pear = checkNotNull(catalog.lookup("PEAR"))
+    assertEquals(pear, catalog.lookup("POIRES"))
+    assertEquals(ItemCategory.FRUITS, pear.category)
+    assertEquals(3, pear.shelfLifeDays)
+
+    val yogurt = checkNotNull(catalog.lookup("YOGURT"))
+    assertEquals(yogurt, catalog.lookup("YOGHURT"))
+    assertEquals(yogurt, catalog.lookup("YAOURT"))
+    assertEquals("plain yogurt", yogurt.imageSearchName)
+    assertEquals(ItemCategory.DAIRY, yogurt.category)
+    assertEquals(5, yogurt.shelfLifeDays)
+  }
+
+  @Test
+  fun genericReceiptLabelsDoNotAssumeAStorageForm() {
+    for (label in listOf("THON", "SARDINES", "POISSON", "SAUCISSES", "CHEESE", "MELON", "FIGUE")) {
+      val entry = checkNotNull(catalog.lookup(label))
+      assertNotNull(label, entry.imageSearchName)
+      assertNotNull(label, entry.category)
+      assertNull(label, entry.shelfLifeDays)
+    }
+    assertEquals(1, catalog.lookup("Thon frais")?.shelfLifeDays)
+    assertEquals(1, catalog.lookup("CERISES")?.shelfLifeDays)
+  }
+
+  @Test
+  fun explicitDryAndCannedLabelsUseTheirOwnDefaults() {
+    val added = LocalDate.of(2026, 12, 10)
+
+    assertNull(catalog.defaultExpirationDate("PASTA", added))
+    assertEquals(
+        ExpirationDates.toDate(added.plusDays(360)),
+        catalog.defaultExpirationDate("PÂTES SÈCHES", added))
+    assertNull(catalog.defaultExpirationDate("THON", added))
+    assertEquals(360, catalog.lookup("THON EN CONSERVE")?.shelfLifeDays)
+    assertEquals(360, catalog.lookup("SARDINES EN BOÎTE")?.shelfLifeDays)
   }
 
   @Test
