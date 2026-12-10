@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { correctReceipt } = require("./receipt-corrections");
@@ -327,4 +328,69 @@ test('receipt metadata stays editable after an independent ledger edit', async (
   await correctReceipt(db, 'bob', { ...request, ownerId: 'alice', expense: request.originalExpense });
   assert.deepEqual(records.get(path), adjusted);
   assert.equal(records.get(backup).title, request.title);
+});
+
+const day = text => new Date(`${text}T00:00:00Z`).getTime();
+
+test('a correction carries the category and expiration date to the fridge and the reopened receipt', async () => {
+  const { db, records, request } = privateFixture();
+  request.originalRows = request.originalRows.map(r => ({ ...r }));
+  request.rows = [
+    { ...request.originalRows[0], category: 'DAIRY', expirationDate: '2027-03-14' },
+    { ...request.originalRows[1] },
+    { id: 'apples', name: 'Apples', quantity: 1, priceCents: '150', category: 'FRUITS', expirationDate: '2027-04-01' },
+  ];
+  await correctReceipt(db, 'alice', request);
+
+  const milk = records.get('items/receipt_0');
+  assert.equal(milk.category, 'DAIRY');
+  assert.equal(milk.expirationDate.toMillis(), day('2027-03-14'));
+  assert.equal(milk.name, 'Milk');
+  assert.equal(milk.quantity, 2n);
+  assert.equal(records.get('items/receipt_1').category, 'groceries');
+  const apples = records.get('items/receipt_edit_correction_2');
+  assert.equal(apples.category, 'FRUITS');
+  assert.equal(apples.expirationDate.toMillis(), day('2027-04-01'));
+
+  const saved = JSON.parse(records.get('users/alice/receiptBackups/receipt').submission).rows;
+  assert.equal(saved[0].category, 'DAIRY');
+  assert.equal(saved[0].expirationDate, '2027-03-14');
+  assert.equal(Object.hasOwn(saved[1], 'category'), false);
+  const marker = records.get('users/alice/inventorySubmissions/receipt').rows;
+  assert.ok(marker.every(r => !Object.hasOwn(r, 'category') && !Object.hasOwn(r, 'expirationDate')));
+});
+
+test('a rename keeps the receipt category and expiration date and leaves them alone in the fridge', async () => {
+  const { db, records, request } = privateFixture();
+  const detailed = { ...request.originalRows[0], category: 'DAIRY', expirationDate: '2027-03-14' };
+  request.originalRows = [detailed, request.originalRows[1]];
+  request.rows = [{ ...detailed, name: 'Oat milk' }, request.originalRows[1]];
+  records.get('items/receipt_0').category = 'FROZEN';
+  await correctReceipt(db, 'alice', request);
+
+  const milk = records.get('items/receipt_0');
+  assert.equal(milk.name, 'Oat milk');
+  assert.equal(milk.category, 'FROZEN');
+  assert.equal(Object.hasOwn(milk, 'expirationDate'), false);
+  const saved = JSON.parse(records.get('users/alice/receiptBackups/receipt').submission).rows[0];
+  assert.equal(saved.category, 'DAIRY');
+  assert.equal(saved.expirationDate, '2027-03-14');
+
+  const next = { ...request, operationId: 'second', originalRevision: 1, originalTitle: request.title,
+    originalRows: request.rows, rows: [{ ...request.rows[0], name: 'Milk' }, request.rows[1]] };
+  await correctReceipt(db, 'alice', next);
+  assert.equal(records.get('items/receipt_0').name, 'Milk');
+});
+
+test('a correction rejects unknown categories and invalid expiration dates', async () => {
+  for (const details of [
+    { category: 'groceries' }, { category: null }, { expirationDate: '2027-02-30' },
+    { expirationDate: '14/03/2027' }, { expirationDate: 1789000000000 }, { expirationDate: null },
+  ]) {
+    const { db, records, request } = privateFixture();
+    request.rows = [{ ...request.originalRows[0], ...details }, request.originalRows[1]];
+    const before = structuredClone(records);
+    await assert.rejects(correctReceipt(db, 'alice', request), { code: 'invalid-argument' });
+    assert.deepEqual(records, before);
+  }
 });
