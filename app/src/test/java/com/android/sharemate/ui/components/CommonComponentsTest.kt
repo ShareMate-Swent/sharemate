@@ -3,7 +3,9 @@
 package com.android.sharemate.ui.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
@@ -278,6 +280,29 @@ class CommonComponentsTest {
         .performClick()
     assertTouchTarget("back")
     assertEquals(listOf("back"), calls)
+  }
+
+  @Test
+  fun disabledBackButtonCannotBeTapped() {
+    show { AppBackButton(onBack = { calls += "back" }, testTag = "back", enabled = false) }
+    compose.onNodeWithTag("back").assertIsNotEnabled().performClick()
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun primaryButtonShowsItsLeadingContentBeforeTheLabelAndStillClicks() {
+    show {
+      AppPrimaryButton(
+          "Google",
+          { calls += "google" },
+          leadingContent = { Box(Modifier.size(Dimens.spacingM).testTag("logo")) },
+          modifier = Modifier.testTag("google"))
+      AppPrimaryButton("Plain", {})
+    }
+    compose.onNodeWithTag("logo", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("Google").assertIsDisplayed().performClick()
+    assertEquals(listOf("google"), calls)
+    compose.onAllNodesWithTag("logo", useUnmergedTree = true).assertCountEquals(1)
   }
 
   @Test

@@ -45,6 +45,8 @@ internal object ComponentLayout {
   val backButtonSize = 44.dp
   /** Size of the arrow inside the round back button. */
   val backIconSize = 22.dp
+  /** Opacity of the arrow of a disabled round back button, as Material dims disabled content. */
+  const val disabledContentAlpha = 0.38f
   /** Elevation of the round back button. */
   val backButtonElevation = 1.dp
   /** Height of one segment of a step indicator. */

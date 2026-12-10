@@ -1,9 +1,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.components
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +29,7 @@ import com.android.sharemate.ui.theme.Dimens
  * @param enabled Whether the button can be tapped.
  * @param loading Whether the action is running.
  * @param loadingTestTag Test tag of the progress indicator shown while [loading].
+ * @param leadingContent Shown before the label, for example a brand logo; nothing when null.
  */
 @Composable
 fun AppPrimaryButton(
@@ -36,6 +39,7 @@ fun AppPrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     loadingTestTag: String? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
   val progressTag = if (loadingTestTag == null) Modifier else Modifier.testTag(loadingTestTag)
   Button(
@@ -51,6 +55,10 @@ fun AppPrimaryButton(
           strokeWidth = Dimens.progressStrokeWidth,
       )
     } else {
+      leadingContent?.let {
+        it()
+        Spacer(Modifier.width(Dimens.spacingS))
+      }
       SingleLineText(text, MaterialTheme.typography.labelLarge)
     }
   }
