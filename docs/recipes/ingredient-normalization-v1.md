@@ -2,9 +2,11 @@
 # Ingredient normalization V1
 
 This contract extends the existing `suggestRecipes` callable. Spoonacular supplies the
-recipes, counts, IDs, images and details. Groq Free is an optional spelling and language
-fallback, disabled by default. The Android snapshot remains the source of stock identity
-and freshness. No new callable, paid fallback, inventory writes or offline data fields.
+recipes, counts, IDs, images and details. The Groq spelling fallback was removed in
+[#774](https://github.com/ShareMate-Swent/sharemate/issues/774): Gemini
+([#771](https://github.com/ShareMate-Swent/sharemate/issues/771)) reads raw names, and its
+data flow is described in the [Gemini privacy note](gemini-privacy.md). The Android
+snapshot remains the source of stock identity and freshness. No new callable, paid fallback, inventory writes or offline data fields.
 
 ## Batch contract
 
@@ -41,43 +43,11 @@ candidates (light and heavy cream), with no generic cream key in that fixture.
 Keep green onion distinct from onion, whole milk from skim milk, and apple from
 applesauce. Recheck the name bounds and forbidden characters after canonical lookup.
 
-## Optional Groq boundary
+## Optional proposer
 
-`propose(items, {signal}) -> Promise<Proposal[]>` receives at most eight unresolved
-items as `{index, name, candidateKeys}`, with at most five eligible lexicon keys per item.
-It returns `{index, ingredientKey}` for every supplied index, with null for abstention.
-The [contract schema](ingredient-normalization-v1.schema.json) defines these input
-rows and the strict object wrapping the proposals. The adapter unwraps it. Reject a malformed,
-incomplete or duplicate-index batch, or a proposal outside its row's candidates.
-The deterministic validator checks evidence and meaningful qualifiers before accepting
-any proposal. It may accept a novel typo with sufficient evidence. A model choice
-alone cannot break an unresolved food ambiguity. Names without eligible candidates
-remain unknown. No provider prompts or responses are persisted or logged by ShareMate.
-
-Use a fixed Groq Free model (`openai/gpt-oss-20b`), a backend-only key and no tools,
-retry or paid fallback. Supply only bounded names, indexes and candidate identifiers.
-Keep the option off by default and skip it without an enabled Free configuration.
-Use one optional attempt per suggestion, capped at 2 s for the optional path,
-including at most 1.5 s for HTTP, within the existing 15 s callable budget.
-Preserve the Spoonacular timeout of up to 8 s and skip Groq if the time remaining
-cannot accommodate both deadlines. Honor caller cancellation even during fallback.
-
-`reserveNormalizationAttempt(db, uid, nowMillis) -> Promise<boolean>` grants a slot
-atomically across user and project counters. Initial limits are 2 attempts per UID
-per UTC day, 15 per project per UTC day and a global 30 s cooldown spanning midnight.
-The shared project counter can contend under concurrency. Keep both counter documents
-backend-only (deny all client reads and writes, as for the existing suggestion
-budget). Reuse `storedInteger` from `functions/stored-integer.js` when reading counters.
-Reserve immediately before dispatch and count failed dispatched attempts. A late reservation must not dispatch after
-the deadline. Keep any reservation already committed to avoid unsafe refunds. A budget refusal,
-storage failure, missing key, bad response, timeout or 429 skips the optional
-corrections. The Groq gate does not replace the existing Spoonacular reservations.
-Free inference does not guarantee zero incremental Firebase costs. Production
-activation requires all release checks in the
-[Groq privacy and activation policy](groq-privacy.md#activation-checks). The two
-attempts cap eligible fallback requests, not ingredients or successful
-corrections. Actual benefit depends on unresolved names, candidates, other users'
-traffic and provider availability.
+`createIngredientNormalizer({proposer})` still accepts an optional
+`propose(items, {signal})` function for the `proposerCases` fixtures. Production passes no
+proposer, so only the deterministic resolver runs.
 
 ## Callable compatibility and expiry matching
 
@@ -85,7 +55,7 @@ Keep the existing request shape and household authorization. After validating th
 request, P4 filters out names containing an ASCII comma **before** invoking the
 normalizer or reserving quota. Pass the remaining names with their original,
 possibly sparse indexes. Do not split, clean, renumber or write back excluded names.
-If none remain, return `{recipes: []}` after authorization, without a Groq or
+If none remain, return `{recipes: []}` after authorization, without a
 Spoonacular reservation or provider call.
 
 Build one Spoonacular query from resolved search names and unresolved originals
@@ -129,11 +99,10 @@ expiry status, the default order, stable ties, title sorts, cancellation and no 
 | PR | Owns | Interface and acceptance |
 | --- | --- | --- |
 | P1 | `functions/ingredient-normalizer.js`, sibling lexicon and unit tests | Export `normalizeBatch(items, {signal})` on a normalizer with an injected optional proposer. Export `exactIngredientKey(name)` for provider metadata. Pass the text fixtures, reject qualifier changes and never require a typo to be an exact alias. |
-| P2 | `functions/ingredient-groq.js`, `functions/ingredient-normalization-budget.js`, their tests and any counter-only rules | Export `createGroqProposer({key, transport})` returning `propose`, and `reserveNormalizationAttempt(db, uid, nowMillis)`. Test schema, timeouts, disabled mode, malformed and rejected proposals, atomic concurrency, cooldown, UTC reset and denied client reads/writes. |
 | P3 | Android recipe index decoder, `FirebaseRecipeRepository.kt` and repository tests | Decode `matchedIngredientIndexesV1(value, submittedCount)` as a validated index list or null. Test duplicate stocks, empty versus absent, invalid indexes, legacy behavior and no extra calls or writes. |
-| P4 | `functions/index.js`, `functions/recipes.js` and callable tests | Compose P1 and gated P2, emit indexed metadata and test one Spoonacular call, auth and quota preservation, mixed-name filtering, an all-excluded result without reservations, malformed usage isolation and fallback with Groq simulated. Assert the schema index maximum and name length match the callable input constants. |
+| P4 | `functions/index.js`, `functions/recipes.js` and callable tests | Compose P1, emit indexed metadata and test one Spoonacular call, auth and quota preservation, mixed-name filtering, an all-excluded result without reservations, malformed usage isolation. Assert the schema index maximum and name length match the callable input constants. |
 
-P1, P2 and P3 can start from this contract independently with test doubles. P4
+P1 and P3 can start from this contract independently with test doubles. P4
 integrates their outputs after the existing expiry and recovery repository changes
 are stable (#592 and #579). Keep each PR below 1,000 changed lines including tests.
 

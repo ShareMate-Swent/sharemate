@@ -76,13 +76,7 @@ exports.suggestRecipes = onCall(
   { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
   (request, response) => recipes.suggestRecipes(
     database(), request.auth?.uid, request.data, () => recipeApiKey.value(),
-    undefined, undefined, undefined, {
-      signal: response?.signal,
-      // An optional server environment key keeps disabled deployments independent of Groq.
-      groqKey: () => process.env.GROQ_FREE_INGREDIENT_NORMALIZATION_ENABLED === "true"
-        ? process.env.GROQ_INGREDIENT_NORMALIZATION_API_KEY
-        : undefined,
-    }));
+    undefined, undefined, undefined, { signal: response?.signal }));
 
 const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const EATEN_BATCH_FUNCTION = "deliverEatenNotificationBatch";
