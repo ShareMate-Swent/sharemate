@@ -1,4 +1,5 @@
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <!-- Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com> -->
 
 # ShareMate
@@ -25,25 +26,25 @@ filter.
 ## Good Code review process :
 https://github.com/swent-epfl/public/blob/main/project/README.md#reviewing-code
 
-## How to make a good PR : 
+## How to make a good PR
 
-```
-#### Description
-Add / edit of ...
+When you open a PR on GitHub, the description is pre-filled from
+[`.github/pull_request_template.md`](.github/pull_request_template.md). Fill in every section and
+delete the hints you no longer need. Good examples: #726, #723.
 
-#### Type of changes
-- [ ]  Bug(s) fixes
-- [ ]  New Feature
-- [ ]  Refactoring / Code cleaning
-- [ ]  Documentation
-
-#### Screenshots / Demonstration (if applicable)
-
-#### Checklist
-- [ ] The code formatting is correct. (./gradlew ktfmtCheck)
-- [ ] The tests pass locally.
-- [ ] I verified that there are no warnings or errors in the console.
-```
+- **Description:** link the task (`Closes #<task>`) and its user story, say what changes for the
+  user, then the design choices a reviewer should question, the files that change and what the
+  tests cover. Update it when a review changes the design.
+- **Screenshots / Demonstration:** required for every UI change.
+- **Checklist:** say which commands you actually ran (`./gradlew check`, `ktfmtCheck`,
+  instrumented tests).
+- **AI disclosure** (required on every PR, see [AGENTS.md](AGENTS.md#ai-disclosure)):
+  - **Tool:** which agent and model, e.g. Claude Code (Claude Opus 5.5).
+  - **What the AI wrote:** which code, tests and texts.
+  - **What I decided:** the design choices you made and what you changed in the AI's output.
+  - **What I checked:** how you verified it beyond CI (tests, emulator, edge cases).
+  - **What I checked by hand:** what you did in the app, on the final commit, as a user would, and
+    what you saw. "Ran the tests" is not a hand check. Do not merge while it says "pending".
 
 ## Naming convention of branches : 
 
