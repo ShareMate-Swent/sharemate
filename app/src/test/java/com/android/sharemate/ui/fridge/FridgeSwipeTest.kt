@@ -137,6 +137,47 @@ class FridgeSwipeTest {
     composeRule.onNodeWithTag(C.Tag.fridge_swipe_eaten_background).assertDoesNotExist()
   }
 
+  /** Cancels a long left drag of the milk row while animations are paused, so it stays offset. */
+  private fun cancelLongLeftDragWithPausedAnimations() {
+    composeRule.mainClock.autoAdvance = false
+    val distance = with(composeRule.density) { LONG_DRAG.toPx() }
+    composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk")).performTouchInput {
+      down(center)
+      moveBy(Offset(-distance, 0f))
+      cancel()
+    }
+  }
+
+  /** Releases a new drag of the milk row, [distance] pixels to the right of where it starts. */
+  private fun dragMilkRight(distance: Float) =
+      composeRule.onNodeWithTag(C.Tag.fridgeSwipe("milk")).performTouchInput {
+        down(center)
+        moveBy(Offset(distance, 0f))
+        up()
+      }
+
+  @Test
+  fun aShortDragAfterACancelledOneChangesNothing() {
+    showFridge()
+    cancelLongLeftDragWithPausedAnimations()
+
+    dragMilkRight(with(composeRule.density) { AFTER_CANCEL_DRAG.toPx() })
+    composeRule.mainClock.autoAdvance = true
+
+    composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+  }
+
+  @Test
+  fun aLongDragAfterACancelledOneUsesOnlyItsOwnDirection() {
+    showFridge()
+    cancelLongLeftDragWithPausedAnimations()
+
+    dragMilkRight(with(composeRule.density) { LONG_DRAG.toPx() })
+    composeRule.mainClock.autoAdvance = true
+
+    composeRule.runOnIdle { assertEquals(listOf("milk" to ItemStatus.DISCARDED), changes) }
+  }
+
   @Test
   fun physicalDirectionsAreKeptInRightToLeftLayouts() {
     showFridge(layoutDirection = LayoutDirection.Rtl)
@@ -366,6 +407,9 @@ class FridgeSwipeTest {
   private companion object {
     /** Below the 56dp swipe threshold. */
     val SHORT_DRAG = 20.dp
+
+    /** The short drag of the review's case, below the threshold. */
+    val AFTER_CANCEL_DRAG = 22.dp
 
     /** Well past that threshold. */
     val LONG_DRAG = 150.dp

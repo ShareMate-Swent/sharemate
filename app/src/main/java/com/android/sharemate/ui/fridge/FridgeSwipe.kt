@@ -79,38 +79,49 @@ internal fun SwipeableFridgeItem(
   val currentEnabled by rememberUpdatedState(enabled)
   val threshold = with(LocalDensity.current) { FridgeLayout.swipeThreshold.toPx() }
   val scope = rememberCoroutineScope()
-  var offset by remember(itemId) { mutableFloatStateOf(0f) }
+  // What the current gesture moved the row, measured from where it started: the only distance
+  // that decides the status. What earlier gestures left keeps sliding back in [settlingOffset].
+  var gestureOffset by remember(itemId) { mutableFloatStateOf(0f) }
+  var settlingOffset by remember(itemId) { mutableFloatStateOf(0f) }
   var settling by remember(itemId) { mutableStateOf<Job?>(null) }
   fun springBack() {
     settling?.cancel()
-    settling = scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+    val from = settlingOffset + gestureOffset
+    gestureOffset = 0f
+    settlingOffset = from
+    settling = scope.launch { animate(from, 0f) { value, _ -> settlingOffset = value } }
   }
   // A drag interrupted by the row being disabled gets no end event: put the row back.
-  LaunchedEffect(enabled) { if (!enabled && offset != 0f) springBack() }
+  LaunchedEffect(enabled) { if (!enabled && gestureOffset != 0f) springBack() }
   val gesture =
       if (enabled) {
         Modifier.pointerInput(itemId) {
           detectHorizontalDragGestures(
-              onDragStart = { settling?.cancel() },
+              onDragStart = { gestureOffset = 0f },
               onDragEnd = {
-                if (currentEnabled) swipeStatus(offset, threshold)?.let(currentOnStatusChange)
+                if (currentEnabled) {
+                  swipeStatus(gestureOffset, threshold)?.let(currentOnStatusChange)
+                }
                 springBack()
               },
               onDragCancel = { springBack() },
           ) { change, dragAmount ->
             change.consume()
             val width = size.width.toFloat()
-            offset = (offset + dragAmount).coerceIn(-width, width)
+            gestureOffset = (gestureOffset + dragAmount).coerceIn(-width, width)
           }
         }
       } else {
         Modifier
       }
   Box(Modifier.testTag(C.Tag.fridgeSwipe(itemId)).then(gesture)) {
+    val offset = settlingOffset + gestureOffset
+    // While dragging, show what this gesture would do; while sliding back, what the row uncovers.
+    val previewOffset = if (gestureOffset != 0f) gestureOffset else settlingOffset
     val preview =
         when {
-          offset < 0f -> ItemStatus.EATEN
-          offset > 0f -> ItemStatus.DISCARDED
+          previewOffset < 0f -> ItemStatus.EATEN
+          previewOffset > 0f -> ItemStatus.DISCARDED
           else -> null
         }
     preview?.let { SwipeBackground(it, Modifier.matchParentSize()) }
