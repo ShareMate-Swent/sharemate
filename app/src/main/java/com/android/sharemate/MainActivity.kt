@@ -607,10 +607,6 @@ open class MainActivity : ComponentActivity() {
                         }
                         FridgeScreen(
                             viewModel = fridgeViewModel,
-                            onSuggestRecipes = {
-                              recipes.requestRecipes()
-                              navController.selectTab(TopLevelDestination.RECIPES)
-                            },
                             householdName = household.name,
                             headerTrailing = {
                               ProfileEntry(

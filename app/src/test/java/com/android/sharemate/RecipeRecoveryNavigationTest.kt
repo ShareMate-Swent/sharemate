@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.content.ComponentName
@@ -84,7 +85,8 @@ class RecipeRecoveryNavigationTest {
       shadowOf(Looper.getMainLooper()).idle()
       firebase.observedHouseholds.isNotEmpty()
     }
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
+    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
   }
 
   @Test
@@ -100,7 +102,7 @@ class RecipeRecoveryNavigationTest {
     compose.onNodeWithTag(RecipesTestTags.card("1")).assertIsDisplayed()
     assertEquals(2, RecoveryFixture.suggestions)
     compose.onNodeWithTag(RecipesTestTags.BACK_TO_FRIDGE).performClick()
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.fridge_screen_container).assertIsDisplayed()
     assertEquals(2, RecoveryFixture.suggestions)
     assertEquals(0, RecoveryFixture.details)
   }
@@ -263,9 +265,10 @@ class RecipePreviewRestartNavigationTest {
   fun closingAndRelaunchingTheActivityOfflineReadsOnlyAuthenticatedPreviewsWithoutProviderCalls() {
     ActivityScenario.launch(RecipeRecoveryTestActivity::class.java).use {
       compose.waitUntil(5000) {
-        compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+        compose.onAllNodesWithTag(C.Tag.fridge_screen_container).fetchSemanticsNodes().size == 1
       }
-      compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
+      compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+      compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
       compose.onNodeWithTag(RecipesTestTags.LIST).assertExists()
       compose.waitUntil(5000) {
         RuntimeEnvironment.getApplication()

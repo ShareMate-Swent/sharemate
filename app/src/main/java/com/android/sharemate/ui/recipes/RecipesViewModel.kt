@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.lifecycle.ViewModel
@@ -16,10 +17,17 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Shared by the fridge action and Recipes destination; only explicit actions start requests. */
+/**
+ * Graph-scoped state of the Recipes destination and its detail screen; only explicit actions start
+ * requests.
+ */
 class RecipesViewModel
 internal constructor(
     private val repository: RecipeRepository,
@@ -39,6 +47,20 @@ internal constructor(
   val uiState = mutableState.asStateFlow()
   private val gate = RecipeRetryGate(viewModelScope, clock)
   val retryRemainingMillis = gate.remainingMillis
+
+  /**
+   * Whether [requestRecipes] would start a request now: none is running, access was not lost and no
+   * retry cooldown runs. The UI enables Suggest Recipes from this, so it never drifts from the
+   * guard.
+   */
+  val canRequestRecipes: StateFlow<Boolean> =
+      combine(mutableState, retryRemainingMillis) { state, remaining ->
+            state !is RecipesUiState.Loading &&
+                state !is RecipesUiState.Refreshing &&
+                !recovery.accessLost &&
+                remaining == 0L
+          }
+          .stateIn(viewModelScope, SharingStarted.Eagerly, true)
   private var request: Job? = null
   private var generation = 0
 
