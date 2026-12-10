@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.notifications.push
 
 import android.content.Context
@@ -33,6 +34,34 @@ class PushNotificationFormatterTest {
     assertEquals("Inès", notification.title)
     assertEquals("Is there still milk?", notification.text)
     assertEquals("sharemate://app/chat?householdId=home", notification.deepLink)
+  }
+
+  @Test
+  fun anIncidentNamesItsReporterAndPreviewsTheDescriptionInTheChat() {
+    val incident = chat + mapOf("messageType" to "INCIDENT", "text" to " The sink\n is leaking ")
+    val notification = checkNotNull(formatter.format(incident, "alice"))
+
+    assertEquals(AppNotificationType.CHAT_MESSAGE, notification.type)
+    assertEquals(AppNotificationChannel.CHAT, notification.channel)
+    assertEquals("Inès reported an incident", notification.title)
+    assertEquals("The sink is leaking", notification.text)
+    assertEquals("sharemate://app/chat?householdId=home", notification.deepLink)
+  }
+
+  @Test
+  fun anIncidentFromAnUnnamedReporterUsesTheMemberFallback() {
+    val incident = chat + mapOf("messageType" to "INCIDENT", "senderName" to " ")
+
+    assertEquals("Member reported an incident", formatter.format(incident, "alice")?.title)
+  }
+
+  @Test
+  fun aTextOrUnknownMessageTypeKeepsTheSenderAsTitle() {
+    for (messageType in listOf("TEXT", "SOMETHING_NEW")) {
+      val notification = formatter.format(chat + ("messageType" to messageType), "alice")
+
+      assertEquals("Inès", notification?.title)
+    }
   }
 
   @Test

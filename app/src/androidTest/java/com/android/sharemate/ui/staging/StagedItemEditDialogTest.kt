@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
 
 import androidx.activity.ComponentActivity
@@ -20,7 +21,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.sharemate.R
+import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
+import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.resources.C
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +57,14 @@ class StagedItemEditDialogTest {
               draft = draft.copy(price = it)
               calls += "price:$it"
             },
+            onCategoryChange = {
+              draft = draft.copy(category = it)
+              calls += "category:$it"
+            },
+            onExpirationDateChange = {
+              draft = draft.copy(expirationDate = it)
+              calls += "expiration:$it"
+            },
             onCostSharingChange = { draft = draft.copy(includedInExpense = it) },
             onSave = { calls += "save" },
             onCancel = { calls += "cancel" },
@@ -61,6 +74,32 @@ class StagedItemEditDialogTest {
   }
 
   private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
+
+  @Test
+  fun reviewShowsBundledSuggestionsAndThePickerKeepsExplicitNone() {
+    val catalog = FoodCatalog.fromAssets(composeTestRule.activity)
+    val vm =
+        StagingViewModel(
+            listOf(StagedItem("ocr", "chips salee", priceCents = 150)), categorySuggester = catalog)
+    composeTestRule.setContent {
+      MaterialTheme { StagingScreen(viewModel = vm, onConfirm = {}, onBack = {}) }
+    }
+    composeTestRule.onNodeWithText(string(R.string.fridge_category_pantry)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StagingTestTags.item("ocr")).performClick()
+    val name = composeTestRule.onNodeWithTag(StagedItemEditTestTags.NAME)
+    val picker = composeTestRule.onNodeWithTag(C.Tag.fridge_category_input)
+    picker.performScrollTo().assertTextContains(string(R.string.fridge_category_pantry))
+    name.performScrollTo().performTextReplacement("beurre doux")
+    picker
+        .performScrollTo()
+        .assertTextContains(string(R.string.fridge_category_dairy))
+        .performClick()
+    composeTestRule.onNodeWithTag(C.Tag.fridgeCategoryOption(null)).performClick()
+    name.performScrollTo().performTextReplacement("chips salee")
+    picker.performScrollTo().assertTextContains(string(R.string.fridge_category_none))
+    composeTestRule.onNodeWithTag(StagedItemEditTestTags.SAVE).performClick()
+    composeTestRule.onNodeWithText(string(R.string.fridge_category_pantry)).assertDoesNotExist()
+  }
 
   @Test
   fun showsTheDraftValues() {
@@ -112,6 +151,7 @@ class StagedItemEditDialogTest {
             StagedItemError.INVALID_QUANTITY to
                 string(R.string.fridge_quantity_invalid, ItemQuantity.MIN, ItemQuantity.MAX),
             StagedItemError.INVALID_PRICE to string(R.string.staging_price_invalid),
+            StagedItemError.INVALID_EXPIRATION_DATE to string(R.string.fridge_date_invalid),
         )
 
     for ((error, message) in expected) {
@@ -121,5 +161,27 @@ class StagedItemEditDialogTest {
           .assertIsDisplayed()
           .assertTextEquals(message)
     }
+  }
+
+  @Test
+  fun showsAndReportsTheCategoryAndExpirationDate() {
+    draft = draft.copy(category = ItemCategory.DAIRY, expirationDate = "2027-03-14")
+    setDialog()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.fridge_category_input)
+        .performScrollTo()
+        .assertTextContains(string(R.string.fridge_category_dairy))
+    composeTestRule
+        .onNodeWithTag(C.Tag.fridge_expiration_input)
+        .performScrollTo()
+        .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.fridge_category_input).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.fridgeCategoryOption(ItemCategory.FRUITS)).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.fridge_expiration_input).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(C.Tag.fridge_expiration_remove).performClick()
+
+    assertEquals(listOf("category:FRUITS", "expiration:"), calls)
   }
 }

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModel
@@ -60,8 +61,9 @@ class ReceiptHistoryViewModel(
   fun reportEditFailure() {
     mutableError.value = true
   }
-  /** Cloud/recovery failure; permanent failures remain visible until this screen is recreated. */
+  /** Cloud/recovery failure; it remains visible until the failed operations succeed. */
   val syncError = synchronization.error
+  private var reloading: Job? = null
   private val mutableScanToReview = MutableStateFlow<String?>(null)
   /** Newly scanned receipt whose review has yet to be opened. */
   val scanToReview = mutableScanToReview.asStateFlow()
@@ -77,7 +79,14 @@ class ReceiptHistoryViewModel(
    * Refreshes history in this ViewModel's lifetime and exposes storage failures through [error].
    */
   fun reload() {
-    viewModelScope.launch { refresh() }
+    // A second tap while the store is being read would only read it again.
+    if (reloading?.isActive == true) return
+    reloading = viewModelScope.launch { refresh() }
+  }
+
+  /** Retries the failed receipt sync operations now, from the Retry of the sync error banner. */
+  fun retrySync() {
+    synchronization.retryNow()
   }
 
   /** Persists draft rows without navigating; cancellation follows the ViewModel lifetime. */

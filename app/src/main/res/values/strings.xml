@@ -109,6 +109,7 @@
     <string name="notification_other_household">This notification is for a different household.</string>
     <string name="notification_chat_empty_preview">New message</string>
     <string name="notification_chat_truncated_preview">%1$s…</string>
+    <string name="notification_incident_title">%1$s reported an incident</string>
     <plurals name="notification_food_eaten_title">
         <item quantity="one">%d item was marked as eaten</item>
         <item quantity="other">%d items were marked as eaten</item>

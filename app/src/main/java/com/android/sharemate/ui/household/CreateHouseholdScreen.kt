@@ -9,32 +9,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -96,31 +86,6 @@ fun CreateHouseholdScreen(
       }
     }
   }
-}
-
-/** Shared top bar with a back arrow, centered title and optional trailing [actions]. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun HouseholdTopBar(
-    title: String,
-    onBack: () -> Unit,
-    backTestTag: String,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-  CenterAlignedTopAppBar(
-      title = { Text(title) },
-      navigationIcon = {
-        IconButton(onClick = onBack, modifier = Modifier.testTag(backTestTag)) {
-          Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = stringResource(R.string.back),
-          )
-        }
-      },
-      actions = actions,
-      colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
-      windowInsets = WindowInsets(0),
-  )
 }
 
 @Composable

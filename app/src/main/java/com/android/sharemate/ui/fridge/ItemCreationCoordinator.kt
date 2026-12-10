@@ -1,12 +1,12 @@
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
 import android.util.Log
+import com.android.sharemate.model.image.AutomaticItemImages
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemAdd
-import com.android.sharemate.model.item.ItemImage
-import com.android.sharemate.model.item.ItemImageUpdateResult
 import com.android.sharemate.model.item.ItemRepository
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 private const val TAG = "ItemCreationCoordinator"
 private const val ADD_REJECTED_MESSAGE = "The new item was rejected before submission"
 private const val ADD_REFUSED_MESSAGE = "The server refused the new item"
-private const val IMAGE_LOOKUP_FAILED_MESSAGE = "The automatic image of a new item failed"
 
 /**
  * Submits a new item and carries out what follows it, without ever making the form wait for the
@@ -44,11 +43,12 @@ private const val IMAGE_LOOKUP_FAILED_MESSAGE = "The automatic image of a new it
  */
 class ItemCreationCoordinator(
     private val items: ItemRepository,
-    private val foodImageSelector: FoodImageSelector,
+    foodImageSelector: FoodImageSelector,
     private val personalPhotos: PersonalPhotoController?,
     private val scope: CoroutineScope,
     private val onSyncFailure: (itemName: String) -> Unit,
 ) {
+  private val automaticImages = AutomaticItemImages(items, foodImageSelector)
   private val followUps = mutableMapOf<String, Job>()
 
   /**
@@ -58,7 +58,7 @@ class ItemCreationCoordinator(
    */
   fun submit(item: Item): ItemAdd {
     val add = items.addItem(item)
-    if (add is ItemAdd.Queued) follow(add, item.name, takePhoto())
+    if (add is ItemAdd.Queued) follow(add, item, takePhoto())
     (add as? ItemAdd.Rejected)?.let { Log.w(TAG, ADD_REJECTED_MESSAGE, it.cause) }
     return add
   }
@@ -78,12 +78,12 @@ class ItemCreationCoordinator(
     return photos.takeDraft()?.let { FormPhoto(it, photos) }
   }
 
-  private fun follow(add: ItemAdd.Queued, name: String, photo: FormPhoto?) {
+  private fun follow(add: ItemAdd.Queued, item: Item, photo: FormPhoto?) {
     val job =
         scope.launch {
           val result = awaitConfirmation(add, photo)
-          if (result.isSuccess) attachImage(add.itemId, name, photo)
-          else reportRefusal(name, photo, result.exceptionOrNull())
+          if (result.isSuccess) attachImage(add.itemId, item, photo)
+          else reportRefusal(item.name, photo, result.exceptionOrNull())
         }
     followUps[add.itemId] = job
     job.invokeOnCompletion { followUps.remove(add.itemId) }
@@ -99,27 +99,12 @@ class ItemCreationCoordinator(
         throw cancelled
       }
 
-  private suspend fun attachImage(itemId: String, name: String, photo: FormPhoto?) {
-    if (photo != null) photo.controller.attachCreated(itemId, name, photo.file)
-    else lookUpImage(itemId, name)
-  }
-
-  private suspend fun lookUpImage(itemId: String, name: String) {
-    try {
-      val image = ItemImage.fromSelection(foodImageSelector.selectAutomatic(name)) ?: return
-      currentCoroutineContext().ensureActive()
-      logIfFailed(items.updateItemImageIfAbsent(itemId, name, image))
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      Log.w(TAG, IMAGE_LOOKUP_FAILED_MESSAGE, failure)
+  private suspend fun attachImage(itemId: String, item: Item, photo: FormPhoto?) {
+    when {
+      item.image != null -> discard(photo)
+      photo != null -> photo.controller.attachCreated(itemId, item.name, photo.file)
+      else -> automaticImages.attach(item.name, listOf(itemId to item.name))
     }
-  }
-
-  private fun logIfFailed(result: ItemImageUpdateResult) {
-    if (result !is ItemImageUpdateResult.Error) return
-    if (result.cause is CancellationException) throw result.cause
-    Log.w(TAG, IMAGE_LOOKUP_FAILED_MESSAGE, result.cause)
   }
 
   private fun reportRefusal(name: String, photo: FormPhoto?, cause: Throwable?) {

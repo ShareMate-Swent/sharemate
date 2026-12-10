@@ -502,6 +502,45 @@ class HouseholdRepositoryFirestoreTest {
   }
 
   @Test
+  fun afterLeavingOnlineAnOfflineLookupIsAnsweredByTheStaleCacheAndTheFilterHidesIt() =
+      runBlocking {
+        val creatorId = FirebaseEmulator.signInAs("creator")
+        val created = repository.createHousehold("Home", creatorId)
+        val memberId = FirebaseEmulator.signInAs("member")
+        repository.joinHousehold(created.inviteCode, memberId)
+        val filter = LeftHouseholdFilter(repository, repository, LeftHouseholdMemory())
+
+        filter.leaveHousehold(memberId)
+        Tasks.await(firestore.disableNetwork())
+        try {
+          val lookup = repository.lookupHouseholdForUser(memberId)
+          assertTrue(lookup.fromCache)
+          assertEquals(created.id, lookup.household?.id)
+          assertNull(filter.getHouseholdForUser(memberId))
+        } finally {
+          Tasks.await(firestore.enableNetwork())
+        }
+      }
+
+  @Test
+  fun afterRejoiningTheSameHouseholdAnOfflineLookupShowsItAgain() = runBlocking {
+    val creatorId = FirebaseEmulator.signInAs("creator")
+    val created = repository.createHousehold("Home", creatorId)
+    val memberId = FirebaseEmulator.signInAs("member")
+    repository.joinHousehold(created.inviteCode, memberId)
+    val filter = LeftHouseholdFilter(repository, repository, LeftHouseholdMemory())
+    filter.leaveHousehold(memberId)
+    filter.joinHousehold(created.inviteCode, memberId)
+
+    Tasks.await(firestore.disableNetwork())
+    try {
+      assertEquals(created.id, filter.getHouseholdForUser(memberId)?.id)
+    } finally {
+      Tasks.await(firestore.enableNetwork())
+    }
+  }
+
+  @Test
   fun lastMemberCanLeaveAndJoinAgainWithTheSameCode() = runBlocking {
     val creatorId = FirebaseEmulator.signInAs("creator")
     val created = repository.createHousehold("Home", creatorId)

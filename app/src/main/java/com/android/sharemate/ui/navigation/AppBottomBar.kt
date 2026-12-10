@@ -127,7 +127,7 @@ internal fun ProfileEntry(photoUrl: String?, onClick: () -> Unit, modifier: Modi
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(ProfileEntryLayout.gap)) {
         Icon(
-            imageVector = TopLevelDestination.SETTINGS.icon(),
+            imageVector = Icons.Filled.Settings,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier =
@@ -150,5 +150,4 @@ private fun TopLevelDestination.icon(): ImageVector =
       TopLevelDestination.RECIPES -> Icons.AutoMirrored.Filled.MenuBook
       TopLevelDestination.RECEIPTS -> Icons.AutoMirrored.Filled.ReceiptLong
       TopLevelDestination.CHAT -> Icons.AutoMirrored.Filled.Chat
-      TopLevelDestination.SETTINGS -> Icons.Filled.Settings
     }

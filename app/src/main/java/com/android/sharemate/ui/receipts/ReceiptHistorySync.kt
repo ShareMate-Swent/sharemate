@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import android.util.Log
@@ -15,11 +16,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 /** Coordinates receipt recovery and cloud merges within the caller's lifecycle scope. */
@@ -34,6 +37,16 @@ class ReceiptHistorySync(
   private val mutableError = MutableStateFlow(false)
   /** Remains true until every failed operation succeeds; local refresh cannot clear it. */
   val error = mutableError.asStateFlow()
+  /** Counts the user's retry requests; a failed operation retries once the count passes its own. */
+  private val retryRequests = MutableStateFlow(0)
+
+  /**
+   * Retries every failed operation now: one waiting for its backoff skips the wait, and one stopped
+   * by a permanent failure tries once more. Operations that work are not redone.
+   */
+  fun retryNow() {
+    retryRequests.update { it + 1 }
+  }
 
   /**
    * Starts one recovery job and both observers. The returned job and all retries are children of
@@ -153,6 +166,8 @@ class ReceiptHistorySync(
   private suspend fun retry(operation: Any, action: suspend (() -> Unit) -> Unit) {
     var backoff = RECEIPT_INITIAL_RETRY_MILLIS
     while (true) {
+      // Taken before the attempt, so a retry asked for while it runs is not lost.
+      val requested = retryRequests.value
       try {
         action {
           setFailed(operation, false)
@@ -165,11 +180,20 @@ class ReceiptHistorySync(
         setFailed(operation, true)
         // Do not log exception messages or payloads, which can contain receipt/account data.
         Log.w(RECEIPT_SYNC_TAG, "Receipt operation failed (${failure.javaClass.simpleName})")
-        if (failure is ReceiptCloudPermanentException) return
+        // A permanent failure is not retried on its own, only when the user asks for it.
+        if (failure is ReceiptCloudPermanentException) {
+          retryRequestedAfter(requested)
+          continue
+        }
       }
-      delay(backoff)
+      withTimeoutOrNull(backoff) { retryRequestedAfter(requested) }
       backoff = nextReceiptRetry(backoff, RECEIPT_MAX_RETRY_MILLIS)
     }
+  }
+
+  /** Suspends until the user asks for a retry after the [seen] request count. */
+  private suspend fun retryRequestedAfter(seen: Int) {
+    retryRequests.first { it > seen }
   }
 
   @Synchronized

@@ -58,7 +58,7 @@ class FakeItemRepository : ItemRepository {
   /** When set, the server read waits for it, like a read that hangs offline. */
   var serverReadGate: CompletableDeferred<Unit>? = null
   var imageUpdateFailure: Exception? = null
-  val imageUpdates = mutableListOf<Triple<String, String, ItemImage>>()
+  val imageUpdates = mutableListOf<Triple<String, String?, ItemImage>>()
 
   override fun addItems(submission: InventorySubmission): ItemWrite =
       error("Batch saves are not used in this test")
@@ -133,7 +133,7 @@ class FakeItemRepository : ItemRepository {
 
   override suspend fun updateItemImageIfAbsent(
       itemId: String,
-      expectedName: String,
+      expectedName: String?,
       image: ItemImage
   ): ItemImageUpdateResult {
     imageUpdates += Triple(itemId, expectedName, image)
@@ -147,7 +147,9 @@ class FakeItemRepository : ItemRepository {
     items.update { current ->
       result = ItemImageUpdateResult.Ignored
       current.map {
-        if (it.id == itemId && it.name == expectedName && it.image == null) {
+        if (it.id == itemId &&
+            (expectedName == null || it.name == expectedName) &&
+            it.image == null) {
           result = ItemImageUpdateResult.Updated
           it.copy(image = image)
         } else it

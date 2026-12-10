@@ -72,9 +72,9 @@ import com.android.sharemate.model.household.HouseholdEntryGuard
 import com.android.sharemate.model.household.HouseholdRepository
 import com.android.sharemate.model.household.HouseholdRepositoryFirestore
 import com.android.sharemate.model.household.LeaveHouseholdAction
+import com.android.sharemate.model.household.LeftHouseholdFilter
 import com.android.sharemate.model.household.PrivateHouseholdDeletionRepository
 import com.android.sharemate.model.image.AndroidPersonalPhotoFiles
-import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FirebasePersonalPhotoRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.FridgeImageCache
@@ -145,6 +145,7 @@ import com.android.sharemate.ui.navigation.AddItemSheet
 import com.android.sharemate.ui.navigation.AppBottomBar
 import com.android.sharemate.ui.navigation.AppDeepLinks
 import com.android.sharemate.ui.navigation.AppRoutes
+import com.android.sharemate.ui.navigation.AppSection
 import com.android.sharemate.ui.navigation.ProfileEntry
 import com.android.sharemate.ui.navigation.ScreenTransitions
 import com.android.sharemate.ui.navigation.ScreenViewModelKeys
@@ -234,8 +235,9 @@ open class MainActivity : ComponentActivity() {
   }
   private val householdRepository: HouseholdRepository by lazy {
     val lifecycle = com.android.sharemate.model.receipt.ReceiptCacheLifecycle(applicationContext)
+    val firestoreRepository = HouseholdRepositoryFirestore(FirebaseFirestore.getInstance())
     com.android.sharemate.model.receipt.ReceiptHouseholdRepository(
-        HouseholdRepositoryFirestore(FirebaseFirestore.getInstance()),
+        LeftHouseholdFilter(firestoreRepository, firestoreRepository, shareMateApp.leftHouseholds),
         evict = { viewer, home ->
           lifecycle.evict(viewer, home)
           androidx.work.WorkManager.getInstance(applicationContext)
@@ -265,11 +267,13 @@ open class MainActivity : ComponentActivity() {
   private val syncStatusHost: SyncStatusHost
     get() = application as SyncStatusHost
 
+  private val foodImageSelector by lazy { createFoodImageSelector() }
+
   private val itemRepository: ItemRepository by lazy {
     MonitoredItemRepository(
-        FirebaseItemRepository(
-            FirebaseFirestore.getInstance(),
-            FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance())),
+        shareMateApp.receiptItemImages.wrap(
+            FirebaseItemRepository(FirebaseFirestore.getInstance(), currentUser),
+            foodImageSelector),
         syncStatusHost.pendingWriteTracker)
   }
   private val memberNameRepository: MemberNameRepository by lazy {
@@ -353,7 +357,7 @@ open class MainActivity : ComponentActivity() {
             })
   }
 
-  protected open fun createFoodImageSelector() = FoodImageSelector(CommonsFoodImageRepository())
+  protected open fun createFoodImageSelector(): FoodImageSelector = shareMateApp.foodImageSelector
 
   protected open fun createHouseholdFinanceRepository(): HouseholdFinanceRepository {
     val firestore = FirebaseFirestore.getInstance()
@@ -612,10 +616,6 @@ open class MainActivity : ComponentActivity() {
                         }
                         FridgeScreen(
                             viewModel = fridgeViewModel,
-                            onSuggestRecipes = {
-                              recipes.requestRecipes()
-                              navController.selectTab(TopLevelDestination.RECIPES)
-                            },
                             householdName = household.name,
                             headerTrailing = {
                               ProfileEntry(
@@ -706,6 +706,7 @@ open class MainActivity : ComponentActivity() {
                             barcodeScanner = remember { createBarcodeScanner() },
                             productCatalogRepository =
                                 remember { createProductCatalogRepository() },
+                            categorySuggester = shareMateApp.foodCatalog,
                             scanReceiptRequested = addItemRequest == AddItemMethod.RECEIPT,
                             onScanReceiptRequestHandled = {
                               addItemMenu.requestHandled(AddItemMethod.RECEIPT)
@@ -713,7 +714,8 @@ open class MainActivity : ComponentActivity() {
                             onScanReceiptCancelled = {
                               navController.cancelAddItem(addItemMenu, transitions)
                             },
-                            expenseRecordings = shareMateApp.expenseRecordings)
+                            expenseRecordings = shareMateApp.expenseRecordings,
+                            onBack = { navController.leave(AppRoutes.Receipts) })
                       }
                     }
                     screen<AppRoutes.Balances> {
@@ -795,7 +797,7 @@ open class MainActivity : ComponentActivity() {
                       }
                     }
                   }
-                  tabGraph(TopLevelDestination.SETTINGS) {
+                  tabGraph(AppSection.Settings) {
                     screen<AppRoutes.Settings> {
                       val leaveViewModel: LeaveHouseholdViewModel =
                           viewModel(
@@ -989,9 +991,10 @@ open class MainActivity : ComponentActivity() {
                       userId = session.uid,
                       householdId = household.id,
                       fridgeType = household.type,
-                      foodImageSelector = createFoodImageSelector(),
+                      foodImageSelector = foodImageSelector,
                       barcodeScanner = createBarcodeScanner(),
                       productCatalogRepository = createProductCatalogRepository(),
+                      categorySuggester = shareMateApp.foodCatalog,
                       photoStorage = FirebasePersonalPhotoRepository.create(),
                       photoFiles = AndroidPersonalPhotoFiles(applicationContext),
                       photoCache = fridgeImageCache.session(session.uid, household.id),
@@ -1064,8 +1067,8 @@ internal fun clearFridgeNavigation(navController: NavHostController) {
   if (graphEntry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.CREATED) == true) {
     graphEntry.viewModelStore.clear()
   }
-  // Only the tabs in the graph: a private fridge registers no chat graph.
-  TopLevelDestination.entries
+  // Only the sections in the graph: a private fridge registers no chat graph.
+  AppSection.all
       .filter { navController.graph.findNode(it.graph) != null }
       .forEach { navController.clearBackStack(it.graph) }
   navController.popBackStack(navController.graph.id, inclusive = true)

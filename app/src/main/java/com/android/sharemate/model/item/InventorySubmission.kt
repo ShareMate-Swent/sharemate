@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.item
@@ -126,6 +127,10 @@ object InventorySubmissionFields {
   const val QUANTITY = "quantity"
   const val PRICE = "priceCents"
   const val INCLUDED_IN_EXPENSE = "includedInExpense"
+  const val CATEGORY = "category"
+  /** Whether a row's category came from a selection or prefill. */
+  const val CATEGORY_EXPLICIT = "categoryExplicit"
+  const val EXPIRATION_DATE = "expirationDate"
   const val DRAFT = "draft"
   const val SHARING = "sharing"
   const val EXPENSE = "expense"
