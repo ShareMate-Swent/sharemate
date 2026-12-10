@@ -30,9 +30,12 @@ data class FoodCatalogEntry(
 )
 
 /** An in-memory index of the bundled food catalog for offline lookup. */
-class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatalogEntry?>) {
+class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatalogEntry?>) :
+    CategorySuggester {
   /** Returns the uniquely matching entry, or null when the name is unknown or ambiguous. */
   fun lookup(name: String): FoodCatalogEntry? = byAlias[normalizeAlias(name)]
+
+  override fun suggest(name: String): ItemCategory? = lookup(name)?.category
 
   companion object {
     private const val ASSET_NAME = "foods-v1.json"

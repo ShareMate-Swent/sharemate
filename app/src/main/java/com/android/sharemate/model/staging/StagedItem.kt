@@ -17,6 +17,7 @@ import java.util.Date
  * @property category Category given to the fridge item, or null for none.
  * @property expirationDate Expiration day of the fridge item as midnight UTC (see
  *   `ExpirationDates`), or null for none.
+ * @property categoryExplicit Whether the category was supplied or picked, including a null choice.
  */
 data class StagedItem(
     val id: String,
@@ -26,6 +27,7 @@ data class StagedItem(
     val includedInExpense: Boolean = true,
     val category: ItemCategory? = null,
     val expirationDate: Date? = null,
+    val categoryExplicit: Boolean = category != null,
 ) {
   init {
     require(name.isNotBlank()) { "A staged item needs a name" }

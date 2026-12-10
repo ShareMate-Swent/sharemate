@@ -19,22 +19,24 @@ import com.android.sharemate.model.staging.StagedItem
  */
 internal fun SavedStateHandle.getStagedRows(key: String): List<StagedItem>? =
     get<ArrayList<Bundle>>(key)?.map {
+      val category =
+          ItemCategory.entries.firstOrNull { entry -> entry.name == it.getString(CATEGORY) }
       StagedItem(
           id = checkNotNull(it.getString(ID)),
           name = checkNotNull(it.getString(NAME)),
           quantity = it.getInt(QUANTITY),
           priceCents = if (it.containsKey(PRICE)) it.getLong(PRICE) else null,
           includedInExpense = it.getBoolean(INCLUDED_IN_EXPENSE, true),
-          category =
-              ItemCategory.entries.firstOrNull { entry -> entry.name == it.getString(CATEGORY) },
+          category = category,
           expirationDate =
               (it.getString(EXPIRATION_DATE)?.let(ExpirationDates::parse) as? ExpirationInput.Valid)
-                  ?.date)
+                  ?.date,
+          categoryExplicit = it.getBoolean(CATEGORY_EXPLICIT, category != null))
     }
 
 /**
  * Stores the ordered [items] at [key], including each row's price, cost-sharing choice, category
- * and expiration date.
+ * with its source, and expiration date.
  */
 internal fun SavedStateHandle.setStagedRows(key: String, items: List<StagedItem>) {
   this[key] =
@@ -44,6 +46,7 @@ internal fun SavedStateHandle.setStagedRows(key: String, items: List<StagedItem>
               it.priceCents?.let { cents -> putLong(PRICE, cents) }
               putBoolean(INCLUDED_IN_EXPENSE, it.includedInExpense)
               it.category?.let { category -> putString(CATEGORY, category.name) }
+              putBoolean(CATEGORY_EXPLICIT, it.categoryExplicit)
               it.expirationDate?.let { date ->
                 putString(EXPIRATION_DATE, ExpirationDates.formatInput(date))
               }
@@ -57,4 +60,5 @@ private const val QUANTITY = "quantity"
 private const val PRICE = "price"
 private const val INCLUDED_IN_EXPENSE = "includedInExpense"
 private const val CATEGORY = "category"
+private const val CATEGORY_EXPLICIT = "categoryExplicit"
 private const val EXPIRATION_DATE = "expirationDate"

@@ -440,7 +440,7 @@ class InventorySaveViewModelTest {
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
-        expectedName: String,
+        expectedName: String?,
         image: ItemImage,
     ): ItemImageUpdateResult {
       imagesWritten += image

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
 
 import android.os.Bundle
@@ -136,16 +137,24 @@ class StagedItemDetailsTest {
 
     val restored = StagingViewModel(listOf(milk), savedState = saved)
     assertEquals(
-        listOf(milk.copy(category = ItemCategory.DAIRY, expirationDate = day)),
+        listOf(
+            milk.copy(
+                category = ItemCategory.DAIRY, expirationDate = day, categoryExplicit = true)),
         restored.state.value.items)
   }
 
   @Test
   fun savedRowsRoundTripWithAndWithoutTheFields() {
     val saved = SavedStateHandle()
-    saved.setStagedRows(KEY, listOf(milk, yogurt))
+    val rows =
+        listOf(
+            milk,
+            yogurt,
+            yogurt.copy(id = "automatic", categoryExplicit = false),
+            yogurt.copy(id = "none", category = null, categoryExplicit = true))
+    saved.setStagedRows(KEY, rows)
 
-    assertEquals(listOf(milk, yogurt), saved.getStagedRows(KEY))
+    assertEquals(rows, saved.getStagedRows(KEY))
   }
 
   @Test

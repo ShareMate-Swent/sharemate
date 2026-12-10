@@ -28,8 +28,10 @@ data class FridgeUiState(
     val pendingStatusIds: Set<String> = emptySet(),
     val statusError: FridgeStatusError? = null,
     val itemName: String = "",
-    /** Category picked in the form; null is "No category", the default. */
+    /** Effective category shown by the picker and saved with the item. */
     val itemCategory: ItemCategory? = null,
+    /** Whether the form was prefilled or the user picked a category, including "No category". */
+    val itemCategoryExplicit: Boolean = false,
     /** Category of the item when its edit form opened, to save the category only if it changed. */
     val originalItemCategory: ItemCategory? = null,
     /** Name of the item when its edit form opened, to save the name only if it changed. */
@@ -81,6 +83,7 @@ internal fun FridgeUiState.resetItemFields(): FridgeUiState =
         itemQuantity = DEFAULT_ITEM_QUANTITY,
         itemName = "",
         itemCategory = null,
+        itemCategoryExplicit = false,
         originalItemCategory = null,
         originalItemName = null,
         originalItemQuantity = null,

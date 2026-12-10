@@ -22,18 +22,18 @@ object AppDeepLinks {
 
   private const val BASE = "$SCHEME://$HOST"
 
-  /** URI opening the given top-level destination. */
-  fun uri(destination: TopLevelDestination, householdId: String? = null): String {
+  /** URI opening the own screen of [destination], a tab or Settings. */
+  fun uri(destination: AppSection, householdId: String? = null): String {
     val base = "$BASE/${destination.path}"
     return householdId?.let { "$base?$HOUSEHOLD_PARAMETER=${Uri.encode(it)}" } ?: base
   }
 
-  /** The top-level destination that [uri] opens, or null if it is not such a link. */
-  fun destinationOf(uri: String?): TopLevelDestination? =
-      TopLevelDestination.entries.firstOrNull { uri(it) == uri?.substringBefore('?') }
+  /** The section that [uri] opens, or null if it is not such a link. */
+  fun destinationOf(uri: String?): AppSection? =
+      AppSection.all.firstOrNull { uri(it) == uri?.substringBefore('?') }
 
   /** Deep links to declare on the NavHost entry of [destination]. */
-  fun navDeepLinks(destination: TopLevelDestination): List<NavDeepLink> =
+  fun navDeepLinks(destination: AppSection): List<NavDeepLink> =
       listOf(
           navDeepLink {
             uriPattern = uri(destination)

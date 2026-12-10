@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.activity.ComponentActivity
@@ -12,9 +13,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.android.sharemate.R
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.image.TemporaryPhotoStore
 import com.android.sharemate.model.item.InventorySubmission
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.receipt.AndroidReceiptPhotoStore
 import com.android.sharemate.model.receipt.ReceiptReader
@@ -88,7 +92,9 @@ class ReceiptDetailNavigationTest {
             expenseRepository = null,
             userId = OWNER,
             householdId = HOME,
-            purchaseReview = null)
+            purchaseReview = null,
+            categorySuggester =
+                CategorySuggester { if (it == chips.name) ItemCategory.PANTRY else null })
       }
     }
     compose.waitForIdle()
@@ -101,8 +107,8 @@ class ReceiptDetailNavigationTest {
   }
 
   @Test
-  fun savedReceiptOpensItsDetailThenTheReviewAndBackLeadsToTheDetailThenTheList() {
-    showHistory(InventorySubmission(SAVED, OWNER, HOME, listOf(StagedItem("milk", "Milk", 1, 100))))
+  fun savedReceiptReviewSkipsSuggestionsAndBackReturnsToItsDetailThenTheList() {
+    showHistory(InventorySubmission(SAVED, OWNER, HOME, listOf(chips)))
 
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(SAVED)).performClick()
     assertShown(ReceiptDetailTestTags.SCREEN)
@@ -112,6 +118,10 @@ class ReceiptDetailNavigationTest {
     compose.onNodeWithTag(ReceiptDetailTestTags.REVIEW).performClick()
     assertShown(StagingTestTags.CONFIRM)
     compose.onNodeWithTag(ReceiptDetailTestTags.SCREEN).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.item(chips.id)).assertExists()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_category_pantry))
+        .assertDoesNotExist()
 
     // Back from the unchanged review returns to the detail it was opened from.
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
@@ -124,17 +134,20 @@ class ReceiptDetailNavigationTest {
   }
 
   @Test
-  fun draftOpensItsReviewStraightAwayAndBackReturnsToTheList() {
-    showHistory(
-        InventorySubmission(
-            DRAFT, OWNER, HOME, listOf(StagedItem("bread", "Bread", 1, 200)), draft = true))
+  fun draftWithOnlyAutomaticSuggestionsReturnsToTheListWithoutAskingToSave() {
+    showHistory(InventorySubmission(DRAFT, OWNER, HOME, listOf(chips), draft = true))
 
     compose.onNodeWithTag(ReceiptDashboardTestTags.card(DRAFT)).performClick()
     assertShown(StagingTestTags.CONFIRM)
     compose.onNodeWithTag(ReceiptDetailTestTags.SCREEN).assertDoesNotExist()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_category_pantry))
+        .assertExists()
 
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     assertShown(ReceiptDashboardTestTags.card(DRAFT))
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SAVE_DRAFT).assertDoesNotExist()
+    compose.onNodeWithTag(StagingTestTags.CONFIRM).assertDoesNotExist()
   }
 
   @Test
@@ -157,6 +170,7 @@ class ReceiptDetailNavigationTest {
   }
 
   private companion object {
+    val chips = StagedItem("chips", "chips salee", priceCents = 100)
     const val OWNER = "owner"
     const val HOME = "home"
     const val SAVED = "00000000-0000-0000-0000-000000000001"

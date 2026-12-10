@@ -363,7 +363,7 @@ class InventorySaveFlowTest {
 
     override suspend fun updateItemImageIfAbsent(
         itemId: String,
-        expectedName: String,
+        expectedName: String?,
         image: ItemImage
     ): ItemImageUpdateResult = error("Unexpected image update")
 

@@ -10,6 +10,7 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
 import com.android.sharemate.ui.navigation.AppRoutes
+import com.android.sharemate.ui.navigation.AppSection
 import com.android.sharemate.ui.navigation.TopLevelDestination
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,19 +65,17 @@ class FridgeNavigationCleanupTest {
     verifyNavigationCleared(missing = TopLevelDestination.CHAT)
   }
 
-  private fun prepareGraph(missing: TopLevelDestination? = null) {
+  private fun prepareGraph(missing: AppSection? = null) {
     val graph = mock(NavGraph::class.java)
     `when`(graph.id).thenReturn(42)
-    TopLevelDestination.entries
+    AppSection.all
         .filter { it != missing }
         .forEach { `when`(graph.findNode(it.graph)).thenReturn(mock(NavDestination::class.java)) }
     `when`(controller.graph).thenReturn(graph)
   }
 
-  private fun verifyNavigationCleared(missing: TopLevelDestination? = null) {
-    TopLevelDestination.entries
-        .filter { it != missing }
-        .forEach { verify(controller).clearBackStack(it.graph) }
+  private fun verifyNavigationCleared(missing: AppSection? = null) {
+    AppSection.all.filter { it != missing }.forEach { verify(controller).clearBackStack(it.graph) }
     verify(controller).popBackStack(42, true)
   }
 

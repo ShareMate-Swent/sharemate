@@ -50,7 +50,7 @@ internal object UnusedReceiptItems : ItemRepository {
 
   override suspend fun updateItemImageIfAbsent(
       itemId: String,
-      expectedName: String,
+      expectedName: String?,
       image: ItemImage
   ): ItemImageUpdateResult = error("No image update expected")
 
