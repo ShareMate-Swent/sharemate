@@ -201,12 +201,8 @@ class SettlementViewModel(
     viewModelScope.launch {
       combine(ledger, submission, availability, edits) { records, payment, fallback, changes ->
             if (records == null) fallback
-            else if (!records.snapshot.isSynced &&
-                records.snapshot.expenses.isEmpty() &&
-                records.snapshot.settlements.isEmpty()) {
-              // An empty cache cannot establish that the household has no debt.
-              SettlementUiState.Offline
-            } else {
+            else {
+              // An empty, unsynced ledger shows a zero balance: the screen flags it as cached.
               val snapshot = records.snapshot
               val summary =
                   try {

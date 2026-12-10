@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.model.finance.*
 import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.*
@@ -17,7 +19,8 @@ import org.junit.Test
 class ManualDebtViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private val store = ViewModelStore()
-  private val stored = MutableStateFlow(ManualDebtStatus.IDLE)
+  private val pendingIds = MutableStateFlow<Set<String>>(emptySet())
+  private var operation = "stable"
   private val queued = mutableListOf<SharedExpense>()
   private val credits = mutableListOf<SharedExpense>()
   private val confirmations = mutableListOf<CompletableDeferred<Result<Unit>>>()
@@ -35,8 +38,8 @@ class ManualDebtViewModelTest {
     Dispatchers.setMain(dispatcher)
     queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, submitterId: String) =
-              stored.also {
+          override fun observePendingDebtIds(householdId: String, submitterId: String) =
+              pendingIds.also {
                 assertEquals("home", householdId)
                 assertEquals("alice", submitterId)
               }
@@ -50,7 +53,7 @@ class ManualDebtViewModelTest {
             queued += expense
             submitters += submitterId
             names += counterpartyName
-            stored.value = ManualDebtStatus.PENDING
+            pendingIds.value += expense.id
           }
 
           override suspend fun enqueueChange(
@@ -58,10 +61,13 @@ class ManualDebtViewModelTest {
               submitterId: String,
               counterpartyName: String
           ) {
+            check(change.original.id !in pendingIds.value) {
+              "A change of this debt is already pending"
+            }
             changes += change
             changeSubmitters += submitterId
             changeNames += counterpartyName
-            stored.value = ManualDebtStatus.PENDING
+            pendingIds.value += change.original.id
           }
         }
     val direct =
@@ -76,7 +82,7 @@ class ManualDebtViewModelTest {
           override suspend fun recoverExpense(expense: SharedExpense): ExpenseCreation =
               error("A fresh credit must be queued directly")
         }
-    model = ManualDebtViewModel(queue, direct, "home", "alice") { "stable" }
+    model = ManualDebtViewModel(queue, direct, "home", "alice") { operation }
     store.put("manual", model)
   }
 
@@ -114,7 +120,7 @@ class ManualDebtViewModelTest {
                 debt,
                 SharedExpense(debt.id, "home", "sara", 1250, mapOf("alice" to 1250L))),
             changes.single())
-        stored.value = ManualDebtStatus.RECORDED
+        pendingIds.value = emptySet()
         runCurrent()
         assertTrue(model.delete(debt, "Inge"))
         runCurrent()
@@ -122,10 +128,11 @@ class ManualDebtViewModelTest {
       }
 
   @Test
-  fun queuesOnlyTheDebtorsShareAndRejectsDuplicateTapsUntilSynced() =
+  fun queuesOnlyTheDebtorsShareAndLetsASecondDebtJoinTheFirstOneWaiting() =
       runTest(dispatcher) {
         runCurrent()
         assertTrue(model.submit("inge", 5000, "Inge"))
+        // A repeated tap is refused while the first request is still being saved here.
         assertFalse(model.submit("inge", 5000, "Inge"))
         runCurrent()
         assertEquals(
@@ -133,10 +140,18 @@ class ManualDebtViewModelTest {
                 SharedExpense("manual-debt-stable", "home", "inge", 5000, mapOf("alice" to 5000L))),
             queued)
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
-        assertFalse(model.submit("inge", 5000, "Inge"))
-        stored.value = ManualDebtStatus.RECORDED
+        assertEquals(1, model.pendingCount.value)
+        operation = "second"
+        assertTrue(model.submit("inge", 700, "Inge"))
         runCurrent()
-        assertEquals(ManualDebtStatus.RECORDED, model.state.value)
+        assertEquals(listOf("manual-debt-stable", "manual-debt-second"), queued.map { it.id })
+        assertEquals(2, model.pendingCount.value)
+        assertEquals(setOf("manual-debt-stable", "manual-debt-second"), pendingIds.value)
+        pendingIds.value = emptySet()
+        runCurrent()
+        assertEquals(ManualDebtStatus.IDLE, model.state.value)
+        assertEquals(0, model.pendingCount.value)
+        operation = "third"
         assertTrue(model.submit("inge", MAX_EXPENSE_CENTS, "Inge"))
       }
 
@@ -163,7 +178,7 @@ class ManualDebtViewModelTest {
   @Test
   fun routeWithoutDirectWriterStillAcceptsLegacyCreditorDebt() =
       runTest(dispatcher) {
-        val legacy = ManualDebtViewModel(queue, null, "home", "alice") { "stable" }
+        val legacy = ManualDebtViewModel(queue, null, "home", "alice") { operation }
         store.put("legacy", legacy)
         runCurrent()
         assertTrue(legacy.submit("inge", 5000, "Inge", ManualDebtDirection.OWED_TO_ME))
@@ -188,12 +203,26 @@ class ManualDebtViewModelTest {
             credits)
         assertTrue(queued.isEmpty())
         assertEquals(ManualDebtStatus.PENDING, model.state.value)
-        assertFalse(model.submit("inge", 5000, "Inge", ManualDebtDirection.I_OWE))
-        confirmations.single().complete(Result.failure(IllegalStateException("Rejected")))
+        assertEquals(1, model.pendingCount.value)
+        operation = "second"
+        assertTrue(model.submit("inge", 300, "Inge", ManualDebtDirection.OWED_TO_ME))
+        runCurrent()
+        assertEquals(2, credits.size)
+        assertEquals(2, model.pendingCount.value)
+        // The first debt is refused: the second keeps waiting and the refusal stays visible.
+        confirmations[0].complete(Result.failure(IllegalStateException("Rejected")))
         runCurrent()
         assertEquals(ManualDebtStatus.FAILED, model.state.value)
-        assertEquals(1, credits.size)
+        assertEquals(1, model.pendingCount.value)
+        confirmations[1].complete(Result.success(Unit))
+        runCurrent()
+        assertEquals(ManualDebtStatus.FAILED, model.state.value)
+        assertEquals(0, model.pendingCount.value)
+        assertFalse(model.creditorDebtConfirmed.first())
+        operation = "third"
         assertTrue(model.submit("inge", 5000, "Inge", ManualDebtDirection.I_OWE))
+        runCurrent()
+        assertEquals(ManualDebtStatus.PENDING, model.state.value)
       }
 
   @Test
@@ -237,7 +266,7 @@ class ManualDebtViewModelTest {
                 owed,
                 SharedExpense(owed.id, "home", "alice", 500, mapOf("inge" to 500L))),
             changes.single())
-        stored.value = ManualDebtStatus.RECORDED
+        pendingIds.value = emptySet()
         runCurrent()
         assertTrue(model.delete(owed, "Bob, Inge"))
         runCurrent()
@@ -245,5 +274,51 @@ class ManualDebtViewModelTest {
         // The creditor queues both changes, labelled with the debtors' names.
         assertEquals(listOf("alice", "alice"), changeSubmitters)
         assertEquals(listOf("Inge", "Bob, Inge"), changeNames)
+      }
+
+  @Test
+  fun aDebtWhoseChangeIsPendingIsNotQueuedAgainAndOthersAreUnaffected() =
+      runTest(dispatcher) {
+        runCurrent()
+        val debt = SharedExpense("manual-debt-entry", "home", "inge", 5000, mapOf("alice" to 5000L))
+        val other = SharedExpense("manual-debt-other", "home", "bob", 900, mapOf("alice" to 900L))
+        assertTrue(model.correct(debt, setOf("inge"), 4000, "Inge"))
+        runCurrent()
+        assertEquals(setOf(debt.id), model.pendingDebtIds.first())
+        // The queue refuses a second change of the same debt: the user sees the failure.
+        assertTrue(model.delete(debt, "Inge"))
+        runCurrent()
+        assertEquals(ManualDebtStatus.FAILED, model.state.value)
+        assertEquals(1, changes.size)
+        // Another debt is not blocked by the pending one.
+        operation = "other-change"
+        assertTrue(model.delete(other, "Bob"))
+        runCurrent()
+        assertEquals(2, changes.size)
+        assertEquals(ManualDebtStatus.PENDING, model.state.value)
+        assertEquals(2, model.pendingCount.value)
+      }
+
+  @Test
+  fun nothingIsWrittenUntilTheQueueIsKnown() =
+      runTest(dispatcher) {
+        val unknown =
+            object : ManualDebtQueue {
+              override fun observePendingDebtIds(householdId: String, submitterId: String) =
+                  MutableSharedFlow<Set<String>>()
+
+              override suspend fun enqueue(expense: SharedExpense, s: String, name: String) =
+                  error("The queue is not known yet")
+
+              override suspend fun enqueueChange(change: ManualDebtChange, s: String, n: String) =
+                  error("The queue is not known yet")
+            }
+        val waiting = ManualDebtViewModel(unknown, null, "home", "alice") { operation }
+        store.put("waiting", waiting)
+        runCurrent()
+        assertNull(waiting.state.value)
+        assertEquals(0, waiting.pendingCount.value)
+        assertTrue(waiting.pendingDebtIds.first().isEmpty())
+        assertFalse(waiting.submit("inge", 5000, "Inge"))
       }
 }

@@ -364,7 +364,8 @@ class SettlementFlowEmulatorTest {
       compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("25,00")
       compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
       compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
-      val pending = compose.activity.getString(R.string.manual_debt_pending)
+      val pending =
+          compose.activity.resources.getQuantityString(R.plurals.manual_debt_pending, 1, 1)
       awaitText(pending)
       compose.runOnIdle {
         navController.navigate("receipts") { popUpTo("balances") { inclusive = true } }
@@ -372,7 +373,8 @@ class SettlementFlowEmulatorTest {
       compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertDoesNotExist()
       compose.runOnIdle { navController.navigate("balances") }
       awaitText(pending)
-      compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsNotEnabled()
+      // A debt waiting for the server never blocks the next one.
+      compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
 
       Tasks.await(firestore.enableNetwork(), 10, TimeUnit.SECONDS)
       awaitText(compose.activity.getString(R.string.manual_debt_recorded))

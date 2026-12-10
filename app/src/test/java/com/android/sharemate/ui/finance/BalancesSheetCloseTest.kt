@@ -21,7 +21,6 @@ import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
-import com.android.sharemate.model.finance.ManualDebtStatus
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -248,8 +247,8 @@ class BalancesSheetCloseTest {
     val changes = mutableListOf<ManualDebtChange>()
     val queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, submitterId: String) =
-              MutableStateFlow<ManualDebtStatus>(ManualDebtStatus.IDLE)
+          override fun observePendingDebtIds(householdId: String, submitterId: String) =
+              MutableStateFlow<Set<String>>(emptySet())
 
           override suspend fun enqueue(
               expense: SharedExpense,
@@ -292,19 +291,21 @@ class BalancesSheetCloseTest {
     assertEquals(800L, changes.single().replacement?.totalAmountCents)
   }
 
-  /** A queue whose [status] the test sets: PENDING makes the next save fail. */
-  private class FakeQueue(status: ManualDebtStatus = ManualDebtStatus.IDLE) : ManualDebtQueue {
-    val status = MutableStateFlow(status)
+  /** A queue that stores what it is given; [failSaves] makes the next saves fail. */
+  private class FakeQueue : ManualDebtQueue {
+    var failSaves = false
     val added = mutableListOf<SharedExpense>()
     val changes = mutableListOf<ManualDebtChange>()
 
-    override fun observe(householdId: String, submitterId: String) = status
+    override fun observePendingDebtIds(householdId: String, submitterId: String) =
+        MutableStateFlow<Set<String>>(emptySet())
 
     override suspend fun enqueue(
         expense: SharedExpense,
         submitterId: String,
         counterpartyName: String
     ) {
+      check(!failSaves) { "Local storage unavailable" }
       added += expense
     }
 
@@ -460,8 +461,8 @@ class BalancesSheetCloseTest {
     val dialogs = reviewNewDebt(queue)
     compose.mainClock.autoAdvance = false
 
-    // Another debt starts syncing just before the tap: this one cannot be saved.
-    queue.status.value = ManualDebtStatus.PENDING
+    // The device cannot store the request: the debt is not saved and the review stays open.
+    queue.failSaves = true
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
     finishSlidingDown()
 

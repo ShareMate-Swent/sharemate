@@ -251,6 +251,27 @@ test("records one manual debt for the authenticated debtor, including concurrent
   }
 });
 
+test("two members recording different manual debts at once both keep their debt", async () => {
+  await household.update({ memberIds: [author.localId, payer.localId] });
+  const owedByAuthor = purchase("manual-debt-both-author", {
+    paidBy: payer.localId, totalAmountCents: "700", shares: { [author.localId]: "700" },
+  });
+  const owedByPayer = purchase("manual-debt-both-payer", {
+    paidBy: author.localId, totalAmountCents: "300", shares: { [payer.localId]: "300" },
+  });
+  const record = (data, user) => call(data, user, "recordManualDebt");
+  const [first, second] = await Promise.all([
+    record(owedByAuthor, author), record(owedByPayer, payer),
+  ]);
+  assert.deepEqual(first.result, owedByAuthor, JSON.stringify(first));
+  assert.deepEqual(second.result, owedByPayer, JSON.stringify(second));
+  for (const debt of [owedByAuthor, owedByPayer]) {
+    const stored = (await expenses.doc(debt.id).get()).data();
+    assert.equal(stored.paidBy, debt.paidBy);
+    assert.deepEqual(Object.keys(stored.shares), Object.keys(debt.shares));
+  }
+});
+
 test("only the original current debtor can change a manual debt and retries never rewrite it", async () => {
   const home = db.collection("households").doc("manual-debt-edit-tests");
   await home.set({ type: "SHARED", memberIds: [author.localId, payer.localId, outsider.localId] });

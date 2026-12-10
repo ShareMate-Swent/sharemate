@@ -32,22 +32,44 @@ internal class ManualDebtViewModel(
 ) : ViewModel() {
   private val saving = MutableStateFlow(false)
   private val localError = MutableStateFlow(false)
-  private val directStatus = MutableStateFlow<ManualDebtStatus?>(null)
+  private val direct = DirectDebtTracker(viewModelScope)
 
-  /** Whether Firestore confirmed the last direct creditor write. */
-  val creditorDebtConfirmed = directStatus.map { it == ManualDebtStatus.RECORDED }
+  /** Whether Firestore confirmed a direct creditor write and refused none. */
+  val creditorDebtConfirmed = direct.progress.map { it.confirmed }
 
-  private val status =
-      queue.observe(householdId, userId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+  private val queuedIds =
+      queue
+          .observePendingDebtIds(householdId, userId)
+          .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+  /**
+   * The IDs of the debts whose queued request waits for the server: they cannot be changed again
+   * yet. Empty while the queue is still unknown.
+   */
+  val pendingDebtIds = queuedIds.map { it.orEmpty() }
+
+  /**
+   * How many debts wait for the server, queued or written directly. More debts can be added while
+   * these wait; the count is zero while the queue is still unknown.
+   */
+  val pendingCount =
+      combine(queuedIds, direct.progress) { queued, progress ->
+            queued.orEmpty().size + progress.pending
+          }
+          .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+  /**
+   * The status of the last request: saving it on this device, failed, or waiting for the server.
+   * Null until the queue is known, so nothing can be written before that.
+   */
   val state =
-      combine(status, saving, localError, directStatus) { stored, accepting, failed, direct ->
+      combine(queuedIds, saving, localError, direct.progress) { queued, accepting, failed, progress ->
             when {
               accepting -> ManualDebtStatus.SAVING
-              stored == ManualDebtStatus.PENDING -> ManualDebtStatus.PENDING
-              failed -> ManualDebtStatus.FAILED
-              direct != null -> direct
-              stored == ManualDebtStatus.FAILED -> ManualDebtStatus.IDLE
-              else -> stored
+              failed || progress.refused -> ManualDebtStatus.FAILED
+              queued == null -> null
+              queued.size + progress.pending > 0 -> ManualDebtStatus.PENDING
+              else -> progress.outcome ?: ManualDebtStatus.IDLE
             }
           }
           .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -65,7 +87,8 @@ internal class ManualDebtViewModel(
    * [ManualDebtDirection.OWED_TO_ME] the total is split equally between [members]; with
    * [ManualDebtDirection.I_OWE] there must be exactly one member. [names] labels the members in the
    * sync result. Returns false for invalid input, including a total too small to give every member
-   * a cent, and ignores repeats while a write is pending.
+   * a cent, and while another request is still being saved on this device. Debts waiting for the
+   * server never block a new one.
    */
   fun submit(
       members: Set<String>,
@@ -80,15 +103,7 @@ internal class ManualDebtViewModel(
       return queueWrite { queue.enqueue(expense, userId, names) }
     }
     val expense = debt(id, members, amountCents, direction) ?: return false
-    return queueWrite {
-      val queued = directExpenses.queueNewExpense(expense)
-      directStatus.value = ManualDebtStatus.PENDING
-      viewModelScope.launch {
-        directStatus.value =
-            if (queued.confirmation.await().isSuccess) ManualDebtStatus.RECORDED
-            else ManualDebtStatus.FAILED
-      }
-    }
+    return queueWrite { direct.track(directExpenses.queueNewExpense(expense).confirmation) }
   }
 
   /** The user's side of [debt]: its creditor ([ManualDebtDirection.OWED_TO_ME]) or a debtor. */
@@ -140,16 +155,12 @@ internal class ManualDebtViewModel(
     return queueWrite { queue.enqueueChange(change, userId, names) }
   }
 
+  /** Starts one write unless the queue is unknown or another is being saved on this device. */
   private fun queueWrite(write: suspend () -> Unit): Boolean {
-    val current = status.value
-    if (current == null ||
-        current == ManualDebtStatus.PENDING ||
-        directStatus.value == ManualDebtStatus.PENDING ||
-        saving.value)
-        return false
+    if (queuedIds.value == null || saving.value) return false
     saving.value = true
     localError.value = false
-    directStatus.value = null
+    direct.clearOutcome()
     viewModelScope.launch {
       try {
         write()

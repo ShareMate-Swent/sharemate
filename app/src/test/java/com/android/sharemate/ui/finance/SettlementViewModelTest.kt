@@ -224,20 +224,34 @@ class SettlementViewModelTest {
   }
 
   @Test
-  fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {
+  fun emptyCacheShowsAZeroBalanceMarkedAsNotSyncedAndAllowsManualDebts() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                listOf(
+                    com.android.sharemate.model.profile.UserProfile("bob", "Bob"),
+                    com.android.sharemate.model.profile.UserProfile("alice", "Alice"))))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList(), isSynced = false)
-    val vm = create()
+    val vm = create(profiles = profiles)
     advanceUntilIdle()
-    assertEquals(SettlementUiState.Offline, vm.state.value)
-    assertTrue(vm.manualDebtRecipients.first().isEmpty())
+    val cached = ready(vm)
+    assertTrue(cached.summary.debts.isEmpty())
+    assertFalse(cached.isSynced)
+    assertFalse(cached.hasPendingWrites)
+    assertEquals(setOf("alice", "bob"), cached.recipientIds)
+    assertEquals(mapOf("bob" to "Bob"), vm.manualDebtRecipients.first())
+    // There is no debt to settle yet, so no payment can be queued.
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 600))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList())
     advanceUntilIdle()
     assertTrue(ready(vm).summary.debts.isEmpty())
     assertTrue(ready(vm).isSynced)
+    // Losing the server again keeps the zero balance, flagged as cached.
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList(), isSynced = false)
     advanceUntilIdle()
-    assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(ready(vm).summary.debts.isEmpty())
+    assertFalse(ready(vm).isSynced)
   }
 
   @Test
