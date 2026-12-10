@@ -10,7 +10,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -22,7 +21,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +45,6 @@ import com.android.sharemate.R
 import com.android.sharemate.model.user.ExpirationPreferences
 import com.android.sharemate.notifications.AppNotificationType
 import com.android.sharemate.notifications.NotificationPermission
-import com.android.sharemate.ui.components.AppBackHeader
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppCard
@@ -55,8 +52,8 @@ import com.android.sharemate.ui.components.AppListRow
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppRowDivider
 import com.android.sharemate.ui.components.AppSecondaryButton
+import com.android.sharemate.ui.components.AppSubPage
 import com.android.sharemate.ui.components.ComponentLayout
-import com.android.sharemate.ui.components.ScrollingColumn
 import com.android.sharemate.ui.theme.Dimens
 
 /** Test tags used by [NotificationSettingsScreen]. */
@@ -143,40 +140,29 @@ fun NotificationSettingsScreen(
     onExpiredRepeatChange: (Int?) -> Unit,
     onRetryLoad: () -> Unit,
 ) {
-  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(
-                    horizontal = Dimens.screenHorizontalPadding,
-                    vertical = Dimens.screenVerticalPadding),
-    ) {
-      ScrollingColumn(verticalArrangement = Arrangement.spacedBy(Dimens.spacingL)) {
-        AppBackHeader(
-            title = stringResource(R.string.notification_settings_title),
-            onBack = onBack,
-            backTestTag = NotificationSettingsTestTags.BACK,
-            backContentDescription = stringResource(R.string.notification_settings_back),
-            titleModifier = Modifier.testTag(NotificationSettingsTestTags.TITLE),
-            titleMaxLines = ComponentLayout.WRAPPED_LINES,
-        )
-        SystemPermissionStatus(isSystemAllowed, onOpenSystemSettings)
-        if (state.loadFailed) LoadFailure(onRetryLoad)
-        NotificationSection.entries.forEach { section ->
-          NotificationSectionCard(section, state.disabledTypes, onNotificationTypesChange)
-        }
-        if (state.isLoaded) {
-          SoonCard(state.preferences, onSoonDaysChange)
-          FrequencyCard(state.preferences, onSoonRepeatChange, onExpiredRepeatChange)
-        }
-        if (state.saveFailed) {
-          AppBanner(
-              message = stringResource(R.string.notification_settings_save_failed),
-              tone = AppBannerTone.ERROR,
-              testTag = NotificationSettingsTestTags.SAVE_ERROR,
-          )
-        }
-      }
+  AppSubPage(
+      title = stringResource(R.string.notification_settings_title),
+      onBack = onBack,
+      backTestTag = NotificationSettingsTestTags.BACK,
+      backContentDescription = stringResource(R.string.notification_settings_back),
+      titleModifier = Modifier.testTag(NotificationSettingsTestTags.TITLE),
+      titleMaxLines = ComponentLayout.WRAPPED_LINES,
+  ) {
+    SystemPermissionStatus(isSystemAllowed, onOpenSystemSettings)
+    if (state.loadFailed) LoadFailure(onRetryLoad)
+    NotificationSection.entries.forEach { section ->
+      NotificationSectionCard(section, state.disabledTypes, onNotificationTypesChange)
+    }
+    if (state.isLoaded) {
+      SoonCard(state.preferences, onSoonDaysChange)
+      FrequencyCard(state.preferences, onSoonRepeatChange, onExpiredRepeatChange)
+    }
+    if (state.saveFailed) {
+      AppBanner(
+          message = stringResource(R.string.notification_settings_save_failed),
+          tone = AppBannerTone.ERROR,
+          testTag = NotificationSettingsTestTags.SAVE_ERROR,
+      )
     }
   }
 }

@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -20,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,12 +30,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.android.sharemate.R
-import com.android.sharemate.ui.components.AppBackHeader
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppSecondaryButton
-import com.android.sharemate.ui.components.ScrollingColumn
+import com.android.sharemate.ui.components.AppSubPage
 import com.android.sharemate.ui.profile.ProfileAvatar
 import com.android.sharemate.ui.profile.ProfilePhotoError
 import com.android.sharemate.ui.profile.PseudoEditError
@@ -107,34 +103,23 @@ fun EditProfileScreen(
     onRetryPhotoUpload: () -> Unit,
     onBack: () -> Unit,
 ) {
-  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(
-                    horizontal = Dimens.screenHorizontalPadding,
-                    vertical = Dimens.screenVerticalPadding),
-    ) {
-      ScrollingColumn(verticalArrangement = Arrangement.spacedBy(Dimens.spacingL)) {
-        AppBackHeader(
-            title = stringResource(R.string.edit_profile_title),
-            onBack = onBack,
-            backTestTag = EditProfileTestTags.BACK,
-            backContentDescription = stringResource(R.string.edit_profile_back),
-        )
-        PhotoSection(state, onChangePhoto, onRetryPhotoUpload)
-        PseudoSection(state, onPseudoChanged, onRetryLoadPseudo)
-        Spacer(Modifier.weight(1f))
-        AppPrimaryButton(
-            text = stringResource(R.string.settings_pseudo_save),
-            onClick = onSavePseudo,
-            enabled = state.canSavePseudo,
-            loading = state.isSavingPseudo,
-            loadingTestTag = EditProfileTestTags.PSEUDO_SAVING,
-            modifier = Modifier.testTag(EditProfileTestTags.PSEUDO_SAVE),
-        )
-      }
-    }
+  AppSubPage(
+      title = stringResource(R.string.edit_profile_title),
+      onBack = onBack,
+      backTestTag = EditProfileTestTags.BACK,
+      backContentDescription = stringResource(R.string.edit_profile_back),
+  ) {
+    PhotoSection(state, onChangePhoto, onRetryPhotoUpload)
+    PseudoSection(state, onPseudoChanged, onRetryLoadPseudo)
+    Spacer(Modifier.weight(1f))
+    AppPrimaryButton(
+        text = stringResource(R.string.settings_pseudo_save),
+        onClick = onSavePseudo,
+        enabled = state.canSavePseudo,
+        loading = state.isSavingPseudo,
+        loadingTestTag = EditProfileTestTags.PSEUDO_SAVING,
+        modifier = Modifier.testTag(EditProfileTestTags.PSEUDO_SAVE),
+    )
   }
 }
 
