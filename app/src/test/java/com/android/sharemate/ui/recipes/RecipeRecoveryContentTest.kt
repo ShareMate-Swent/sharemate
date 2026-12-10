@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +42,9 @@ class RecipeRecoveryContentTest {
               remainingMillis = remaining.value,
               onBackToFridge = { backs++ },
               onSignIn = { auth++ },
-              onAccess = { access++ })
+              onAccess = { access++ },
+              onSuggestRecipes = {},
+              canSuggestRecipes = true)
         }
       }
     }

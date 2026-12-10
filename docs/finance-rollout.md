@@ -12,11 +12,11 @@ agreed cutoff for older app versions.
    Firebase project in #590.
 2. Begin this step once #624, #640, #604, #643, and #708 are merged. Before
    releasing the app, use a targeted deploy for
-   `recoverLegacyReceiptExpenseV1` (#640), the updated `changeManualDebt`, and the
-   compatible `recordSettlement` from a revision that still exports both legacy
-   callables. In a test household, record a direct settlement with the release
-   candidate, then use the old app to pay the remaining debt through
-   `recordSettlement`. Confirm the ledger
+   `recoverLegacyReceiptExpenseV1` (#640), `recordManualDebt`, the updated
+   `changeManualDebt`, and the compatible `recordSettlement` from a revision
+   that still exports both legacy callables. In a test household, record a
+   direct settlement with the release candidate, then use the old app to pay
+   the remaining debt through `recordSettlement`. Confirm the ledger
    includes both payments and that the direct payment locks earlier manual debts.
    Record the verified deployment revision in #590. Agree on the cutoff and user
    communication channel with the team before releasing the app. Use an admin
@@ -44,6 +44,8 @@ agreed cutoff for older app versions.
    and is rejected for the creditor. Verify that new creditor debts use the
    direct-write path in #643 and that a creditor can still correct a debt
    recorded before #587 with a `manual-debt-` ID through `changeManualDebt`.
+   Use the [manual debt deployment check](#manual-debt-deployment-check) before
+   signing off on the device test.
 5. Before the cutoff configured in step 2, tell affected users the date
    and where to get the updated app. Ask them to sync pending writes and upgrade in place before
    the deadline. The app has no minimum-version prompt. After deletion,
@@ -100,3 +102,53 @@ agreed cutoff for older app versions.
    the issue is fixed. Record the outcome in #590 and update the finance entries in
    [policy §9](offline-online-policy.md#9-known-gaps-to-align-with-this-policy)
    to match what shipped.
+
+## Manual debt deployment check
+
+The **You owe** flow needs `recordManualDebt` even after `recordExpense` is
+retired. When the callable is missing, the app receives HTTP 404 and marks the
+queued attempt as failed. The debt never reaches the household ledger. Legacy
+manual debt corrections also need `changeManualDebt`.
+
+On 10 December, Cloud Run returned HTTP 403 for the deployed `recordManualDebt`
+before the request reached Firebase Auth, and the missing `changeManualDebt`
+returned HTTP 404.
+
+1. From the repository root on the approved release revision, set `PROJECT_ID`
+   to the project from step 1 of the rollout. Run the check first.
+
+   ```sh
+   npm --prefix functions run verify:manual-debt -- "https://europe-west6-${PROJECT_ID}.cloudfunctions.net"
+   ```
+
+   Both endpoints should return Firebase's `UNAUTHENTICATED` response. The
+   check sends no user data and writes nothing to the ledger. It reports the
+   callable name and HTTP status when the status is unexpected.
+2. If the check fails, confirm the project ID and region, then follow the
+   relevant step for each callable:
+
+   - **HTTP 403 from Cloud Run:** Check the deployed service's invocation
+     access and restore the approved configuration so app requests can reach
+     the callable. Keep the callable's Firebase sign-in requirement in place.
+   - **HTTP 404:** Check whether the callable is deployed. If it is missing,
+     deploy both callables from the approved revision using the command below.
+     This also works on revisions that have retired the legacy finance exports.
+
+   Investigate any other failure before proceeding.
+
+   ```sh
+   firebase deploy --only functions:recordManualDebt,functions:changeManualDebt --project "$PROJECT_ID"
+   ```
+
+3. After restoring invocation access or deploying, rerun the check and
+   confirm both callables pass.
+
+The check establishes reachability and authentication. The targeted rollout
+from step 2 is required if the updated `changeManualDebt` has yet to be
+deployed. The device test below verifies the correction behavior. In a test
+household, use the released app to record a **You owe** debt, verify it from a
+second member's account, then edit it before recording a payment. Reopen
+Balances and check that the corrected amount persists. Record the results and
+revision in #590.
+Once the deployment is verified, check Balances and re-enter any missing debt
+from a failed attempt. The app does not retry a finished 404 failure.

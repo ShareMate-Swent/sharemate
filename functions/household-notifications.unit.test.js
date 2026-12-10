@@ -1,8 +1,9 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  chatNotification, deliverEatenBatch, handleItemAdded, handleReceiptAdded,
+  chatNotification, deliverEatenBatch, handleChatMessage, handleItemAdded, handleReceiptAdded,
   queueEaten, sendToHousehold,
 } = require("./household-notifications");
 
@@ -73,16 +74,57 @@ function fixture(records = {}) {
   return { db, messaging, rows, sent, attempts };
 }
 
-test("supports ordinary and older text messages, skipping other chat event types", () => {
+test("supports ordinary and older text messages, skipping fridge activity types", () => {
   const message = { senderId: "alice", senderName: "Alice", text: "🥕".repeat(350) };
   assert.deepEqual(chatNotification(message), {
-    type: "CHAT_MESSAGE", senderName: "Alice", text: "🥕".repeat(300),
+    type: "CHAT_MESSAGE", messageType: "TEXT", senderName: "Alice", text: "🥕".repeat(300),
   });
   assert.deepEqual(chatNotification({ ...message, type: "TEXT" }), chatNotification(message));
-  for (const type of ["EATEN", "DISCARDED", "THROWN", "INCIDENT"]) {
+  for (const type of ["EATEN", "DISCARDED", "THROWN", "UNKNOWN"]) {
     assert.equal(chatNotification({ ...message, type }), null);
   }
   assert.equal(chatNotification({ text: "missing sender" }), null);
+});
+
+test("an incident reuses the chat notification, marked for incident wording", () => {
+  const incident = {
+    senderId: "alice", senderName: "Alice", type: "INCIDENT", text: "The sink is leaking",
+    incidentPhotoPath: "households/home/incidents/alice/photo.jpg",
+  };
+  assert.deepEqual(chatNotification(incident), {
+    type: "CHAT_MESSAGE", messageType: "INCIDENT", senderName: "Alice", text: "The sink is leaking",
+  });
+  assert.equal(chatNotification({ ...incident, senderId: "" }), null);
+});
+
+test("an incident notifies every member's devices except the reporter's", async () => {
+  const f = fixture({
+    "users/bob/pushTokens/tablet": android("bob-tablet"),
+    "users/chloe/pushTokens/phone": android("chloe-phone"),
+  });
+  const incident = { senderId: "alice", senderName: "Alice", type: "INCIDENT", text: "Broken lamp" };
+  await handleChatMessage(f.db, f.messaging, "home", "incident-1", incident);
+  await handleChatMessage(f.db, f.messaging, "home", "incident-1", incident);
+
+  const payload = recipientId => ({
+    type: "CHAT_MESSAGE", messageType: "INCIDENT", senderName: "Alice", text: "Broken lamp",
+    householdId: "home", eventId: "incident-1", recipientId,
+  });
+  const byToken = (a, b) => a.token.localeCompare(b.token);
+  assert.deepEqual(f.sent.map(({ token, data }) => ({ token, data })).sort(byToken), [
+    { token: "bob-phone", data: payload("bob") },
+    { token: "bob-tablet", data: payload("bob") },
+    { token: "chloe-phone", data: payload("chloe") },
+  ]);
+});
+
+test("chat handling skips fridge activity and households that are not shared", async () => {
+  const f = fixture({ "households/solo": { type: "PRIVATE", memberIds: ["alice", "bob"] } });
+  const incident = { senderId: "alice", senderName: "Alice", type: "INCIDENT", text: "Broken lamp" };
+  await handleChatMessage(f.db, f.messaging, "home", "thrown", { ...incident, type: "THROWN" });
+  await handleChatMessage(f.db, f.messaging, "solo", "incident", incident);
+
+  assert.deepEqual(f.sent, []);
 });
 
 test("only sends individual alerts for shared items outside a receipt batch", async () => {

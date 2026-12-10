@@ -51,7 +51,7 @@ class TopLevelDestinationTest {
   @Test
   fun definesAllBottomNavigationDestinations() {
     assertEquals(
-        listOf("fridge", "recipes", "receipts", "chat", "settings"),
+        listOf("fridge", "recipes", "receipts", "chat"),
         TopLevelDestination.entries.map { it.path },
     )
     assertEquals(
@@ -59,8 +59,7 @@ class TopLevelDestinationTest {
             R.string.fridge_title,
             R.string.recipes_title,
             R.string.receipts_title,
-            R.string.chat_title,
-            R.string.settings_title),
+            R.string.chat_title),
         TopLevelDestination.entries.map { it.labelRes },
     )
     assertEquals(
@@ -69,15 +68,22 @@ class TopLevelDestinationTest {
             NavigationTestTags.RECIPES_TAB,
             NavigationTestTags.RECEIPTS_TAB,
             NavigationTestTags.CHAT_TAB,
-            NavigationTestTags.PROFILE_ENTRY,
         ),
         TopLevelDestination.entries.map { it.testTag },
     )
   }
 
   @Test
-  fun aTabStaysSelectedOnTheScreensOpenedFromIt() {
-    val settings = TopLevelDestination.SETTINGS
+  fun theEnumHoldsOnlyTheTabsOfTheBottomBar() {
+    assertEquals(TopLevelDestination.bottomBar, TopLevelDestination.entries)
+    assertEquals(TopLevelDestination.entries + AppSection.Settings, AppSection.all)
+    assertEquals("settings", AppSection.Settings.path)
+    assertEquals(AppRoutes.Settings, AppSection.Settings.start)
+  }
+
+  @Test
+  fun aSectionStaysSelectedOnTheScreensOpenedFromIt() {
+    val settings = AppSection.Settings
     val members = screen(AppRoutes.HouseholdMembers)
 
     assertTrue(settings.isSelected(screen(AppRoutes.Settings)))
@@ -86,9 +92,7 @@ class TopLevelDestinationTest {
     // The tab's own screen is not its own child.
     assertFalse(settings.isParentOf(screen(AppRoutes.Settings)))
     assertFalse(settings.isSelected(null))
-    assertEquals(
-        listOf(TopLevelDestination.SETTINGS),
-        TopLevelDestination.entries.filter { it.isSelected(members) })
+    assertEquals(listOf(settings), AppSection.all.filter { it.isSelected(members) })
     for (page in listOf(AppRoutes.NotificationSettings, AppRoutes.EditProfile)) {
       assertTrue(settings.isParentOf(screen(page)))
       assertFalse(TopLevelDestination.FRIDGE.isSelected(screen(page)))
@@ -98,7 +102,7 @@ class TopLevelDestinationTest {
   }
 
   /** Builds a graph holding only [tab]'s graph, declared by [build]. */
-  private fun buildTabGraph(tab: TopLevelDestination, build: TabGraphBuilder.() -> Unit) {
+  private fun buildTabGraph(tab: AppSection, build: TabGraphBuilder.() -> Unit) {
     compose.runOnIdle { nav.createGraph(startDestination = tab.graph) { tabGraph(tab, build) } }
   }
 
@@ -106,12 +110,12 @@ class TopLevelDestinationTest {
   fun aTabGraphRefusesAScreenOfAnotherTab() {
     val error =
         assertThrows(IllegalArgumentException::class.java) {
-          buildTabGraph(TopLevelDestination.SETTINGS) {
+          buildTabGraph(AppSection.Settings) {
             screen<AppRoutes.Settings> {}
             screen<AppRoutes.Balances> {}
           }
         }
-    assertTrue(error.message!!.contains("Balances is not a screen of SETTINGS"))
+    assertTrue(error.message!!.contains("Balances is not a screen of Settings"))
   }
 
   @Test
@@ -143,9 +147,9 @@ class TopLevelDestinationTest {
 
   @Test
   fun eachScreenIsDeclaredInExactlyOneTab() {
-    val screens = TopLevelDestination.entries.flatMap { it.screens }
+    val screens = AppSection.all.flatMap { it.screens }
     assertEquals(screens.distinct(), screens)
-    TopLevelDestination.entries.forEach {
+    AppSection.all.forEach {
       assertEquals(it.start::class, it.screens.first())
       assertFalse(it.start::class in it.opens)
     }
@@ -159,9 +163,12 @@ class TopLevelDestinationTest {
     assertEquals(TopLevelDestination.FRIDGE, TopLevelDestination.owning(screen(AppRoutes.Fridge)))
     assertEquals(
         TopLevelDestination.RECEIPTS, TopLevelDestination.owning(screen(AppRoutes.Balances)))
-    assertEquals(
-        TopLevelDestination.SETTINGS, TopLevelDestination.owning(screen(AppRoutes.EditProfile)))
+    assertEquals(AppSection.Settings, AppSection.owning(screen(AppRoutes.EditProfile)))
+    assertEquals(TopLevelDestination.CHAT, AppSection.owning(screen(AppRoutes.IncidentReport)))
+    // Settings is not a tab, so no tab owns its pages.
+    assertNull(TopLevelDestination.owning(screen(AppRoutes.EditProfile)))
     assertNull(TopLevelDestination.owning(null))
+    assertNull(AppSection.owning(null))
   }
 
   @Test
@@ -197,7 +204,7 @@ class TopLevelDestinationTest {
   @Test
   fun aSharedFridgeShowsEveryBottomBarTab() {
     assertEquals(TopLevelDestination.bottomBar, TopLevelDestination.bottomBarFor(FridgeType.SHARED))
-    TopLevelDestination.entries.forEach { assertTrue(it.isAvailableIn(FridgeType.SHARED)) }
+    AppSection.all.forEach { assertTrue(it.isAvailableIn(FridgeType.SHARED)) }
   }
 
   @Test
@@ -208,6 +215,6 @@ class TopLevelDestinationTest {
         TopLevelDestination.bottomBarFor(FridgeType.PRIVATE))
     assertFalse(TopLevelDestination.CHAT.isAvailableIn(FridgeType.PRIVATE))
     // Settings is not in the bar but stays available, from the profile photo.
-    assertTrue(TopLevelDestination.SETTINGS.isAvailableIn(FridgeType.PRIVATE))
+    assertTrue(AppSection.Settings.isAvailableIn(FridgeType.PRIVATE))
   }
 }

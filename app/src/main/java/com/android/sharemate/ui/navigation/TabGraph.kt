@@ -15,12 +15,12 @@ import kotlin.reflect.KClass
  * so a screen can only be added through [screen] and its checks.
  */
 class TabGraphBuilder
-internal constructor(private val tab: TopLevelDestination, private val graph: NavGraphBuilder) {
+internal constructor(private val tab: AppSection, private val graph: NavGraphBuilder) {
   private val declared = mutableSetOf<KClass<*>>()
 
   /**
-   * Adds the screen of [route], one of [TopLevelDestination.screens]. The tab's own screen gets the
-   * tab's deep links ([AppDeepLinks.navDeepLinks]).
+   * Adds the screen of [route], one of [AppSection.screens]. The section's own screen gets its deep
+   * links ([AppDeepLinks.navDeepLinks]).
    *
    * @throws IllegalArgumentException if [route] is not a screen of [tab] or is already declared.
    */
@@ -53,12 +53,12 @@ internal constructor(private val tab: TopLevelDestination, private val graph: Na
 }
 
 /**
- * Adds the nested graph of [tab], which starts on [TopLevelDestination.start]. [build] must declare
- * exactly the tab's [TopLevelDestination.screens], so a screen cannot end up in the wrong tab.
+ * Adds the nested graph of [tab], a tab or Settings, which starts on [AppSection.start]. [build]
+ * must declare exactly its [AppSection.screens], so a screen cannot end up in the wrong section.
  *
  * @throws IllegalArgumentException if [build] declares a screen of another tab or misses one.
  */
-fun NavGraphBuilder.tabGraph(tab: TopLevelDestination, build: TabGraphBuilder.() -> Unit) {
+fun NavGraphBuilder.tabGraph(tab: AppSection, build: TabGraphBuilder.() -> Unit) {
   destination(
       NavGraphBuilder(provider, tab.start, tab.graph::class, emptyMap()).apply {
         TabGraphBuilder(tab, this).apply(build).checkComplete()

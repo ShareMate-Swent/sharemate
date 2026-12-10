@@ -70,6 +70,7 @@ import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppSecondaryButton
 import com.android.sharemate.ui.components.AppTag
+import com.android.sharemate.ui.fridge.labelRes
 import com.android.sharemate.ui.receipts.ReceiptHeader
 import com.android.sharemate.ui.receipts.ReceiptProgress
 import com.android.sharemate.ui.theme.Dimens
@@ -273,6 +274,8 @@ fun StagingScreen(
             onNameChange = viewModel::updateDraftName,
             onQuantityChange = viewModel::updateDraftQuantity,
             onPriceChange = viewModel::updateDraftPrice,
+            onCategoryChange = viewModel::updateDraftCategory,
+            onExpirationDateChange = viewModel::updateDraftExpirationDate,
             onSave = viewModel::saveDraft,
             onCancel = viewModel::cancelEditing,
             onCostSharingChange =
@@ -704,29 +707,40 @@ private fun ReceiptDeleteActions(onDeleteReceipt: (() -> Unit)?) {
         }
   }
   if (confirmOpen)
-      AlertDialog(
-          modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
-          onDismissRequest = { confirmOpen = false },
-          title = { Text(stringResource(R.string.receipt_delete_receipt)) },
-          text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
-          confirmButton = {
-            Button(
-                onClick = {
-                  confirmOpen = false
-                  onDeleteReceipt()
-                },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError)) {
-                  Text(stringResource(R.string.receipt_delete_confirm))
-                }
+      ReceiptDeleteDialog(
+          onConfirm = {
+            confirmOpen = false
+            onDeleteReceipt()
           },
-          dismissButton = {
-            TextButton(onClick = { confirmOpen = false }) {
-              Text(stringResource(R.string.receipt_cancel))
+          onDismiss = { confirmOpen = false })
+}
+
+/**
+ * Asks the receipt owner to confirm the deletion of a receipt, with a red Delete button.
+ *
+ * @param onConfirm Called when the user confirms; the caller closes the dialog.
+ * @param onDismiss Called on Cancel or when the dialog is dismissed.
+ */
+@Composable
+internal fun ReceiptDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      modifier = Modifier.testTag(StagingTestTags.RECEIPT_DELETE_DIALOG),
+      onDismissRequest = onDismiss,
+      title = { Text(stringResource(R.string.receipt_delete_receipt)) },
+      text = { Text(stringResource(R.string.receipt_delete_confirmation)) },
+      confirmButton = {
+        Button(
+            onClick = onConfirm,
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError)) {
+              Text(stringResource(R.string.receipt_delete_confirm))
             }
-          })
+      },
+      dismissButton = {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.receipt_cancel)) }
+      })
 }
 
 // Section keys are integers, distinct from the String identifiers of reviewed rows.
@@ -816,6 +830,7 @@ private fun StagedItemCard(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        StagedCategoryLabel(item)
       }
       Spacer(Modifier.width(Dimens.spacingS))
       Text(
@@ -901,6 +916,7 @@ private fun CompactItemRow(
                       stringResource(R.string.staging_price, Prices.format(price))),
                   color = colors.onSurfaceVariant,
                   style = MaterialTheme.typography.bodySmall)
+          StagedCategoryLabel(item)
         }
         if (onCostSharingChange != null) {
           CostSharingToggle(
@@ -911,4 +927,14 @@ private fun CompactItemRow(
               item.name)
         }
       }
+}
+
+@Composable
+private fun StagedCategoryLabel(item: StagedItem) {
+  item.category?.let {
+    Text(
+        stringResource(it.labelRes()),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall)
+  }
 }
