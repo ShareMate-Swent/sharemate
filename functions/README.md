@@ -83,19 +83,23 @@ firebase emulators:exec --only auth,firestore,storage,functions --project demo-s
 ## Recipe service (#338)
 
 `suggestRecipes` is an authenticated v2 callable in `europe-west6`. It checks current
-household membership and accepts only `{ householdId, ingredients }`: 1–50 names,
-each at most 80 characters. Android reuses `RecipeIngredientProvider`; empty stock
+household membership and accepts only `{ householdId, ingredients, resultLimit? }`: 1–50
+names, each at most 80 characters, and an optional `resultLimit` from 1 to 15. Without
+`resultLimit` the callable returns at most 10 recipes, the limit installed builds accept;
+current Android builds send 15. Android reuses `RecipeIngredientProvider`; empty stock
 returns an empty list locally. Availability and expiry rules are not duplicated.
 
-Since #771 the callable asks Gemini (`gemini-2.5-flash`, one `generateContent` call with a
-JSON response schema) for at most 15 recipes, with a 22-second provider timeout inside the
+Since #771 the callable asks Gemini (`gemini-3.5-flash-lite`, pinned because
+`gemini-2.5-flash` was retired on 1 December 2026; one `generateContent` call with
+`responseJsonSchema` and `thinkingLevel: "minimal"`) for at most `resultLimit` recipes, with a 22-second provider timeout inside the
 30-second function timeout. Ingredient names are sent only as JSON data `[{ index, name }]`,
 and recipe titles and ingredient names are requested in English. The model marks each recipe
 ingredient with the index of an owned ingredient or `null`; the server range-checks those
 indexes and computes `matchingIngredientCount`, `missingIngredientCount`,
 `missingIngredients`, `usedIngredients` and `matchedIngredientIndexesV1` itself (model counts
 are never trusted), then sorts by fewest missing ingredients (stable on ties). Any malformed,
-truncated or blocked model output rejects the whole response as `data-loss`.
+truncated or blocked model output rejects the whole response as `data-loss`, and so does a body
+over 1,000,000 UTF-8 bytes: it is read as a stream and reading stops once the limit is passed.
 The response shape is unchanged: `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
 missingIngredientCount, missingIngredients, usedIngredients, matchedIngredientIndexesV1 }] }`;
 `imageUrl` is always null. Raw provider text, ingredient names and credentials are never
@@ -105,7 +109,7 @@ Android maps transport unavailability to `Offline`, other failures to `ServiceEr
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
 already executing backend request stops or avoids consuming provider quota.
 
-Each returned recipe is stored, in one batch before the response, in
+Each returned recipe is stored, in one transaction before the response, in
 `households/{householdId}/generatedRecipes/{id}` with `title`, `ingredients: [{ name }]`,
 `createdAt` (server timestamp) and `createdBy` (the authenticated UID). Household members
 can read these documents; only the Admin SDK writes them. The 16-digit `id` is random and

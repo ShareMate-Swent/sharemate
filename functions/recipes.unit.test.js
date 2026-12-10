@@ -7,44 +7,52 @@ const { GEMINI_URL } = require("./gemini-recipes");
 const secret = "test-secret-not-a-real-key";
 const data = { householdId: "home", ingredients: ["milk", "apple"] };
 const generated = { title: "Soup", ingredients: [{ name: "milk", ownedIndex: 0 }, { name: "salt", ownedIndex: null }] };
+/**
+ * In-memory Firestore: `household.members` (null = deleted) and `household.createTime` can be
+ * changed while a call runs. Transactions read budgets or the household and apply sets/creates.
+ */
 const db = (members = ["alice"]) => {
   const budgets = new Map();
   const stored = new Map();
+  const household = { members, createTime: { isEqual: other => other === household.createTime } };
+  const homeSnapshot = ref => ({
+    ref, exists: household.members !== null, createTime: household.members === null ? undefined : household.createTime,
+    data: () => household.members === null ? undefined : { memberIds: household.members },
+  });
   return {
-    budgets, stored,
+    budgets, stored, household, transactions: 0,
     collection(name) {
       assert.ok(["households", "recipeRequestBudgets"].includes(name));
       return { doc(id) {
         if (name === "households") {
           assert.ok(["home", "other-home"].includes(id));
-          return {
-            get: async () => ({ data: () => members === null ? undefined : { memberIds: members } }),
+          const ref = {
+            household: true,
+            get: async () => homeSnapshot(ref),
             collection: sub => ({ doc: recipeId => ({ path: `households/${id}/${sub}/${recipeId}` }) }),
           };
+          return ref;
         }
         return { id, slots: budgets };
       } };
     },
-    batch() {
-      const writes = [];
-      return {
-        create: (ref, value) => writes.push([ref.path, value]),
-        commit: async () => writes.forEach(([path, value]) => stored.set(path, value)),
-      };
-    },
     async runTransaction(run) {
+      this.transactions++;
       const writes = [];
-      const snapshot = ({ id, slots }) => ({ exists: slots.has(id), data: () => slots.get(id) });
-      const result = await run({ get: async ref => snapshot(ref), set: (ref, value) => writes.push([ref, value]) });
+      const creates = [];
+      const snapshot = ref => ref.household ? homeSnapshot(ref) :
+        ({ exists: ref.slots.has(ref.id), data: () => ref.slots.get(ref.id) });
+      const result = await run({ get: async ref => snapshot(ref), set: (ref, value) => writes.push([ref, value]),
+        create: (ref, value) => creates.push([ref.path, value]) });
       writes.forEach(([{ id, slots }, value]) => slots.set(id, value));
+      creates.forEach(([path, value]) => stored.set(path, value));
       return result;
     },
   };
 };
 const envelope = recipes => JSON.stringify({ candidates: [{ finishReason: "STOP",
   content: { parts: [{ text: JSON.stringify({ recipes }) }] } }] });
-const response = (recipes = [generated], status = 200) =>
-  ({ ok: status === 200, status, text: async () => envelope(recipes) });
+const response = (recipes = [generated], status = 200) => new Response(envelope(recipes), { status });
 const call = transport => suggestRecipes(db(), "alice", data, () => secret, transport, 100);
 
 test("auth and membership failures never call the provider", async () => {
@@ -57,6 +65,8 @@ test("auth and membership failures never call the provider", async () => {
 test("bounds and validates the complete request", async () => {
   const invalid = [null, [], {}, { ...data, extra: true }, { ...data, householdId: "../home" },
     { ...data, ingredients: [] }, { ...data, ingredients: Array(51).fill("milk") },
+    { householdId: "home" }, { ingredients: ["milk"] },
+    ...[0, 16, 1.5, "15", null].map(resultLimit => ({ ...data, resultLimit })),
     ...[null, 1, " ", "a".repeat(81), "milk\n"].map(name => ({ ...data, ingredients: [name] }))];
   for (const payload of invalid)
     await assert.rejects(suggestRecipes(db(), "alice", payload, () => secret, () => assert.fail()), { code: "invalid-argument" });
@@ -94,8 +104,8 @@ test("provider errors, quota and invalid payloads expose only safe errors", asyn
     [{ ...generated, ingredients: [{ name: "milk", ownedIndex: 1.5 }] }], Array(16).fill(generated)];
   for (const recipes of invalid) await assert.rejects(call(async () => response(recipes)), { code: "data-loss" });
   for (const [transport, code] of [[async () => { throw Error(secret); }, "internal"],
-    [async () => ({ ok: true, text: async () => secret }), "data-loss"],
-    [async () => ({ ok: true, text: async () => "x".repeat(1000001) }), "data-loss"]])
+    [async () => new Response(secret), "data-loss"],
+    [async () => new Response("x".repeat(1000001)), "data-loss"]])
     await assert.rejects(call(transport), error => error.code === code && !JSON.stringify(error).includes(secret));
   await assert.rejects(suggestRecipes(db(), "alice", data, () => "", () => assert.fail()), { code: "failed-precondition" });
   await assert.rejects(suggestRecipes({ collection: () => { throw Error(secret); } }, "alice", data, () => secret),
@@ -107,7 +117,7 @@ test("timeout bounds both the HTTP request and reading its response body", async
     let signal;
     const transport = async (_, options) => {
       signal = options.signal;
-      if (hangInBody) return { ok: true, text: () => new Promise(() => {}) };
+      if (hangInBody) return new Response(new ReadableStream({ pull: () => new Promise(() => {}) }));
       return new Promise(() => {});
     };
     await assert.rejects(suggestRecipes(db(), "alice", data, () => secret, transport, 10), { code: "deadline-exceeded" });
@@ -245,14 +255,22 @@ test("stores each returned recipe under its id with server-set author and time",
     assert.equal(doc.createdBy, "alice");
     assert.ok(doc.createdAt.isEqual(FieldValue.serverTimestamp()));
   }
-  store.batch = () => assert.fail("An empty result must not write");
   store.budgets.clear();
+  const before = store.transactions;
   assert.deepEqual(await suggest([], undefined, store), { recipes: [] });
+  assert.equal(store.transactions, before + 1, "Only the budget reservation runs for an empty result");
+  assert.equal(store.stored.size, 2);
 });
 
 test("a failed commit returns no recipes, keeps the charge and exposes the cooldown", async () => {
   const store = db();
-  store.batch = () => ({ create() {}, commit: async () => { throw Error(secret); } });
+  const reserve = store.runTransaction.bind(store);
+  let transactions = 0;
+  // The first transaction reserves the budget; the second, which stores the recipes, fails.
+  store.runTransaction = async run => {
+    if (++transactions === 2) throw Error(secret);
+    return reserve(run);
+  };
   await assert.rejects(suggest([generated], undefined, store), error =>
     error.code === "internal" && error.details.reason === "service" &&
     Number.isSafeInteger(error.details.retryAfterMillis) && !JSON.stringify(error).includes(secret));
@@ -278,4 +296,34 @@ test("recipe ids span 16 digits, pass the details id check and are redrawn on a 
   assert.deepEqual(ids, ["1000000000000005", "1000000000000007"]);
   assert.equal(random.mock.callCount(), 3);
   assert.deepEqual([...store.stored.keys()], ids.map(id => `households/home/generatedRecipes/${id}`));
+});
+
+test("sends the opted-in limit, and 10 when a client sends none", async () => {
+  for (const [payload, limit] of [[data, 10], [{ ...data, resultLimit: 15 }, 15], [{ ...data, resultLimit: 1 }, 1]]) {
+    let maxItems;
+    await suggestRecipes(db(), "alice", payload, () => secret, async (_, options) => {
+      maxItems = JSON.parse(options.body).generationConfig.responseJsonSchema.properties.recipes.maxItems;
+      return response(Array(limit).fill(generated));
+    }, 100);
+    assert.equal(maxItems, limit);
+  }
+  await assert.rejects(call(async () => response(Array(11).fill(generated))), { code: "data-loss" });
+});
+
+test("membership is re-checked in the storing transaction", async () => {
+  const changes = {
+    "caller removed": household => { household.members = ["bob"]; },
+    "household deleted": household => { household.members = null; },
+    "household recreated": household => { household.createTime = { isEqual: () => false }; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const store = db();
+    const result = suggestRecipes(store, "alice", data, () => secret, async () => {
+      change(store.household);
+      return response();
+    }, 100);
+    await assert.rejects(result, error => error.code === "permission-denied" && error.details.reason === "access", name);
+    assert.equal(store.stored.size, 0, name);
+    assert.equal([...store.budgets.values()][0].count, 1, name);
+  }
 });

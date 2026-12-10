@@ -10,7 +10,7 @@ function fixture() {
   const rows = new Map();
   return { rows,
     collection: name => ({ doc: id => ({ path: name + '/' + id,
-      get: async () => ({ data: () => ({ memberIds: ['member'] }) }) }) }),
+      get: async () => ({ exists: true, data: () => ({ memberIds: ['member'] }) }) }) }),
     runTransaction: async block => {
       const writes = [];
       const result = await block({ get: async ref => ({ exists: rows.has(ref.path), data: () => rows.get(ref.path) }),
