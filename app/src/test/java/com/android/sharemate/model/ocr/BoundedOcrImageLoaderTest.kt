@@ -5,9 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.CancellationSignal
+import androidx.exifinterface.media.ExifInterface
 import com.android.sharemate.model.image.BoundedPhotoRead
 import java.io.ByteArrayInputStream
 import java.io.File
