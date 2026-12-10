@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import java.util.Date
 import kotlinx.coroutines.runBlocking
@@ -35,9 +36,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Tests of [HouseholdRepositoryFirestore.joinHousehold]: one transaction reads the code and the
- * household on the server, then adds the member, so joining needs the server, queues nothing and
- * can be repeated without listing the member twice.
+ * Tests of [HouseholdRepositoryFirestore.joinHousehold]: one transaction reads the code on the
+ * server and adds the member, so joining needs the server, queues nothing and can be repeated
+ * without listing the member twice. The household is never read before joining: the rules refuse a
+ * non-member that read.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -62,10 +64,10 @@ class HouseholdJoinTransactionTest {
     `when`(households.document(HOUSEHOLD_ID)).thenReturn(householdReference)
     `when`(users.document(USER)).thenReturn(userReference)
     `when`(transaction.get(codeReference)).thenReturn(codeSnapshot)
-    `when`(transaction.get(householdReference)).thenReturn(householdSnapshot)
+    `when`(householdReference.get(Source.SERVER)).thenReturn(Tasks.forResult(householdSnapshot))
     `when`(codeSnapshot.exists()).thenReturn(true)
     `when`(codeSnapshot.getString("householdId")).thenReturn(HOUSEHOLD_ID)
-    describeHousehold(FridgeType.SHARED, listOf(OWNER))
+    describeHousehold(listOf(OWNER, USER))
     `when`(firestore.runTransaction(any<Transaction.Function<Any?>>())).thenAnswer {
       @Suppress("UNCHECKED_CAST") val body = it.arguments[0] as Transaction.Function<Any?>
       runCatching { body.apply(transaction) }
@@ -74,14 +76,13 @@ class HouseholdJoinTransactionTest {
   }
 
   @Test
-  fun joiningReadsThenAddsTheMemberAndLinksTheProfileInOneTransaction() {
+  fun joiningReadsTheCodeThenAddsTheMemberAndLinksTheProfileInOneTransaction() {
     val joined = join()
 
     assertEquals(listOf(OWNER, USER), joined.memberIds)
     assertEquals(HOUSEHOLD_ID, joined.id)
     val order = inOrder(transaction)
     order.verify(transaction).get(codeReference)
-    order.verify(transaction).get(householdReference)
     order
         .verify(transaction)
         .update(eq(householdReference), eq("memberIds"), argThat<Any> { it is FieldValue })
@@ -91,6 +92,14 @@ class HouseholdJoinTransactionTest {
             userReference,
             mapOf("householdId" to HOUSEHOLD_ID, "joinCode" to CODE),
             SetOptions.merge())
+  }
+
+  @Test
+  fun theHouseholdIsNeverReadInsideTheTransactionButReadFromTheServerAfterwards() {
+    join()
+
+    verify(transaction, never()).get(householdReference)
+    verify(householdReference).get(Source.SERVER)
   }
 
   @Test
@@ -109,10 +118,18 @@ class HouseholdJoinTransactionTest {
   }
 
   @Test
-  fun aUserWhoIsAlreadyAMemberIsNotListedTwice() {
-    describeHousehold(FridgeType.SHARED, listOf(OWNER, USER))
+  fun aHouseholdThatCannotBeReadAfterJoiningIsAFailureNotAnInvalidCode() {
+    `when`(householdSnapshot.toObject(Household::class.java)).thenReturn(null)
 
-    assertEquals(listOf(OWNER, USER), join().memberIds)
+    assertThrows(IllegalStateException::class.java) { join() }
+  }
+
+  @Test
+  fun theReadAfterJoiningFailingOfflinePropagates() {
+    val offline = FirebaseFirestoreException("client is offline", Code.UNAVAILABLE)
+    `when`(householdReference.get(Source.SERVER)).thenReturn(Tasks.forException(offline))
+
+    assertSame(offline, assertThrows(FirebaseFirestoreException::class.java) { join() })
   }
 
   @Test
@@ -125,20 +142,6 @@ class HouseholdJoinTransactionTest {
   @Test
   fun aCodeWithoutAHouseholdIdIsRefusedWithoutAnyWrite() {
     `when`(codeSnapshot.getString("householdId")).thenReturn(null)
-
-    assertInvalidCode()
-  }
-
-  @Test
-  fun aCodeLeadingToAMissingHouseholdIsRefusedWithoutAnyWrite() {
-    `when`(householdSnapshot.exists()).thenReturn(false)
-
-    assertInvalidCode()
-  }
-
-  @Test
-  fun aPrivateHouseholdIsRefusedLikeAnUnknownCode() {
-    describeHousehold(FridgeType.PRIVATE, listOf(OWNER))
 
     assertInvalidCode()
   }
@@ -200,9 +203,7 @@ class HouseholdJoinTransactionTest {
     repository.joinHousehold(code, user)
   }
 
-  private fun describeHousehold(type: FridgeType, memberIds: List<String>) {
-    `when`(householdSnapshot.exists()).thenReturn(true)
-    `when`(householdSnapshot.getString("type")).thenReturn(type.name)
+  private fun describeHousehold(memberIds: List<String>) {
     `when`(householdSnapshot.toObject(Household::class.java))
         .thenReturn(
             Household(
@@ -212,7 +213,7 @@ class HouseholdJoinTransactionTest {
                 memberIds = memberIds,
                 createdBy = OWNER,
                 createdAt = Date(0),
-                type = type))
+                type = FridgeType.SHARED))
   }
 
   private companion object {
