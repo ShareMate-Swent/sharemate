@@ -65,6 +65,9 @@ internal object ReceiptParser {
       )
   private val count =
       Regex("""(?<!\S)([-−]?\d+(?:[.,]\d+)?)\s*$COUNT_MARKER""", RegexOption.IGNORE_CASE)
+  private val bareLeadingCount = Regex("""^\d+ """)
+  private val countOrMeasurementPrefix =
+      Regex("""^(?:$COUNT_MARKER|$MEASUREMENT_UNIT)""", RegexOption.IGNORE_CASE)
   private val unitPrefix = Regex("""(?:^|\s)(?:[x×*@]|à)\s*$""", RegexOption.IGNORE_CASE)
   private val unitSuffix = Regex("""^\s*(?:/\s*(?:pcs?|kg|g)\b|each\b)""", RegexOption.IGNORE_CASE)
   private val taxSuffix = Regex("""^\s*[A-Z0-9]?\s*$""", RegexOption.IGNORE_CASE)
@@ -87,6 +90,8 @@ internal object ReceiptParser {
           RegexOption.IGNORE_CASE,
       )
   private val quantityHeaders = setOf("quant", "quantité", "qty", "menge", "anzahl")
+  private val productHeaders =
+      setOf("article", "description", "item", "product", "produit", "artikel")
   private val unitPriceHeaders = setOf("prix", "price", "preis", "einzelpreis")
   private val discountHeaders = setOf("rabais", "remise", "discount", "rabatt")
   private val totalHeaders = setOf("total", "betrag", "summe")
@@ -142,7 +147,7 @@ internal object ReceiptParser {
         candidate = null
         continue
       }
-      val parsed = parseRow(rowText)
+      val parsed = parseRow(rowText).withSeparatedQuantity(linesInRow)
       val weightDetail = weightOnly.matches(parsed.name)
       if (parsed.name.any(Char::isLetter) && !weightDetail) {
         if (parsed.hasMoney) {
@@ -239,14 +244,14 @@ internal object ReceiptParser {
       if (total.containsMatchIn(orderedRow.first().text.trim())) break
       val name =
           orderedRow
-              .cellText { it.x < columns.quantityStart }
+              .cellText(columns::isProduct)
               .replaceFirst(leadingBarcode, "")
               .replaceFirst(marker, "")
       if (summary.containsMatchIn(name) ||
           header.containsMatchIn(name) ||
           name.none(Char::isLetter))
           continue
-      val quantityText = orderedRow.cellText { it.x in columns.quantityStart ..< columns.unitStart }
+      val quantityText = orderedRow.cellText(columns::isQuantity)
       val unitText = orderedRow.cellText { it.x in columns.unitStart ..< columns.unitEnd }
       val totalText = orderedRow.cellText { it.x in columns.totalStart ..< columns.totalEnd }
       if (negativeAmount.containsMatchIn(totalText)) continue
@@ -284,6 +289,12 @@ internal object ReceiptParser {
                 kotlin.math.abs(it.y - quantity.y) <= maxOf(it.height, quantity.height)
           }
       val unitPrice = sameLine.firstOrNull { it.headerToken() in unitPriceHeaders } ?: continue
+      val product =
+          sameLine.firstOrNull {
+            it.left >= quantity.right &&
+                it.right <= unitPrice.left &&
+                it.headerToken() in productHeaders
+          }
       val total =
           sameLine.firstOrNull { it.x > unitPrice.x && it.headerToken() in totalHeaders }
               ?: continue
@@ -297,7 +308,7 @@ internal object ReceiptParser {
             it.x in unitPrice.x ..< total.x && it.headerToken() in discountHeaders
           }
       val tax = sameLine.firstOrNull { it.x > total.x && it.headerToken() == "#" }
-      return TableColumns(quantity, unitPrice, discount, total, tax)
+      return TableColumns(quantity, product, unitPrice, discount, total, tax)
     }
     return null
   }
@@ -306,6 +317,7 @@ internal object ReceiptParser {
 
   private class TableColumns(
       quantity: ReceiptWord,
+      product: ReceiptWord?,
       unitPrice: ReceiptWord,
       discount: ReceiptWord?,
       total: ReceiptWord,
@@ -313,8 +325,11 @@ internal object ReceiptParser {
   ) {
     private val tilt = (total.y - quantity.y) / (total.x - quantity.x)
     private val headerBottom = rowY(quantity) + quantity.height / 2.0
-    val quantityStart = minOf(quantity.left.toDouble(), quantity.x - quantity.height / 2.0)
-    val unitStart = (quantity.x + unitPrice.x) / 2
+    private val quantityStart = minOf(quantity.left.toDouble(), quantity.x - quantity.height / 2.0)
+    private val productStart = product?.let { (quantity.right.toDouble() + it.left) / 2 }
+    val unitStart =
+        if (productStart != null) unitPrice.left - unitPrice.height / 2.0
+        else (quantity.x + unitPrice.x) / 2
     val unitEnd = (unitPrice.x + (discount ?: total).x) / 2
     val totalStart = ((discount ?: unitPrice).x + total.x) / 2
     val totalEnd = tax?.let { (total.x + it.x) / 2 } ?: Double.POSITIVE_INFINITY
@@ -322,6 +337,12 @@ internal object ReceiptParser {
     fun rowY(word: ReceiptWord): Double = word.y - word.x * tilt
 
     fun isBelowHeader(word: ReceiptWord): Boolean = rowY(word) > headerBottom
+
+    fun isProduct(word: ReceiptWord): Boolean =
+        if (productStart == null) word.x < quantityStart else word.x in productStart ..< unitStart
+
+    fun isQuantity(word: ReceiptWord): Boolean =
+        word.x in quantityStart ..< (productStart ?: unitStart)
   }
 
   private class PrintedRow(lines: List<ReceiptLine>) {
@@ -349,6 +370,25 @@ internal object ReceiptParser {
       val printedTotal: Boolean,
       val unitPrice: Long?,
   ) {
+    fun withSeparatedQuantity(lines: List<ReceiptLine>): ParsedRow {
+      if (hasCount || !printedTotal || price == null) return this
+      val prefix = bareLeadingCount.find(name)?.value ?: return this
+      val quantity =
+          prefix.trimEnd().toIntOrNull()?.takeIf { it in 1..MAX_SCANNED_QUANTITY } ?: return this
+      val label = name.removePrefix(prefix)
+      if (label.firstOrNull()?.isLetter() != true ||
+          countOrMeasurementPrefix.containsMatchIn(label))
+          return this
+      val words = lines.flatMap { it.words }.sortedBy(ReceiptWord::left)
+      val countWord = words.firstOrNull() ?: return this
+      val productWord = words.getOrNull(1) ?: return this
+      // Ordinary spacing also occurs inside names such as 7 Up.
+      if (countWord.text != prefix.trim() ||
+          productWord.left - countWord.right < maxOf(countWord.height, productWord.height))
+          return this
+      return copy(name = label, quantity = quantity, hasCount = true)
+    }
+
     fun reviewName(label: String = name): String =
         listOf(uncertainCount, label.replaceFirst(leadingBarcode, "").replaceFirst(marker, ""))
             .filter { it.isNotBlank() }

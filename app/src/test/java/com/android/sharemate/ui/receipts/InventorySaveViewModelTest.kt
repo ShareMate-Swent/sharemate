@@ -118,8 +118,10 @@ class InventorySaveViewModelTest {
             return imageResponse.await()
           }
         }
-    val selector = FoodImageSelector(images, imageCatalogFixture())
-    val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+    val catalog = imageCatalogFixture()
+    val selector = FoodImageSelector(images, catalog)
+    val wrapped =
+        ReceiptItemImages(backgroundScope, catalog) { { true } }.wrap(repository, selector)
     val vm = model(items = wrapped)
     runCurrent()
     assertTrue(vm.confirm(rows))
@@ -139,7 +141,7 @@ class InventorySaveViewModelTest {
 
     imageResponse.complete(FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.HTTP, 403))
     runCurrent()
-    assertEquals(listOf("potato chips", "CHIPS SALEE"), terms)
+    assertEquals(listOf("potato chips"), terms)
     assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
     assertEquals(expected, repository.savedItems)
     assertTrue(repository.imagesWritten.isEmpty())

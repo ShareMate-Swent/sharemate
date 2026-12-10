@@ -59,7 +59,7 @@ open class ShareMateApplication : Application(), SyncStatusHost {
 
   /** Receipt images can be added after navigation or when a worker replays a receipt. */
   internal val receiptItemImages by lazy {
-    ReceiptItemImages(processScope) { ownerId ->
+    ReceiptItemImages(processScope, foodCatalog) { ownerId ->
       FirebaseAuth.getInstance().captureSessionGuard(ownerId)
     }
   }

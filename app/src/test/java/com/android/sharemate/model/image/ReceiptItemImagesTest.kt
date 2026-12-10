@@ -23,22 +23,37 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReceiptItemImagesTest {
   @Test
-  fun receiptSearchPreservesNumericProductNames() = runTest {
+  fun receiptSearchOnlyStripsBareCountsFromKnownFoods() = runTest {
     val catalog =
         FoodCatalog.fromJson(
-            """{"foods":[{"ingredientKey":"numeric-brand","fridgeAliases":["7 Up"],"imageSearchName":"lemon soda"}]}""")
+            """
+            {"foods":[
+              {"ingredientKey":"numeric-brand","fridgeAliases":["7 Up"],"imageSearchName":"lemon soda"},
+              {"ingredientKey":"up","fridgeAliases":["Up"]},
+              {"ingredientKey":"apple","searchName":"apple","imageSearchName":"apple fruit"},
+              {"ingredientKey":"cream-one","fridgeAliases":["cream","2 apple soda"]},
+              {"ingredientKey":"cream-two","fridgeAliases":["cream","2 apple soda"]},
+              {"ingredientKey":"apple-soda","fridgeAliases":["apple soda"]}
+            ]}
+            """)
     val cases =
         listOf(
-            "7 Up 150 G" to "7 Up",
-            "2 x 7 Up 500 ML" to "7 Up",
-            "7 Up 2 x 150 G" to "7 Up",
-            "7 Up 150 G x 3" to "7 Up",
-            "1.69 x Président camembert 2" to "Président camembert 2",
-            "1664 BLANC 500 ML" to "1664 BLANC",
-            "Lait 1.5% 1 L" to "Lait 1.5%",
-            "CHF 1.69 7 Up 150 G" to "7 Up",
-            "7 Up 150 G 1.69 CHF" to "7 Up")
-    for ((label, expected) in cases) {
+            "2 APPLE" to listOf("apple fruit"),
+            "2 x APPLE" to listOf("apple fruit"),
+            "2\u00a0APPLE 150 G" to listOf("apple fruit"),
+            "2 UNKNOWN" to listOf("2 UNKNOWN"),
+            "2 CREAM" to listOf("2 CREAM"),
+            "2 APPLE SODA" to listOf("2 APPLE SODA"),
+            "7 Up 150 G" to listOf("lemon soda"),
+            "2 x 7 Up 500 ML" to listOf("lemon soda"),
+            "7 Up 2 x 150 G" to listOf("lemon soda"),
+            "7 Up 150 G x 3" to listOf("lemon soda"),
+            "1.69 x Président camembert 2" to listOf("Président camembert 2"),
+            "1664 BLANC 500 ML" to listOf("1664 BLANC"),
+            "Lait 1.5% 1 L" to listOf("Lait 1.5%"),
+            "CHF 1.69 7 Up 150 G" to listOf("lemon soda"),
+            "7 Up 150 G 1.69 CHF" to listOf("lemon soda"))
+    for ((label, expectedTerms) in cases) {
       val terms = mutableListOf<String>()
       val images =
           object : FoodImageRepository {
@@ -54,7 +69,8 @@ class ReceiptItemImagesTest {
                 ItemWrite.Queued(CompletableDeferred(Result.success(Unit)))
           }
       val selector = FoodImageSelector(images, catalog)
-      val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+      val wrapped =
+          ReceiptItemImages(backgroundScope, catalog) { { true } }.wrap(repository, selector)
       val receipt =
           InventorySubmission(
               "b3babbc3-725a-4980-a1a2-63cc377f4232",
@@ -63,8 +79,6 @@ class ReceiptItemImagesTest {
               listOf(StagedItem("0", label)))
       wrapped.addItems(receipt)
       runCurrent()
-      val expectedTerms =
-          if (expected == "7 Up") listOf("lemon soda", expected) else listOf(expected)
       assertEquals(label, expectedTerms, terms)
     }
   }
@@ -86,14 +100,19 @@ class ReceiptItemImagesTest {
             return response.await()
           }
         }
-    val selector = FoodImageSelector(images, imageCatalogFixture())
-    val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+    val catalog = imageCatalogFixture()
+    val selector = FoodImageSelector(images, catalog)
+    val wrapped =
+        ReceiptItemImages(backgroundScope, catalog) { { true } }.wrap(repository, selector)
     val receipt =
         InventorySubmission(
             "b3babbc3-725a-4980-a1a2-63cc377f4232",
             "owner",
             "home",
-            (0..2).map { StagedItem(it.toString(), "CHIPS SALEE 150 G") })
+            listOf(
+                StagedItem("0", "CHIPS SALEE 150 G"),
+                StagedItem("1", "CHIPS SALEE 150 G"),
+                StagedItem("2", "2 CHIPS SALEE 150 G")))
     val saved =
         receipt.items.mapIndexed { index, item ->
           Item(

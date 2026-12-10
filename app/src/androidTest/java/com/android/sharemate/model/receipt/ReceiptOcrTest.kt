@@ -25,7 +25,7 @@ class ReceiptOcrTest {
   }
 
   @Test
-  fun readsProductNamesAndTaxCodedPricesFromAnImage() = runBlocking {
+  fun readsProductNamesQuantitiesAndTaxCodedPricesFromAnImage() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val file = File.createTempFile("receipt", ".png", context.cacheDir)
     try {
@@ -38,7 +38,12 @@ class ReceiptOcrTest {
             textSize = TEXT_SIZE
             typeface = Typeface.MONOSPACE
           }
-      listOf("MARKET", "Knoblauch       0.90 1", "Asiago          3.15 2", "TOTAL           4.05")
+      listOf(
+              "MARKET",
+              "2    APPLE      3.60",
+              "Knoblauch       0.90 1",
+              "Asiago          3.15 2",
+              "TOTAL           7.65")
           .forEachIndexed { index, row ->
             canvas.drawText(row, LEFT_MARGIN, FIRST_BASELINE + index * ROW_HEIGHT, ink)
           }
@@ -46,7 +51,10 @@ class ReceiptOcrTest {
         bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY_IGNORED, it)
       }
       assertEquals(
-          listOf(ReceiptItem("Knoblauch", 90), ReceiptItem("Asiago", 315)),
+          listOf(
+              ReceiptItem("APPLE", 360, 2),
+              ReceiptItem("Knoblauch", 90),
+              ReceiptItem("Asiago", 315)),
           ReceiptPhotoReader(context).read(Uri.fromFile(file).toString()))
     } finally {
       file.delete()

@@ -133,6 +133,40 @@ class ReceiptParserTest {
   }
 
   @Test
+  fun readsQuantityBeforeTheProductColumnAndKeepsThePrintedTotal() {
+    val lines =
+        listOf(
+            positionedLine(20, 10 to "Qty", 65 to "Item", 200 to "Price", 340 to "Total"),
+            positionedLine(40, 10 to "2", 65 to "APPLE", 200 to "1.80", 340 to "3.50"),
+            positionedLine(60, 10 to "3", 65 to "7", 75 to "Up", 200 to "2.50", 340 to "7.50"))
+
+    assertEquals(
+        listOf(ReceiptItem("APPLE", 350, 2), ReceiptItem("7 Up", 750, 3)),
+        ReceiptParser.parse(lines))
+  }
+
+  @Test
+  fun recognizesSeparatedLeadingCountsAndKeepsNumbersInsideProductNames() {
+    val lines =
+        listOf(
+            positionedLine(20, 10 to "2"),
+            positionedLine(20, 45 to "APPLE", 200 to "3.60"),
+            positionedLine(40, 10 to "7", 19 to "Up", 200 to "2.50"),
+            positionedLine(60, 10 to "1664", 60 to "BLANC", 200 to "4.00"),
+            positionedLine(80, 10 to "2", 45 to "x", 54 to "100g", 80 to "Chocolat", 200 to "3.00"),
+            ReceiptLine("2 APPLE 3.60", 10, 100, 110))
+
+    assertEquals(
+        listOf(
+            ReceiptItem("APPLE", 360, 2),
+            ReceiptItem("7 Up", 250),
+            ReceiptItem("1664 BLANC", 400),
+            ReceiptItem("2 x 100g Chocolat", 300),
+            ReceiptItem("2 APPLE", 360)),
+        ReceiptParser.parse(lines))
+  }
+
+  @Test
   fun curvedReceiptCanHaveADifferentAngleAtTheHeaderAndProductRows() {
     val lines =
         listOf(
