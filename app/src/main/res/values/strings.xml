@@ -59,6 +59,9 @@
     <string name="fridge_eaten">Eaten</string>
     <string name="fridge_discarded">Thrown away</string>
     <string name="fridge_status_description">Mark %1$s as %2$s</string>
+    <string name="fridge_swipe_info">How to mark items</string>
+    <string name="fridge_swipe_info_message">Swipe an item left to mark it as eaten, or right to mark it as thrown away.</string>
+    <string name="fridge_swipe_info_close">OK</string>
     <string name="fridge_status_failed">Could not update %1$s. Please try again.</string>
     <string name="fridge_status_sync_failed">The status of %1$s could not synchronize. Check its current status and try again.</string>
     <string name="fridge_edit_description">Edit %1$s</string>

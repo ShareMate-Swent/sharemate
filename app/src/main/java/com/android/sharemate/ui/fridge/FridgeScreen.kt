@@ -218,20 +218,28 @@ fun FridgeScreen(
                     uiState.pendingRemovalItem == null &&
                     item.id !in uiState.pendingDeletionIds &&
                     item.id !in uiState.pendingStatusIds
-            FridgeItem(
-                item = item,
-                pendingItemIndicators = pendingItemIndicators,
-                ownership = uiState.ownershipFor(item),
-                expiryStatus = expiryStatuses[item.id] ?: ExpiryStatus.NORMAL,
-                personalPhotos = personalPhotos,
-                showOwnership = isShared,
-                editEnabled = onEditItem != null && actionsEnabled,
-                onEdit = { onEditItem?.invoke(item.id) },
-                statusEnabled = onStatusChange != null && actionsEnabled,
-                onStatusChange = { onStatusChange?.invoke(item.id, it) },
-                removalEnabled = onRemoveItem != null && actionsEnabled,
-                onRemove = { onRemoveItem?.invoke(item.id) },
-            )
+            val statusEnabled = onStatusChange != null && actionsEnabled
+            val changeStatus: (ItemStatus) -> Unit = { onStatusChange?.invoke(item.id, it) }
+            SwipeableFridgeItem(
+                itemId = item.id,
+                enabled = statusEnabled && item.status == ItemStatus.ACTIVE,
+                onStatusChange = changeStatus,
+            ) {
+              FridgeItem(
+                  item = item,
+                  pendingItemIndicators = pendingItemIndicators,
+                  ownership = uiState.ownershipFor(item),
+                  expiryStatus = expiryStatuses[item.id] ?: ExpiryStatus.NORMAL,
+                  personalPhotos = personalPhotos,
+                  showOwnership = isShared,
+                  editEnabled = onEditItem != null && actionsEnabled,
+                  onEdit = { onEditItem?.invoke(item.id) },
+                  statusEnabled = statusEnabled,
+                  onStatusChange = changeStatus,
+                  removalEnabled = onRemoveItem != null && actionsEnabled,
+                  onRemove = { onRemoveItem?.invoke(item.id) },
+              )
+            }
           }
           LazyColumn(modifier = Modifier.fillMaxSize().testTag(C.Tag.fridge_item_list)) {
             fridgeSection(useSoon, R.string.fridge_use_soon, row)
