@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
+const { MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
 const RESULT_LIMIT = 10;
@@ -16,8 +17,6 @@ const PARAM_RANKING = "ranking";
 const RANKING_MINIMIZE_MISSING = "2";
 // Shared ceiling for recipe titles and missing-ingredient names in the application contract.
 const MAX_RECIPE_TEXT_LENGTH = 200;
-const MAX_INGREDIENTS = 50;
-const MAX_INGREDIENT_NAME_LENGTH = 80;
 const TIMEOUT_MILLIS = 8000;
 
 /** Cosmetic metadata degrades one card only; diagnostics contain no provider text. */
@@ -130,5 +129,4 @@ async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMill
     clearTimeout(timer);
   }
 }
-module.exports = { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING,
-  MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH };
+module.exports = { suggestRecipes, MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING };
