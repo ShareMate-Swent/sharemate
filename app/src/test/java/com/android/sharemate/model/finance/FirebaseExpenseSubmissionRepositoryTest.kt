@@ -2,7 +2,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.InventorySubmission
+import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.staging.ReceiptCorrection
 import com.android.sharemate.model.staging.StagedItem
 import com.google.android.gms.tasks.Tasks
@@ -163,6 +166,59 @@ class FirebaseExpenseSubmissionRepositoryTest {
     verify(callable, times(3)).call(sent.capture())
     assertEquals(null, sent.value["expense"])
     assertEquals(mapOf("id" to id, "householdId" to "home"), sent.value["receipt"])
+  }
+
+  @Test
+  fun correctionSendsTheRowCategoryAndExpirationDateOnlyWhenSet() = runTest {
+    val id = "12345678-1234-1234-1234-123456789abc"
+    val day = ExpirationDates.toDate(java.time.LocalDate.of(2027, 3, 14))
+    val original =
+        InventorySubmission(
+            id,
+            "author",
+            "home",
+            listOf(StagedItem("row", "Milk", 1, 100, includedInExpense = false)),
+            sharing = ItemSharing.PERSONAL)
+    val revised =
+        InventorySubmission(
+            id,
+            "author",
+            "home",
+            listOf(
+                original.items.single().copy(category = ItemCategory.DAIRY, expirationDate = day)),
+            sharing = ItemSharing.PERSONAL)
+    `when`(functions.getHttpsCallable("correctReceipt")).thenReturn(callable)
+    val result =
+        HttpsCallableResult::class
+            .java
+            .getConstructor(Any::class.java)
+            .newInstance(mapOf("operationId" to "details"))
+    `when`(callable.call(any())).thenReturn(Tasks.forResult(result))
+
+    repository.correctReceipt(ReceiptCorrection("details", original, revised, "Groceries"))
+
+    val sent = org.mockito.ArgumentCaptor.forClass(Map::class.java)
+    verify(callable).call(sent.capture())
+    assertEquals(
+        listOf(
+            mapOf(
+                "id" to "row",
+                "name" to "Milk",
+                "quantity" to 1,
+                "priceCents" to "100",
+                "includedInExpense" to false)),
+        sent.value["originalRows"])
+    assertEquals(
+        listOf(
+            mapOf(
+                "id" to "row",
+                "name" to "Milk",
+                "quantity" to 1,
+                "priceCents" to "100",
+                "includedInExpense" to false,
+                "category" to "DAIRY",
+                "expirationDate" to "2027-03-14")),
+        sent.value["rows"])
   }
 
   @Test

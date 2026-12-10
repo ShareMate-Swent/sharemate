@@ -25,7 +25,7 @@ class HouseholdRepositoryFirestore(
     private val firestore: FirebaseFirestore,
     private val inviteCodeGenerator: InviteCodeGenerator = InviteCodeGenerator(),
     private val commitCreation: suspend (WriteBatch) -> Unit = { it.commit().await() }
-) : HouseholdRepository {
+) : HouseholdRepository, HouseholdLookupSource {
 
   override suspend fun createHousehold(
       name: String,
@@ -219,7 +219,10 @@ class HouseholdRepositoryFirestore(
     return if (snapshot.exists()) snapshot.toObject(Household::class.java) else null
   }
 
-  override suspend fun getHouseholdForUser(userId: String): Household? {
+  override suspend fun getHouseholdForUser(userId: String): Household? =
+      lookupHouseholdForUser(userId).household
+
+  override suspend fun lookupHouseholdForUser(userId: String): HouseholdLookup {
     val snapshot =
         firestore
             .collection(FirestoreCollections.HOUSEHOLDS)
@@ -227,7 +230,9 @@ class HouseholdRepositoryFirestore(
             .limit(1)
             .get()
             .await()
-    return snapshot.documents.firstOrNull()?.toObject(Household::class.java)
+    return HouseholdLookup(
+        household = snapshot.documents.firstOrNull()?.toObject(Household::class.java),
+        fromCache = snapshot.metadata.isFromCache)
   }
 
   private companion object {

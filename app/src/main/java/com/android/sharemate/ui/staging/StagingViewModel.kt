@@ -5,6 +5,10 @@ package com.android.sharemate.ui.staging
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.android.sharemate.model.catalog.CategorySuggester
+import com.android.sharemate.model.item.ExpirationDates
+import com.android.sharemate.model.item.ExpirationInput
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.PriceInput
 import com.android.sharemate.model.staging.Prices
@@ -22,9 +26,17 @@ enum class StagedItemError {
   NAME_REQUIRED,
   INVALID_QUANTITY,
   INVALID_PRICE,
+  INVALID_EXPIRATION_DATE,
 }
 
-/** Values typed in the item dialog. A null [itemId] identifies a new row. */
+/**
+ * Values typed in the item dialog. A null [itemId] identifies a new row.
+ *
+ * @property category The picked category, or null for none.
+ * @property expirationDate The picked day as `YYYY-MM-DD`, or blank for none (see
+ *   [ExpirationDates.parse]).
+ * @property categoryExplicit Whether the current category came from a prefill or a user choice.
+ */
 data class StagedItemDraft(
     val itemId: String?,
     val name: String,
@@ -32,6 +44,9 @@ data class StagedItemDraft(
     val price: String,
     val error: StagedItemError? = null,
     val includedInExpense: Boolean = true,
+    val category: ItemCategory? = null,
+    val expirationDate: String = "",
+    val categoryExplicit: Boolean = category != null,
 ) {
   /** Blank prices are allowed for rows saved to inventory without sharing their cost. */
   internal fun acceptsPrice(input: PriceInput): Boolean =
@@ -84,12 +99,15 @@ data class StagingUiState(
  *
  * For receipt history, supply [receiptRevision] so edits are restored only against the same rows
  * and durable revision.
+ *
+ * @param categorySuggester Offline catalog lookup supplied for editable receipt drafts.
  */
 class StagingViewModel(
     private val initialItems: List<StagedItem>,
     purchaseReview: PurchaseReview? = null,
     private val savedState: SavedStateHandle? = null,
     private val receiptRevision: Long? = null,
+    private val categorySuggester: CategorySuggester? = null,
 ) : ViewModel() {
   init {
     require(initialItems.map { it.id }.toSet().size == initialItems.size) {
@@ -97,6 +115,8 @@ class StagingViewModel(
     }
   }
 
+  /** Rows as first shown, including any automatic categories. */
+  internal val initialReviewItems = initialItems.map { it.withSuggestedCategory() }
   private val mutableState = MutableStateFlow(restoreRows(purchaseReview))
   val state: StateFlow<StagingUiState> = mutableState.asStateFlow()
   private var purchaseMembersInitialized =
@@ -108,16 +128,23 @@ class StagingViewModel(
       items == initialItems && revision == receiptRevision
 
   private fun restoreRows(purchaseReview: PurchaseReview?): StagingUiState {
-    val saved = savedState ?: return StagingUiState(initialItems, purchase = purchaseReview)
-    val edited = saved.getStagedRows(EDITED_ROWS)
-    if (edited == null) return StagingUiState(initialItems, purchase = purchaseReview)
+    val initial = StagingUiState(initialReviewItems, purchase = purchaseReview)
+    val saved = savedState ?: return initial
+    val edited = saved.getStagedRows(EDITED_ROWS) ?: return initial
     if (receiptRevision == null ||
         (saved.getStagedRows(BASE_ROWS) == initialItems &&
             saved.get<Long>(BASE_REVISION) == receiptRevision)) {
-      return StagingUiState(edited, purchase = purchaseReview)
+      return initial.copy(items = edited.map { it.withSuggestedCategory() })
     }
     clearSavedRows(saved)
-    return StagingUiState(initialItems, purchase = purchaseReview, discardedRestoredEdits = true)
+    return initial.copy(discardedRestoredEdits = true)
+  }
+
+  private fun StagedItem.withSuggestedCategory(): StagedItem {
+    if (category != null) return this
+    return categorySuggester?.suggestUnlessExplicit(name, null, categoryExplicit)?.let {
+      copy(category = it)
+    } ?: this
   }
 
   /**
@@ -203,7 +230,7 @@ class StagingViewModel(
   fun appendBarcode(item: StagedItem) {
     updateRows { state ->
       if (state.draft != null || state.items.any { it.id == item.id }) state
-      else state.copy(items = state.items + item)
+      else state.copy(items = state.items + item.withSuggestedCategory())
     }
   }
 
@@ -229,13 +256,21 @@ class StagingViewModel(
                   quantity = item.quantity.toString(),
                   price = Prices.format(item.priceCents),
                   includedInExpense = item.includedInExpense,
+                  category = item.category,
+                  expirationDate = ExpirationDates.formatInput(item.expirationDate),
+                  categoryExplicit = item.categoryExplicit,
               ))
     }
   }
 
   /** Updates the name, cut to [TextLimits.ITEM_NAME] characters so a paste cannot exceed it. */
   fun updateDraftName(name: String) = updateDraft {
-    it.copy(name = name.limitedTo(TextLimits.ITEM_NAME), error = null)
+    val limitedName = name.limitedTo(TextLimits.ITEM_NAME)
+    val category =
+        if (limitedName != it.name && categorySuggester != null)
+            categorySuggester.suggestUnlessExplicit(limitedName, it.category, it.categoryExplicit)
+        else it.category
+    it.copy(name = limitedName, category = category, error = null)
   }
 
   /** Updates the quantity, cut to [ItemQuantity.MAX_INPUT_LENGTH] characters. */
@@ -250,6 +285,16 @@ class StagingViewModel(
     it.copy(includedInExpense = included, error = null)
   }
 
+  /** Picks the draft's category; null is an explicit choice of no category. */
+  fun updateDraftCategory(category: ItemCategory?) = updateDraft {
+    it.copy(category = category, categoryExplicit = true)
+  }
+
+  /** Changes the draft's expiration day, given as `YYYY-MM-DD`; blank removes it. */
+  fun updateDraftExpirationDate(date: String) = updateDraft {
+    it.copy(expirationDate = date, error = null)
+  }
+
   private fun updateDraft(update: (StagedItemDraft) -> StagedItemDraft) {
     mutableState.update { state -> state.draft?.let { state.copy(draft = update(it)) } ?: state }
   }
@@ -261,11 +306,13 @@ class StagingViewModel(
       val name = draft.name.trim()
       val quantity = ItemQuantity.parse(draft.quantity)
       val price = Prices.parse(draft.price)
+      val expiration = ExpirationDates.parse(draft.expirationDate)
       val error =
           when {
             name.isEmpty() -> StagedItemError.NAME_REQUIRED
             quantity == null -> StagedItemError.INVALID_QUANTITY
             !draft.acceptsPrice(price) -> StagedItemError.INVALID_PRICE
+            expiration == ExpirationInput.Invalid -> StagedItemError.INVALID_EXPIRATION_DATE
             else -> null
           }
       if (error != null) return@updateRows state.copy(draft = draft.copy(error = error))
@@ -276,6 +323,9 @@ class StagingViewModel(
               quantity = checkNotNull(quantity),
               priceCents = (price as? PriceInput.Valid)?.cents,
               includedInExpense = draft.includedInExpense,
+              category = draft.category,
+              expirationDate = (expiration as? ExpirationInput.Valid)?.date,
+              categoryExplicit = draft.categoryExplicit,
           )
       val items =
           if (draft.itemId == null) state.items + updated
@@ -321,7 +371,7 @@ class StagingViewModel(
     val current = state.value.items
     val saved = savedState ?: return
     if (current == previous) return
-    if (current == initialItems) {
+    if (current == initialReviewItems) {
       clearSavedRows(saved)
     } else {
       if (receiptRevision != null && !saved.contains(BASE_ROWS)) {

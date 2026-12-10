@@ -760,16 +760,16 @@ service cloud.firestore {
           && (after.quantity == before.quantity || hasValidItemQuantity(after.quantity));
     }
 
-    // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, so a
-    // terminal status never changes and a repeated one (which carries a new marker) is refused.
-    // When the marker changes it must be the server time. A change without a marker is accepted
-    // from ACTIVE (it still needs the attribution), and items saved without the marker stay valid.
+    // A status, or its statusChangedAt marker, can change only while the item is ACTIVE, and the
+    // new marker must be the server time. So a terminal status never changes, a repeated one
+    // (which carries a new marker) is refused, and a status change without the marker is refused
+    // too. Items saved without the marker stay valid and editable; only a status change needs it.
+    // A write that repeats the stored status and marker changes nothing the rules can see.
     function hasValidStatusChange(before, after) {
       let statusKept = after.status == before.status;
       let markerKept = after.get('statusChangedAt', null) == before.get('statusChangedAt', null);
       return (statusKept && markerKept)
-          || (before.status == 'ACTIVE'
-              && (markerKept || after.get('statusChangedAt', null) == request.time));
+          || (before.status == 'ACTIVE' && after.get('statusChangedAt', null) == request.time);
     }
 
     // Every user write of an item says who made it and when: lastEditedBy is the caller and

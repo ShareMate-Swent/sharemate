@@ -3,6 +3,11 @@
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModelStore
+import com.android.sharemate.model.image.FoodImageRepository
+import com.android.sharemate.model.image.FoodImageSearchResult
+import com.android.sharemate.model.image.FoodImageSelector
+import com.android.sharemate.model.image.ReceiptItemImages
+import com.android.sharemate.model.image.imageCatalogFixture
 import com.android.sharemate.model.item.*
 import com.android.sharemate.model.staging.InventorySubmissionStore
 import com.android.sharemate.model.staging.StagedItem
@@ -58,8 +63,13 @@ class InventorySaveViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private fun model(canSave: Boolean = true, uid: String = "owner", home: String = "home") =
-      InventorySaveViewModel(repository, store, uid, home, canSave).also { vm ->
+  private fun model(
+      canSave: Boolean = true,
+      uid: String = "owner",
+      home: String = "home",
+      items: ItemRepository = repository,
+  ) =
+      InventorySaveViewModel(items, store, uid, home, canSave).also { vm ->
         ViewModelStore().also {
           owners += it
           it.put("save", vm)
@@ -93,6 +103,46 @@ class InventorySaveViewModelTest {
     assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
     vm.confirm(rows)
     assertEquals(1, repository.calls.size)
+  }
+
+  @Test
+  fun receiptAndItemsAreConfirmedWhileImageSearchWaitsAndAfterItFails() = runTest {
+    val label = "CHIPS SALEE 150 G"
+    val rows = listOf(StagedItem("chips", label))
+    val imageResponse = CompletableDeferred<FoodImageSearchResult>()
+    val terms = mutableListOf<String>()
+    val images =
+        object : FoodImageRepository {
+          override suspend fun searchByTitle(title: String): FoodImageSearchResult {
+            terms += title
+            return imageResponse.await()
+          }
+        }
+    val selector = FoodImageSelector(images, imageCatalogFixture())
+    val wrapped = ReceiptItemImages(backgroundScope) { { true } }.wrap(repository, selector)
+    val vm = model(items = wrapped)
+    runCurrent()
+    assertTrue(vm.confirm(rows))
+    runCurrent()
+    assertTrue(terms.isEmpty())
+    assertTrue(repository.savedItems.isEmpty())
+
+    val submitted = repository.calls.single()
+    repository.commit(submitted)
+    runCurrent()
+    val expected = mapOf(submitted.itemId(0) to label)
+    assertEquals(listOf("potato chips"), terms)
+    assertFalse(imageResponse.isCompleted)
+    assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
+    assertEquals(rows, store.saved?.items)
+    assertEquals(expected, repository.savedItems)
+
+    imageResponse.complete(FoodImageSearchResult.Failure(FoodImageSearchResult.Reason.HTTP, 403))
+    runCurrent()
+    assertEquals(listOf("potato chips", "CHIPS SALEE"), terms)
+    assertEquals(InventorySavePhase.CONFIRMED, vm.state.value.phase)
+    assertEquals(expected, repository.savedItems)
+    assertTrue(repository.imagesWritten.isEmpty())
   }
 
   @Test
@@ -377,6 +427,25 @@ class InventorySaveViewModelTest {
     val status = MutableStateFlow(InventorySubmissionStatus.PENDING)
     var observation: Flow<InventorySubmissionStatus> = status
     var ack = CompletableDeferred<Result<Unit>>()
+    var savedItems = emptyMap<String, String>()
+      private set
+
+    val imagesWritten = mutableListOf<ItemImage>()
+
+    fun commit(submission: InventorySubmission) {
+      savedItems =
+          submission.items.mapIndexed { index, row -> submission.itemId(index) to row.name }.toMap()
+      ack.complete(Result.success(Unit))
+    }
+
+    override suspend fun updateItemImageIfAbsent(
+        itemId: String,
+        expectedName: String,
+        image: ItemImage,
+    ): ItemImageUpdateResult {
+      imagesWritten += image
+      return ItemImageUpdateResult.Updated
+    }
 
     override fun addItems(submission: InventorySubmission): ItemWrite {
       calls += submission

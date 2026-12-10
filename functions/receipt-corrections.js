@@ -1,19 +1,34 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { HttpsError } = require("firebase-functions/v2/https");
+const { Timestamp } = require("firebase-admin/firestore");
 const { createHash } = require("node:crypto");
 const { parseExpense, sameExpense, sharedSubtotal } = require("./expenses");
 const { EXPENSES, EXPENSE_SUBMISSIONS, FINANCE_METADATA, HOUSEHOLDS, INCLUDED_IN_EXPENSE,
   INVENTORY_SUBMISSIONS, ITEMS, LAST_RECEIPT_CORRECTION, MANUAL_DEBT_PREFIX, RECEIPT_BACKUPS,
   RECEIPT_CORRECTIONS, RECEIPT_ITEM_LINKS, SETTLEMENT_REVISION, USERS, isId } = require("./finance-common");
 
-const LEGACY_ROW_KEYS = "id,name,priceCents,quantity";
-const EXPENSE_ROW_KEYS = `id,${INCLUDED_IN_EXPENSE},name,priceCents,quantity`;
+const ROW_KEYS = ["id", "name", "priceCents", "quantity"];
+const CATEGORY = "category", EXPIRATION_DATE = "expirationDate";
+// Keep in sync with ItemCategory and hasValidItemCategory in firestore.rules.
+const ITEM_CATEGORIES = new Set(["FRUITS", "VEGETABLES", "DAIRY", "MEAT_FISH", "DRINKS", "PANTRY", "FROZEN", "OTHER"]);
+// An expiration date is a calendar day, `YYYY-MM-DD`, stored on the item as midnight UTC.
+const isDay = value => typeof value === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) &&
+  new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+const dayTimestamp = value => value ? Timestamp.fromDate(new Date(`${value}T00:00:00Z`)) : null;
+// The optional row fields are left out when unset, so older clients' payloads stay valid.
 function hasRowFields(row) {
   if (!row) return false;
-  const keys = Object.keys(row).sort().join();
-  return keys === LEGACY_ROW_KEYS ||
-    (keys === EXPENSE_ROW_KEYS && typeof row[INCLUDED_IN_EXPENSE] === "boolean");
+  const keys = Object.keys(row);
+  return ROW_KEYS.every(key => keys.includes(key)) &&
+    keys.every(key => ROW_KEYS.includes(key) || [INCLUDED_IN_EXPENSE, CATEGORY, EXPIRATION_DATE].includes(key)) &&
+    (!Object.hasOwn(row, INCLUDED_IN_EXPENSE) || typeof row[INCLUDED_IN_EXPENSE] === "boolean") &&
+    (!Object.hasOwn(row, CATEGORY) || ITEM_CATEGORIES.has(row[CATEGORY])) &&
+    (!Object.hasOwn(row, EXPIRATION_DATE) || isDay(row[EXPIRATION_DATE]));
 }
+// The private marker keeps only what its other readers compare; the backup keeps every field.
+const markerRow = ({ [CATEGORY]: _category, [EXPIRATION_DATE]: _expirationDate, ...row }) => row;
+const sameDetail = (a, b, key) => (a[key] ?? null) === (b[key] ?? null);
 
 function rows(input) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 100) return null;
@@ -175,14 +190,19 @@ async function correctReceipt(db, uid, request) {
         Object.defineProperty(nextLinks, row.id, { value: itemId, enumerable: true });
         if (!before) {
           writes.push(() => tx.create(db.collection(ITEMS).doc(itemId), { id: itemId, name: row.name, quantity: row.quantity,
-            ownerId, householdId, sharing: privateReceipt ? "PERSONAL" : "SHARED", status: "ACTIVE", expirationDate: null, category: null, image: null }));
-        } else if (row.name !== before.name || row.quantity !== before.quantity) {
+            ownerId, householdId, sharing: privateReceipt ? "PERSONAL" : "SHARED", status: "ACTIVE",
+            expirationDate: dayTimestamp(row[EXPIRATION_DATE]), category: row[CATEGORY] ?? null, image: null }));
+        } else if (row.name !== before.name || row.quantity !== before.quantity ||
+            !sameDetail(row, before, CATEGORY) || !sameDetail(row, before, EXPIRATION_DATE)) {
           authorizeItem(stored.data);
           if (!stored.data || stored.data.ownerId !== ownerId || stored.data.householdId !== householdId || stored.data.status !== "ACTIVE")
             throw new HttpsError("failed-precondition", "This fridge item is no longer editable.");
           const quantity = stored.data.quantity + row.quantity - before.quantity;
           if (quantity < 1n || quantity > 9999n) throw new HttpsError("failed-precondition", "Fridge quantity changed. Review it first.");
-          writes.push(() => tx.update(stored.ref, { quantity, ...(row.name !== before.name && { name: row.name }) }));
+          // Only what the correction changed, so a fridge edit of another field is kept.
+          writes.push(() => tx.update(stored.ref, { quantity, ...(row.name !== before.name && { name: row.name }),
+            ...(!sameDetail(row, before, CATEGORY) && { category: row[CATEGORY] ?? null }),
+            ...(!sameDetail(row, before, EXPIRATION_DATE) && { expirationDate: dayTimestamp(row[EXPIRATION_DATE]) }) }));
         }
       }
       for (const row of original.filter(r => !revised.some(next => next.id === r.id))) {
@@ -202,7 +222,7 @@ async function correctReceipt(db, uid, request) {
           throw new HttpsError("invalid-argument", "Invalid participant allocation.");
       }
       writes.forEach(write => write());
-      tx.set(marker, { id, ownerId, householdId, rows: revised });
+      tx.set(marker, { id, ownerId, householdId, rows: revised.map(markerRow) });
       tx.set(linksRef, { links: nextLinks, title: request.title, revision: nextRevision });
       if (expense) {
         if (!directLedger || updatesAllocation) tx.set(expenseRef, replacementExpense);

@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.image
 
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_CANDIDATE_INCREMENT
 import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_INITIAL_CANDIDATES
 import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_MAX_ATTEMPTS
@@ -9,6 +10,7 @@ import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_RETRY_DE
 import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_TIMEOUT_MS
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_CLIENT_TIMEOUT
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -29,7 +31,10 @@ sealed interface FoodImageSelection {
  * Le ViewModel recherche une image après avoir enregistré l'aliment avec un placeholder. Un échec
  * de recherche conserve ce placeholder sans remettre en cause la création.
  */
-class FoodImageSelector(private val repository: FoodImageRepository) {
+class FoodImageSelector(
+    private val repository: FoodImageRepository,
+    private val catalog: FoodCatalog? = null,
+) {
   suspend fun select(title: String, personalPhotoReference: String? = null): FoodImageSelection {
     val personalReference = personalPhotoReference?.takeIf { it.isNotBlank() }
     if (personalReference != null) {
@@ -58,11 +63,25 @@ class FoodImageSelector(private val repository: FoodImageRepository) {
     }
   }
 
-  /**
-   * Expands the candidate pool after empty results, deadlines and temporary service failures.
-   * Cancellation from the owning session always propagates.
-   */
+  /** Tries the catalog term before the original query and keeps the generic image on a miss. */
   suspend fun selectAutomatic(title: String): FoodImageSelection {
+    val catalogTitle = catalog?.lookup(title)?.imageSearchName?.trim().orEmpty()
+    if (catalogTitle.isNotEmpty() &&
+        !catalogTitle.equals(title.trim().replace(imageTitleSpaces, " "), ignoreCase = true)) {
+      try {
+        val match = withTimeoutOrNull(IMAGE_LOOKUP_TIMEOUT_MS) { select(catalogTitle) }
+        if (match is FoodImageSelection.RemoteImage) return match
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+      }
+    }
+    return findAutomatic(title) ?: FoodImageSelection.Generic
+  }
+
+  // Expand the candidate pool on empty results, deadlines and temporary service failures.
+  private suspend fun findAutomatic(title: String): FoodImageSelection.RemoteImage? {
     preferredArticle(title)?.let {
       return it
     }
@@ -86,15 +105,14 @@ class FoodImageSelector(private val repository: FoodImageRepository) {
       when (result) {
         is FoodImageSearchResult.Found -> return FoodImageSelection.RemoteImage(result.image)
         FoodImageSearchResult.NotFound -> Unit
-        is FoodImageSearchResult.Failure ->
-            if (!result.isRetryable()) return FoodImageSelection.Generic
+        is FoodImageSearchResult.Failure -> if (!result.isRetryable()) return null
         null -> Unit // Only this attempt's own deadline expired.
       }
       if (attempt + 1 < IMAGE_LOOKUP_MAX_ATTEMPTS) {
         delay(IMAGE_LOOKUP_RETRY_DELAY_MS)
       }
     }
-    return FoodImageSelection.Generic
+    return null
   }
 
   private fun FoodImageSearchResult.Failure.isRetryable(): Boolean =
@@ -105,5 +123,6 @@ class FoodImageSelector(private val repository: FoodImageRepository) {
                   (httpStatus ?: 0) in HTTP_SERVER_ERROR_CODES))
 }
 
+private val imageTitleSpaces = Regex("""[\s\p{Zs}]+""")
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private val HTTP_SERVER_ERROR_CODES = 500..599

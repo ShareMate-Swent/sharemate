@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { before, after, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
@@ -75,6 +76,28 @@ test('current member corrects another creator receipt through callable and revok
     // The other test's exact item count is scoped to its own receipt fixture.
     const links = (await db.doc(`users/${author.localId}/receiptItemLinks/member-correction`).get()).data()?.links || {};
     await Promise.all(Object.values(links).map(id => db.doc(`items/${id}`).delete()));
+  }
+});
+test('a correction stores the row category and expiration date in the fridge and the backup', async () => {
+  const payload = await seed('detail-correction');
+  payload.rows = [{ ...payload.originalRows[0], category: 'DAIRY', expirationDate: '2027-03-14' }, payload.originalRows[1]];
+  payload.expense = payload.originalExpense;
+  const backup = db.doc(`users/${author.localId}/receiptBackups/detail-correction`);
+  await backup.set({ ownerId: author.localId, householdId: homeId, draft: false, photoReady: true });
+  try {
+    assert.deepEqual((await call(payload)).result, { operationId: payload.operationId });
+    const milk = (await db.doc('items/detail-correction_0').get()).data();
+    assert.equal(milk.category, 'DAIRY');
+    assert.equal(milk.expirationDate.toDate().toISOString(), '2027-03-14T00:00:00.000Z');
+    assert.equal((await db.doc('items/detail-correction_1').get()).data().category, 'groceries');
+    const rows = JSON.parse((await backup.get()).data().submission).rows;
+    assert.equal(rows[0].category, 'DAIRY');
+    assert.equal(rows[0].expirationDate, '2027-03-14');
+    const marker = (await db.doc(`users/${author.localId}/inventorySubmissions/detail-correction`).get()).data();
+    assert.equal(Object.hasOwn(marker.rows[0], 'category'), false);
+  } finally {
+    await backup.delete();
+    await Promise.all([0, 1].map(i => db.doc(`items/detail-correction_${i}`).delete()));
   }
 });
 after(() => deleteApp(app));

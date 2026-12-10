@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.*
 import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanner
+import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -83,6 +84,8 @@ import kotlinx.coroutines.launch
  *   Receipts for that; if not, the screen shows again.
  * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
  *   leaving a receipt stops its recording until the sync worker replays it.
+ * @param categorySuggester Offline category lookup used for receipt drafts.
+ * @param onBack Leaves Receipts from the back arrow of its header; null hides the arrow.
  */
 @Composable
 fun ReceiptsScreen(
@@ -103,6 +106,8 @@ fun ReceiptsScreen(
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
     expenseRecordings: ExpenseRecordings? = null,
+    categorySuggester: CategorySuggester? = null,
+    onBack: (() -> Unit)? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
       if (showBalances && financeRepository != null) {
@@ -216,6 +221,7 @@ fun ReceiptsScreen(
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
           expenseRecordings = expenseRecordings,
+          onBack = onBack,
           userId = userId,
           householdId = householdId,
           purchaseReview =
@@ -230,7 +236,8 @@ fun ReceiptsScreen(
           onPurchase = null,
           memberPhotos = memberPhotos,
           barcode = barcode,
-          barcodePhoto = barcodePhoto)
+          barcodePhoto = barcodePhoto,
+          categorySuggester = categorySuggester)
     }
   }
 }
@@ -256,6 +263,8 @@ internal fun ReceiptHistoryFlow(
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
     expenseRecordings: ExpenseRecordings? = null,
+    categorySuggester: CategorySuggester? = null,
+    onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current.applicationContext
   val nav = rememberNavController()
@@ -292,13 +301,60 @@ internal fun ReceiptHistoryFlow(
           },
           onBalances = onOpenBalances,
           onRetry = history::reload,
-          onOpen = { nav.navigate("receipt/$it") },
+          // Drafts open their review straight away; saved receipts open their detail first.
+          onOpen = { id ->
+            val draft = receipts.firstOrNull { it.submission.id == id }?.submission?.draft != false
+            nav.navigate(if (draft) "receipt/$id" else receiptDetailRoute(id))
+          },
           onPurchase = onPurchase,
           online = online,
           syncFailed = syncFailed,
+          onBack = onBack,
+          onRetrySync = history::retrySync,
       )
     }
-    composable("receipt/{id}?fresh={fresh}") { entry ->
+    composable(RECEIPT_DETAIL_ROUTE) { entry ->
+      val id = entry.arguments?.getString("id")
+      val receipt =
+          receipts.firstOrNull { it.submission.id == id }?.takeUnless { it.submission.draft }
+      if (receipt == null) {
+        // Deleted, or not loaded: back to the list, as the review does.
+        LaunchedEffect(id) { nav.popBackStack(RECEIPTS_ROUTE, false) }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+      } else {
+        var deleting by remember(id) { mutableStateOf(false) }
+        ReceiptDetailScreen(
+            receipt = receipt,
+            userId = userId,
+            members = purchaseReview?.members.orEmpty(),
+            online = online,
+            onBack = { nav.popBackStack(RECEIPTS_ROUTE, false) },
+            onReview = {
+              nav.navigate("receipt/${receipt.submission.id}") { launchSingleTop = true }
+            },
+            onDelete =
+                if (receipt.submission.ownerId != userId) null
+                else {
+                  {
+                    if (!deleting) {
+                      deleting = true
+                      historyScope.launch {
+                        try {
+                          if (history.deleteReceipt(receipt.submission.id))
+                              nav.popBackStack(RECEIPTS_ROUTE, false)
+                        } finally {
+                          deleting = false
+                        }
+                      }
+                    }
+                  }
+                },
+            onExpandPhoto = { expandedPhotoUri = it },
+            actionsEnabled = !deleting,
+            error = editFailed)
+      }
+    }
+    composable(RECEIPT_REVIEW_ROUTE) { entry ->
       val id = entry.arguments?.getString("id")
       val freshScan = entry.arguments?.getString("fresh") == "true"
       val receipt = receipts.firstOrNull { it.submission.id == id }
@@ -309,6 +365,10 @@ internal fun ReceiptHistoryFlow(
               Modifier.align(androidx.compose.ui.Alignment.Center))
         }
       } else {
+        // Back without saving goes to where the review was opened from: the receipt's detail, or
+        // the list. Saving or deleting the receipt still goes back to the list.
+        fun leaveReviewScreen() = nav.popBackStack(RECEIPT_REVIEW_ROUTE, inclusive = true)
+
         var titleEdit by rememberSaveable(id) { mutableStateOf<ReceiptTitleEdit?>(null) }
         var savingReview by remember { mutableStateOf(false) }
         var correctionRefused by rememberSaveable(id) { mutableStateOf(false) }
@@ -409,7 +469,9 @@ internal fun ReceiptHistoryFlow(
                             receipt.submission.items,
                             review,
                             createSavedStateHandle(),
-                            receiptRevision)
+                            receiptRevision,
+                            categorySuggester =
+                                categorySuggester.takeIf { receipt.submission.draft })
                       }
                     })
         LaunchedEffect(purchaseReview) {
@@ -445,7 +507,7 @@ internal fun ReceiptHistoryFlow(
         }
         val savedChanges =
             (title.trim() != initialTitle ||
-                stagingState.items != initialItems ||
+                stagingState.items != staging.initialReviewItems ||
                 stagingState.purchase?.paidBy != initialPaidBy ||
                 stagingState.purchase?.participants.orEmpty() != initialParticipants)
         val savedReview by history.savedReview.collectAsStateWithLifecycle()
@@ -464,7 +526,7 @@ internal fun ReceiptHistoryFlow(
                   receipt.submission.draft,
                   !receipt.details?.photoUri.isNullOrBlank(),
                   savedChanges) == ReceiptExitChoice.LEAVE) {
-            nav.popBackStack(RECEIPTS_ROUTE, false)
+            leaveReviewScreen()
           } else showExitChoice = true
           Unit
         }
@@ -720,7 +782,7 @@ internal fun ReceiptHistoryFlow(
                             history.discardDraft(receipt.submission.id)
                         else {
                           showExitChoice = false
-                          nav.popBackStack(RECEIPTS_ROUTE, false)
+                          leaveReviewScreen()
                           false
                         }
                     if (success) {
@@ -826,10 +888,17 @@ object ReceiptHistoryTestTags {
 
 internal const val RECEIPTS_ROUTE = "receipts"
 
+/** Review step of a receipt; `fresh` is true right after its scan. */
+private const val RECEIPT_REVIEW_ROUTE = "receipt/{id}?fresh={fresh}"
+
+/** Read-only detail of a saved receipt, opened from the list before its review. */
+private const val RECEIPT_DETAIL_ROUTE = "receiptDetail/{id}"
+
+/** The detail route of the receipt with this [id]. */
+private fun receiptDetailRoute(id: String) = "receiptDetail/$id"
+
 /** Test tags of the barcode purchase actions. */
 object PurchaseBarcodeTestTags {
-  /** Starts a purchase from product barcodes. */
-  const val START = "purchase_barcode_start"
   /** "Scan barcode" next to "Add item": scans one more product barcode into the receipt. */
   const val ADD = "purchase_barcode_add"
   /** Explains why the last barcode could not be added. */

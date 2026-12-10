@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.staging.ReceiptDetails
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.ui.finance.BalancesTestTags
 import com.android.sharemate.ui.theme.DarkColorScheme
 import com.android.sharemate.ui.theme.DarkStatusColors
 import com.android.sharemate.ui.theme.LightColorScheme
@@ -158,6 +159,26 @@ class ReceiptDashboardTest {
     compose.onNodeWithText("You owe 0.00 CHF").assertDoesNotExist()
     compose.runOnIdle { balance.value = 0L }
     compose.onNodeWithText("All settled up").assertIsDisplayed()
+  }
+
+  /**
+   * The Balances entry follows the household: hidden for a private fridge, shown for a shared one.
+   */
+  @Test
+  fun balancesEntryFollowsWhetherTheHouseholdSharesExpenses() {
+    val shared = mutableStateOf(false)
+    var opened = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), shared.value, false, {}, { opened++ }, {}, {}, null, 0L)
+      }
+    }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
+    compose.runOnIdle { shared.value = true }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(1, opened) }
+    compose.runOnIdle { shared.value = false }
+    compose.onNodeWithTag(BalancesTestTags.ENTRY).assertDoesNotExist()
   }
 
   @Test
@@ -457,6 +478,91 @@ class ReceiptDashboardTest {
     compose.onNodeWithText("We split it with your household for you").assertDoesNotExist()
     compose.runOnIdle { balances.value = true }
     compose.onNodeWithText("We split it with your household for you").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun syncErrorBannerRetriesFromInsideTheBanner() {
+    var reloads = 0
+    var syncRetries = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(
+            emptyList(),
+            false,
+            false,
+            {},
+            {},
+            { reloads++ },
+            {},
+            null,
+            syncFailed = true,
+            onRetrySync = { syncRetries++ })
+      }
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).assertTextEquals("Retry")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).performClick()
+    // The sync Retry retries the sync, not the local reload of the edit error banner.
+    assertEquals(1, syncRetries)
+    assertEquals(0, reloads)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun noRetryIsShownWithoutAnError() {
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    compose.onNodeWithTag(ReceiptHistoryTestTags.SYNC_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun emptyStateShowsATitleAndAHintForEachFilter() {
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    listOf(
+            Triple(
+                0,
+                "No receipts yet",
+                "Your scanned receipts show up here, and their items go to the fridge."),
+            Triple(1, "No saved receipts yet", "Receipts show up here once their items are saved."),
+            Triple(2, "No drafts yet", "Receipts you leave before saving wait here."))
+        .forEach { (filter, title, hint) ->
+          compose.onNodeWithTag(ReceiptDashboardTestTags.filter(filter)).performClick()
+          compose.onNodeWithText(title).assertIsDisplayed()
+          compose
+              .onNodeWithTag(ReceiptDashboardTestTags.EMPTY_HINT)
+              .assertIsDisplayed()
+              .assertTextEquals(hint)
+        }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun backArrowLeavesReceiptsAndTheTitleStaysThePageTitle() {
+    val back = mutableStateOf<(() -> Unit)?>(null)
+    var leaves = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null, onBack = back.value)
+      }
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertDoesNotExist()
+    compose.runOnIdle { back.value = { leaves++ } }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).performClick()
+    assertEquals(1, leaves)
+    compose
+        .onNodeWithTag(com.android.sharemate.ui.navigation.NavigationTestTags.PAGE_CONTENT)
+        .assertTextEquals("Receipts")
   }
 
   @Test

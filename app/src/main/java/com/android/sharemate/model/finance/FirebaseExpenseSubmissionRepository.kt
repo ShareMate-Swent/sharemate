@@ -9,6 +9,7 @@ import com.android.sharemate.model.finance.FinanceFields.RECEIPT
 import com.android.sharemate.model.finance.FinanceFields.SHARES
 import com.android.sharemate.model.finance.FinanceFields.SUBMITTER_ID
 import com.android.sharemate.model.finance.FinanceFields.TOTAL_AMOUNT_CENTS
+import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as RowFields
 import com.google.firebase.functions.FirebaseFunctions
@@ -49,6 +50,15 @@ class FirebaseExpenseSubmissionRepository(private val functions: FirebaseFunctio
                 // Keep the original payload for retries of corrections created by older clients.
                 if (it.includedInExpense) fields
                 else fields + (RowFields.INCLUDED_IN_EXPENSE to false)
+              }
+              .let { fields ->
+                // Unset details are left out for the same reason.
+                fields +
+                    listOfNotNull(
+                        it.category?.let { category -> RowFields.CATEGORY to category.name },
+                        it.expirationDate?.let { date ->
+                          RowFields.EXPIRATION_DATE to ExpirationDates.formatInput(date)
+                        })
               }
         }
     val payload =

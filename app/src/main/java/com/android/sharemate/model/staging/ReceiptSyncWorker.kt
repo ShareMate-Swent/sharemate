@@ -3,6 +3,7 @@ package com.android.sharemate.model.staging
 
 import android.content.Context
 import androidx.work.*
+import com.android.sharemate.ShareMateApplication
 import com.android.sharemate.model.auth.captureSessionGuard
 import com.android.sharemate.model.finance.FinanceCallablePolicy
 import com.android.sharemate.model.finance.FirebaseExpenseSubmissionRepository
@@ -39,10 +40,13 @@ class ReceiptSyncWorker(
                 context.applicationContext, scheduleSync = false, viewerId = actor)
         if (!delete && store.loadById(owner, home, id)?.expenseProgress == ExpenseProgress.REJECTED)
             return@sync true
+        val app = context.applicationContext as ShareMateApplication
         val items =
-            FirebaseItemRepository(
-                FirebaseFirestore.getInstance(),
-                FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance()))
+            app.receiptItemImages.wrap(
+                FirebaseItemRepository(
+                    FirebaseFirestore.getInstance(),
+                    FirebaseCurrentUserIdProvider(FirebaseAuth.getInstance())),
+                app.foodImageSelector)
         val expenses =
             FirebaseExpenseSubmissionRepository.forReceipts(
                 FirebaseFirestore.getInstance(),

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.staging
 
@@ -6,8 +7,11 @@ import android.content.SharedPreferences
 import com.android.sharemate.model.finance.FinanceFields
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.ExpenseProgress
+import com.android.sharemate.model.item.ExpirationDates
+import com.android.sharemate.model.item.ExpirationInput
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionFields as Fields
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemWrite
 import com.android.sharemate.model.receipt.ReceiptCacheLifecycle
@@ -543,6 +547,13 @@ class AndroidInventorySubmissionStore(
                           .put(Fields.PRICE, row.priceCents ?: JSONObject.NULL)
                           .apply {
                             if (!row.includedInExpense) put(Fields.INCLUDED_IN_EXPENSE, false)
+                            row.category?.let { put(Fields.CATEGORY, it.name) }
+                            if (row.categoryExplicit != (row.category != null)) {
+                              put(Fields.CATEGORY_EXPLICIT, row.categoryExplicit)
+                            }
+                            row.expirationDate?.let {
+                              put(Fields.EXPIRATION_DATE, ExpirationDates.formatInput(it))
+                            }
                           }
                     }))
     submission.expense?.let { expense ->
@@ -791,6 +802,7 @@ class AndroidInventorySubmissionStore(
                   (quantity is Int || quantity is Long) &&
                       (quantity as Number).toLong() in 1..Int.MAX_VALUE.toLong())
               require(price == JSONObject.NULL || price is Int || price is Long)
+              val category = ItemCategory.fromStored(row.opt(Fields.CATEGORY) as? String)
               StagedItem(
                   row.requiredString(Fields.ID),
                   row.requiredString(Fields.NAME),
@@ -800,7 +812,11 @@ class AndroidInventorySubmissionStore(
                       if (row.has(Fields.INCLUDED_IN_EXPENSE)) {
                         row.get(Fields.INCLUDED_IN_EXPENSE) as? Boolean
                             ?: error("Invalid receipt row cost-sharing choice")
-                      } else true)
+                      } else true,
+                  category = category,
+                  expirationDate = row.expirationDate(),
+                  categoryExplicit =
+                      row.opt(Fields.CATEGORY_EXPLICIT) as? Boolean ?: (category != null))
             },
             draft,
             if (json.has(Fields.EXPENSE))
@@ -823,6 +839,15 @@ class AndroidInventorySubmissionStore(
             sharing = ItemSharing.valueOf(json.optString(Fields.SHARING, ItemSharing.SHARED.name)))
         .also { require(it.ownerId == ownerId && it.householdId == householdId) }
   }
+
+  /**
+   * The row's optional expiration day. Rows saved before it existed have none, and an unreadable
+   * value is dropped rather than losing the whole receipt.
+   */
+  private fun JSONObject.expirationDate() =
+      (opt(Fields.EXPIRATION_DATE) as? String)?.let {
+        (ExpirationDates.parse(it) as? ExpirationInput.Valid)?.date
+      }
 
   private fun indexKey(scope: String) = "index:$scope"
 
