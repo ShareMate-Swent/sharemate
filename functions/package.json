@@ -6,7 +6,8 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "verify:manual-debt": "node scripts/verify-manual-debt.js"
   },
   "dependencies": {
     "firebase-admin": "14.5.0",
