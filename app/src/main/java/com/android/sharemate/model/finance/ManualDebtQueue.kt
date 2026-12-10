@@ -21,14 +21,32 @@ enum class ManualDebtDirection {
   OWED_TO_ME,
 }
 
+/**
+ * The debts of one submitter that the server has not finished yet.
+ *
+ * [legacyCount] counts work queued by an older app: it names no debt, so while it is positive no
+ * change can be told apart from the debt it may touch, and every change is held back.
+ */
+data class PendingManualDebts(
+    val debtIds: Set<String> = emptySet(),
+    val legacyCount: Int = 0,
+) {
+  /** How many requests wait for the server. */
+  val count: Int
+    get() = debtIds.size + legacyCount
+
+  /** True when a change of the debt [debtId] must wait for a pending request to finish. */
+  fun blocksChangeOf(debtId: String): Boolean = legacyCount > 0 || debtId in debtIds
+}
+
 /** Accepts an offline write locally and publishes the outcome of server synchronization. */
 interface ManualDebtQueue {
   /**
-   * Observes the IDs of the debts that [submitterId] queued in [householdId] and the server has not
-   * finished yet. Operations are independent: a refused one never blocks the others, and new ones
-   * may be queued while others wait.
+   * Observes what [submitterId] queued in [householdId] and the server has not finished yet.
+   * Operations are independent: a refused one never blocks the others, and new ones may be queued
+   * while others wait.
    */
-  fun observePendingDebtIds(householdId: String, submitterId: String): Flow<Set<String>>
+  fun observePending(householdId: String, submitterId: String): Flow<PendingManualDebts>
 
   /**
    * Persists one pending operation for [submitterId], independent of the operations already queued.

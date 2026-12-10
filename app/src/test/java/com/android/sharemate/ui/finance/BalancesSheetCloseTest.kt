@@ -22,6 +22,7 @@ import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
+import com.android.sharemate.model.finance.PendingManualDebts
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -249,8 +250,8 @@ class BalancesSheetCloseTest {
     val changes = mutableListOf<ManualDebtChange>()
     val queue =
         object : ManualDebtQueue {
-          override fun observePendingDebtIds(householdId: String, submitterId: String) =
-              MutableStateFlow<Set<String>>(emptySet())
+          override fun observePending(householdId: String, submitterId: String) =
+              MutableStateFlow(PendingManualDebts())
 
           override suspend fun enqueue(
               expense: SharedExpense,
@@ -298,8 +299,9 @@ class BalancesSheetCloseTest {
     val added = mutableListOf<SharedExpense>()
     val changes = mutableListOf<ManualDebtChange>()
 
-    override fun observePendingDebtIds(householdId: String, submitterId: String) =
-        if (known) MutableStateFlow<Set<String>>(emptySet()) else MutableSharedFlow<Set<String>>()
+    override fun observePending(householdId: String, submitterId: String) =
+        if (known) MutableStateFlow(PendingManualDebts())
+        else MutableSharedFlow<PendingManualDebts>()
 
     override suspend fun enqueue(
         expense: SharedExpense,

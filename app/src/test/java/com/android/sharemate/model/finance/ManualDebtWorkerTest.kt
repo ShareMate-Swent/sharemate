@@ -110,15 +110,15 @@ class ManualDebtWorkerTest {
               runCatching { queue.enqueue(invalid, submitter, "Inge") }.exceptionOrNull()
                   is IllegalArgumentException)
         }
-        assertTrue(queue.observePendingDebtIds("home", debtor).first().isEmpty())
+        assertTrue(queue.observePending("home", debtor).first().debtIds.isEmpty())
 
         queue.enqueue(expense, debtor, "Inge")
-        assertEquals(setOf(expense.id), queue.observePendingDebtIds("home", debtor).first())
+        assertEquals(setOf(expense.id), queue.observePending("home", debtor).first().debtIds)
         // Another debt is queued next to the first, which is still waiting for the network.
         val secondDebt = SharedExpense("second-debt", "home", "inge", 5000, expense.shares)
         queue.enqueue(secondDebt, debtor, "Inge")
         assertEquals(
-            setOf(expense.id, secondDebt.id), queue.observePendingDebtIds("home", debtor).first())
+            setOf(expense.id, secondDebt.id), queue.observePending("home", debtor).first().debtIds)
         // The same debt is never queued twice while its first request is pending.
         val repeated = runCatching { queue.enqueue(expense, debtor, "Inge") }
         assertTrue(repeated.exceptionOrNull() is IllegalStateException)
@@ -129,12 +129,12 @@ class ManualDebtWorkerTest {
         assertTrue(work.all { it.state == WorkInfo.State.ENQUEUED })
         val driver = checkNotNull(WorkManagerTestInitHelper.getTestDriver(context))
         driver.setAllConstraintsMet(work.single { debtTag(expense.id) in it.tags }.id)
-        queue.observePendingDebtIds("home", debtor).first { it == setOf(secondDebt.id) }
+        queue.observePending("home", debtor).first { it.debtIds == setOf(secondDebt.id) }
         assertEquals(listOf(expense), received)
         // The second debt is refused: only it fails, and nothing is left pending.
         failure = ExpenseRejectedException(ExpenseRejectionReason.PermissionDenied, Exception())
         driver.setAllConstraintsMet(work.single { debtTag(secondDebt.id) in it.tags }.id)
-        queue.observePendingDebtIds("home", debtor).first { it.isEmpty() }
+        queue.observePending("home", debtor).first { it.count == 0 }
         assertTrue(inbox.observe("other-account").first().isEmpty())
         val recreated = ManualDebtFeedback(context)
         val outcomes = recreated.observe(debtor).first { it.size == 2 }
@@ -229,6 +229,40 @@ class ManualDebtWorkerTest {
   }
 
   @Test
+  fun unfinishedWorkOfAnOlderAppStaysPendingUntilItFinishes() = runTest {
+    WorkManagerTestInitHelper.initializeTestWorkManager(
+        context, Configuration.Builder().setWorkerFactory(factory).build())
+    val queue = WorkManagerManualDebtQueue(context)
+    // The previous app queued one untagged work in a single slot per account and household.
+    val older =
+        OneTimeWorkRequestBuilder<ManualDebtWorker>()
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(debtInput())
+            .build()
+
+    withContext(Dispatchers.Default) {
+      withTimeout(10_000) {
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(legacyQueueName("home", debtor), ExistingWorkPolicy.KEEP, older)
+            .await()
+        val pending = queue.observePending("home", debtor).first()
+        assertEquals(PendingManualDebts(legacyCount = 1), pending)
+        assertEquals(1, pending.count)
+        // It names no debt, so it may touch any of them.
+        assertTrue(pending.blocksChangeOf("manual-debt-any"))
+        // Other accounts and households are not affected.
+        assertEquals(PendingManualDebts(), queue.observePending("home", "inge").first())
+        assertEquals(PendingManualDebts(), queue.observePending("other", debtor).first())
+        checkNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+            .setAllConstraintsMet(older.id)
+        val finished = queue.observePending("home", debtor).first { it.count == 0 }
+        assertFalse(finished.blocksChangeOf("manual-debt-any"))
+      }
+    }
+  }
+
+  @Test
   fun creditorQueueUploadsTheDebtOwedToThem() = runTest {
     val configuration = Configuration.Builder().setWorkerFactory(factory).build()
     WorkManagerTestInitHelper.initializeTestWorkManager(context, configuration)
@@ -249,15 +283,15 @@ class ManualDebtWorkerTest {
                   is IllegalArgumentException)
         }
         queue.enqueue(expense, creditor, "Alice, Bob")
-        assertEquals(setOf(expense.id), queue.observePendingDebtIds("home", creditor).first())
-        assertTrue(queue.observePendingDebtIds("home", debtor).first().isEmpty())
+        assertEquals(setOf(expense.id), queue.observePending("home", creditor).first().debtIds)
+        assertTrue(queue.observePending("home", debtor).first().debtIds.isEmpty())
         val work =
             WorkManager.getInstance(context)
                 .getWorkInfosByTagFlow(ManualDebtWorker::class.java.name)
                 .first()
                 .single()
         checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
-        queue.observePendingDebtIds("home", creditor).first { it.isEmpty() }
+        queue.observePending("home", creditor).first { it.count == 0 }
         assertEquals(listOf(expense), received)
       }
     }
@@ -378,7 +412,7 @@ class ManualDebtWorkerTest {
                 .first()
                 .single()
         checkNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
-        queue.observePendingDebtIds("home", "inge").first { it.isEmpty() }
+        queue.observePending("home", "inge").first { it.count == 0 }
         assertEquals(listOf(ManualDebtChange("edit", split, corrected)), changes)
       }
     }

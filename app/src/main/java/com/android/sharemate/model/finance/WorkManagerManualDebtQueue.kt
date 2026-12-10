@@ -18,6 +18,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -64,7 +65,14 @@ private val UNFINISHED_STATES =
  * wait for each other, while a second change of the same debt is refused until the first finishes.
  */
 private fun queueName(householdId: String, submitterId: String, debtId: String) =
-    "manual-debt:${householdId.length}:$householdId:${submitterId.length}:$submitterId:$debtId"
+    "manual-debt-op:${householdId.length}:$householdId:${submitterId.length}:$submitterId:$debtId"
+
+/**
+ * Unique name of the single slot that apps before per-debt queues used for [submitterId] in
+ * [householdId]. Its work carries no tag and names no debt.
+ */
+internal fun legacyQueueName(householdId: String, submitterId: String) =
+    "manual-debt:${householdId.length}:$householdId:$submitterId"
 
 /** Tag shared by every operation of [submitterId] in [householdId], to find the unfinished. */
 private fun queueTag(householdId: String, submitterId: String) =
@@ -87,10 +95,14 @@ private fun pendingDebtIds(work: List<WorkInfo>): Set<String> =
 class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
   private val workManager = WorkManager.getInstance(context.applicationContext)
 
-  override fun observePendingDebtIds(householdId: String, submitterId: String): Flow<Set<String>> =
-      workManager
-          .getWorkInfosByTagFlow(queueTag(householdId, submitterId))
-          .map(::pendingDebtIds)
+  override fun observePending(householdId: String, submitterId: String): Flow<PendingManualDebts> =
+      combine(
+              workManager.getWorkInfosByTagFlow(queueTag(householdId, submitterId)),
+              workManager.getWorkInfosForUniqueWorkFlow(
+                  legacyQueueName(householdId, submitterId))) { tagged, legacy ->
+                PendingManualDebts(
+                    pendingDebtIds(tagged), legacy.count { it.state in UNFINISHED_STATES })
+              }
           .distinctUntilChanged()
 
   override suspend fun enqueue(
