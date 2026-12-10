@@ -10,7 +10,6 @@ import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_RETRY_DE
 import com.android.sharemate.model.image.FoodImageTimeouts.IMAGE_LOOKUP_TIMEOUT_MS
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_CLIENT_TIMEOUT
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -63,18 +62,15 @@ class FoodImageSelector(
     }
   }
 
-  /** Tries the catalog term before the original query and keeps the generic image on a miss. */
+  /** Tries the catalog term first, then runs the same lookup for a different original title. */
   suspend fun selectAutomatic(title: String): FoodImageSelection {
-    val catalogTitle = catalog?.lookup(title)?.imageSearchName?.trim().orEmpty()
-    if (catalogTitle.isNotEmpty() &&
-        !catalogTitle.equals(title.trim().replace(imageTitleSpaces, " "), ignoreCase = true)) {
-      try {
-        val match = withTimeoutOrNull(IMAGE_LOOKUP_TIMEOUT_MS) { select(catalogTitle) }
-        if (match is FoodImageSelection.RemoteImage) return match
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        currentCoroutineContext().ensureActive()
+    val term = catalog?.lookup(title)?.imageSearchName?.trim()?.takeIf(String::isNotEmpty)
+    if (term != null) {
+      findAutomatic(term)?.let {
+        return it
+      }
+      if (term.equals(title.trim().replace(titleWhitespace, " "), ignoreCase = true)) {
+        return FoodImageSelection.Generic
       }
     }
     return findAutomatic(title) ?: FoodImageSelection.Generic
@@ -123,6 +119,6 @@ class FoodImageSelector(
                   (httpStatus ?: 0) in HTTP_SERVER_ERROR_CODES))
 }
 
-private val imageTitleSpaces = Regex("""[\s\p{Zs}]+""")
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private val HTTP_SERVER_ERROR_CODES = 500..599
+private val titleWhitespace = Regex("""[\s\p{Z}]+""")
