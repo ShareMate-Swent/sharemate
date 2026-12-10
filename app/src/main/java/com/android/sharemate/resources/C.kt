@@ -18,9 +18,6 @@ object C {
     const val fridge_type = "fridge_type"
     const val fridge_empty = "fridge_empty"
     const val fridge_add_dialog = "fridge_add_dialog"
-    const val fridge_sharing_selector = "fridge_sharing_selector"
-    const val fridge_sharing_shared = "fridge_sharing_shared"
-    const val fridge_sharing_personal = "fridge_sharing_personal"
     const val fridge_name_input = "fridge_name_input"
     const val fridge_quantity_input = "fridge_quantity_input"
 

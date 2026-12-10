@@ -1,7 +1,9 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.item
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +49,16 @@ class ItemQuantityTest {
     assertNull(ItemQuantity.parse(pi))
     assertNull(ItemQuantity.parse(pi.take(10)))
     assertNull(ItemQuantity.parse("4294967297"))
+  }
+
+  @Test
+  fun onlyAsciiDigitsOrNothingAreTypable() {
+    for (input in listOf("", "0", "7", "9999", "000123")) {
+      assertTrue("Accept '$input'", ItemQuantity.isTypable(input))
+    }
+    for (input in listOf("abc", "1.5", "1,5", "-1", "+1", " 4", "4 ", "1e3", "٣", "１")) {
+      assertFalse("Refuse '$input'", ItemQuantity.isTypable(input))
+    }
   }
 
   @Test
