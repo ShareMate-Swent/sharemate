@@ -77,6 +77,7 @@ fun AddItemDialog(
     isOnline: Boolean? = null,
 ) {
   val photoViewModel = photoPickerViewModel("add-item-barcode-photo")
+  val editedByFormatter = rememberItemEditedByFormatter()
   LaunchedEffect(uiState.scanBarcodeOnOpen) {
     if (uiState.scanBarcodeOnOpen) {
       photoViewModel.open()
@@ -241,6 +242,7 @@ fun AddItemDialog(
                   }
                 }
               }
+              EditedByLine(uiState, editedByFormatter)
               uiState.formError?.let { error ->
                 Text(
                     text = fridgeFormErrorText(error),

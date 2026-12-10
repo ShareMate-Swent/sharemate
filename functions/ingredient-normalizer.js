@@ -1,6 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 const { addAbortListener } = require("node:events");
-const ingredientLexicon = require("./ingredient-lexicon");
+const { foods: ingredientLexicon } = require("./catalog/foods-v1.json");
 
 const MAX_NAME_LENGTH = 80;
 const MIN_LONG_NAME_LENGTH = 8;
@@ -28,7 +28,9 @@ function comparisonName(name) {
 function indexAliases(lexicon) {
   const aliases = new Map();
   for (const entry of lexicon) {
-    const names = [entry.searchName, ...entry.aliases].filter(isQueryName).map(comparisonName);
+    // Fridge-only rows have no Spoonacular term. Only recipe names enter this index.
+    if (entry.searchName == null) continue;
+    const names = [entry.searchName, ...(entry.aliases ?? [])].filter(isQueryName).map(comparisonName);
     for (const name of new Set(names)) {
       if (!aliases.has(name)) aliases.set(name, []);
       aliases.get(name).push(entry);

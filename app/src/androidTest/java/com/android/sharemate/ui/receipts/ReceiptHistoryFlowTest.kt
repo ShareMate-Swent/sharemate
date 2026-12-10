@@ -54,7 +54,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -115,7 +114,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -138,6 +137,7 @@ class ReceiptHistoryFlowTest {
         .onAllNodesWithText(compose.activity.getString(R.string.receipt_sync_failed))
         .assertCountEquals(1)
     historyCard(secondId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(ReceiptHistoryTestTags.VIEW_PHOTO).performClick()
     compose.onNodeWithTag(ReceiptHistoryTestTags.PHOTO_EXPANDED).assertIsDisplayed()
     saveScreenshot("receipt-photo-large.png", ReceiptHistoryTestTags.PHOTO_EXPANDED)
@@ -150,6 +150,7 @@ class ReceiptHistoryFlowTest {
     historyCard(firstId, 2).assertExists()
     saveScreenshot("receipt-history.png")
     historyCard(firstId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Apple").assertIsDisplayed()
   }
 
@@ -171,7 +172,7 @@ class ReceiptHistoryFlowTest {
       store.saveDetails(ReceiptDetails(pendingId, owner, household, "", scanTime))
     }
     val pendingItems =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun addItems(submission: InventorySubmission): ItemWrite =
               ItemWrite.Queued(CompletableDeferred())
         }
@@ -193,9 +194,11 @@ class ReceiptHistoryFlowTest {
     historyCard(savedId, 2).assert(hasText(saved))
     // Connectivity varies on the emulator; either compact pending badge must remain unsaved.
     historyCard(pendingId, 2).assert(hasText(pending) or hasText(offline)).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Bread").assertIsDisplayed()
     compose.onNodeWithTag(StagingTestTags.BACK).performClick()
     historyCard(savedId, 2).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithText("Apple").assertIsDisplayed()
   }
 
@@ -221,7 +224,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -269,7 +272,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -313,7 +316,7 @@ class ReceiptHistoryFlowTest {
     compose.setContent {
       MaterialTheme {
         ReceiptsScreen(
-            itemRepository = UnusedItems,
+            itemRepository = UnusedReceiptItems,
             userId = owner,
             householdId = household,
             sharedHousehold = true,
@@ -328,6 +331,7 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).assertIsDisplayed()
 
     // The add button asks for a scan while the receipt's details are open.
@@ -357,7 +361,7 @@ class ReceiptHistoryFlowTest {
     runBlocking { store.save(InventorySubmission(id, owner, household, rows, draft = true)) }
     val submitted = mutableListOf<InventorySubmission>()
     val repository =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun addItems(submission: InventorySubmission): ItemWrite {
             submitted += submission
             return ItemWrite.Queued(CompletableDeferred())
@@ -375,6 +379,7 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     compose.onNodeWithTag(StagingTestTags.CONFIRM).performClick()
     historyCard(id)
     compose.runOnIdle {
@@ -609,7 +614,7 @@ class ReceiptHistoryFlowTest {
     var attempts = 0
     val status = kotlinx.coroutines.flow.MutableStateFlow(InventorySubmissionStatus.MISSING)
     val repository =
-        object : ItemRepository by UnusedItems {
+        object : ItemRepository by UnusedReceiptItems {
           override fun observeSubmission(submission: InventorySubmission) = status
 
           override fun addItems(submission: InventorySubmission): ItemWrite {
@@ -630,6 +635,7 @@ class ReceiptHistoryFlowTest {
       }
     }
     historyCard(id).performClick()
+    compose.reviewFromDetailIfShown()
     val retry = compose.activity.getString(R.string.receipt_sync_retry)
     compose.onNodeWithText(retry).performClick()
     compose.waitUntil(5_000) { attempts == 1 }
@@ -1022,6 +1028,7 @@ class ReceiptHistoryFlowTest {
   }
 
   private fun historyCard(id: String, count: Int = 1): SemanticsNodeInteraction {
+    compose.leaveDetailIfShown()
     compose.waitUntil(10_000) {
       compose.onAllNodesWithTag("receipt_history_list").fetchSemanticsNodes().isNotEmpty()
     }
@@ -1134,7 +1141,7 @@ class ReceiptHistoryFlowTest {
                 store.cacheShared(viewer, home, listOf(ReceiptCloudEntry(submission, details)))
           }
       val items =
-          object : ItemRepository by UnusedItems {
+          object : ItemRepository by UnusedReceiptItems {
             override fun addItems(submission: InventorySubmission): ItemWrite =
                 ItemWrite.Queued(CompletableDeferred(Result.success(Unit)))
 
@@ -1202,6 +1209,7 @@ class ReceiptHistoryFlowTest {
     fun open() {
       awaitHistory()
       compose.onNodeWithTag("receipt_card_$id").performClick()
+      compose.reviewFromDetailIfShown()
       compose.waitUntil(10_000) {
         compose.onAllNodesWithTag(ReceiptHistoryTestTags.TITLE).fetchSemanticsNodes().isNotEmpty()
       }
@@ -1239,37 +1247,5 @@ class ReceiptHistoryFlowTest {
         .uiAutomation
         .executeShellCommand("cp ${output.absolutePath} /sdcard/Download/$name")
         .close()
-  }
-
-  private object UnusedItems : ItemRepository {
-    override suspend fun readItemFromServer(itemId: String): ItemServerRead = error("Not used")
-
-    override suspend fun getFridgeItemsFromServer(householdId: String, userId: String): List<Item> =
-        error("Server inventory reads are not used in this test")
-
-    override fun getFridgeItems(householdId: String, userId: String): Flow<List<Item>> = emptyFlow()
-
-    override fun addItem(item: Item): ItemAdd = error("No inventory write expected")
-
-    override fun addItems(submission: InventorySubmission): ItemWrite =
-        error("No inventory write expected")
-
-    override fun observeSubmission(
-        submission: InventorySubmission
-    ): Flow<InventorySubmissionStatus> = emptyFlow()
-
-    override suspend fun updateItemImageIfAbsent(
-        itemId: String,
-        expectedName: String,
-        image: ItemImage
-    ): ItemImageUpdateResult = error("No image update expected")
-
-    override fun updateItem(itemId: String, edit: ItemEdit): ItemWrite =
-        error("No item update expected")
-
-    override fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite =
-        error("No status update expected")
-
-    override fun deleteItemQueued(itemId: String): ItemWrite = error("No item delete expected")
   }
 }

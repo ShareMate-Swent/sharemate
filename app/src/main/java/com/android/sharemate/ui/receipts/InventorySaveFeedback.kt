@@ -26,9 +26,6 @@ object InventorySaveTestTags {
 
   /** Button that sets aside a purchase with a rejected expense. */
   const val SET_ASIDE = "purchase_set_aside"
-
-  /** Button that reopens a purchase that was set aside. */
-  const val RECOVER_DEFERRED = "purchase_recover_deferred"
 }
 
 /**
