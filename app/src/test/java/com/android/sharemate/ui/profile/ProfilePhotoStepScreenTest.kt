@@ -71,6 +71,7 @@ class ProfilePhotoStepScreenTest {
     node(ProfilePhotoStepTestTags.TARGET).assert(hasClickLabel(text(R.string.profile_photo_add)))
     avatarNode(ProfilePhotoStepTestTags.PLACEHOLDER).assertExists()
     node(ProfilePhotoStepTestTags.SAVE).assertIsNotEnabled()
+    node(ProfilePhotoStepTestTags.SAVE).assertTextEquals(text(R.string.profile_photo_save))
     for (tag in
         listOf(
             ProfilePhotoStepTestTags.RETRY,
@@ -116,14 +117,37 @@ class ProfilePhotoStepScreenTest {
   fun pickedPhotoOffersSaveAndUploadDisablesAllButSkip() {
     state = ProfilePhotoUiState(photo = File("picked.jpg"))
     setContent()
-    node(ProfilePhotoStepTestTags.SAVE).performClick()
+    node(ProfilePhotoStepTestTags.SAVE).assertIsEnabled().performClick()
     assertEquals(listOf("save"), calls)
     compose.runOnIdle { state = state.copy(isUploading = true) }
     node(ProfilePhotoStepTestTags.PROGRESS).assertExists()
+    compose.onNodeWithText(text(R.string.profile_photo_save)).assertDoesNotExist()
     node(ProfilePhotoStepTestTags.TAKE_PHOTO).assertIsNotEnabled()
     node(ProfilePhotoStepTestTags.FROM_GALLERY).assertIsNotEnabled()
     node(ProfilePhotoStepTestTags.SAVE).assertIsNotEnabled()
     node(ProfilePhotoStepTestTags.SKIP).assertIsEnabled()
+  }
+
+  @Test
+  fun importingDisablesSaveButKeepsItsLabelInsteadOfASpinner() {
+    state = ProfilePhotoUiState(photo = File("picked.jpg"), isImporting = true)
+    setContent()
+    node(ProfilePhotoStepTestTags.PROGRESS).assertExists()
+    node(ProfilePhotoStepTestTags.SAVE)
+        .assertIsNotEnabled()
+        .assertTextEquals(text(R.string.profile_photo_save))
+    node(ProfilePhotoStepTestTags.SAVE).performClick()
+    assertEquals(emptyList<String>(), calls)
+  }
+
+  @Test
+  fun retryShowsItsLabelAndIsDisabledWithoutCallbackWhileUploading() {
+    state = ProfilePhotoUiState(photo = File("picked.jpg"), error = ProfilePhotoError.UPLOAD_FAILED)
+    setContent()
+    node(ProfilePhotoStepTestTags.RETRY).assertTextEquals(text(R.string.profile_photo_retry))
+    compose.runOnIdle { state = state.copy(isUploading = true, error = null) }
+    node(ProfilePhotoStepTestTags.SAVE).assertIsNotEnabled().performClick()
+    assertEquals(emptyList<String>(), calls)
   }
 
   @Test
