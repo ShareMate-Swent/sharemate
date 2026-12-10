@@ -149,7 +149,7 @@ private fun ColumnScope.CreateHouseholdForm(
     FridgeTypeOption(FridgeType.PRIVATE, state.type, editable, viewModel::updateType)
   }
   // The offline message follows the connectivity only, so it never outlives it.
-  if (!isOnline) OfflineBanner()
+  if (!isOnline) HouseholdOfflineBanner(CreateHouseholdTestTags.OFFLINE)
   state.error?.let { CreateErrorBanner(it, state.hasCreationOperation) }
   Spacer(Modifier.weight(1f))
   AppPrimaryButton(
@@ -162,14 +162,19 @@ private fun ColumnScope.CreateHouseholdForm(
   )
 }
 
-/** Explains that creating a household needs a connection. */
+/**
+ * Explains that creating or joining a household needs a connection. Shared by both screens, so the
+ * text and the look are defined once.
+ *
+ * @param testTag The test tag of the banner on the calling screen.
+ */
 @Composable
-private fun OfflineBanner() {
+internal fun HouseholdOfflineBanner(testTag: String) {
   Spacer(Modifier.height(Dimens.spacingM))
   AppBanner(
       message = stringResource(R.string.household_offline),
       tone = AppBannerTone.WARNING,
-      testTag = CreateHouseholdTestTags.OFFLINE,
+      testTag = testTag,
   )
 }
 

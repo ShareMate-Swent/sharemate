@@ -121,40 +121,49 @@ class HouseholdRepositoryFirestore(
     throw IllegalStateException("Could not generate a unique household invite code")
   }
 
+  /**
+   * Joins the household of [inviteCode] in one transaction, so it needs the server and queues
+   * nothing: offline, or if the connection is lost, the call fails instead of leaving a write that
+   * would run later without the user knowing. Repeating it is harmless: the member is added with an
+   * array union, so a user who is already a member is not listed twice.
+   *
+   * @throws IllegalArgumentException if the code is unknown, or leads to a missing or private
+   *   household (the same error, so a private household is never revealed).
+   */
   override suspend fun joinHousehold(inviteCode: String, userId: String): Household {
     require(inviteCode.isNotBlank()) { "Invite code must not be blank" }
     require(userId.isNotBlank()) { "User ID must not be blank" }
 
     val normalizedCode = inviteCode.trim().uppercase()
-    val inviteCodeSnapshot =
-        firestore
-            .collection(FirestoreCollections.INVITE_CODES)
-            .document(normalizedCode)
-            .get()
-            .await()
-    if (!inviteCodeSnapshot.exists()) {
-      throw IllegalArgumentException("Invalid invite code")
-    }
-    val householdId =
-        inviteCodeSnapshot.getString(HOUSEHOLD_ID_FIELD)
-            ?: throw IllegalArgumentException("Invalid invite code")
+    return firestore.runTransaction { joinIn(it, normalizedCode, userId) }.await()
+        ?: throw IllegalArgumentException("Invalid invite code")
+  }
+
+  /**
+   * Reads the invite code and the household it leads to, then adds [userId] to the members and
+   * links their profile. Returns the household as it is after joining, or null, with nothing
+   * written, when the code is unknown or leads to a missing or private household.
+   */
+  private fun joinIn(transaction: Transaction, code: String, userId: String): Household? {
+    val codeSnapshot =
+        transaction.get(firestore.collection(FirestoreCollections.INVITE_CODES).document(code))
+    val householdId = codeSnapshot.getString(HOUSEHOLD_ID_FIELD)
+    if (!codeSnapshot.exists() || householdId == null) return null
     val householdReference =
         firestore.collection(FirestoreCollections.HOUSEHOLDS).document(householdId)
+    val household =
+        transaction.get(householdReference).takeIf { it.exists() && !it.isPrivate() } ?: return null
 
-    firestore
-        .batch()
-        .update(householdReference, HouseholdFields.MEMBER_IDS, FieldValue.arrayUnion(userId))
-        // The rules only accept a join that carries the household's invite code, so knowing a
-        // household ID is not enough to become a member.
-        .set(
-            firestore.collection(FirestoreCollections.USERS).document(userId),
-            mapOf(HOUSEHOLD_ID_FIELD to householdId, JOIN_CODE_FIELD to normalizedCode),
-            SetOptions.merge())
-        .commit()
-        .await()
-
-    return householdReference.get().await().toObject(Household::class.java)
-        ?: throw IllegalStateException("Household does not exist for invite code")
+    transaction.update(
+        householdReference, HouseholdFields.MEMBER_IDS, FieldValue.arrayUnion(userId))
+    // The rules only accept a join that carries the household's invite code, so knowing a
+    // household ID is not enough to become a member.
+    transaction.set(
+        firestore.collection(FirestoreCollections.USERS).document(userId),
+        mapOf(HOUSEHOLD_ID_FIELD to householdId, JOIN_CODE_FIELD to code),
+        SetOptions.merge())
+    val joined = checkNotNull(household.toObject(Household::class.java))
+    return joined.copy(memberIds = (joined.memberIds + userId).distinct())
   }
 
   override suspend fun leaveHousehold(userId: String) {

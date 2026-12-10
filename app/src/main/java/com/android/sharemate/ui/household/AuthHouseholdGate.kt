@@ -61,7 +61,8 @@ import com.android.sharemate.ui.startup.ReportLaunch
  * @param profilePhotoRepository Uploads the photo picked in the profile photo step.
  * @param deletedHouseholds Remembers the households the server confirmed deleted, so a cached
  *   lookup never reopens one, also after the app is restarted offline.
- * @param entryGuard Keeps creating a household from starting offline and bounds its wait.
+ * @param entryGuard Keeps creating or joining a household from starting offline and bounds its
+ *   wait.
  * @param content The application, shown once the user belongs to a household. It receives that
  *   session, household and two callbacks: one to invoke when membership may have changed (e.g.
  *   after leaving), so the gate looks it up again and shows onboarding if needed, and one to invoke
@@ -110,7 +111,7 @@ fun AuthHouseholdGate(
             CreateHouseholdViewModel(
                 householdRepository, authRepository, entryGuard, createSavedStateHandle())
           }
-          initializer { JoinHouseholdViewModel(householdRepository, authRepository) }
+          initializer { JoinHouseholdViewModel(householdRepository, authRepository, entryGuard) }
           initializer {
             ProfilePhotoViewModel(
                 profilePhotoRepository,

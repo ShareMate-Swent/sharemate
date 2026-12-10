@@ -360,6 +360,27 @@ class HouseholdRepositoryFirestoreTest {
   }
 
   @Test
+  fun joiningTwiceListsTheMemberOnceAndKeepsTheProfileLink() = runBlocking {
+    val creatorId = FirebaseEmulator.signInAs("creator")
+    val created = repository.createHousehold("Home", creatorId)
+    val memberId = FirebaseEmulator.signInAs("member")
+
+    val first = repository.joinHousehold(created.inviteCode, memberId)
+    val second = repository.joinHousehold(created.inviteCode, memberId)
+
+    assertEquals(listOf(creatorId, memberId), first.memberIds)
+    assertEquals(first, second)
+    assertEquals(
+        created.id,
+        Tasks.await(
+                firestore
+                    .collection(FirestoreCollections.USERS)
+                    .document(memberId)
+                    .get(Source.SERVER))
+            .getString("householdId"))
+  }
+
+  @Test
   fun joinHouseholdAcceptsLowercaseCodeAndSurroundingSpaces() = runBlocking {
     val creatorId = FirebaseEmulator.signInAs("creator")
     val created = repository.createHousehold("Home", creatorId)
