@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import com.android.sharemate.model.item.InventorySubmission
@@ -207,7 +208,7 @@ class ReceiptHistorySyncTest {
   }
 
   @Test
-  fun permanentFailuresStopBothObserversAndKeepTheErrorVisible() = runTest {
+  fun permanentFailuresStopUntilTheUserRetriesAndKeepTheErrorVisible() = runTest {
     var attempts = 0
     val cloud =
         object : ReceiptCloudRepository {
@@ -225,13 +226,63 @@ class ReceiptHistorySyncTest {
           }
         }
     val sync = ReceiptHistorySync(store, cloud, "owner", "home")
-    val job = sync.start(backgroundScope) {}
+    sync.start(backgroundScope) {}
     runCurrent()
     advanceTimeBy(RECEIPT_MAX_RETRY_MILLIS * 10)
     runCurrent()
     assertEquals(2, attempts)
-    assertTrue(job.isCompleted)
     assertTrue(sync.error.value)
+
+    sync.retryNow()
+    runCurrent()
+    assertEquals(4, attempts)
+    assertTrue(sync.error.value)
+    advanceTimeBy(RECEIPT_MAX_RETRY_MILLIS * 10)
+    runCurrent()
+    assertEquals(4, attempts)
+  }
+
+  @Test
+  fun retryNowSkipsTheBackoffOfFailedOperationsAndLeavesWorkingOnesAlone() = runTest {
+    var recoveries = 0
+    var receipts = 0
+    var deletions = 0
+    val disk =
+        object : InventorySubmissionStore by store {
+          override suspend fun resumeSync(ownerId: String, householdId: String) {
+            recoveries++
+          }
+        }
+    val cloud =
+        object : ReceiptCloudRepository {
+          override fun observe(ownerId: String, householdId: String) =
+              flow<List<ReceiptCloudEntry>> {
+                if (++receipts == 1) throw IOException("Offline")
+                emit(emptyList())
+                awaitCancellation()
+              }
+
+          override fun observeDeleted(ownerId: String, householdId: String) =
+              flow<Set<String>> {
+                deletions++
+                emit(emptySet())
+                awaitCancellation()
+              }
+        }
+    val sync = ReceiptHistorySync(disk, cloud, "owner", "home")
+    sync.start(backgroundScope) {}
+    runCurrent()
+    assertTrue(sync.error.value)
+
+    sync.retryNow()
+    runCurrent()
+
+    // Retried at once, long before its first backoff ends; the working operations did not rerun.
+    assertEquals(listOf(1, 2, 1), listOf(recoveries, receipts, deletions))
+    assertFalse(sync.error.value)
+    sync.retryNow()
+    runCurrent()
+    assertEquals(listOf(1, 2, 1), listOf(recoveries, receipts, deletions))
   }
 
   private val store =

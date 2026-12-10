@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModelStore
@@ -262,6 +263,74 @@ class ReceiptHistoryViewModelTest {
     history.refresh()
     assertEquals(InventorySavePhase.CONFIRMED, history.receipts.value.single().phase)
   }
+
+  @Test
+  fun reloadIgnoresATapWhileAReloadIsRunning() = runTest {
+    val memory = MemoryStore()
+    val gate = CompletableDeferred<Unit>()
+    var reads = 0
+    val store =
+        object : InventorySubmissionStore by memory {
+          override suspend fun list(ownerId: String, householdId: String) =
+              memory.list(ownerId, householdId).also {
+                reads++
+                gate.await()
+              }
+        }
+    val history = history(store, EmptyReceiptCloud)
+    runCurrent()
+    val initial = reads
+
+    history.reload()
+    history.reload()
+    runCurrent()
+    assertEquals(initial + 1, reads)
+
+    gate.complete(Unit)
+    runCurrent()
+    history.reload()
+    runCurrent()
+    assertEquals(initial + 2, reads)
+  }
+
+  @Test
+  fun retrySyncRetriesTheFailedSyncWithoutWaitingForItsBackoff() = runTest {
+    var observed = 0
+    val cloud =
+        object : com.android.sharemate.model.receipt.ReceiptCloudRepository {
+          override fun observe(ownerId: String, householdId: String) =
+              kotlinx.coroutines.flow.flow<
+                  List<com.android.sharemate.model.receipt.ReceiptCloudEntry>> {
+                if (++observed == 1) throw java.io.IOException("Offline")
+                emit(emptyList())
+                kotlinx.coroutines.awaitCancellation()
+              }
+        }
+    val history = history(MemoryStore(), cloud)
+    runCurrent()
+    assertTrue(history.syncError.value)
+
+    history.retrySync()
+    runCurrent()
+
+    assertEquals(2, observed)
+    assertFalse(history.syncError.value)
+  }
+
+  private fun history(
+      store: InventorySubmissionStore,
+      cloud: com.android.sharemate.model.receipt.ReceiptCloudRepository,
+  ) =
+      ReceiptHistoryViewModel(
+              mock(ItemRepository::class.java),
+              store,
+              mock(ReceiptPhotoStore::class.java),
+              "owner",
+              "home",
+              mock(ExpenseSubmissionRepository::class.java),
+              ReceiptHistorySync(store, cloud, "owner", "home"),
+              { 0L })
+          .also { owners += ViewModelStore().apply { put("history", it) } }
 
   @Before
   fun setUp() {

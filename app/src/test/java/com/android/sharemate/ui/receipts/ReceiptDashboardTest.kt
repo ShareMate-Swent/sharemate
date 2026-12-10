@@ -482,6 +482,91 @@ class ReceiptDashboardTest {
 
   @Test
   @Config(qualifiers = "en-rUS")
+  fun syncErrorBannerRetriesFromInsideTheBanner() {
+    var reloads = 0
+    var syncRetries = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(
+            emptyList(),
+            false,
+            false,
+            {},
+            {},
+            { reloads++ },
+            {},
+            null,
+            syncFailed = true,
+            onRetrySync = { syncRetries++ })
+      }
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).assertTextEquals("Retry")
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).performClick()
+    // The sync Retry retries the sync, not the local reload of the edit error banner.
+    assertEquals(1, syncRetries)
+    assertEquals(0, reloads)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun noRetryIsShownWithoutAnError() {
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    compose.onNodeWithTag(ReceiptHistoryTestTags.SYNC_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.SYNC_RETRY).assertDoesNotExist()
+    compose.onNodeWithTag(ReceiptDashboardTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun emptyStateShowsATitleAndAHintForEachFilter() {
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null)
+      }
+    }
+    listOf(
+            Triple(
+                0,
+                "No receipts yet",
+                "Your scanned receipts show up here, and their items go to the fridge."),
+            Triple(1, "No saved receipts yet", "Receipts show up here once their items are saved."),
+            Triple(2, "No drafts yet", "Receipts you leave before saving wait here."))
+        .forEach { (filter, title, hint) ->
+          compose.onNodeWithTag(ReceiptDashboardTestTags.filter(filter)).performClick()
+          compose.onNodeWithText(title).assertIsDisplayed()
+          compose
+              .onNodeWithTag(ReceiptDashboardTestTags.EMPTY_HINT)
+              .assertIsDisplayed()
+              .assertTextEquals(hint)
+        }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
+  fun backArrowLeavesReceiptsAndTheTitleStaysThePageTitle() {
+    val back = mutableStateOf<(() -> Unit)?>(null)
+    var leaves = 0
+    compose.setContent {
+      ShareMateTheme(darkTheme = false) {
+        ReceiptDashboard(emptyList(), false, false, {}, {}, {}, {}, null, onBack = back.value)
+      }
+    }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).assertDoesNotExist()
+    compose.runOnIdle { back.value = { leaves++ } }
+    compose.onNodeWithTag(ReceiptDashboardTestTags.BACK).performClick()
+    assertEquals(1, leaves)
+    compose
+        .onNodeWithTag(com.android.sharemate.ui.navigation.NavigationTestTags.PAGE_CONTENT)
+        .assertTextEquals("Receipts")
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS")
   fun syncErrorStaysVisibleWhileTheListScrolls() {
     val receipts = List(30) { receipt(it) }
     compose.setContent {

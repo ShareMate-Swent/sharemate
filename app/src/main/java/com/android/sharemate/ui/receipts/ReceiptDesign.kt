@@ -176,12 +176,18 @@ fun ReceiptProgress(completed: Int) {
       }
 }
 
-/** Page header: the back button when [onBack] is set, the title on the left, then [actions]. */
+/**
+ * Page header: the back button when [onBack] is set, the title on the left, then [actions].
+ *
+ * @param pageTitle Whether the title is the one of a top-level page, tagged
+ *   [NavigationTestTags.PAGE_CONTENT]; by default only headers without a back button are.
+ */
 @Composable
 fun ReceiptHeader(
     title: String,
     onBack: (() -> Unit)? = null,
     backTag: String = ReceiptDashboardTestTags.BACK,
+    pageTitle: Boolean = onBack == null,
     actions: @Composable (() -> Unit)? = null,
 ) {
   Row(
@@ -196,7 +202,7 @@ fun ReceiptHeader(
             modifier =
                 Modifier.weight(1f)
                     .then(
-                        if (onBack == null) Modifier.testTag(NavigationTestTags.PAGE_CONTENT)
+                        if (pageTitle) Modifier.testTag(NavigationTestTags.PAGE_CONTENT)
                         else Modifier))
         actions?.invoke()
       }
