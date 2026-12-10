@@ -193,6 +193,9 @@ class FridgeViewModel(
   // handler is done the claim is released, so one that failed transiently is retried by the replay
   // of the next sync snapshot, such as the one a reconnect emits.
   private val inFlightActivityIds = mutableSetOf<String>()
+  // Busy activities a sync snapshot had to skip. Replay runs again for them once they are free, so
+  // a transient failure is retried even when the reconnect snapshot came during the send.
+  private val skippedActivityIds = mutableSetOf<String>()
   private var latestSync: FridgeSyncSnapshot? = null
   /** Pending write badges observed by the visible fridge cards. */
   val pendingItemIndicators = PendingIndicators(viewModelScope, SystemClock::elapsedRealtime)
@@ -460,7 +463,12 @@ class FridgeViewModel(
             confirmationTracked = true
             trackConfirmation(
                 write,
-                onComplete = { pendingActivity?.let { inFlightActivityIds -= it.id } },
+                onComplete = {
+                  pendingActivity?.let {
+                    inFlightActivityIds -= it.id
+                    replayIfSkipped(it.id)
+                  }
+                },
                 onFailure = {
                   viewModelScope.launch { pendingActivity?.let { removePendingActivity(it) } }
                   explainRefusal(itemId, item.name, RefusedWrite.STATUS) {
@@ -563,15 +571,25 @@ class FridgeViewModel(
     if (fridgeType != FridgeType.SHARED) return
     val sync = latestSync ?: return
     try {
-      store
-          .list(householdId, userId)
-          .filter { it.id !in inFlightActivityIds }
-          .forEach { replayPendingActivity(it, sync) }
+      store.list(householdId, userId).forEach { activity ->
+        if (isActivityBusy(activity.id)) skippedActivityIds += activity.id
+        else replayPendingActivity(activity, sync)
+      }
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (failure: Exception) {
       Log.w(TAG, "Unable to load pending fridge activities", failure)
     }
+  }
+
+  /** Whether a status write or a send of this ViewModel is still handling the activity. */
+  private fun isActivityBusy(activityId: String) =
+      activityId in inFlightActivityIds || activityId in pendingActivityDispatches
+
+  /** Replays the latest snapshot once [activityId] is free, if a snapshot skipped it meanwhile. */
+  private fun replayIfSkipped(activityId: String) {
+    if (isActivityBusy(activityId) || !skippedActivityIds.remove(activityId)) return
+    viewModelScope.launch { flushPendingActivities() }
   }
 
   /**
@@ -609,7 +627,6 @@ class FridgeViewModel(
   /** Sends [activity] and drops its entry, unless a transient failure keeps it for a retry. */
   private suspend fun sendPendingActivity(activity: PendingFridgeActivity, itemName: String) {
     val repository = chatRepository ?: return
-    if (activity.id in pendingActivityDispatches) return
     pendingActivityDispatches += activity.id
     try {
       // A null result is permanent: drop the entry. A thrown failure is transient: keep it.
@@ -630,6 +647,7 @@ class FridgeViewModel(
       Log.w(TAG, ACTIVITY_SEND_FAILURE_MESSAGE, failure)
     } finally {
       pendingActivityDispatches -= activity.id
+      replayIfSkipped(activity.id)
     }
   }
 

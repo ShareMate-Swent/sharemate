@@ -841,6 +841,47 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun reconnectDuringAFailingSendRetriesWithoutAnotherSnapshot() = runTest {
+    repository.emitItems(listOf(milk))
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failNextSend = TransientActivityException(IOException("Offline"))
+    val vm = viewModel()
+    runCurrent()
+
+    vm.setItemStatus(milk.id, ItemStatus.EATEN)
+    runCurrent()
+    // The reconnect snapshot arrives while the badge send is in flight, then that send fails.
+    repository.emitSync(
+        confirmed = listOf(milk.copy(status = ItemStatus.EATEN)), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN", "milk:EATEN"), chatRepository.attempts.map { it.activityId })
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
+  fun replayedSendFailingAfterASkippedSnapshotIsRetried() = runTest {
+    pendingActivityStore.save(pendingMilkEaten)
+    val eaten = milk.copy(status = ItemStatus.EATEN)
+    repository.emitItems(listOf(eaten))
+    chatRepository.sendGate = CompletableDeferred()
+    chatRepository.failNextSend = TransientActivityException(IOException("Offline"))
+    viewModel()
+    runCurrent()
+
+    repository.emitSync(confirmed = listOf(eaten), isFromCache = true)
+    runCurrent()
+    chatRepository.sendGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf("milk:EATEN"), chatRepository.activities.map { it.activityId })
+    assertTrue(pendingActivityStore.list("test-household", "test-user").isEmpty())
+  }
+
+  @Test
   fun replayWithoutChatKeepsThePendingActivity() = runTest {
     pendingActivityStore.save(pendingMilkEaten)
     repository.emitItems(listOf(milk.copy(status = ItemStatus.EATEN)))
@@ -3769,6 +3810,8 @@ class FridgeViewModelTest {
     var returnNull = false
     /** When set, every send waits for it, to hold a send in flight. */
     var sendGate: CompletableDeferred<Unit>? = null
+    /** When set, only the next send throws it. */
+    var failNextSend: Exception? = null
 
     override fun observeMessages(householdId: String): Flow<List<Message>> = flowOf(emptyList())
 
@@ -3799,6 +3842,10 @@ class FridgeViewModelTest {
       val activity = Activity(householdId, senderId, senderName, type, itemName, activityId)
       attempts += activity
       sendGate?.await()
+      failNextSend?.let {
+        failNextSend = null
+        throw it
+      }
       failure?.let { throw it }
       if (returnNull) return null
       activities += activity
