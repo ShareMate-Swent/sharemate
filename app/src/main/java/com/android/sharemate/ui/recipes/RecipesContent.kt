@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import coil.ImageLoader
 import coil.imageLoader
 import com.android.sharemate.R
 import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 import java.util.concurrent.TimeUnit
@@ -39,6 +41,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Stateless presentation: the caller owns request state and retry; no data source is created here.
  *
+ * @param onRetry Repeats a failed request. It is offered only for failures that allow a retry and
+ *   waits for that failure's cooldown, unlike [onSuggestRecipes], which is the page action.
+ * @param onSuggestRecipes Asks for new suggestions from the Suggest Recipes button.
+ * @param canSuggestRecipes Whether that button is enabled; the ViewModel owns the rule.
  * @param onRecipeSelected Receives the stable provider ID of the activated card.
  */
 @Composable
@@ -54,6 +60,8 @@ fun RecipesContent(
     onBackToFridge: () -> Unit,
     onSignIn: () -> Unit,
     onAccess: () -> Unit,
+    onSuggestRecipes: () -> Unit,
+    canSuggestRecipes: Boolean,
 ) {
   val previews = state as? RecipesUiState.Previews
   val listTag =
@@ -71,6 +79,11 @@ fun RecipesContent(
             stringResource(R.string.recipes_title),
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT).semantics { heading() })
+        AppPrimaryButton(
+            text = stringResource(R.string.recipes_suggest),
+            onClick = onSuggestRecipes,
+            enabled = canSuggestRecipes,
+            modifier = Modifier.testTag(RecipesTestTags.SUGGEST))
         if (success != null) {
           RecipeOptionsBar(selectedOption, onOptionSelected)
         }
@@ -184,6 +197,8 @@ private fun RecipeStatus(label: Int, tag: String) =
 /** Stable status tags and ID-based tags for cards and their individual accessible elements. */
 object RecipesTestTags {
   const val IDLE = "recipes_idle"
+  /** Button that asks for new suggestions; disabled when the ViewModel would ignore the tap. */
+  const val SUGGEST = "recipes_suggest"
   const val DEMO_NOTICE = "recipes_demo_notice"
   const val LOADING = "recipes_loading"
   const val EMPTY = "recipes_empty"

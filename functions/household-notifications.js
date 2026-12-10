@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { createHash } = require("node:crypto");
 
 const SHARED = "SHARED";
@@ -18,13 +19,27 @@ function boundedText(value, length) {
   return typeof value === "string" ? Array.from(value).slice(0, length).join("") : "";
 }
 
+// Incidents reuse the chat notification; messageType lets the app switch to incident wording,
+// while older app versions still show them as an ordinary chat message.
+const NOTIFIED_MESSAGE_TYPES = new Set(["TEXT", "INCIDENT"]);
+
 function chatNotification(message) {
-  if (!message?.senderId || (message.type ?? "TEXT") !== "TEXT") return null;
+  const messageType = message?.type ?? "TEXT";
+  if (!message?.senderId || !NOTIFIED_MESSAGE_TYPES.has(messageType)) return null;
   return {
     type: "CHAT_MESSAGE",
+    messageType,
     senderName: boundedText(message.senderName, 80),
     text: boundedText(message.text, 300),
   };
+}
+
+// Notifies every household member except the author of a text or incident message.
+async function handleChatMessage(db, messaging, householdId, messageId, message) {
+  const content = chatNotification(message);
+  if (!content) return;
+  await sendToHousehold(db, messaging, householdId, messageId,
+    uid => uid === message.senderId ? null : content);
 }
 
 async function memberName(db, uid) {
@@ -161,5 +176,6 @@ async function pushToDevice(db, messaging, device, data) {
 }
 
 module.exports = {
-  chatNotification, deliverEatenBatch, handleItemAdded, handleReceiptAdded, queueEaten, sendToHousehold,
+  chatNotification, deliverEatenBatch, handleChatMessage, handleItemAdded, handleReceiptAdded,
+  queueEaten, sendToHousehold,
 };

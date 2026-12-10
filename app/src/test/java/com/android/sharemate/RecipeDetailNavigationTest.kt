@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate
 
 import android.content.ComponentName
@@ -73,9 +74,10 @@ class RecipeDetailNavigationTest {
   private fun suggestions() {
     compose.runOnIdle { firebase.resolveInitialHousehold() }
     compose.waitUntil(5000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_screen_container).fetchSemanticsNodes().size == 1
     }
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
+    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
     compose.onNodeWithTag(RecipesTestTags.LIST).assertExists()
   }
 
@@ -183,7 +185,7 @@ class RecipeDetailNavigationTest {
       firebase.setSession("trusted-student-id")
     }
     compose.waitUntil(5000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_screen_container).fetchSemanticsNodes().size == 1
     }
     compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
     compose.onNodeWithTag(RecipesTestTags.IDLE).assertExists()
@@ -212,10 +214,11 @@ class RecipeDetailNavigationTest {
           .refresh()
     }
     compose.waitUntil(5000) {
-      compose.onAllNodesWithTag(C.Tag.fridge_suggest_recipes).fetchSemanticsNodes().size == 1
+      compose.onAllNodesWithTag(C.Tag.fridge_screen_container).fetchSemanticsNodes().size == 1
     }
     compose.waitUntil(5000) { DetailNavigationFixture.cancelled == 1 }
-    compose.onNodeWithTag(C.Tag.fridge_suggest_recipes).performClick()
+    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+    compose.onNodeWithTag(RecipesTestTags.SUGGEST).performClick()
     compose.onNodeWithTag(RecipesTestTags.card("1")).performClick()
     compose.runOnIdle {
       assertEquals("other-home", DetailNavigationFixture.requests.last().first)

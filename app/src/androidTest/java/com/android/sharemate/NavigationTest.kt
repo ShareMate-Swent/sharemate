@@ -186,12 +186,12 @@ class MainActivityTest : TestCase() {
   }
 
   @Test
-  fun emptyFridgeRecipeRequestOpensTheExistingDestinationAndKeepsItsResult() = run {
+  fun emptyFridgeRecipeRequestFromRecipesKeepsItsResult() = run {
     val emptyInventory = composeTestRule.onNodeWithTag(RecipesTestTags.EMPTY_INVENTORY)
     val message = composeTestRule.activity.getString(R.string.recipes_empty_inventory)
-    step("Request suggestions from the fridge") {
-      composeTestRule.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertIsDisplayed().performClick()
-      composeTestRule.onNodeWithTag(NavigationTestTags.RECIPES_TAB).assertIsSelected()
+    step("Request suggestions from the Recipes page") {
+      composeTestRule.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+      composeTestRule.onNodeWithTag(RecipesTestTags.SUGGEST).assertIsDisplayed().performClick()
       composeTestRule.waitUntil(5_000) {
         composeTestRule
             .onAllNodes(hasTestTag(RecipesTestTags.EMPTY_INVENTORY))
@@ -203,7 +203,7 @@ class MainActivityTest : TestCase() {
     }
     step("Revisit Recipes without another button press") {
       composeTestRule.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
-      composeTestRule.onNodeWithTag(C.Tag.fridge_suggest_recipes).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(C.Tag.fridge_screen_container).assertIsDisplayed()
       composeTestRule.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
       emptyInventory.assertIsDisplayed().assertTextEquals(message)
       composeTestRule.onNodeWithTag(RecipesTestTags.IDLE).assertDoesNotExist()

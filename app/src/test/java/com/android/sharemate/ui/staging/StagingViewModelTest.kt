@@ -3,6 +3,8 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.staging
 
+import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.StagedItem
 import com.android.sharemate.model.text.TextLimits
@@ -13,6 +15,97 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StagingViewModelTest {
+  private val foodCatalog =
+      FoodCatalog.fromJson(
+          """
+          {"foods": [
+            {"ingredientKey": "chips", "aliases": ["chips salée", "beurre"], "category": "PANTRY"},
+            {"ingredientKey": "butter", "aliases": ["beurre doux", "beurre"], "category": "DAIRY"},
+            {"ingredientKey": "oats", "aliases": ["avoine"]}
+          ]}
+          """
+              .trimIndent())
+
+  @Test
+  fun newReviewStartsWithSuggestionsAndPreservesPrefilledCategories() {
+    val rows =
+        listOf(
+            StagedItem("scan-1", "chips salee"),
+            StagedItem("scan-2", "beurre doux", category = ItemCategory.OTHER),
+            StagedItem("scan-3", "beurre"),
+            StagedItem("scan-4", "avoine"))
+    val vm = StagingViewModel(rows, categorySuggester = foodCatalog)
+    assertEquals(
+        listOf(ItemCategory.PANTRY, ItemCategory.OTHER, null, null),
+        vm.state.value.items.map { it.category })
+    assertFalse(vm.state.value.items.first().categoryExplicit)
+    vm.startEditing("scan-2")
+    vm.updateDraftName("chips salee")
+    assertEquals(ItemCategory.OTHER, vm.state.value.draft?.category)
+    assertNull(StagingViewModel(rows).state.value.items.first().category)
+  }
+
+  @Test
+  fun manualRowRecalculatesUntilTheUserPicksEvenTheSameCategory() {
+    val vm = StagingViewModel(emptyList(), categorySuggester = foodCatalog)
+    vm.startAdding()
+    vm.updateDraftName("chips salee")
+    assertEquals(ItemCategory.PANTRY, vm.state.value.draft?.category)
+    vm.updateDraftName("produit inconnu")
+    assertNull(vm.state.value.draft?.category)
+    vm.updateDraftName("beurre doux")
+    assertEquals(ItemCategory.DAIRY, vm.state.value.draft?.category)
+    vm.updateDraftCategory(ItemCategory.DAIRY)
+    vm.updateDraftName("chips salee")
+    vm.updateDraftPrice("1")
+    vm.saveDraft()
+
+    val item = vm.confirmedItems()!!.single()
+    assertEquals("chips salee", item.name)
+    assertEquals(ItemCategory.DAIRY, item.category)
+    assertTrue(item.categoryExplicit)
+  }
+
+  @Test
+  fun barcodeRowsGetAnAutomaticCategoryAndKeepAnyPrefilledChoice() {
+    val vm = StagingViewModel(emptyList(), categorySuggester = foodCatalog)
+    val chips = StagedItem("barcode-1", "chips salee", priceCents = 100)
+    val prefilled =
+        chips.copy(id = "barcode-2", category = ItemCategory.OTHER, categoryExplicit = true)
+    vm.appendBarcode(chips)
+    vm.appendBarcode(prefilled)
+
+    assertEquals(
+        listOf(chips.copy(category = ItemCategory.PANTRY, categoryExplicit = false), prefilled),
+        vm.confirmedItems())
+  }
+
+  @Test
+  fun renamingReopenedRowsChangesOnlyTheAutomaticCategory() {
+    val automatic =
+        StagedItem(
+            "first",
+            "chips salee",
+            priceCents = 100,
+            category = ItemCategory.PANTRY,
+            categoryExplicit = false)
+    val cleared = automatic.copy(id = "second", category = null, categoryExplicit = true)
+    val vm = StagingViewModel(listOf(automatic, cleared), categorySuggester = foodCatalog)
+
+    vm.startEditing(automatic.id)
+    vm.updateDraftName("beurre doux")
+    vm.saveDraft()
+    vm.startEditing(cleared.id)
+    vm.updateDraftName("beurre doux")
+    vm.saveDraft()
+
+    assertEquals(
+        listOf(
+            automatic.copy(name = "beurre doux", category = ItemCategory.DAIRY),
+            cleared.copy(name = "beurre doux")),
+        vm.confirmedItems())
+  }
+
   @Test
   fun privateReceiptTotalTracksEditsWithoutSharingAndDoesNotMultiplyRowPrices() {
     val vm =

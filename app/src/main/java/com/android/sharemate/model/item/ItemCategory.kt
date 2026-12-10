@@ -6,7 +6,8 @@ import java.util.Locale
 /**
  * The fixed categories an item can belong to, persisted as the exact enum name. An item without a
  * category stores `null`; [OTHER] is a category someone chose on purpose. Keep the names in sync
- * with `hasValidItemCategory` in `firestore.rules`.
+ * with `hasValidItemCategory` in `firestore.rules` and `ITEM_CATEGORIES` in
+ * `functions/receipt-corrections.js`.
  */
 enum class ItemCategory {
   FRUITS,

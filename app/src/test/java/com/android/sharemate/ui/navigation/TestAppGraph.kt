@@ -11,7 +11,7 @@ import androidx.navigation.NavHostController
 import com.android.sharemate.model.household.FridgeType
 
 /**
- * The app's navigation graph built from [TopLevelDestination]: the tabs offered in a fridge of
+ * The app's navigation graph built from [AppSection.all]: the sections offered in a fridge of
  * [type], each with the screens it declares and its deep links, with placeholder screens. It uses
  * the same [tabGraph] as `MainActivity`, which refuses a screen in the wrong tab, so both graphs
  * follow the one declaration. [fridge] draws the fridge screen.
@@ -20,7 +20,7 @@ internal fun NavGraphBuilder.testAppGraph(
     type: FridgeType = FridgeType.SHARED,
     fridge: @Composable (NavBackStackEntry) -> Unit = { Placeholder(TopLevelDestination.FRIDGE) },
 ) {
-  TopLevelDestination.entries
+  AppSection.all
       .filter { it.isAvailableIn(type) }
       .forEach { tab ->
         tabGraph(tab) {
@@ -40,4 +40,6 @@ internal fun NavGraphBuilder.testAppGraph(
 internal fun NavHostController.isOn(route: Any): Boolean =
     currentDestination?.hasRoute(route::class) == true
 
-@Composable private fun Placeholder(tab: TopLevelDestination) = Text(stringResource(tab.labelRes))
+@Composable
+private fun Placeholder(section: AppSection) =
+    Text(if (section is TopLevelDestination) stringResource(section.labelRes) else section.path)
