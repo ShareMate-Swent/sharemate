@@ -5,6 +5,7 @@ package com.android.sharemate
 import com.android.sharemate.model.image.FoodImageRepository
 import com.android.sharemate.model.image.FoodImageSearchResult
 import com.android.sharemate.model.image.FoodImageSelector
+import kotlinx.coroutines.flow.flowOf
 
 class MainUserFlowTestActivity : MainActivity() {
   companion object {
@@ -17,6 +18,9 @@ class MainUserFlowTestActivity : MainActivity() {
 
   // Each test controls only its activity; the default never contacts an external image service.
   var imageLookup: suspend (String) -> FoodImageSearchResult = { FoodImageSearchResult.NotFound }
+
+  // The emulator's public internet probe does not decide this local Firebase journey.
+  override fun recipeConnectivity() = flowOf<Boolean?>(true)
 
   override fun createFoodImageSelector() =
       FoodImageSelector(

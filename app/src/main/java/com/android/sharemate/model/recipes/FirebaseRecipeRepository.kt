@@ -46,6 +46,18 @@ private fun logRecipeMetadata(id: String, reason: RecipeDiagnosticReason) {
   Log.w(RECIPE_DIAGNOSTIC_TAG, RECIPE_DIAGNOSTIC_FORMAT.format(id, reason.value))
 }
 
+/** One callable transport shared by the production factory and the public repository adapter. */
+internal fun recipeSuggestionCallable(
+    functions: () -> FirebaseFunctions,
+    householdId: String,
+): suspend (List<String>) -> Any? = { names ->
+  functions()
+      .getHttpsCallable("suggestRecipes")
+      .call(mapOf("householdId" to householdId, "ingredients" to names))
+      .await()
+      .data
+}
+
 /** One immutable user/household context; provider credentials never enter the Android client. */
 class FirebaseRecipeRepository
 internal constructor(
@@ -60,13 +72,7 @@ internal constructor(
       userId: String,
   ) : this(
       { provider.ingredients(householdId, userId) },
-      { names ->
-        functions()
-            .getHttpsCallable("suggestRecipes")
-            .call(mapOf("householdId" to householdId, "ingredients" to names))
-            .await()
-            .data
-      },
+      recipeSuggestionCallable(functions, householdId),
       ::logRecipeMetadata,
   )
 

@@ -9,19 +9,25 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+/** One callable transport shared by the production factory and the public repository adapter. */
+internal fun recipeDetailCallable(
+    functions: () -> FirebaseFunctions,
+    householdId: String,
+): suspend (String) -> Any? = { id ->
+  functions()
+      .getHttpsCallable("getRecipeDetails")
+      .call(mapOf("householdId" to householdId, "recipeId" to id))
+      .await()
+      .data
+}
+
 /** SDK adapter bound to a single household; credentials stay in the callable. */
 class FirebaseRecipeDetailRepository
 internal constructor(private val request: suspend (String) -> Any?) : RecipeDetailRepository {
   constructor(
       functions: () -> FirebaseFunctions,
       householdId: String
-  ) : this({ id ->
-    functions()
-        .getHttpsCallable("getRecipeDetails")
-        .call(mapOf("householdId" to householdId, "recipeId" to id))
-        .await()
-        .data
-  })
+  ) : this(recipeDetailCallable(functions, householdId))
 
   override suspend fun getDetails(recipeId: String): RecipeDetailResult {
     if (!isRecipeDetailId(recipeId))
