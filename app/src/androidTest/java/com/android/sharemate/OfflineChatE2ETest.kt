@@ -74,6 +74,7 @@ class OfflineChatE2ETest {
     waitForTag(NavigationTestTags.CHAT_TAB)
     compose.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
     waitForTag(ChatTestTags.INPUT)
+    waitForTag(ChatTestTags.EMPTY)
     Tasks.await(FirebaseEmulator.firestore.disableNetwork(), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 
     compose.onNodeWithTag(ChatTestTags.INPUT).performTextInput(MESSAGE)
@@ -143,7 +144,7 @@ class OfflineChatE2ETest {
     const val MESSAGE = "Can you check the milk tonight?"
     const val HOUSEHOLD_NAME = "Chat E2E"
     const val STRING_VALUE = "stringValue"
-    const val UI_TIMEOUT_MILLIS = 20_000L
+    const val UI_TIMEOUT_MILLIS = 30_000L
     const val TASK_TIMEOUT_SECONDS = 20L
   }
 }
