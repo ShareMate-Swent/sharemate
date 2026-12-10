@@ -68,9 +68,10 @@ exports.deletePrivateHousehold = onCall(
     return deletePrivateHousehold(database(), bucket(), request.auth?.uid, request.data);
   });
 
-// Recipe callables bind the same server-only key; it is never shipped with Android.
+// Recipe provider keys stay on the server.
 const { defineSecret } = require("firebase-functions/params");
 const recipeApiKey = defineSecret("SPOONACULAR_API_KEY");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const recipes = require("./recipes");
 exports.suggestRecipes = onCall(
   { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
@@ -128,8 +129,7 @@ exports[EATEN_BATCH_FUNCTION] = onTaskDispatched(
     return notifications.deliverEatenBatch(db, messaging, householdId, batchId);
   });
 
-// Details use the same server-only secret, but a separately approved atomic quota.
 exports.getRecipeDetails = onCall(
-  { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: 15 },
+  { region: "europe-west6", secrets: [geminiApiKey], timeoutSeconds: 18 },
   request => require("./recipe-details").getRecipeDetails(
-    database(), request.auth?.uid, request.data, () => recipeApiKey.value()));
+    database(), request.auth?.uid, request.data, () => geminiApiKey.value()));

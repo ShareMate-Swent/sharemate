@@ -19,16 +19,32 @@ test("real membership, reservation concurrency and client denial use emulator-on
   const account = { uid: (await getAuth(app).verifyIdToken(token.idToken)).uid }; users.push(account.uid);
   const home = db.collection("households").doc("detail-" + randomUUID()); refs.push(home);
   await home.set({ memberIds: [account.uid] });
+  const recipe = home.collection("generatedRecipes").doc("12"); refs.push(recipe);
+  const suggestion = { title: "Soup", ingredients: [{ name: "Rice", ownedIndex: 0 }], createdBy: account.uid };
+  await recipe.set(suggestion);
   const budgets = detailBudgetRefs(db, account.uid); refs.push(...budgets);
   // New demo project for this test run; ensure the project counter starts empty.
   await budgets[1].delete();
   let calls = 0;
-  const http = async () => { calls++; return { ok: true, text: async () => JSON.stringify({ id: 12, title: "Soup" }) }; };
+  const http = async () => {
+    calls++;
+    const text = JSON.stringify({ ingredients: [{ name: "Rice", amount: 2, unit: "cups" }], steps: ["Simmer."] });
+    return { ok: true, text: async () => JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
+    }) };
+  };
   const data = { householdId: home.id, recipeId: "12" };
   await assert.rejects(getRecipeDetails(db, null, data, () => "test", http), { code: "unauthenticated" });
   await assert.rejects(getRecipeDetails(db, "outsider", data, () => "test", http), { code: "permission-denied" });
   const result = await getRecipeDetails(db, account.uid, data, () => "test", http);
   assert.equal(result.id, "12"); assert.equal(calls, 1);
+  assert.deepEqual(result.sections[0].steps, [{ number: 1, text: "Simmer." }]);
+  const stored = (await recipe.get()).data();
+  assert.deepEqual(stored.steps, ["Simmer."]);
+  assert.deepEqual(stored.ingredients, [{ name: "Rice", ownedIndex: 0n }]);
+  assert.equal(stored.detailIngredients[0].amount, 2n);
+  assert.deepEqual(await getRecipeDetails(db, account.uid, data, () => "", http), result);
+  assert.equal(calls, 1);
   await home.update({ memberIds: [] });
   await assert.rejects(getRecipeDetails(db, account.uid, data, () => "test", http), { code: "permission-denied" });
   assert.equal(calls, 1);
