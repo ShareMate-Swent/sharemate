@@ -23,10 +23,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.android.sharemate.R
+import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.ui.TextLengthCounter
+import com.android.sharemate.ui.fridge.CategoryPicker
+import com.android.sharemate.ui.fridge.ExpirationDatePicker
 import com.android.sharemate.ui.receipts.PurchaseBarcodeTestTags
 import com.android.sharemate.ui.theme.Dimens
 
@@ -47,8 +50,9 @@ object StagedItemEditTestTags {
 }
 
 /**
- * Dialog to add or edit the name, quantity and price of a staged item. It only shows [draft] and
- * reports what the user does; the ViewModel validates the values when [onSave] is called.
+ * Dialog to add or edit the name, quantity, price and the optional category and expiration date of
+ * a staged item, with the same pickers as the fridge form. It only shows [draft] and reports what
+ * the user does; the ViewModel validates the values when [onSave] is called.
  *
  * When [onDelete] is set, a red "Delete item" action sits on the left of Cancel and Save.
  */
@@ -58,6 +62,8 @@ fun StagedItemEditDialog(
     onNameChange: (String) -> Unit,
     onQuantityChange: (String) -> Unit,
     onPriceChange: (String) -> Unit,
+    onCategoryChange: (ItemCategory?) -> Unit,
+    onExpirationDateChange: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onCostSharingChange: ((Boolean) -> Unit)? = null,
@@ -116,6 +122,17 @@ fun StagedItemEditDialog(
                 modifier = Modifier.weight(1f).testTag(StagedItemEditTestTags.PRICE),
             )
           }
+          CategoryPicker(
+              selected = draft.category,
+              onSelect = onCategoryChange,
+              enabled = true,
+              modifier = Modifier.fillMaxWidth())
+          ExpirationDatePicker(
+              input = draft.expirationDate,
+              onDateChange = onExpirationDateChange,
+              enabled = true,
+              isError = draft.error == StagedItemError.INVALID_EXPIRATION_DATE,
+              modifier = Modifier.fillMaxWidth())
           if (onCostSharingChange != null) {
             CostSharingToggle(
                 draft.includedInExpense,
@@ -168,4 +185,5 @@ private fun stagedItemErrorText(error: StagedItemError): String =
       StagedItemError.INVALID_QUANTITY ->
           stringResource(R.string.fridge_quantity_invalid, ItemQuantity.MIN, ItemQuantity.MAX)
       StagedItemError.INVALID_PRICE -> stringResource(R.string.staging_price_invalid)
+      StagedItemError.INVALID_EXPIRATION_DATE -> stringResource(R.string.fridge_date_invalid)
     }
