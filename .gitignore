@@ -66,3 +66,7 @@ captures/
 .DS_Store
 
 /functions/node_modules/
+
+# Claude Code: share the agent definitions, keep local state out
+.claude/*
+!.claude/agents/
