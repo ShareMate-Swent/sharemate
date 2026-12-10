@@ -1,53 +1,77 @@
 {
   "_credit": "Co-authored-by: OpenAI Codex <noreply@openai.com>",
   "cases": [
-    [
-      "whole milk",
-      true
-    ],
-    [
-      "2% milk",
-      true
-    ],
-    [
-      "café",
-      true
-    ],
-    [
-      "milk @ home",
-      false
-    ],
-    [
-      "milk＠home",
-      false
-    ],
-    [
-      "milk https://example.test",
-      false
-    ],
-    [
-      "milk WWW.example.test",
-      false
-    ],
-    [
-      "milk 12345",
-      false
-    ],
-    [
-      "milk １２３４５",
-      false
-    ],
-    [
-      "milk (note)",
-      false
-    ],
-    [
-      "milk [note]",
-      false
-    ],
-    [
-      "milk {note}",
-      false
-    ]
+    {
+      "name": "whole milk",
+      "eligible": true
+    },
+    {
+      "name": "2% milk",
+      "eligible": true
+    },
+    {
+      "name": "café",
+      "eligible": true
+    },
+    {
+      "name": "milk @ home",
+      "eligible": false
+    },
+    {
+      "name": "milk＠home",
+      "eligible": false
+    },
+    {
+      "name": "milk https://example.test",
+      "eligible": false
+    },
+    {
+      "name": "milk WWW.example.test",
+      "eligible": false
+    },
+    {
+      "name": "milk 12345",
+      "eligible": false
+    },
+    {
+      "name": "milk １２３４５",
+      "eligible": false
+    },
+    {
+      "name": "milk (note)",
+      "eligible": false
+    },
+    {
+      "name": "milk [note]",
+      "eligible": false
+    },
+    {
+      "name": "milk {note}",
+      "eligible": false
+    },
+    {
+      "name": "079 123 45 67",
+      "eligible": false
+    },
+    {
+      "name": "+41 79 123 45 67",
+      "eligible": false
+    },
+    {
+      "name": "4111-1111-1111-1111",
+      "eligible": false
+    },
+    {
+      "name": "０７９．１２３．４５．６７",
+      "eligible": false
+    },
+    {
+      "name": "milk 1-2-3-4-5-6",
+      "eligible": true
+    },
+    {
+      "name": "milk 1-2-3-4-5-6-7",
+      "eligible": false
+    }
   ]
 }
