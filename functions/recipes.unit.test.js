@@ -1,41 +1,58 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH,
-  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING } = require("./recipes");
-const fixtures = require("../docs/recipes/ingredient-normalization-v1.fixtures.json");
-const { $defs: schema } = require("../docs/recipes/ingredient-normalization-v1.schema.json");
+const { suggestRecipes, CALLABLE_TIMEOUT_SECONDS } = require("./recipes");
+const { GEMINI_URL } = require("./gemini-recipes");
 const secret = "test-secret-not-a-real-key";
 const data = { householdId: "home", ingredients: ["milk", "apple"] };
-const row = { id: 12, title: "Soup", image: "https://example.org/soup.jpg", usedIngredientCount: 2, missedIngredientCount: 1, missedIngredients: [{ name: "salt" }] };
+const generated = { title: "Soup", ingredients: [{ name: "milk", ownedIndex: 0 }, { name: "salt", ownedIndex: null }] };
+/**
+ * In-memory Firestore: `household.members` (null = deleted) and `household.createTime` can be
+ * changed while a call runs. Transactions read budgets or the household and apply sets/creates.
+ */
 const db = (members = ["alice"]) => {
   const budgets = new Map();
-  const counters = { recipe: 0 };
+  const stored = new Map();
+  const household = { members, createTime: { isEqual: other => other === household.createTime } };
+  const homeSnapshot = ref => ({
+    ref, exists: household.members !== null, createTime: household.members === null ? undefined : household.createTime,
+    data: () => household.members === null ? undefined : { memberIds: household.members },
+  });
   return {
-    budgets, counters,
+    budgets, stored, household, transactions: 0,
     collection(name) {
       assert.ok(["households", "recipeRequestBudgets"].includes(name));
       return { doc(id) {
         if (name === "households") {
           assert.ok(["home", "other-home"].includes(id));
-          return { get: async () => ({ data: () => members === null ? undefined : { memberIds: members } }) };
+          const ref = {
+            household: true,
+            get: async () => homeSnapshot(ref),
+            collection: sub => ({ doc: recipeId => ({ path: `households/${id}/${sub}/${recipeId}` }) }),
+          };
+          return ref;
         }
         return { id, slots: budgets };
       } };
     },
     async runTransaction(run) {
+      this.transactions++;
       const writes = [];
-      const snapshot = ({ id, slots }) => ({ exists: slots.has(id), data: () => slots.get(id) });
-      const result = await run({
-        get: async ref => { counters.recipe++; return snapshot(ref); },
-        set: (ref, value) => writes.push([ref, value]),
-      });
+      const creates = [];
+      const snapshot = ref => ref.household ? homeSnapshot(ref) :
+        ({ exists: ref.slots.has(ref.id), data: () => ref.slots.get(ref.id) });
+      const result = await run({ get: async ref => snapshot(ref), set: (ref, value) => writes.push([ref, value]),
+        create: (ref, value) => creates.push([ref.path, value]) });
       writes.forEach(([{ id, slots }, value]) => slots.set(id, value));
+      creates.forEach(([path, value]) => stored.set(path, value));
       return result;
     },
   };
 };
-const response = (rows = [row], status = 200) => ({ ok: status === 200, status, text: async () => JSON.stringify(rows) });
+const envelope = recipes => JSON.stringify({ candidates: [{ finishReason: "STOP",
+  content: { parts: [{ text: JSON.stringify({ recipes }) }] } }] });
+const response = (recipes = [generated], status = 200) => new Response(envelope(recipes), { status });
 const call = transport => suggestRecipes(db(), "alice", data, () => secret, transport, 100);
 
 test("auth and membership failures never call the provider", async () => {
@@ -48,29 +65,33 @@ test("auth and membership failures never call the provider", async () => {
 test("bounds and validates the complete request", async () => {
   const invalid = [null, [], {}, { ...data, extra: true }, { ...data, householdId: "../home" },
     { ...data, ingredients: [] }, { ...data, ingredients: Array(51).fill("milk") },
+    { householdId: "home" }, { ingredients: ["milk"] },
+    ...[0, 16, 1.5, "15", null].map(resultLimit => ({ ...data, resultLimit })),
     ...[null, 1, " ", "a".repeat(81), "milk\n"].map(name => ({ ...data, ingredients: [name] }))];
   for (const payload of invalid)
     await assert.rejects(suggestRecipes(db(), "alice", payload, () => secret, () => assert.fail()), { code: "invalid-argument" });
 });
 
 test("maps only the application contract and keeps the key out of URLs and responses", async () => {
-  const result = await call(async (url, options) => {
-    assert.equal(url.origin, "https://api.spoonacular.com");
-    assert.equal(url.pathname, "/recipes/findByIngredients");
-    assert.equal(url.searchParams.get("ingredients"), "milk,apple");
-    assert.equal(url.searchParams.get(PARAM_NUMBER), "10");
-    assert.equal(url.searchParams.get(PARAM_RANKING), RANKING_MINIMIZE_MISSING);
-    assert.equal(options.headers["x-api-key"], secret);
+  const store = db();
+  const result = await suggestRecipes(store, "alice", data, () => secret, async (url, options) => {
+    assert.equal(url, GEMINI_URL);
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers["x-goog-api-key"], secret);
     assert.equal(options.redirect, "error");
-    assert.equal(url.toString().includes(secret), false);
-    return response([{ ...row, providerSecret: secret }]);
-  });
-  assert.deepEqual(result, { recipes: [{ id: "12", title: "Soup", imageUrl: row.image,
-    matchingIngredientCount: 2, missingIngredientCount: 1, missingIngredients: ["salt"],
-    matchedIngredientIndexesV1: [] }] });
+    assert.equal(url.includes(secret), false);
+    assert.equal(options.body.includes(secret), false);
+    return response([{ ...generated, providerSecret: secret }]);
+  }, 100);
+  assert.equal(result.recipes.length, 1);
+  const [{ id, ...recipe }] = result.recipes;
+  assert.match(id, /^\d{16}$/);
+  assert.deepEqual(recipe, { title: "Soup", imageUrl: null, matchingIngredientCount: 1,
+    missingIngredientCount: 1, missingIngredients: ["salt"], usedIngredients: [{ name: "milk" }],
+    matchedIngredientIndexesV1: [0] });
   assert.equal(JSON.stringify(result).includes(secret), false);
+  assert.equal(store.stored.get(`households/home/generatedRecipes/${id}`).createdBy, "alice");
   assert.deepEqual(await call(async () => response([])), { recipes: [] });
-  assert.equal((await call(async () => response([{ ...row, image: undefined }]))).recipes[0].imageUrl, null);
 });
 
 test("provider errors, quota and invalid payloads expose only safe errors", async () => {
@@ -79,12 +100,12 @@ test("provider errors, quota and invalid payloads expose only safe errors", asyn
     await assert.rejects(call(async () => response({ secret }, status)), error =>
       error.code === expected && !JSON.stringify(error).includes(secret));
   }
-  const invalid = [{}, [null], [{ ...row, id: 1.5 }], [{ ...row, title: "" }],
-    [{ ...row, missedIngredientCount: -1 }], [{ ...row, image: "file:///secret" }], [row, row], Array(11).fill(row)];
-  for (const rows of invalid) await assert.rejects(call(async () => response(rows)), { code: "data-loss" });
+  const invalid = [{}, [null], [{ ...generated, title: "" }],
+    [{ ...generated, ingredients: [{ name: "milk", ownedIndex: 1.5 }] }], Array(16).fill(generated)];
+  for (const recipes of invalid) await assert.rejects(call(async () => response(recipes)), { code: "data-loss" });
   for (const [transport, code] of [[async () => { throw Error(secret); }, "internal"],
-    [async () => ({ ok: true, text: async () => secret }), "data-loss"],
-    [async () => ({ ok: true, text: async () => "x".repeat(1000001) }), "data-loss"]])
+    [async () => new Response(secret), "data-loss"],
+    [async () => new Response("x".repeat(1000001)), "data-loss"]])
     await assert.rejects(call(transport), error => error.code === code && !JSON.stringify(error).includes(secret));
   await assert.rejects(suggestRecipes(db(), "alice", data, () => "", () => assert.fail()), { code: "failed-precondition" });
   await assert.rejects(suggestRecipes({ collection: () => { throw Error(secret); } }, "alice", data, () => secret),
@@ -96,7 +117,7 @@ test("timeout bounds both the HTTP request and reading its response body", async
     let signal;
     const transport = async (_, options) => {
       signal = options.signal;
-      if (hangInBody) return { ok: true, text: () => new Promise(() => {}) };
+      if (hangInBody) return new Response(new ReadableStream({ pull: () => new Promise(() => {}) }));
       return new Promise(() => {});
     };
     await assert.rejects(suggestRecipes(db(), "alice", data, () => secret, transport, 10), { code: "deadline-exceeded" });
@@ -155,244 +176,21 @@ test("provider failures and timeouts never refund a committed reservation", asyn
   }
 });
 
-test("missing ingredient names are forwarded in provider order for zero, one and many", async () => {
-  for (const names of [[], ["salt"], ["salt", "onion", "pepper"]]) {
-    const result = await call(async () => response([{ ...row, missedIngredientCount: names.length,
-      missedIngredients: names.map(name => ({ name, unusedProviderField: secret })) }]));
-    assert.deepEqual(result.recipes[0].missingIngredients, names);
-    assert.equal(JSON.stringify(result).includes(secret), false);
-  }
-});
-
-test("malformed cosmetic names degrade only their row with safe diagnostics", async () => {
-  for (const [missing, reason] of [[null, MISSING_NAME_REASONS.NOT_LIST], ["salt", MISSING_NAME_REASONS.NOT_LIST],
-    [[], MISSING_NAME_REASONS.COUNT_MISMATCH], [[{ name: "salt" }, { name: "onion" }], MISSING_NAME_REASONS.COUNT_MISMATCH],
-    ...[[{ name: "" }], [{ name: 12 }], [{}], [{ name: "  " + "x".repeat(201) + "  " }],
-      [{ name: "   " }], [null]].map(names => [names, MISSING_NAME_REASONS.INVALID_NAME])]) {
-    const diagnostics = [];
-    const result = await suggestRecipes(db(), "alice", data, () => secret,
-      async () => response([row, { ...row, id: 13, missedIngredients: missing }, { ...row, id: 14 }]),
-      100, (id, why) => diagnostics.push({ id, reason: why }));
-    assert.deepEqual(result.recipes.map(r => r.id), ["12", "13", "14"]);
-    assert.equal(result.recipes[1].missingIngredientCount, 1);
-    assert.equal(Object.hasOwn(result.recipes[1], "missingIngredients"), false);
-    assert.deepEqual(result.recipes[0].missingIngredients, ["salt"]);
-    assert.deepEqual(result.recipes[2].missingIngredients, ["salt"]);
-    assert.deepEqual(diagnostics, [{ id: "13", reason }]);
-  }
-});
-
-test("ingredient name boundary accepts 200 characters and trims padding", async () => {
-  for (const [raw, expected] of [["x".repeat(200), "x".repeat(200)], [" salt ", "salt"], ["  " + "x".repeat(200) + "  ", "x".repeat(200)]]) {
-    const result = await call(async () => response([{ ...row, missedIngredientCount: 1, missedIngredients: [{ name: raw }] }]));
-    assert.deepEqual(result.recipes[0].missingIngredients, [expected]);
-  }
- });
-
-test("invalid count still rejects a batch even with malformed cosmetic names", async () => {
-  await assert.rejects(call(async () => response([row,
-    { ...row, id: 13, missedIngredientCount: -1, missedIngredients: null }])), error => {
-    assert.equal(error.code, "data-loss"); assert.equal(error.details.reason, "malformed"); return true;
-  });
-});
-
-test("used ingredient contract forwards only names and preserves optional legacy usage", async () => {
-  for (const names of [[], ["milk"], ["milk", "apple"]]) {
-    const result = await call(async () => response([{ ...row, usedIngredientCount: names.length,
-      usedIngredients: names.map(name => ({ name, id: 12, originalName: "not a query mapping", secret })) }]));
-    assert.deepEqual(result.recipes[0].usedIngredients, names.map(name => ({ name })));
-    assert.equal(JSON.stringify(result).includes(secret), false);
-  }
-  const legacy = await call(async () => response([row]));
-  assert.equal(Object.hasOwn(legacy.recipes[0], "usedIngredients"), false);
-  assert.deepEqual(legacy.recipes[0].matchedIngredientIndexesV1, []);
-});
-
-test("malformed used ingredients degrade only their card and report a fixed reason", async () => {
-  const good = { ...row, id: 13, usedIngredients: [{ name: " milk " }, { name: " " + "x".repeat(200) + " " }] };
-  const legacy = { ...row, id: 14 };
-  for (const [used, reason] of [
-    [null, "used-not-list"], ["milk", "used-not-list"], [[], "used-count-mismatch"],
-    [[{ name: "milk" }], "used-count-mismatch"],
-    [[{ name: "milk" }, {}], "used-invalid-name"],
-    [[{ name: "" }, { name: "apple" }], "used-invalid-name"],
-    [[{ name: "milk\n" }, { name: "apple" }], "used-invalid-name"],
-    [[{ name: "x".repeat(201) }, { name: "apple" }], "used-invalid-name"],
-  ]) {
-    const diagnostics = [];
-    const { recipes } = await suggestRecipes(db(), "alice", data, () => secret,
-      async () => response([good, { ...row, usedIngredients: used }, legacy]), 100,
-      (...args) => diagnostics.push(args));
-    assert.deepEqual(recipes.map(recipe => recipe.id), ["13", "12", "14"]);
-    assert.deepEqual(recipes[0].usedIngredients, [{ name: "milk" }, { name: "x".repeat(200) }]);
-    assert.equal(recipes[1].matchingIngredientCount, 2);
-    assert.deepEqual(recipes[1].missingIngredients, ["salt"]);
-    assert.equal(Object.hasOwn(recipes[1], "usedIngredients"), false);
-    assert.deepEqual(recipes.map(recipe => recipe.matchedIngredientIndexesV1), [[0], [], []]);
-    assert.equal(Object.hasOwn(recipes[2], "usedIngredients"), false);
-    assert.deepEqual(diagnostics, [["12", reason]]);
-  }
-});
-
-function request(store, ingredients, transport, options, diagnostic) {
-  return suggestRecipes(store, "alice", { ...data, ingredients }, () => secret,
-    transport, undefined, diagnostic, options);
-}
-
-function using(...names) {
-  return { ...row, usedIngredientCount: names.length, usedIngredients: names.map(name => ({ name })) };
-}
-
-function assertWireIndexes(indexes, submittedCount) {
-  assert.ok(Array.isArray(indexes));
-  assert.ok(indexes.length <= schema.matchedIngredientIndexesV1.maxItems);
-  for (const [position, index] of indexes.entries()) {
-    assert.ok(Number.isInteger(index) && index >= schema.index.minimum &&
-      index <= schema.index.maximum && index < submittedCount);
-    assert.ok(position === 0 || indexes[position - 1] < index);
-  }
-}
-
-for (const fixture of fixtures.queryCases) {
-  test(`V1 callable query: ${fixture.case}`, async () => {
-    const store = db();
-    const inputs = [];
-    let calls = 0;
-    const result = await request(store, fixture.items.map(({ name }) => name), async url => {
-      calls++;
-      assert.equal(url.searchParams.get("ingredients"), fixture.fallbackSearchNames.join(","));
-      return response([using(...fixture.items.map(({ name }) => name))]);
-    }, {
-      createNormalizer: () => ({ normalizeBatch: async items => {
-        inputs.push(...items);
-        throw Error("normalizer unavailable");
-      } }),
-    });
-    assert.deepEqual(inputs, fixture.normalizerItems);
-    assert.equal(calls, fixture.spoonacularCalls);
-    assert.deepEqual(store.counters, { recipe: fixture.spoonacularReservations });
-    if (fixture.response) assert.deepEqual(result, fixture.response);
-    else {
-      const indexes = result.recipes[0].matchedIngredientIndexesV1;
-      assertWireIndexes(indexes, fixture.items.length);
-      assert.deepEqual(indexes, fixture.eligibleIndexes);
-    }
-  });
-}
-
-test("all-excluded input still requires a valid request and authorized household", async () => {
-  const never = () => assert.fail("Must not call provider");
-  await assert.rejects(request(db(["bob"]), ["salt,pepper"], never), { code: "permission-denied" });
-  for (const fixture of fixtures.invalidInputCases) {
-    const store = db();
-    const ingredients = ["salt,pepper", ...fixture.items.map(({ name }) => name)];
-    await assert.rejects(request(store, ingredients, never), { code: fixture.expectedError });
-    assert.deepEqual(store.counters, { recipe: 0 });
-  }
-});
-
-test("V1 callable cards match the shared canonical and malformed usage fixtures", async () => {
-  const ingredients = fixtures.recipeSnapshot.submittedNames;
-  const cases = fixtures.recipeCases.filter(fixture =>
-    fixture.handling === "use-indexes" && Object.hasOwn(fixture, "usedIngredients"));
-  const diagnostics = [];
-  const { recipes } = await request(db(), ingredients, async url => {
-    assert.equal(url.searchParams.get("ingredients"), fixtures.batches[0].searchNames.join(","));
-    return response(cases.map((fixture, index) => ({
-      ...row, id: index + 1, usedIngredientCount: fixture.matchingIngredientCount,
-      usedIngredients: fixture.usedIngredients,
-    })));
-  }, {}, (id, reason) => diagnostics.push([id, reason]));
-  assert.equal(recipes.length, cases.length);
-  for (const [index, recipe] of recipes.entries()) {
-    const fixture = cases[index];
-    assertWireIndexes(recipe.matchedIngredientIndexesV1, ingredients.length);
-    assert.deepEqual(recipe.matchedIngredientIndexesV1, fixture.matchedIngredientIndexesV1);
-    assert.equal(recipe.matchingIngredientCount, fixture.matchingIngredientCount);
-    if (["malformed provider usage", "provider usage count mismatch"].includes(fixture.case)) {
-      assert.equal(Object.hasOwn(recipe, "usedIngredients"), false);
-    }
-  }
-  assert.deepEqual(diagnostics, [["2", "used-invalid-name"], ["3", "used-count-mismatch"]]);
-});
-
-test("canonical matches expand to sparse indexes and unknown names match only as whole names", async () => {
-  const ingredients = ["pome de terre", "sel, poivre", "potato", "ZQXVF  MIX", "green onion", "cream"];
-  let calls = 0;
-  const { recipes } = await request(db(), ingredients, async url => {
-    calls++;
-    assert.equal(url.searchParams.get("ingredients"), "potato,ZQXVF  MIX,green onion,cream");
-    return response([
-      { ...using("zqxvf mix", "potatoes", "potato", "cream"), title: "Green onion and sel, poivre" },
-      { ...using("red zqxvf mix", "sweet potato", "onion", "heavy cream"), id: 13 },
-      { ...using("sel, poivre"), id: 14 },
-    ]);
-  });
-  assert.equal(calls, 1);
-  assert.deepEqual(recipes.map(recipe => recipe.matchedIngredientIndexesV1), [[0, 2, 3, 5], [], []]);
-  recipes.forEach(recipe => assertWireIndexes(recipe.matchedIngredientIndexesV1, ingredients.length));
-});
-
-test("V1 schema bounds agree with the callable's index and UTF-16 limits", async () => {
-  assert.equal(MAX_INGREDIENTS, schema.items.maxItems);
-  assert.equal(MAX_INGREDIENTS, schema.matchedIngredientIndexesV1.maxItems);
-  assert.equal(MAX_INGREDIENTS - 1, schema.index.maximum);
-  assert.equal(MAX_INGREDIENT_NAME_LENGTH, schema.name.maxLength);
-  assert.equal(MAX_INGREDIENT_NAME_LENGTH, schema.searchName.maxLength);
-  const longest = "🫛".repeat(MAX_INGREDIENT_NAME_LENGTH / 2);
-  const ingredients = [...Array(MAX_INGREDIENTS - 1).fill("salt,pepper"), longest];
-  const { recipes } = await request(db(), ingredients, async url => {
-    assert.equal(url.searchParams.get("ingredients"), longest);
-    return response([using(longest)]);
-  });
-  assertWireIndexes(recipes[0].matchedIngredientIndexesV1, ingredients.length);
-  assert.deepEqual(recipes[0].matchedIngredientIndexesV1, [schema.index.maximum]);
-  await assert.rejects(request(db(), [longest + "a"], () => assert.fail()), { code: "invalid-argument" });
-  await assert.rejects(request(db(), [...ingredients, "apple"], () => assert.fail()), { code: "invalid-argument" });
-});
-
-test("a Spoonacular cooldown rejection keeps recovery metadata without a provider call", async () => {
-  const store = db();
-  await request(store, ["apple"], async () => response([]));
-  const never = () => assert.fail("Unexpected provider call");
-  await assert.rejects(request(store, ["potato"], never),
-    error => error.code === "resource-exhausted" && error.details.version === 1 &&
-      error.details.reason === "cooldown" && error.details.retryAfterMillis > 0);
-  assert.deepEqual(store.counters, { recipe: 2 });
-});
-
 test("an exhausted callable budget stops provider dispatch and returns the typed timeout", async () => {
   const store = db();
   let now = 0;
+  const reserve = store.runTransaction.bind(store);
+  store.runTransaction = async run => {
+    const result = await reserve(run);
+    now = CALLABLE_TIMEOUT_SECONDS * 1000;
+    return result;
+  };
   const never = () => assert.fail("Expired call must not reach a provider");
-  await assert.rejects(request(store, ["apple"], never, {
-    now: () => now,
-    createNormalizer: () => ({ normalizeBatch: async () => {
-      now = CALLABLE_TIMEOUT_SECONDS * 1000;
-      return [];
-    } }),
-  }), error => error.code === "deadline-exceeded" && error.details.reason === "timeout");
+  await assert.rejects(suggestRecipes(store, "alice", data, () => secret, never, undefined, { now: () => now }),
+    error => error.code === "deadline-exceeded" && error.details.reason === "timeout");
 });
 
-test("client cancellation during normalization rejects without starting Spoonacular", { timeout: 1000 }, async () => {
-  const controller = new AbortController();
-  const normalizing = Promise.withResolvers();
-  let calls = 0;
-  const pending = request(db(), ["potato"], async () => { calls++; return response([]); }, {
-    signal: controller.signal,
-    createNormalizer: () => ({ normalizeBatch: () => {
-      normalizing.resolve();
-      return new Promise(() => {});
-    } }),
-  });
-  await normalizing.promise;
-  const reason = new Error("client closed");
-  controller.abort(reason);
-  await assert.rejects(pending, error => error === reason);
-  assert.equal(calls, 0);
-});
-
-test("the callable passes only the disconnect signal to the recipe provider", async t => {
+test("the callable passes the disconnect signal and binds only the Gemini secret", async t => {
   const { suggestRecipes: callable } = require("./index");
   const recipes = require("./recipes");
   const stop = new AbortController();
@@ -400,13 +198,132 @@ test("the callable passes only the disconnect signal to the recipe provider", as
     const { deleteApp, getApps } = require("firebase-admin/app");
     return Promise.all(getApps().map(deleteApp));
   });
-  t.mock.method(recipes, "suggestRecipes", async (_, uid, payload, key, transport, timeout, diagnostic, options) => {
+  t.mock.method(recipes, "suggestRecipes", async (_, uid, payload, key, transport, timeout, options) => {
     assert.equal(uid, "alice");
     assert.equal(payload, data);
-    assert.deepEqual(options, { signal: stop.signal });
+    assert.equal(options.signal, stop.signal);
     return { recipes: [] };
   });
   const req = { auth: { uid: "alice" }, data };
   assert.deepEqual(await callable.run(req, { signal: stop.signal }), { recipes: [] });
-  assert.equal(callable.__endpoint.timeoutSeconds, CALLABLE_TIMEOUT_SECONDS);
+  assert.equal(callable.__endpoint.timeoutSeconds, 30);
+  assert.equal(CALLABLE_TIMEOUT_SECONDS, 30);
+  assert.deepEqual(callable.__endpoint.secretEnvironmentVariables, [{ key: "GEMINI_API_KEY" }]);
+});
+
+const suggest = (recipes, ingredients = ["milk", " apple ", "rice"], store = db()) =>
+  suggestRecipes(store, "alice", { householdId: "home", ingredients }, () => secret, async () => response(recipes), 100);
+const owned = (...rows) => rows.map(([name, ownedIndex]) => ({ name, ownedIndex }));
+
+test("server computes matches from range-checked indexes and ignores model counts", async () => {
+  const mixed = { title: "Mixed", matchingIngredientCount: 9, missingIngredientCount: 0, usedIngredients: [{ name: "x" }],
+    ingredients: owned(["Rice", 2], ["Milk", 0], ["Past end", 3], ["Negative", -1], ["Milk again", 0], ["Salt", null]) };
+  const all = { title: "All owned", ingredients: owned(["Apple", 1], ["Milk", 0]) };
+  const none = { title: "None owned", ingredients: owned(["Flour", null], ["Egg", null]) };
+  const { recipes } = await suggest([mixed, all, none]);
+  assert.deepEqual(recipes.map(({ id, imageUrl, ...card }) => card), [
+    { title: "All owned", matchingIngredientCount: 2, missingIngredientCount: 0, missingIngredients: [],
+      usedIngredients: [{ name: "milk" }, { name: "apple" }], matchedIngredientIndexesV1: [0, 1] },
+    { title: "None owned", matchingIngredientCount: 0, missingIngredientCount: 2, missingIngredients: ["Flour", "Egg"],
+      usedIngredients: [], matchedIngredientIndexesV1: [] },
+    { title: "Mixed", matchingIngredientCount: 2, missingIngredientCount: 3,
+      missingIngredients: ["Past end", "Negative", "Salt"], usedIngredients: [{ name: "milk" }, { name: "rice" }],
+      matchedIngredientIndexesV1: [0, 2] },
+  ]);
+  assert.ok(recipes.every(r => r.imageUrl === null && r.usedIngredients.length === r.matchingIngredientCount));
+});
+
+test("orders by fewest missing and keeps model order on ties", async () => {
+  const card = (title, missing) => ({ title, ingredients: owned(["Milk", 0], ...Array(missing).fill(["Salt", null])) });
+  const { recipes } = await suggest([card("Two", 2), card("TieA", 1), card("TieB", 1), card("TieC", 1), card("Zero", 0)]);
+  assert.deepEqual(recipes.map(r => r.title), ["Zero", "TieA", "TieB", "TieC", "Two"]);
+});
+
+test("stores each returned recipe under its id with server-set author and time", async () => {
+  const { FieldValue } = require("firebase-admin/firestore");
+  const store = db();
+  const rows = [{ title: "Soup", ingredients: owned(["Milk", 0], ["Salt", null], ["Milk", 0]) },
+    { title: "Pie", ingredients: owned(["Apple", 1]) }];
+  const { recipes } = await suggest(rows, undefined, store);
+  assert.equal(store.stored.size, 2);
+  for (const { id, title } of recipes) {
+    const doc = store.stored.get(`households/home/generatedRecipes/${id}`);
+    const expected = rows.find(row => row.title === title).ingredients.map(({ name }) => ({ name }));
+    assert.deepEqual(Object.keys(doc).sort(), ["createdAt", "createdBy", "ingredients", "title"]);
+    assert.equal(doc.title, title);
+    assert.deepEqual(doc.ingredients, expected);
+    assert.equal(doc.createdBy, "alice");
+    assert.ok(doc.createdAt.isEqual(FieldValue.serverTimestamp()));
+  }
+  store.budgets.clear();
+  const before = store.transactions;
+  assert.deepEqual(await suggest([], undefined, store), { recipes: [] });
+  assert.equal(store.transactions, before + 1, "Only the budget reservation runs for an empty result");
+  assert.equal(store.stored.size, 2);
+});
+
+test("a failed commit returns no recipes, keeps the charge and exposes the cooldown", async () => {
+  const store = db();
+  const reserve = store.runTransaction.bind(store);
+  let transactions = 0;
+  // The first transaction reserves the budget; the second, which stores the recipes, fails.
+  store.runTransaction = async run => {
+    if (++transactions === 2) throw Error(secret);
+    return reserve(run);
+  };
+  await assert.rejects(suggest([generated], undefined, store), error =>
+    error.code === "internal" && error.details.reason === "service" &&
+    Number.isSafeInteger(error.details.retryAfterMillis) && !JSON.stringify(error).includes(secret));
+  assert.equal([...store.budgets.values()][0].count, 1);
+  await assert.rejects(suggest([generated], undefined, store), { code: "resource-exhausted" });
+});
+
+test("recipe ids span 16 digits, pass the details id check and are redrawn on a clash", async t => {
+  const crypto = require("node:crypto");
+  const { recipeId } = require("./recipe-details");
+  for (const [draw, expected] of [[() => 0, "1000000000000000"], [(min, max) => max - 1, "1281474976710654"]]) {
+    const random = t.mock.method(crypto, "randomInt", draw);
+    const [{ id }] = (await suggest([generated])).recipes;
+    assert.equal(id, expected);
+    assert.ok(recipeId(id));
+    assert.deepEqual(random.mock.calls[0].arguments, [0, 2 ** 48 - 1]);
+    random.mock.restore();
+  }
+  const draws = [5, 5, 7];
+  const random = t.mock.method(crypto, "randomInt", () => draws.shift());
+  const store = db();
+  const ids = (await suggest([generated, generated], undefined, store)).recipes.map(r => r.id);
+  assert.deepEqual(ids, ["1000000000000005", "1000000000000007"]);
+  assert.equal(random.mock.callCount(), 3);
+  assert.deepEqual([...store.stored.keys()], ids.map(id => `households/home/generatedRecipes/${id}`));
+});
+
+test("sends the opted-in limit, and 10 when a client sends none", async () => {
+  for (const [payload, limit] of [[data, 10], [{ ...data, resultLimit: 15 }, 15], [{ ...data, resultLimit: 1 }, 1]]) {
+    let maxItems;
+    await suggestRecipes(db(), "alice", payload, () => secret, async (_, options) => {
+      maxItems = JSON.parse(options.body).generationConfig.responseJsonSchema.properties.recipes.maxItems;
+      return response(Array(limit).fill(generated));
+    }, 100);
+    assert.equal(maxItems, limit);
+  }
+  await assert.rejects(call(async () => response(Array(11).fill(generated))), { code: "data-loss" });
+});
+
+test("membership is re-checked in the storing transaction", async () => {
+  const changes = {
+    "caller removed": household => { household.members = ["bob"]; },
+    "household deleted": household => { household.members = null; },
+    "household recreated": household => { household.createTime = { isEqual: () => false }; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const store = db();
+    const result = suggestRecipes(store, "alice", data, () => secret, async () => {
+      change(store.household);
+      return response();
+    }, 100);
+    await assert.rejects(result, error => error.code === "permission-denied" && error.details.reason === "access", name);
+    assert.equal(store.stored.size, 0, name);
+    assert.equal([...store.budgets.values()][0].count, 1, name);
+  }
 });

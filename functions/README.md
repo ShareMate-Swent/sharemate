@@ -83,31 +83,48 @@ firebase emulators:exec --only auth,firestore,storage,functions --project demo-s
 ## Recipe service (#338)
 
 `suggestRecipes` is an authenticated v2 callable in `europe-west6`. It checks current
-household membership and accepts only `{ householdId, ingredients }`: 1–50 names,
-each at most 80 characters. Android reuses `RecipeIngredientProvider`; empty stock
+household membership and accepts only `{ householdId, ingredients, resultLimit? }`: 1–50
+names, each at most 80 characters, and an optional `resultLimit` from 1 to 15. Without
+`resultLimit` the callable returns at most 10 recipes, the limit installed builds accept;
+current Android builds send 15. Android reuses `RecipeIngredientProvider`; empty stock
 returns an empty list locally. Availability and expiry rules are not duplicated.
 
-The callable sends at most 10 results through Spoonacular `findByIngredients`,
-with an 8-second provider timeout inside the 15-second function timeout. It returns
-only `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
-missingIngredientCount, missingIngredients }] }`, plus optional `usedIngredients` as described
-under #345 below. Images may be null. Raw provider diagnostics, ingredient names and credentials
-are never returned or logged. Safe degradation diagnostics contain only a validated recipe ID and reason. Quota errors use `resource-exhausted`, provider timeout
+Since #771 the callable asks Gemini (`gemini-3.5-flash-lite`, pinned because
+`gemini-2.5-flash` was retired on 1 December 2026; one `generateContent` call with
+`responseJsonSchema` and `thinkingLevel: "minimal"`) for at most `resultLimit` recipes, with a 22-second provider timeout inside the
+30-second function timeout. Ingredient names are sent only as JSON data `[{ index, name }]`,
+and recipe titles and ingredient names are requested in English. The model marks each recipe
+ingredient with the index of an owned ingredient or `null`; the server range-checks those
+indexes and computes `matchingIngredientCount`, `missingIngredientCount`,
+`missingIngredients`, `usedIngredients` and `matchedIngredientIndexesV1` itself (model counts
+are never trusted), then sorts by fewest missing ingredients (stable on ties). Any malformed,
+truncated or blocked model output rejects the whole response as `data-loss`, and so does a body
+over 1,000,000 UTF-8 bytes: it is read as a stream and reading stops once the limit is passed.
+The response shape is unchanged: `{ recipes: [{ id, title, imageUrl, matchingIngredientCount,
+missingIngredientCount, missingIngredients, usedIngredients, matchedIngredientIndexesV1 }] }`;
+`imageUrl` is always null. Raw provider text, ingredient names and credentials are never
+returned or logged. Quota errors (HTTP 402/429) use `resource-exhausted`, provider timeout
 uses `deadline-exceeded`, and other provider failures use safe `internal` errors.
 Android maps transport unavailability to `Offline`, other failures to `ServiceError`,
 and always preserves coroutine cancellation. Cancellation does not guarantee that an
 already executing backend request stops or avoids consuming provider quota.
 
-Deployment requires an authorized maintainer to create `SPOONACULAR_API_KEY` using
-Firebase Secret Manager and deploy `suggestRecipes`. This change does not configure
-any real secret or deploy anything. Never put the key in Android resources, BuildConfig,
-source control, test fixtures or CI. Missing configuration fails safely. Configure
-provider attribution according to the selected Spoonacular plan before release;
-quota is shared across the project. Server-side per-UID limits are described below.
-No persistent recipe cache, instructions, new matching algorithm or expiry ranking
-is included. Ingredient names are forwarded without translation.
+Each returned recipe is stored, in one transaction before the response, in
+`households/{householdId}/generatedRecipes/{id}` with `title`, `ingredients: [{ name }]`,
+`createdAt` (server timestamp) and `createdBy` (the authenticated UID). Household members
+can read these documents; only the Admin SDK writes them. The 16-digit `id` is random and
+can never be a real Spoonacular id. **Known gap until #772:** `getRecipeDetails` still asks
+Spoonacular, so opening a generated recipe shows "Recipe unavailable" (or a service error)
+and spends one detail-budget point; #771 and #772 should ship in the same deploy.
 
-Deterministic tests need no Spoonacular account or real key:
+Deployment requires an authorized maintainer to create the secret with
+`firebase functions:secrets:set GEMINI_API_KEY` and deploy `suggestRecipes`.
+`SPOONACULAR_API_KEY` remains bound only to `getRecipeDetails`. This change does not
+configure any real secret or deploy anything. Never put a key in Android resources,
+BuildConfig, source control, test fixtures or CI. Missing configuration fails safely before
+any quota is reserved. Server-side per-UID limits are described below.
+
+Deterministic tests need no Gemini account or real key:
 
 ```sh
 node --test functions/recipes.unit.test.js
@@ -126,7 +143,7 @@ verification or manual emulator test is asserted here.
 
 ### Server-side recipe request limits
 
-Before calling Spoonacular, the service reserves usage atomically in Firestore:
+Before calling the recipe provider, the service reserves usage atomically in Firestore:
 
 - Maximum 10 accepted requests per Firebase Auth UID per UTC calendar day.
 - At least 30 seconds between accepted requests, including across midnight.
@@ -138,7 +155,7 @@ Before calling Spoonacular, the service reserves usage atomically in Firestore:
 - Authentication, input validation, membership and service-key configuration are
   checked before reservation. Exceeding a limit returns a safe `resource-exhausted`.
   A failed/corrupt Firestore reservation returns a safe `internal` and never invokes
-  Spoonacular. Provider failures and timeouts do not refund a committed reservation.
+  the provider. Provider failures and timeouts do not refund a committed reservation.
 
 `recipeRequestBudgets/{sha256(uid)}` stores only the UTC day, accepted count and last
 accepted server time in milliseconds. The existing Firestore rules grant no client

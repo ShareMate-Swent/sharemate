@@ -68,15 +68,16 @@ exports.deletePrivateHousehold = onCall(
     return deletePrivateHousehold(database(), bucket(), request.auth?.uid, request.data);
   });
 
-// Recipe callables bind the same server-only key; it is never shipped with Android.
+// Recipe keys are server-only secrets; they are never shipped with Android.
 const { defineSecret } = require("firebase-functions/params");
 const recipeApiKey = defineSecret("SPOONACULAR_API_KEY");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const recipes = require("./recipes");
 exports.suggestRecipes = onCall(
-  { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
+  { region: "europe-west6", secrets: [geminiApiKey], timeoutSeconds: recipes.CALLABLE_TIMEOUT_SECONDS },
   (request, response) => recipes.suggestRecipes(
-    database(), request.auth?.uid, request.data, () => recipeApiKey.value(),
-    undefined, undefined, undefined, { signal: response?.signal }));
+    database(), request.auth?.uid, request.data, () => geminiApiKey.value(),
+    undefined, undefined, { signal: response?.signal }));
 
 const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const EATEN_BATCH_FUNCTION = "deliverEatenNotificationBatch";
@@ -122,7 +123,7 @@ exports[EATEN_BATCH_FUNCTION] = onTaskDispatched(
     return notifications.deliverEatenBatch(db, messaging, householdId, batchId);
   });
 
-// Details use the same server-only secret, but a separately approved atomic quota.
+// Details use the Spoonacular secret and a separately approved atomic quota.
 exports.getRecipeDetails = onCall(
   { region: "europe-west6", secrets: [recipeApiKey], timeoutSeconds: 15 },
   request => require("./recipe-details").getRecipeDetails(

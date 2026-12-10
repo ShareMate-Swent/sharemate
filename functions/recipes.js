@@ -1,108 +1,27 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+const crypto = require("node:crypto");
 const { addAbortListener } = require("node:events");
 const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
 const { MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH } = require("./ingredient-limits");
 const { isId } = require("./finance-common");
 const { reserveRecipeRequest } = require("./recipe-rate-limit");
-const ingredientNormalizer = require("./ingredient-normalizer");
-const RESULT_LIMIT = 10;
-const MISSING_NAME_REASONS = Object.freeze({ NOT_LIST: "not-list", COUNT_MISMATCH: "count-mismatch", INVALID_NAME: "invalid-name" });
-const USED_INGREDIENT_REASONS = Object.freeze({
-  NOT_LIST: "used-not-list",
-  COUNT_MISMATCH: "used-count-mismatch",
-  INVALID_NAME: "used-invalid-name",
+const { requestGeminiRecipes, RESULT_LIMIT, LEGACY_RESULT_LIMIT } = require("./gemini-recipes");
+const CALLABLE_TIMEOUT_SECONDS = 30;
+const TIMEOUT_MILLIS = 22000;
+const HOUSEHOLDS = "households";
+/** Server-written recipes generated for a household; clients may only read them. */
+const GENERATED_RECIPES = "generatedRecipes";
+const GENERATED_RECIPE_FIELDS = Object.freeze({
+  TITLE: "title", INGREDIENTS: "ingredients", NAME: "name", CREATED_AT: "createdAt", CREATED_BY: "createdBy",
 });
-const USED_INGREDIENTS = "usedIngredients";
-const INGREDIENT_NAME = "name";
-const PARAM_NUMBER = "number";
-const PARAM_RANKING = "ranking";
-const RANKING_MINIMIZE_MISSING = "2";
-// Shared ceiling for recipe titles and missing-ingredient names in the application contract.
-const MAX_RECIPE_TEXT_LENGTH = 200;
-const CALLABLE_TIMEOUT_SECONDS = 15;
-const TIMEOUT_MILLIS = 8000;
-const PROVIDER_CONTROL_CHARACTERS = /\p{Cc}/u;
-
-/** Cosmetic metadata degrades one card only; diagnostics contain no provider text. */
-function missingNames(row, diagnostic) {
-  const names = Array.isArray(row.missedIngredients) ? row.missedIngredients.map(trimmedIngredientName) : undefined;
-  let reason;
-  if (!names) reason = MISSING_NAME_REASONS.NOT_LIST;
-  else if (names.length !== row.missedIngredientCount) reason = MISSING_NAME_REASONS.COUNT_MISMATCH;
-  else if (names.some(name => !name || name.length > MAX_RECIPE_TEXT_LENGTH)) reason = MISSING_NAME_REASONS.INVALID_NAME;
-  if (reason) {
-    diagnostic(String(row.id), reason);
-    return undefined;
-  }
-  return names;
-}
-
-/** Missing usage is unknown; malformed usage only disables priority for this recipe. */
-function usedIngredients(row, diagnostic) {
-  if (!Object.hasOwn(row, USED_INGREDIENTS)) return undefined;
-  const entries = row[USED_INGREDIENTS];
-  const names = Array.isArray(entries) ? entries.map(entry => {
-    const name = entry?.[INGREDIENT_NAME];
-    return typeof name === "string" && !PROVIDER_CONTROL_CHARACTERS.test(name) ? name.trim() : undefined;
-  }) : undefined;
-  let reason;
-  if (!names) reason = USED_INGREDIENT_REASONS.NOT_LIST;
-  else if (names.length !== row.usedIngredientCount) reason = USED_INGREDIENT_REASONS.COUNT_MISMATCH;
-  else if (names.some(name => !name || name.length > MAX_RECIPE_TEXT_LENGTH)) reason = USED_INGREDIENT_REASONS.INVALID_NAME;
-  else return names.map(name => ({ [INGREDIENT_NAME]: name }));
-  diagnostic(String(row.id), reason);
-  return undefined;
-}
-
-function trimmedIngredientName(item) {
-  const name = item?.[INGREDIENT_NAME];
-  return typeof name === "string" ? name.trim() : undefined;
-}
-
-// Apply the same whole-name comparison as Android's legacy expiry matcher.
-function normalizedName(name) {
-  return name.normalize("NFKC").replace(/[\p{Z}\s]+/gu, " ").trim().toLowerCase();
-}
-
-function queryPlan(items, decisions) {
-  const resolved = new Map(decisions.filter(decision => decision.status === "resolved")
-    .map(decision => [decision.index, decision]));
-  const terms = [...new Set(items.map(({ index, name }) => resolved.get(index)?.searchName ?? name))];
-  return {
-    terms,
-    match(used) {
-      if (!used?.length) return [];
-      const names = new Set(used.map(({ name }) => normalizedName(name)));
-      const keys = new Set(used.map(({ name }) => ingredientNormalizer.exactIngredientKey(name)));
-      return items.filter(({ index, name }) => {
-        const decision = resolved.get(index);
-        return decision ? keys.has(decision.ingredientKey) : names.has(normalizedName(name));
-      }).map(({ index }) => index);
-    },
-  };
-}
-
-function decodeRecipes(rows, diagnostic, match) {
-  if (!Array.isArray(rows) || rows.length > RESULT_LIMIT) throw new Error("Invalid recipes");
-  const recipes = rows.map(row => {
-    if (!row || !Number.isSafeInteger(row.id) || row.id <= 0 ||
-        typeof row.title !== "string" || !row.title.trim() || row.title.length > MAX_RECIPE_TEXT_LENGTH ||
-        ![row.usedIngredientCount, row.missedIngredientCount].every(n =>
-          Number.isInteger(n) && n >= 0 && n <= 2147483647)) throw new Error("Invalid recipe");
-    const imageUrl = row.image ?? null;
-    if (imageUrl !== null && (typeof imageUrl !== "string" || imageUrl.length > 2048 ||
-        new URL(imageUrl).protocol !== "https:")) throw new Error("Invalid image");
-    const missing = missingNames(row, diagnostic);
-    const used = usedIngredients(row, diagnostic);
-    return { id: String(row.id), title: row.title, imageUrl,
-      matchingIngredientCount: row.usedIngredientCount, missingIngredientCount: row.missedIngredientCount,
-      ...(missing === undefined ? {} : { missingIngredients: missing }),
-      ...(used === undefined ? {} : { [USED_INGREDIENTS]: used }),
-      matchedIngredientIndexesV1: match(used) };
-  });
-  if (new Set(recipes.map(row => row.id)).size !== recipes.length) throw new Error("Duplicate recipes");
-  return { recipes };
-}
+// 16-digit ids, so they can never collide with a real Spoonacular recipe id.
+const RECIPE_ID_BASE = 1_000_000_000_000_000;
+const RECIPE_ID_SPAN = 2 ** 48 - 1;
+/** Request fields: `resultLimit` is optional so installed builds keep their 10-recipe contract. */
+const REQUEST_FIELDS = Object.freeze({
+  HOUSEHOLD_ID: "householdId", INGREDIENTS: "ingredients", RESULT_LIMIT: "resultLimit",
+});
 
 async function untilAbort(signal, operation) {
   if (!signal) return operation();
@@ -132,71 +51,122 @@ async function withinTimeout(signal, timeoutMillis, error, operation) {
   }
 }
 
+/** Server-computed fields: model counts are never trusted, indexes are range-checked. */
+function toRecipe({ title, ingredients }, submitted) {
+  const matched = new Set();
+  const missing = [];
+  for (const { name, ownedIndex } of ingredients) {
+    if (ownedIndex === null || ownedIndex < 0 || ownedIndex >= submitted.length) missing.push(name);
+    else matched.add(ownedIndex);
+  }
+  const indexes = [...matched].sort((a, b) => a - b);
+  return {
+    title, imageUrl: null,
+    matchingIngredientCount: indexes.length, missingIngredientCount: missing.length,
+    missingIngredients: missing,
+    usedIngredients: indexes.map(index => ({ name: submitted[index].trim() })),
+    matchedIngredientIndexesV1: indexes,
+  };
+}
+
+/** Distinct random ids within one response, redrawn on a clash. */
+function recipeIds(count) {
+  const ids = new Set();
+  while (ids.size < count) ids.add(String(RECIPE_ID_BASE + crypto.randomInt(0, RECIPE_ID_SPAN)));
+  return [...ids];
+}
+
+/** True when `current` is the same, still existing household document and `uid` is a member. */
+function isCurrentMember(current, first, uid) {
+  const sameDocument = current.exists && first.createTime && current.createTime?.isEqual(first.createTime);
+  const memberIds = current.data()?.memberIds;
+  return Boolean(sameDocument) && Array.isArray(memberIds) && memberIds.includes(uid);
+}
+
+/**
+ * Stores every returned recipe in one transaction so a failure never leaves a partial list. The
+ * transaction re-reads the household, so a caller who left (or a household deleted or recreated)
+ * while the provider ran gets `access` and nothing is written.
+ */
+async function storeRecipes(db, uid, home, generated, recipes) {
+  // Loaded lazily, like the Admin SDK in index.js, to keep cold starts of other callables light.
+  const { FieldValue } = require("firebase-admin/firestore");
+  const collection = home.ref.collection(GENERATED_RECIPES);
+  await db.runTransaction(async tx => {
+    if (!isCurrentMember(await tx.get(home.ref), home, uid)) throw recipeError("access");
+    generated.forEach(({ title, ingredients }, position) => tx.create(collection.doc(recipes[position].id), {
+      [GENERATED_RECIPE_FIELDS.TITLE]: title,
+      [GENERATED_RECIPE_FIELDS.INGREDIENTS]: ingredients.map(({ name }) => ({ [GENERATED_RECIPE_FIELDS.NAME]: name })),
+      [GENERATED_RECIPE_FIELDS.CREATED_AT]: FieldValue.serverTimestamp(),
+      [GENERATED_RECIPE_FIELDS.CREATED_BY]: uid,
+    }));
+  });
+}
+
+/** Orders by fewest missing (stable on ties), assigns ids and stores the recipes. */
+async function finishRecipes(db, uid, home, data, generated, signal) {
+  if (generated.length === 0) return { recipes: [] };
+  const ordered = generated.map(recipe => ({ recipe, card: toRecipe(recipe, data.ingredients) }))
+    .sort((a, b) => a.card.missingIngredientCount - b.card.missingIngredientCount);
+  const ids = recipeIds(ordered.length);
+  const recipes = ordered.map(({ card }, position) => ({ id: ids[position], ...card }));
+  await untilAbort(signal, () => storeRecipes(db, uid, home, ordered.map(({ recipe }) => recipe), recipes));
+  return { recipes };
+}
+
+function isValidIngredient(name) {
+  return typeof name === "string" && name.trim().length > 0 &&
+    name.length <= MAX_INGREDIENT_NAME_LENGTH && !/[\u0000-\u001f\u007f]/.test(name);
+}
+
+/** Exactly `householdId` and 1–50 ingredient names, plus an optional 1–15 `resultLimit`. */
+function isValidRequest(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const allowed = Object.values(REQUEST_FIELDS);
+  if (!Object.keys(data).every(field => allowed.includes(field))) return false;
+  const ingredients = data[REQUEST_FIELDS.INGREDIENTS];
+  const limit = data[REQUEST_FIELDS.RESULT_LIMIT];
+  return isId(data[REQUEST_FIELDS.HOUSEHOLD_ID]) && Array.isArray(ingredients) &&
+    ingredients.length >= 1 && ingredients.length <= MAX_INGREDIENTS && ingredients.every(isValidIngredient) &&
+    (limit === undefined || (Number.isSafeInteger(limit) && limit >= 1 && limit <= RESULT_LIMIT));
+}
+
 /** HTTP transport is injectable; production always uses the fixed HTTPS provider endpoint. */
 async function suggestRecipes(db, uid, data, key, transport = fetch, timeoutMillis = TIMEOUT_MILLIS,
-  diagnostic = (id, reason) => console.warn({ recipeId: id, reason }),
-  { signal, createNormalizer = () => ingredientNormalizer, now = () => performance.now() } = {}) {
+  { signal, now = () => performance.now() } = {}) {
   const deadline = now() + CALLABLE_TIMEOUT_SECONDS * 1000;
   signal?.throwIfAborted();
   if (!uid) throw recipeError("authentication");
-  if (!data || Object.keys(data).sort().join() !== "householdId,ingredients" ||
-      !isId(data.householdId) || !Array.isArray(data.ingredients) ||
-      data.ingredients.length < 1 || data.ingredients.length > MAX_INGREDIENTS ||
-      !data.ingredients.every(name => typeof name === "string" && name.trim().length > 0 &&
-        name.length <= MAX_INGREDIENT_NAME_LENGTH && !/[\u0000-\u001f\u007f]/.test(name))) {
-    throw recipeError("invalid_request");
-  }
+  if (!isValidRequest(data)) throw recipeError("invalid_request");
   let home;
   try {
-    home = (await untilAbort(signal, () => db.collection("households").doc(data.householdId).get())).data();
+    home = await untilAbort(signal, () => db.collection(HOUSEHOLDS).doc(data.householdId).get());
   } catch (_) {
     signal?.throwIfAborted();
     throw recipeError("service", {}, "internal");
   }
   signal?.throwIfAborted();
-  if (!Array.isArray(home?.memberIds) || !home.memberIds.includes(uid))
+  const memberIds = home?.exists ? home.data()?.memberIds : undefined;
+  if (!Array.isArray(memberIds) || !memberIds.includes(uid))
     throw recipeError("access");
-  const items = data.ingredients.map((name, index) => ({ name, index }))
-    .filter(({ name }) => !name.includes(","));
-  if (items.length === 0) return { recipes: [] };
+  const ingredients = data.ingredients.map((name, index) => ({ index, name }));
+  const limit = data[REQUEST_FIELDS.RESULT_LIMIT] ?? LEGACY_RESULT_LIMIT;
   let eligibleAt;
   try {
     const apiKey = key();
     if (typeof apiKey !== "string" || !apiKey.trim())
       throw recipeError("configuration");
     eligibleAt = await untilAbort(signal, () => reserveRecipeRequest(db, uid));
-    let decisions;
-    try {
-      decisions = await untilAbort(signal, () => createNormalizer().normalizeBatch(items, { signal }));
-    } catch {
-      signal?.throwIfAborted();
-      decisions = [];
-    }
     signal?.throwIfAborted();
-    const { terms, match } = queryPlan(items, decisions);
     const remaining = Math.min(timeoutMillis, TIMEOUT_MILLIS, deadline - now());
     if (remaining <= 0) throw recipeError("timeout");
-    const url = new URL("https://api.spoonacular.com/recipes/findByIngredients");
-    url.searchParams.set("ingredients", terms.join(","));
-    url.searchParams.set(PARAM_NUMBER, String(RESULT_LIMIT));
-    // Rank the bounded provider result pool by missing ingredients before Android's stable sort.
-    url.searchParams.set(PARAM_RANKING, RANKING_MINIMIZE_MISSING);
-    return await withinTimeout(signal, remaining, recipeError("timeout"), async bounded => {
-      const response = await transport(url, { headers: { "x-api-key": apiKey }, signal: bounded, redirect: "error" });
-      bounded.throwIfAborted();
-      if (response.status === 402 || response.status === 429)
-        throw recipeError("provider_quota");
-      if (!response.ok) throw recipeError("service", {}, "internal");
-      const text = await response.text();
-      bounded.throwIfAborted();
-      if (text.length > 1000000) throw recipeError("malformed");
-      try { return decodeRecipes(JSON.parse(text), diagnostic, match); } catch (_) { throw recipeError("malformed"); }
-    });
+    const generated = await withinTimeout(signal, remaining, recipeError("timeout"),
+      bounded => requestGeminiRecipes({ key: apiKey, transport, ingredients, limit, signal: bounded }));
+    return await finishRecipes(db, uid, home, data, generated, signal);
   } catch (error) {
     signal?.throwIfAborted();
     const safe = safeRecipeError(error, "internal");
     throw withRecipeCooldown(safe, eligibleAt);
   }
 }
-module.exports = { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, MAX_INGREDIENTS, MAX_INGREDIENT_NAME_LENGTH,
-  MISSING_NAME_REASONS, PARAM_NUMBER, PARAM_RANKING, RANKING_MINIMIZE_MISSING };
+module.exports = { suggestRecipes, CALLABLE_TIMEOUT_SECONDS, TIMEOUT_MILLIS };

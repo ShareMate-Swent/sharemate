@@ -32,5 +32,8 @@ internal fun firebaseRecipeFailure(error: Exception): RecipeFailure =
       else -> RecipeFailure(RecipeFailureReason.UNKNOWN)
     }
 
-/** Includes the inventory read and SDK call; client timeout never cancels/refunds server quota. */
-internal const val RECIPE_REQUEST_TIMEOUT_MILLIS = 20000L
+/**
+ * Includes the inventory read and SDK call; client timeout never cancels/refunds server quota. Kept
+ * above the 30-second `suggestRecipes` callable timeout and below the SDK's 70-second default.
+ */
+internal const val RECIPE_REQUEST_TIMEOUT_MILLIS = 35000L

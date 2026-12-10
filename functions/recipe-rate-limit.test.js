@@ -7,6 +7,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { reserveRecipeRequest, recipeBudgetDocument } = require("./recipe-rate-limit");
 const { suggestRecipes } = require("./recipes");
+const GEMINI_EMPTY = JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"recipes":[]}' }] } }] });
 const projectId = process.env.GCLOUD_PROJECT || "demo-sharemate";
 assert.ok(projectId.startsWith("demo-") && process.env.FIRESTORE_EMULATOR_HOST &&
   process.env.FIREBASE_AUTH_EMULATOR_HOST, "Run with local Auth and Firestore emulators");
@@ -89,7 +90,7 @@ test("UTC rollover keeps the cooldown and starts a new daily allowance", async (
 
 test("service enforces the same UID budget across homes and ingredients while other users remain independent", async () => {
   let calls = 0;
-  const http = async () => { calls++; return { ok: true, status: 200, text: async () => "[]" }; };
+  const http = async () => { calls++; return new Response(GEMINI_EMPTY); };
   const data = { householdId: home.id, ingredients: ["milk"] };
   const outcomes = await Promise.allSettled(Array.from({ length: 5 }, () =>
     suggestRecipes(db, member.localId, data, () => "test-key", http)));
@@ -130,7 +131,7 @@ test("successive eligible provider attempts preserve existing BigInt budgets and
   let providerFails = false;
   const http = async () => {
     calls++;
-    return { ok: !providerFails, status: providerFails ? 500 : 200, text: async () => "[]" };
+    return new Response(GEMINI_EMPTY, { status: providerFails ? 500 : 200 });
   };
   const request = () => suggestRecipes(db, member.localId,
     { householdId: home.id, ingredients: ["rice"] }, () => "test-key", http);

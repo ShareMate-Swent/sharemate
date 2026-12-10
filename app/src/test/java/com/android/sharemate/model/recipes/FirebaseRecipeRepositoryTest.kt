@@ -144,6 +144,15 @@ class FirebaseRecipeRepositoryTest {
   }
 
   @Test
+  fun acceptsExactlyTheResultLimitOfGeneratedIds() = runTest {
+    val ids = List(RECIPE_RESULT_LIMIT) { (1_000_000_000_000_000L + it).toString() }
+    val result =
+        repository(mapOf("recipes" to ids.map { row() + ("id" to it) })).suggestRecipes()
+            as RecipeRequestResult.Success
+    assertEquals(ids, result.recipes.map { it.id })
+  }
+
+  @Test
   fun rejectsMalformedResponsesWithoutThrowingToUi() = runTest {
     val invalidRows =
         listOf(
@@ -164,7 +173,7 @@ class FirebaseRecipeRepositoryTest {
             emptyMap<String, Any>(),
             mapOf("recipes" to "bad"),
             mapOf("recipes" to listOf(row(), row())),
-            mapOf("recipes" to List(11) { row() })) +
+            mapOf("recipes" to List(RECIPE_RESULT_LIMIT + 1) { row() + ("id" to "${it + 1}") })) +
             invalidRows.map { mapOf("recipes" to listOf(it)) }
     val malformed = RecipeRequestResult.Failure(RecipeFailure(RecipeFailureReason.MALFORMED))
     for (response in invalidResponses) assertEquals(
@@ -311,8 +320,18 @@ class FirebaseRecipeRepositoryTest {
       assertTrue(actual.recipes.single().usesExpiringIngredients)
       verify(items).getFridgeItemsFromServer(home, user)
     }
-    verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
-    verify(callable).call(mapOf("householdId" to "other", "ingredients" to listOf("milk")))
+    verify(callable, times(2))
+        .call(
+            mapOf(
+                "householdId" to "home",
+                "ingredients" to listOf("milk"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
+    verify(callable)
+        .call(
+            mapOf(
+                "householdId" to "other",
+                "ingredients" to listOf("milk"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
   }
 
   /** Valid indexes use all visible stocks for a deduplicated name and preserve response order. */
@@ -369,7 +388,12 @@ class FirebaseRecipeRepositoryTest {
     verify(items).getFridgeItemsFromServer("home", "alice")
     verify(preferences).get("alice")
     verify(functions).getHttpsCallable("suggestRecipes")
-    verify(callable).call(mapOf("householdId" to "home", "ingredients" to listOf("cream", "pomes")))
+    verify(callable)
+        .call(
+            mapOf(
+                "householdId" to "home",
+                "ingredients" to listOf("cream", "pomes"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
     verifyNoMoreInteractions(items, preferences, functions, callable)
   }
 
