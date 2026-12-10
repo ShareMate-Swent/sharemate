@@ -5,7 +5,7 @@ package com.android.sharemate.ui.receipts
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.finance.ExpenseRejectedException
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.SharedExpense
@@ -87,7 +87,7 @@ class InventorySaveViewModel(
     private val expenses: ExpenseSubmissionRepository? = null,
     private val itemSharing: ItemSharing = ItemSharing.SHARED,
     recordings: ExpenseRecordings? = null,
-    private val foodCatalog: FoodCatalog? = null,
+    private val foodDefaults: FoodDefaults? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
   /** Where expense attempts run; by default they end with this ViewModel. */
@@ -358,7 +358,8 @@ class InventorySaveViewModel(
     val identity = retained?.id ?: UUID.randomUUID().toString()
     val finalized =
         if (retained?.draft == false) items
-        else foodCatalog?.withDefaultExpirationDates(items, today(), retained?.purchasedOn) ?: items
+        else
+            foodDefaults?.withDefaultExpirationDates(items, today(), retained?.purchasedOn) ?: items
     val submission =
         try {
           InventorySubmission(

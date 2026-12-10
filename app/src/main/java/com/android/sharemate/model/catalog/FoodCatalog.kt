@@ -37,20 +37,25 @@ data class FoodCatalogEntry(
 )
 
 /** An in-memory index of the bundled food catalog for offline lookup. */
-class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatalogEntry?>) {
+class FoodCatalog private constructor(private val byAlias: Map<String, FoodCatalogEntry?>) :
+    FoodDefaults {
   /** Returns the uniquely matching entry, or null when the name is unknown or ambiguous. */
   fun lookup(name: String): FoodCatalogEntry? = byAlias[normalizeAlias(name)]
 
-  /** Computes a default expiry day from [purchasedOn], or from [addedOn] if it is unknown. */
-  fun defaultExpirationDate(
+  override fun category(name: String): ItemCategory? = lookup(name)?.category
+
+  override fun defaultExpirationDate(
       name: String,
       addedOn: LocalDate,
-      purchasedOn: LocalDate? = null,
+      purchasedOn: LocalDate?,
   ): Date? {
     val days = lookup(name)?.shelfLifeDays ?: return null
-    val expiryDay = (purchasedOn ?: addedOn).plusDays(days.toLong())
+    val startDay = purchasedOn?.takeUnless { it.isAfter(addedOn) } ?: addedOn
+    val expiryDay = startDay.plusDays(days.toLong())
     // Firestore timestamps and the expiry form support four-digit years.
-    return expiryDay.takeIf { it.year in 1..9999 }?.let(ExpirationDates::toDate)
+    return expiryDay
+        .takeIf { it.year in 1..9999 && it.isAfter(addedOn) }
+        ?.let(ExpirationDates::toDate)
   }
 
   companion object {

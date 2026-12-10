@@ -34,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
  * which must outlive every activity (see [SyncStatusHost]).
  */
 open class ShareMateApplication : Application(), SyncStatusHost {
+  /** Shares the bundled offline catalog across fridge and receipt features. */
   internal val foodCatalog: FoodCatalog by lazy { FoodCatalog.fromAssets(this) }
 
   internal open val notificationPreferences: NotificationPreferencesRepository by lazy {

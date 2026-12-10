@@ -2086,7 +2086,7 @@ class FridgeViewModelTest {
               activitySenderName = senderName,
               pendingActivityStore = pendingStore,
               photoCache = photoCache,
-              foodCatalog = foodCatalog,
+              foodDefaults = foodCatalog,
           )
           .also { viewModelStore.put("fridge", it) }
 

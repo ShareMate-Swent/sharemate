@@ -30,6 +30,8 @@ class FoodCatalogTest {
     assertEquals("potato-chips", chips.ingredientKey)
     assertEquals("potato chips", chips.imageSearchName)
     assertEquals(ItemCategory.PANTRY, chips.category)
+    assertEquals(ItemCategory.PANTRY, catalog.category("  CHIPS SALEE  "))
+    assertNull(catalog.defaultExpirationDate("chips salee", LocalDate.of(2026, 12, 9)))
     assertEquals(chips, catalog.lookup("  CHIPS\u00a0  SALÉE  "))
     assertEquals(chips, catalog.lookup("Chips sale\u0301es"))
     assertEquals(chips, catalog.lookup("Potato chips"))
@@ -58,6 +60,7 @@ class FoodCatalogTest {
     assertNull(catalog.lookup("plat inventé"))
     assertNull(catalog.lookup("chips sal"))
     assertNull(catalog.lookup("  "))
+    assertNull(catalog.category("plat inventé"))
   }
 
   @Test
@@ -75,13 +78,31 @@ class FoodCatalogTest {
     val purchase = LocalDate.of(2026, 12, 28)
     val added = LocalDate.of(2027, 1, 2)
 
-    assertEquals(7, catalog.lookup("chips salées")?.shelfLifeDays)
+    assertEquals(21, catalog.lookup("beurre doux")?.shelfLifeDays)
     assertEquals(
-        Date.from(Instant.parse("2027-01-04T00:00:00Z")),
-        catalog.defaultExpirationDate(" CHIPS SALEE ", addedOn = added, purchasedOn = purchase))
+        Date.from(Instant.parse("2027-01-18T00:00:00Z")),
+        catalog.defaultExpirationDate(" BEURRE DOUX ", addedOn = added, purchasedOn = purchase))
     assertEquals(
-        ExpirationDates.toDate(LocalDate.of(2027, 1, 9)),
-        catalog.defaultExpirationDate("chips salées", addedOn = added))
+        ExpirationDates.toDate(LocalDate.of(2027, 1, 23)),
+        catalog.defaultExpirationDate("beurre doux", addedOn = added))
+  }
+
+  @Test
+  fun futurePrintedPurchaseDayFallsBackToAddDay() {
+    val added = LocalDate.of(2026, 12, 9)
+
+    assertEquals(
+        ExpirationDates.toDate(added.plusDays(1)),
+        catalog.defaultExpirationDate("salmon", added, purchasedOn = added.plusYears(2)))
+  }
+
+  @Test
+  fun purchaseDayThatWouldAddAlreadyExpiredFoodLeavesTheDateBlank() {
+    val added = LocalDate.of(2026, 12, 9)
+
+    assertNull(catalog.defaultExpirationDate("salmon", added, added.minusDays(2)))
+    assertNull(catalog.defaultExpirationDate("salmon", added, added.minusDays(1)))
+    assertNull(catalog.defaultExpirationDate("beurre doux", added, LocalDate.of(2013, 8, 14)))
   }
 
   @Test
@@ -95,7 +116,7 @@ class FoodCatalogTest {
       assertEquals("food", fixture.lookup("test")?.ingredientKey)
       assertNull("Invalid duration $value", fixture.defaultExpirationDate("test", addedOn = today))
     }
-    assertNull(catalog.defaultExpirationDate("chips salées", LocalDate.of(9999, 12, 31)))
+    assertNull(catalog.defaultExpirationDate("beurre doux", LocalDate.of(9999, 12, 31)))
   }
 
   @Test

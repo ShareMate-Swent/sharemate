@@ -4,7 +4,7 @@ package com.android.sharemate.ui.receipts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.InventorySubmissionStatus
@@ -49,7 +49,7 @@ class ReceiptHistoryViewModel(
     private val synchronization: ReceiptHistorySync,
     private val now: () -> Long,
     private val itemSharing: ItemSharing = ItemSharing.SHARED,
-    private val foodCatalog: FoodCatalog? = null,
+    private val foodDefaults: FoodDefaults? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
   private val mutableReceipts = MutableStateFlow<List<RetainedReceipt>>(emptyList())
@@ -353,7 +353,7 @@ class ReceiptHistoryViewModel(
     val current = receipts.value.firstOrNull { it.submission.id == id } ?: return
     if (!current.submission.draft || !submissions.add(id)) return
     val finalized =
-        foodCatalog?.withDefaultExpirationDates(items, today(), current.submission.purchasedOn)
+        foodDefaults?.withDefaultExpirationDates(items, today(), current.submission.purchasedOn)
             ?: items
     val submission =
         try {

@@ -11,7 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.barcode.BarcodeScanResult
 import com.android.sharemate.model.barcode.BarcodeScanner
-import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.chat.ChatRepository
 import com.android.sharemate.model.chat.MessageType
 import com.android.sharemate.model.chat.PendingFridgeActivity
@@ -122,7 +122,7 @@ class FridgeViewModel(
     private val activitySenderName: String = currentUserDisplayName.orEmpty(),
     private val pendingActivityStore: PendingFridgeActivityStore? = null,
     private val photoCache: FridgeImageCacheSession? = null,
-    private val foodCatalog: FoodCatalog? = null,
+    private val foodDefaults: FoodDefaults? = null,
 ) : ViewModel() {
   private val supportsSharing = fridgeType == FridgeType.SHARED
   private val ownerNames =
@@ -1004,7 +1004,7 @@ class FridgeViewModel(
             ownerId = userId,
             householdId = householdId,
             quantity = quantity,
-            expirationDate = expirationDate ?: foodCatalog?.defaultExpirationDate(name, today()),
+            expirationDate = expirationDate ?: foodDefaults?.defaultExpirationDate(name, today()),
             category = state.itemCategory,
             sharing = if (supportsSharing) state.itemSharing else ItemSharing.PERSONAL)
     if (itemCreation.submit(draftItem) is ItemAdd.Queued) closeFormAfterCreation()

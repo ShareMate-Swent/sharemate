@@ -30,7 +30,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.*
 import com.android.sharemate.R
 import com.android.sharemate.model.barcode.BarcodeScanner
-import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.finance.ExpenseSubmissionRepository
 import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.item.ItemRepository
@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
  *   Receipts for that; if not, the screen shows again.
  * @param expenseRecordings Where expense recordings run so they outlive this screen; without it,
  *   leaving a receipt stops its recording until the sync worker replays it.
- * @param foodCatalog Supplies offline expiry defaults for newly confirmed receipts.
+ * @param foodDefaults Supplies offline expiry defaults for newly confirmed receipts.
  * @param onBack Leaves Receipts from the back arrow of its header; null hides the arrow.
  */
 @Composable
@@ -107,7 +107,7 @@ fun ReceiptsScreen(
     onScanReceiptRequestHandled: () -> Unit = {},
     onScanReceiptCancelled: () -> Boolean = { false },
     expenseRecordings: ExpenseRecordings? = null,
-    foodCatalog: FoodCatalog? = null,
+    foodDefaults: FoodDefaults? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val balanceModel: ReceiptBalanceViewModel? =
@@ -157,7 +157,7 @@ fun ReceiptsScreen(
                       synchronization =
                           ReceiptHistorySync(store, receiptCloudRepository, userId, householdId),
                       now = System::currentTimeMillis,
-                      foodCatalog = foodCatalog,
+                      foodDefaults = foodDefaults,
                       itemSharing =
                           if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL)
                 }
@@ -223,7 +223,7 @@ fun ReceiptsScreen(
           membersFailed = memberState?.hasError == true,
           onRetryMembers = { memberModel?.retry() },
           expenseRecordings = expenseRecordings,
-          foodCatalog = foodCatalog,
+          foodDefaults = foodDefaults,
           onBack = onBack,
           userId = userId,
           householdId = householdId,
@@ -265,7 +265,7 @@ internal fun ReceiptHistoryFlow(
     barcode: PurchaseBarcodeViewModel? = null,
     barcodePhoto: PhotoPickerViewModel? = null,
     expenseRecordings: ExpenseRecordings? = null,
-    foodCatalog: FoodCatalog? = null,
+    foodDefaults: FoodDefaults? = null,
     onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current.applicationContext
@@ -418,7 +418,7 @@ internal fun ReceiptHistoryFlow(
                                   if (sharedHousehold) ItemSharing.SHARED else ItemSharing.PERSONAL,
                               // The list opens before the expense is recorded: keep recording.
                               recordings = expenseRecordings,
-                              foodCatalog = foodCatalog)
+                              foodDefaults = foodDefaults)
                         }
                       })
             } else null

@@ -235,8 +235,7 @@
       "aliases": ["chips de pomme de terre", "chips salées", "papas fritas de bolsa", "Kartoffelchips"],
       "fridgeAliases": ["chips salée"],
       "imageSearchName": "potato chips",
-      "category": "PANTRY",
-      "shelfLifeDays": 7
+      "category": "PANTRY"
     }
   ]
 }

@@ -24,6 +24,11 @@ class ReceiptParserTest {
     assertNull(ReceiptParser.purchaseDay("09/12/26\n9.12/2026"))
   }
 
+  @Test
+  fun leavesTwoDigitReceiptYearUnknown() {
+    assertNull(ReceiptParser.purchaseDay("09.12.26 10:12"))
+  }
+
   private fun parseRows(vararg rows: String) =
       ReceiptParser.parse(
           rows.mapIndexed { index, row -> ReceiptLine(row, 0, index * 20, index * 20 + 10) })

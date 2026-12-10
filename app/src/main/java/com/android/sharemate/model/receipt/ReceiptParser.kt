@@ -92,7 +92,7 @@ internal object ReceiptParser {
   private val totalHeaders = setOf("total", "betrag", "summe")
   private val tableQuantity = Regex("""[-−]?\d+(?:[.,]\d+)?(?:\s*(?:kg|g))?""")
 
-  /** Reads one unambiguous day from Swiss receipt dates, including dates repeated at payment. */
+  /** Reads one unambiguous day with a four-digit year, including dates repeated at payment. */
   fun purchaseDay(text: String): LocalDate? =
       text
           .lineSequence()

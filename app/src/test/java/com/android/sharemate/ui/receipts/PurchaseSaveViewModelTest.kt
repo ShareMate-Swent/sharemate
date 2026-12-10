@@ -691,6 +691,35 @@ class PurchaseSaveViewModelTest {
   }
 
   @Test
+  fun sharedPurchaseUsesPrintedDayFromRetainedDraftConfirmedTheNextDay() = runTest {
+    val catalog =
+        FoodCatalog.fromJson(
+            """{"foods":[{"ingredientKey":"milk","aliases":["Edited milk"],"shelfLifeDays":2}]}""")
+    val purchasedOn = LocalDate.of(2026, 12, 9)
+    val draft =
+        InventorySubmission(
+            "12345678-1234-1234-1234-123456789abc",
+            "alice",
+            "home",
+            rows,
+            draft = true,
+            purchasedOn = purchasedOn)
+    store.saved = draft
+    val vm = model(receipt = draft, foodCatalog = catalog, today = { purchasedOn.plusDays(1) })
+    assertEquals(draft, vm.state.value.submission)
+
+    assertTrue(vm.confirmPurchase(purchase, members))
+    runCurrent()
+
+    val submitted = inventory.calls.single()
+    assertEquals(draft.id, submitted.id)
+    assertEquals(purchase.shares, submitted.expense?.shares)
+    assertEquals(
+        ExpirationDates.toDate(purchasedOn.plusDays(2)), submitted.items.single().expirationDate)
+    assertEquals(submitted, store.saved)
+  }
+
+  @Test
   fun purchaseWithoutPrintedDateKeepsTheFirstExpiryOnNextDayRetryAfterRestart() = runTest {
     val catalog =
         FoodCatalog.fromJson(

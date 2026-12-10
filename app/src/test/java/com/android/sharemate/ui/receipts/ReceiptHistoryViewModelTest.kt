@@ -134,7 +134,7 @@ class ReceiptHistoryViewModelTest {
           expenses,
           ReceiptHistorySync(store, EmptyReceiptCloud, "owner", "home"),
           { 0L },
-          foodCatalog = foodCatalog,
+          foodDefaults = foodCatalog,
           today = today)
 
   private val owners = mutableListOf<ViewModelStore>()
