@@ -23,6 +23,7 @@ import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -291,21 +292,20 @@ class BalancesSheetCloseTest {
     assertEquals(800L, changes.single().replacement?.totalAmountCents)
   }
 
-  /** A queue that stores what it is given; [failSaves] makes the next saves fail. */
-  private class FakeQueue : ManualDebtQueue {
-    var failSaves = false
+  /** A queue that stores what it is given; with [known] false it never reports its state. */
+  private class FakeQueue(private val known: Boolean = true) : ManualDebtQueue {
     val added = mutableListOf<SharedExpense>()
     val changes = mutableListOf<ManualDebtChange>()
 
     override fun observePendingDebtIds(householdId: String, submitterId: String) =
-        MutableStateFlow<Set<String>>(emptySet())
+        if (known) MutableStateFlow<Set<String>>(emptySet())
+        else MutableSharedFlow<Set<String>>()
 
     override suspend fun enqueue(
         expense: SharedExpense,
         submitterId: String,
         counterpartyName: String
     ) {
-      check(!failSaves) { "Local storage unavailable" }
       added += expense
     }
 
@@ -457,12 +457,11 @@ class BalancesSheetCloseTest {
 
   @Test
   fun aNewDebtThatCannotBeSavedKeepsTheReviewOpen() {
-    val queue = FakeQueue()
+    // The queue is not known yet: the debt is refused at once and the review stays open.
+    val queue = FakeQueue(known = false)
     val dialogs = reviewNewDebt(queue)
     compose.mainClock.autoAdvance = false
 
-    // The device cannot store the request: the debt is not saved and the review stays open.
-    queue.failSaves = true
     compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
     finishSlidingDown()
 
