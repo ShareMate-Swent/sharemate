@@ -29,12 +29,17 @@ class MemberNameRepositoryEmulatorTest {
   private lateinit var home: Household
 
   @Before
-  fun setup() = runBlocking {
-    check(firestore.app.options.projectId?.startsWith("demo-") == true)
-    FirebaseEmulator.clear()
-    alice = FirebaseEmulator.signInAs("name-alice")
-    home = households.createHousehold("Home", alice)
-  }
+  fun setup() =
+      runBlocking<Unit> {
+        check(firestore.app.options.projectId?.startsWith("demo-") == true)
+        FirebaseEmulator.clear()
+        alice = FirebaseEmulator.signInAs("name-alice")
+        home = households.createHousehold("Home", alice)
+        // Creating is a transaction, which does not fill the local cache: read the profile from the
+        // server so that the offline tests below can read it from the cache, as a signed-in user
+        // can.
+        profile(alice).get(Source.SERVER).await()
+      }
 
   @After
   fun cleanup() {

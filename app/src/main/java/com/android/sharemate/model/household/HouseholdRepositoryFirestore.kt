@@ -7,6 +7,7 @@ package com.android.sharemate.model.household
 import com.android.sharemate.model.FirestoreCollections
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.exceeds
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -15,18 +16,21 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
-import com.google.firebase.firestore.WriteBatch
 import java.util.Date
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /** Firestore-backed implementation of [HouseholdRepository]. */
 class HouseholdRepositoryFirestore(
     private val firestore: FirebaseFirestore,
     private val inviteCodeGenerator: InviteCodeGenerator = InviteCodeGenerator(),
-    private val commitCreation: suspend (WriteBatch) -> Unit = { it.commit().await() }
 ) : HouseholdRepository {
 
+  /**
+   * Creates the household in one transaction, so it needs the server and queues nothing: offline,
+   * or if the connection is lost, the call fails instead of leaving a write that would run later
+   * without the user knowing. The household id is made of the creator and [operationId], so
+   * repeating the same operation finds the household that already exists and writes nothing.
+   */
   override suspend fun createHousehold(
       name: String,
       creatorId: String,
@@ -42,83 +46,83 @@ class HouseholdRepositoryFirestore(
     val householdReference =
         firestore.collection(FirestoreCollections.HOUSEHOLDS).document("$creatorId:$operationId")
 
-    suspend fun reconcile(): Household? {
-      val snapshot = householdReference.get(Source.SERVER).await()
-      check(!snapshot.metadata.hasPendingWrites()) { "Creation outcome is still pending" }
-      if (!snapshot.exists()) return null
-      val previous = checkNotNull(snapshot.toObject(Household::class.java))
-      require(previous.createdBy == creatorId && previous.name == name && previous.type == type) {
-        "Creation operation does not match the original request"
-      }
-      return previous
-    }
-    reconcile()?.let {
-      return it
-    }
-
     repeat(MAX_INVITE_CODE_ATTEMPTS) {
       val inviteCode = if (type == FridgeType.SHARED) inviteCodeGenerator.generate() else ""
-      if (type == FridgeType.SHARED) {
-        val existing =
-            firestore
-                .collection(FirestoreCollections.INVITE_CODES)
-                .document(inviteCode)
-                .get(Source.SERVER)
-                .await()
-        if (existing.exists()) return@repeat
+      val request = CreationRequest(householdReference, name, creatorId, type, inviteCode)
+      when (val outcome = firestore.runTransaction { createIn(it, request) }.await()) {
+        is CreationOutcome.Created -> return outcome.household
+        is CreationOutcome.Existing -> return outcome.household.matching(request)
+        CreationOutcome.CodeTaken -> Unit
       }
-
-      val household =
-          Household(
-              id = householdReference.id,
-              name = name,
-              inviteCode = inviteCode,
-              memberIds = listOf(creatorId),
-              createdBy = creatorId,
-              createdAt = Date(),
-              type = type)
-      val batch = firestore.batch().set(householdReference, household)
-      if (type == FridgeType.SHARED) {
-        val inviteCodeReference =
-            firestore.collection(FirestoreCollections.INVITE_CODES).document(inviteCode)
-        batch.set(inviteCodeReference, mapOf(HOUSEHOLD_ID_FIELD to household.id))
-      }
-
-      try {
-        commitCreation(
-            batch.set(
-                firestore.collection(FirestoreCollections.USERS).document(creatorId),
-                mapOf(HOUSEHOLD_ID_FIELD to household.id),
-                SetOptions.merge()))
-      } catch (failure: FirebaseFirestoreException) {
-        if (failure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw failure
-        // Another caller may have completed this same operation. Reconcile it before deciding
-        // whether a shared code was claimed; a denied commit alone is not a collision.
-        try {
-          reconcile()?.let {
-            return it
-          }
-          if (type != FridgeType.SHARED) throw failure
-          val claimed =
-              firestore
-                  .collection(FirestoreCollections.INVITE_CODES)
-                  .document(inviteCode)
-                  .get(Source.SERVER)
-                  .await()
-          check(!claimed.metadata.hasPendingWrites())
-          val claimedBy = claimed.getString(HOUSEHOLD_ID_FIELD)
-          if (claimedBy.isNullOrBlank() || claimedBy == household.id) throw failure
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (_: Exception) {
-          throw failure
-        }
-        return@repeat
-      }
-      return household
     }
 
     throw IllegalStateException("Could not generate a unique household invite code")
+  }
+
+  /** What one creation attempt asks for, with the invite code it proposes. */
+  private class CreationRequest(
+      val reference: DocumentReference,
+      val name: String,
+      val creatorId: String,
+      val type: FridgeType,
+      val inviteCode: String,
+  )
+
+  /** How one transaction of [createHousehold] ended. */
+  private sealed interface CreationOutcome {
+    /** The household was written by this transaction. */
+    class Created(val household: Household) : CreationOutcome
+
+    /** The same operation had already created the household; nothing was written. */
+    class Existing(val household: Household) : CreationOutcome
+
+    /** The proposed shared invite code belongs to another household; nothing was written. */
+    data object CodeTaken : CreationOutcome
+  }
+
+  /**
+   * Reads, then writes, all on the server: a household already created by this operation is
+   * returned as it is, a shared code that is taken ends the attempt, and otherwise the household,
+   * its code and the creator's profile link are written together.
+   */
+  private fun createIn(transaction: Transaction, request: CreationRequest): CreationOutcome {
+    val existing = transaction.get(request.reference)
+    if (existing.exists()) {
+      return CreationOutcome.Existing(checkNotNull(existing.toObject(Household::class.java)))
+    }
+    // A private fridge has no invite code, and an empty id is not a valid document.
+    val codeReference =
+        if (request.type == FridgeType.SHARED) {
+          firestore.collection(FirestoreCollections.INVITE_CODES).document(request.inviteCode)
+        } else null
+    if (codeReference != null && transaction.get(codeReference).exists()) {
+      return CreationOutcome.CodeTaken
+    }
+
+    val household =
+        Household(
+            id = request.reference.id,
+            name = request.name,
+            inviteCode = request.inviteCode,
+            memberIds = listOf(request.creatorId),
+            createdBy = request.creatorId,
+            createdAt = Date(),
+            type = request.type)
+    transaction.set(request.reference, household)
+    codeReference?.let { transaction.set(it, mapOf(HOUSEHOLD_ID_FIELD to household.id)) }
+    transaction.set(
+        firestore.collection(FirestoreCollections.USERS).document(request.creatorId),
+        mapOf(HOUSEHOLD_ID_FIELD to household.id),
+        SetOptions.merge())
+    return CreationOutcome.Created(household)
+  }
+
+  /** Returns this household when it is what [request] asked for; a replay must not differ. */
+  private fun Household.matching(request: CreationRequest): Household {
+    require(createdBy == request.creatorId && name == request.name && type == request.type) {
+      "Creation operation does not match the original request"
+    }
+    return this
   }
 
   /**
