@@ -25,12 +25,22 @@ the server, with no pending write; a cached or pending answer stops the attempt 
 "outcome is pending" failure, and the batch is not sent. This is why a receipt saved offline
 is not queued by the Firestore SDK (policy section 2.6).
 
-- If the expense or the marker already exists for the same household, the operation is done
-  and nothing is rewritten.
-- If they exist for another household, or the marker belongs to an inventory-only entry, the
-  attempt is refused as a conflict.
-- A journaled receipt from an older app that names another member as payer is sent through the
-  `recoverLegacyReceiptExpenseV1` callable, which keeps the original payer and shares.
+The two answers are read together:
+
+- **Neither exists:** the batch is sent. A journaled receipt from an older app that names
+  another member as payer is sent through the `recoverLegacyReceiptExpenseV1` callable instead,
+  which keeps the original payer and shares.
+- **The marker names the same household, is not inventory-only, and the expense exists:** the
+  operation is done and nothing is rewritten.
+- **The marker names the same household and is not inventory-only, but the expense was not
+  found:** the batch may have landed between the two reads, so the expense is read again from the
+  server. If it exists now, the operation is done. If not, the state is incomplete and the
+  attempt is refused as a conflict, never accepted as success.
+- **Only the expense exists, or the marker names another household or an inventory-only entry:**
+  the attempt is refused as a conflict.
+
+A batch that fails with a permission error is also accepted when the marker, read from the
+server, shows that another installation committed the same receipt for this household.
 
 ## Retry
 
