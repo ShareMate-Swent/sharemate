@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { getRecipeDetails, recipeId } = require("./recipe-details");
@@ -54,6 +55,8 @@ test("generates with structured JSON, persists details and reopens without a key
     const request = JSON.parse(options.body);
     assert.equal(request.generationConfig.responseMimeType, "application/json");
     assert.deepEqual(request.generationConfig.responseSchema.required, ["ingredients", "steps"]);
+    // Gemini rejects bounded nested arrays as "too many states for serving".
+    assert.doesNotMatch(JSON.stringify(request.generationConfig.responseSchema), /"(min|max)(Items|imum)"/);
     assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), {
       title: "Soup", ingredients: [{ index: 0, name: "Rice" }],
     });
