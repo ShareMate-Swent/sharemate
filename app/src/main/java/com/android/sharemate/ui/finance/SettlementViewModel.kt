@@ -91,6 +91,8 @@ private fun List<UserProfile>.toMemberProfiles() =
  * One account/household per navigation entry. The settlement dialog consumes this state. All writes
  * use the authoritative repository; a displayed debt only guards accidental input. An uncertain
  * failure retains the exact operation in saved state, including across recreation.
+ * [unconfirmedDebtIds] are manual debts written locally that the server has not confirmed: the
+ * balances leave them out until then, like the debts a debtor queues.
  */
 class SettlementViewModel(
     private val finances: HouseholdFinanceRepository,
@@ -98,6 +100,7 @@ class SettlementViewModel(
     auth: AuthRepository,
     private val householdId: String,
     private val userId: String,
+    private val unconfirmedDebtIds: Flow<Set<String>>,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val calculationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: UserProfileRepository? = null,
@@ -199,15 +202,16 @@ class SettlementViewModel(
 
   init {
     viewModelScope.launch {
-      combine(ledger, submission, availability, edits) { records, payment, fallback, changes ->
+      combine(ledger, submission, availability, edits, unconfirmedDebtIds) {
+              records,
+              payment,
+              fallback,
+              changes,
+              unconfirmed ->
             if (records == null) fallback
-            else if (!records.snapshot.isSynced &&
-                records.snapshot.expenses.isEmpty() &&
-                records.snapshot.settlements.isEmpty()) {
-              // An empty cache cannot establish that the household has no debt.
-              SettlementUiState.Offline
-            } else {
-              val snapshot = records.snapshot
+            else {
+              // An empty, unsynced ledger shows a zero balance: the screen flags it as cached.
+              val snapshot = records.snapshot.withoutPendingExpenses(unconfirmed)
               val summary =
                   try {
                     withContext(calculationDispatcher) {

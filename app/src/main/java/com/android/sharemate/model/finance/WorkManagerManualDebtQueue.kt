@@ -18,6 +18,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -55,27 +56,53 @@ internal fun isValidManualDebt(expense: SharedExpense, submitterId: String): Boo
       (submitterId == expense.paidBy || shares.keys == setOf(submitterId))
 }
 
-private fun queueName(householdId: String, submitterId: String) =
+/** WorkManager states of an operation that the server has not finished yet. */
+private val UNFINISHED_STATES =
+    setOf(WorkInfo.State.BLOCKED, WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING)
+
+/**
+ * Unique name of the operation on the debt [debtId]. Each debt has its own slot, so debts never
+ * wait for each other, while a second change of the same debt is refused until the first finishes.
+ */
+private fun queueName(householdId: String, submitterId: String, debtId: String) =
+    "manual-debt-op:${householdId.length}:$householdId:${submitterId.length}:$submitterId:$debtId"
+
+/**
+ * Unique name of the single slot that apps before per-debt queues used for [submitterId] in
+ * [householdId]. Its work carries no tag and names no debt.
+ */
+internal fun legacyQueueName(householdId: String, submitterId: String) =
     "manual-debt:${householdId.length}:$householdId:$submitterId"
+
+/** Tag shared by every operation of [submitterId] in [householdId], to find the unfinished. */
+private fun queueTag(householdId: String, submitterId: String) =
+    "manual-debt-queue:${householdId.length}:$householdId:$submitterId"
+
+private const val DEBT_TAG_PREFIX = "manual-debt-id:"
+
+/** Tag naming the debt an operation is about, read back by [pendingDebtIds]. */
+internal fun debtTag(debtId: String) = "$DEBT_TAG_PREFIX$debtId"
+
+/** IDs of the debts that the unfinished [work] is about. */
+private fun pendingDebtIds(work: List<WorkInfo>): Set<String> =
+    work
+        .filter { it.state in UNFINISHED_STATES }
+        .flatMap { it.tags }
+        .filter { it.startsWith(DEBT_TAG_PREFIX) }
+        .mapTo(mutableSetOf()) { it.removePrefix(DEBT_TAG_PREFIX) }
 
 /** Stores the immutable payload in WorkManager before attempting the authenticated upload. */
 class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
   private val workManager = WorkManager.getInstance(context.applicationContext)
 
-  override fun observe(householdId: String, submitterId: String): Flow<ManualDebtStatus> =
-      workManager
-          .getWorkInfosForUniqueWorkFlow(queueName(householdId, submitterId))
-          .map { work ->
-            // KEEP retains unfinished work and replaces it only after that work finishes.
-            when (work.singleOrNull()?.state) {
-              WorkInfo.State.SUCCEEDED -> ManualDebtStatus.RECORDED
-              WorkInfo.State.FAILED -> ManualDebtStatus.FAILED
-              WorkInfo.State.BLOCKED,
-              WorkInfo.State.ENQUEUED,
-              WorkInfo.State.RUNNING -> ManualDebtStatus.PENDING
-              else -> ManualDebtStatus.IDLE
-            }
-          }
+  override fun observePending(householdId: String, submitterId: String): Flow<PendingManualDebts> =
+      combine(
+              workManager.getWorkInfosByTagFlow(queueTag(householdId, submitterId)),
+              workManager.getWorkInfosForUniqueWorkFlow(
+                  legacyQueueName(householdId, submitterId))) { tagged, legacy ->
+                PendingManualDebts(
+                    pendingDebtIds(tagged), legacy.count { it.state in UNFINISHED_STATES })
+              }
           .distinctUntilChanged()
 
   override suspend fun enqueue(
@@ -108,6 +135,8 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
         OneTimeWorkRequestBuilder<ManualDebtWorker>()
             .setConstraints(
                 Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .addTag(queueTag(expense.householdId, submitterId))
+            .addTag(debtTag(expense.id))
             .setInputData(
                 workDataOf(
                     ID to expense.id,
@@ -128,10 +157,10 @@ class WorkManagerManualDebtQueue(context: Context) : ManualDebtQueue {
             .build()
     workManager
         .enqueueUniqueWork(
-            queueName(expense.householdId, submitterId), ExistingWorkPolicy.KEEP, work)
+            queueName(expense.householdId, submitterId, expense.id), ExistingWorkPolicy.KEEP, work)
         .await()
     check(workManager.getWorkInfoByIdFlow(work.id).first() != null) {
-      "Another manual debt is already pending"
+      "A change of this debt is already pending"
     }
   }
 }

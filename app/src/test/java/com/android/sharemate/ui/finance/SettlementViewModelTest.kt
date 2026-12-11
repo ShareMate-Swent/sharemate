@@ -27,6 +27,7 @@ class SettlementViewModelTest {
   private val expense = SharedExpense("e", "home", "bob", 1500, mapOf("alice" to 1500L))
   private val ledger = MutableStateFlow(snapshot())
   private val submitted = MutableStateFlow(emptySet<String>())
+  private val unconfirmed = MutableStateFlow(emptySet<String>())
   private val requests = mutableListOf<Settlement>()
   private val retries = mutableListOf<Settlement>()
   private val voidRequests = mutableListOf<Pair<Settlement, Boolean>>()
@@ -90,6 +91,7 @@ class SettlementViewModelTest {
             auth,
             "home",
             "alice",
+            unconfirmed,
             saved,
             dispatcher,
             profiles,
@@ -224,20 +226,85 @@ class SettlementViewModelTest {
   }
 
   @Test
-  fun emptyCacheIsUnknownUntilServerConfirmsAnEmptyLedger() = runTest {
+  fun emptyCacheShowsAZeroBalanceMarkedAsNotSyncedAndAllowsManualDebts() = runTest {
+    val profiles = mock(com.android.sharemate.model.profile.UserProfileRepository::class.java)
+    `when`(profiles.observeMembers("home"))
+        .thenReturn(
+            flowOf(
+                listOf(
+                    com.android.sharemate.model.profile.UserProfile("bob", "Bob"),
+                    com.android.sharemate.model.profile.UserProfile("alice", "Alice"))))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList(), isSynced = false)
-    val vm = create()
+    val vm = create(profiles = profiles)
     advanceUntilIdle()
-    assertEquals(SettlementUiState.Offline, vm.state.value)
-    assertTrue(vm.manualDebtRecipients.first().isEmpty())
+    val cached = ready(vm)
+    assertTrue(cached.summary.debts.isEmpty())
+    assertFalse(cached.isSynced)
+    assertFalse(cached.hasPendingWrites)
+    assertEquals(setOf("alice", "bob"), cached.recipientIds)
+    assertEquals(mapOf("bob" to "Bob"), vm.manualDebtRecipients.first())
+    // There is no debt to settle yet, so no payment can be queued.
     assertFalse(vm.settle(Debt("alice", "bob", 1500), 600))
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList())
     advanceUntilIdle()
     assertTrue(ready(vm).summary.debts.isEmpty())
     assertTrue(ready(vm).isSynced)
+    // Losing the server again keeps the zero balance, flagged as cached.
     ledger.value = HouseholdFinanceSnapshot("home", emptyList(), emptyList(), isSynced = false)
     advanceUntilIdle()
-    assertEquals(SettlementUiState.Offline, vm.state.value)
+    assertTrue(ready(vm).summary.debts.isEmpty())
+    assertFalse(ready(vm).isSynced)
+  }
+
+  @Test
+  fun aPendingDebtOwedToTheUserStaysOutOfTheBalanceUntilTheServerConfirmsIt() = runTest {
+    val owedToMe = SharedExpense.fromParticipants("direct", "home", "alice", 1500, listOf("bob"))
+    fun pendingLedger() =
+        HouseholdFinanceSnapshot(
+            "home",
+            listOf(owedToMe),
+            emptyList(),
+            isSynced = false,
+            pendingExpenseIds = setOf(owedToMe.id),
+            hasPendingWrites = true)
+    ledger.value = pendingLedger()
+    unconfirmed.value = setOf(owedToMe.id)
+    val vm = create()
+    advanceUntilIdle()
+    // Like a debt the user owes: nothing changes until the server confirms it.
+    assertTrue(ready(vm).summary.debts.isEmpty())
+    assertFalse(ready(vm).hasPendingWrites)
+    assertFalse(ready(vm).isSynced)
+    // The server confirmed it: the snapshot no longer lists it as pending.
+    ledger.value = HouseholdFinanceSnapshot("home", listOf(owedToMe), emptyList())
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("bob", "alice", 1500)), ready(vm).summary.debts)
+    assertFalse(ready(vm).hasPendingWrites)
+    // A debt that is not tracked as unconfirmed, or that is refused, never stays hidden.
+    ledger.value = pendingLedger()
+    unconfirmed.value = emptySet()
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("bob", "alice", 1500)), ready(vm).summary.debts)
+    assertTrue(ready(vm).hasPendingWrites)
+  }
+
+  @Test
+  fun otherPendingWritesStayProvisionalWhileAUnconfirmedDebtIsHidden() = runTest {
+    val owedToMe = SharedExpense.fromParticipants("direct", "home", "alice", 1500, listOf("bob"))
+    val receipt = SharedExpense.fromParticipants("receipt", "home", "bob", 600, listOf("alice"))
+    ledger.value =
+        HouseholdFinanceSnapshot(
+            "home",
+            listOf(owedToMe, receipt),
+            emptyList(),
+            isSynced = false,
+            pendingExpenseIds = setOf(owedToMe.id, receipt.id),
+            hasPendingWrites = true)
+    unconfirmed.value = setOf(owedToMe.id)
+    val vm = create()
+    advanceUntilIdle()
+    assertEquals(listOf(Debt("alice", "bob", 600)), ready(vm).summary.debts)
+    assertTrue(ready(vm).hasPendingWrites)
   }
 
   @Test

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,9 +22,10 @@ import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
-import com.android.sharemate.model.finance.ManualDebtStatus
+import com.android.sharemate.model.finance.PendingManualDebts
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -248,8 +250,8 @@ class BalancesSheetCloseTest {
     val changes = mutableListOf<ManualDebtChange>()
     val queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, submitterId: String) =
-              MutableStateFlow<ManualDebtStatus>(ManualDebtStatus.IDLE)
+          override fun observePending(householdId: String, submitterId: String) =
+              MutableStateFlow(PendingManualDebts())
 
           override suspend fun enqueue(
               expense: SharedExpense,
@@ -292,13 +294,14 @@ class BalancesSheetCloseTest {
     assertEquals(800L, changes.single().replacement?.totalAmountCents)
   }
 
-  /** A queue whose [status] the test sets: PENDING makes the next save fail. */
-  private class FakeQueue(status: ManualDebtStatus = ManualDebtStatus.IDLE) : ManualDebtQueue {
-    val status = MutableStateFlow(status)
+  /** A queue that stores what it is given; with [known] false it never reports its state. */
+  private class FakeQueue(private val known: Boolean = true) : ManualDebtQueue {
     val added = mutableListOf<SharedExpense>()
     val changes = mutableListOf<ManualDebtChange>()
 
-    override fun observe(householdId: String, submitterId: String) = status
+    override fun observePending(householdId: String, submitterId: String) =
+        if (known) MutableStateFlow(PendingManualDebts())
+        else MutableSharedFlow<PendingManualDebts>()
 
     override suspend fun enqueue(
         expense: SharedExpense,
@@ -455,18 +458,17 @@ class BalancesSheetCloseTest {
   }
 
   @Test
-  fun aNewDebtThatCannotBeSavedKeepsTheReviewOpen() {
-    val queue = FakeQueue()
-    val dialogs = reviewNewDebt(queue)
-    compose.mainClock.autoAdvance = false
+  fun aNewDebtCannotBeReviewedWhileTheQueueIsUnknown() {
+    val model = ManualDebtViewModel(FakeQueue(known = false), null, "home", "me") { "operation" }
+    val dialogs = ManualDebtDialogState(opened = true)
+    compose.setContent {
+      MaterialTheme { ManualDebtDialogs(model, recipients, emptyList(), emptyMap(), dialogs) }
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.RECIPIENT).performClick()
+    compose.onNodeWithText("Ben").performClick()
+    compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("10")
 
-    // Another debt starts syncing just before the tap: this one cannot be saved.
-    queue.status.value = ManualDebtStatus.PENDING
-    compose.onNodeWithTag(ManualDebtTestTags.CONFIRM).performClick()
-    finishSlidingDown()
-
-    compose.onNodeWithTag(ManualDebtTestTags.REVIEW_POLICY).assertIsDisplayed()
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
     assertTrue(dialogs.opened)
-    assertEquals(emptyList<SharedExpense>(), queue.added)
   }
 }

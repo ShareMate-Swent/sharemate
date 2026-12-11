@@ -21,16 +21,39 @@ enum class ManualDebtDirection {
   OWED_TO_ME,
 }
 
+/**
+ * The debts of one submitter that the server has not finished yet.
+ *
+ * [legacyCount] counts work queued by an older app: it names no debt, so while it is positive no
+ * change can be told apart from the debt it may touch, and every change is held back.
+ */
+data class PendingManualDebts(
+    val debtIds: Set<String> = emptySet(),
+    val legacyCount: Int = 0,
+) {
+  /** How many requests wait for the server. */
+  val count: Int
+    get() = debtIds.size + legacyCount
+
+  /** True when a change of the debt [debtId] must wait for a pending request to finish. */
+  fun blocksChangeOf(debtId: String): Boolean = legacyCount > 0 || debtId in debtIds
+}
+
 /** Accepts an offline write locally and publishes the outcome of server synchronization. */
 interface ManualDebtQueue {
-  /** Observes the current submission of [submitterId] in [householdId]. */
-  fun observe(householdId: String, submitterId: String): Flow<ManualDebtStatus>
+  /**
+   * Observes what [submitterId] queued in [householdId] and the server has not finished yet.
+   * Operations are independent: a refused one never blocks the others, and new ones may be queued
+   * while others wait.
+   */
+  fun observePending(householdId: String, submitterId: String): Flow<PendingManualDebts>
 
   /**
-   * Persists a single pending operation for [submitterId]. Returning means WorkManager accepted the
-   * operation locally. The expense's shares are its debtors, never the creditor (`paidBy`); the
-   * creditor may queue several debtors, a debtor only their own debt. [counterpartyName] names the
-   * other members in the sync result shown to the submitter.
+   * Persists one pending operation for [submitterId], independent of the operations already queued.
+   * Returning means WorkManager accepted the operation locally. The expense's shares are its
+   * debtors, never the creditor (`paidBy`); the creditor may queue several debtors, a debtor only
+   * their own debt. [counterpartyName] names the other members in the sync result shown to the
+   * submitter.
    */
   suspend fun enqueue(expense: SharedExpense, submitterId: String, counterpartyName: String)
 
@@ -38,6 +61,7 @@ interface ManualDebtQueue {
    * Queues an edit or deletion by [submitterId], who recorded the debt as its creditor or as its
    * single debtor and stays on that side ([ManualDebtChange.isValidFor]). [counterpartyName] names
    * the other members of the replacement, or of the original when deleting, in the sync result.
+   * Fails when a change of the same debt is still pending: it is never queued twice.
    */
   suspend fun enqueueChange(change: ManualDebtChange, submitterId: String, counterpartyName: String)
 }

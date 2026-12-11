@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +38,7 @@ import com.android.sharemate.model.finance.FinanceAmounts.MAX_EXPENSE_CENTS
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.ManualDebtOutcome
 import com.android.sharemate.model.finance.ManualDebtStatus
+import com.android.sharemate.model.finance.PendingManualDebts
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
@@ -59,8 +61,11 @@ internal object ManualDebtTestTags {
 
   const val SPLIT_HINT = "manual_debt_split_hint"
 
-  /** Banner with the local queue status of the last debt: saving, queued or failed. */
+  /** Banner with the local queue status of the last debt: saving, synced or failed. */
   const val STATUS = "manual_debt_status"
+
+  /** Banner with the number of debts waiting for the server, shown next to a failure. */
+  const val PENDING = "manual_debt_pending"
 
   /** What each selected member owes, under the amount of an "owes me" debt. */
   const val EACH_OWES = "manual_debt_each_owes"
@@ -119,16 +124,20 @@ internal class ManualDebtDialogState(
 internal fun rememberManualDebtDialogState(): ManualDebtDialogState =
     rememberSaveable(saver = ManualDebtDialogState.Saver) { ManualDebtDialogState() }
 
-/** Whether a debt can be saved now: the queue is known and no request is being saved or queued. */
+/**
+ * Whether a debt can be saved now: the queue is known and no request is being saved on this device.
+ * Debts waiting for the server never block another one.
+ */
 @Composable
 private fun ManualDebtViewModel.canWrite(): Boolean {
   val status by state.collectAsStateWithLifecycle()
-  return status != null && status != ManualDebtStatus.PENDING && status != ManualDebtStatus.SAVING
+  return status != null && status != ManualDebtStatus.SAVING
 }
 
 /**
- * The local queue status of the last debt as a banner, and the button that opens the add form when
- * the household has other members ([recipients]).
+ * The local queue status of the last debt as a banner, the number of debts waiting for the server
+ * as another one (so a refusal never hides what still waits), and the button that opens the add
+ * form when the household has other members ([recipients]).
  */
 @Composable
 internal fun ManualDebtAction(
@@ -138,22 +147,28 @@ internal fun ManualDebtAction(
 ) {
   val status by model.state.collectAsStateWithLifecycle()
   val creditorDebtConfirmed by model.creditorDebtConfirmed.collectAsStateWithLifecycle(false)
+  val pending by model.pendingCount.collectAsStateWithLifecycle()
   val enabled = model.canWrite()
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
     val feedback =
         when (status) {
-          ManualDebtStatus.SAVING -> R.string.manual_debt_saving
-          ManualDebtStatus.PENDING -> R.string.manual_debt_pending
+          ManualDebtStatus.SAVING -> stringResource(R.string.manual_debt_saving)
           ManualDebtStatus.RECORDED ->
-              R.string.manual_debt_recorded.takeIf { creditorDebtConfirmed }
-          ManualDebtStatus.FAILED -> R.string.manual_debt_queue_failed
+              stringResource(R.string.manual_debt_recorded).takeIf { creditorDebtConfirmed }
+          ManualDebtStatus.FAILED -> stringResource(R.string.manual_debt_queue_failed)
           else -> null
         }
     if (feedback != null) {
       AppBanner(
-          stringResource(feedback),
+          feedback,
           if (status == ManualDebtStatus.FAILED) AppBannerTone.ERROR else AppBannerTone.INFO,
           ManualDebtTestTags.STATUS)
+    }
+    if (pending > 0) {
+      AppBanner(
+          pluralStringResource(R.plurals.manual_debt_pending, pending, pending),
+          AppBannerTone.INFO,
+          ManualDebtTestTags.PENDING)
     }
     if (recipients.isNotEmpty()) {
       AppPrimaryButton(
@@ -179,6 +194,7 @@ internal fun ManualDebtList(
 ) {
   if (ownDebts.isEmpty()) return
   val enabled = model.canWrite()
+  val pendingDebts by model.pendingDebts.collectAsStateWithLifecycle(PendingManualDebts())
   val locale = LocalConfiguration.current.locales[0]
   val former = stringResource(R.string.manual_debt_former_member)
   Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
@@ -202,14 +218,17 @@ internal fun ManualDebtList(
             subtitle = debtDescription(debt, direction, recipients, locale),
             leading = { MemberAvatar(counterpart, photos[counterpart]) })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+          // A debt whose change waits for the server, or that an older app's request may touch,
+          // cannot be changed again yet.
+          val changeable = enabled && !pendingDebts.blocksChangeOf(debt.id)
           TextButton(
-              enabled = enabled && recipients.isNotEmpty(),
+              enabled = changeable && recipients.isNotEmpty(),
               onClick = { dialogs.editing = debt.id },
               modifier = Modifier.testTag(ManualDebtTestTags.EDIT)) {
                 Text(stringResource(R.string.manual_debt_edit))
               }
           TextButton(
-              enabled = enabled,
+              enabled = changeable,
               onClick = { dialogs.deleting = debt.id },
               colors =
                   ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
