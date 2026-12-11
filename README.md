@@ -27,7 +27,7 @@ reports and push notifications. The app works offline and syncs when the connect
 
 - **Figma (M3):** [ShareMate – Mockups, M3](https://www.figma.com/design/uMFTyLKhCPxhzw0zugspWH/ShareMate-%E2%80%93-Mockups?node-id=545-4353).
   New screens are designed there first, then implemented.
-- **Architecture diagram (M3):** [Excalidraw](https://excalidraw.com/#json=cKWs3zLzI655dsQGWNctv,zIBIi6brHzUE9RqzPrEoiA).
+- **Architecture diagram (M3):** [Excalidraw](https://excalidraw.com/#json=tfGrzVOfQkMBHSrC0Eu2W,1plV1OR05LbhsvNu5S73LA).
   Earlier versions are kept in the wiki page
   [Excalidraw Architecture Diagram](https://github.com/ShareMate-Swent/sharemate/wiki/Excalidraw-Architecture-Diagram).
 - **Epics and user stories:** [wiki](https://github.com/ShareMate-Swent/sharemate/wiki), with the
