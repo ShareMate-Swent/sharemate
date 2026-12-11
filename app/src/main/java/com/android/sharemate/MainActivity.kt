@@ -318,7 +318,7 @@ open class MainActivity : ComponentActivity() {
   protected open fun createRecipeFavorites(
       userId: String,
       householdId: String
-  ): RecipeFavoritesRepository = shareMateApp.recipeFavorites.bind(userId, householdId)
+  ): RecipeFavoritesRepository = shareMateApp.recipeFavoritesFor(userId, householdId)
 
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
   protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
@@ -359,7 +359,8 @@ open class MainActivity : ComponentActivity() {
                 RecipesViewModel(
                     createRecipeRepository(session.uid, household.id),
                     previews = createRecipePreviewStore(session.uid, household.id),
-                    presentation = RecipePresentation())
+                    presentation = RecipePresentation(),
+                    favorites = createRecipeFavorites(session.uid, household.id))
               }
             })
   }
@@ -676,7 +677,9 @@ open class MainActivity : ComponentActivity() {
                                           invalidatePreviews = { reason ->
                                             suggestions.accessRevoked(reason)
                                             store.clear()
-                                          })
+                                          },
+                                          favorites =
+                                              createRecipeFavorites(session.uid, household.id))
                                     }
                                   })
                       LaunchedEffect(detail, route.id) {

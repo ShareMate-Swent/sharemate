@@ -4,9 +4,12 @@ package com.android.sharemate.ui.recipes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.sharemate.model.recipes.FavoriteRecipe
+import com.android.sharemate.model.recipes.NoRecipeFavorites
 import com.android.sharemate.model.recipes.RecipeClock
 import com.android.sharemate.model.recipes.RecipeFailure
 import com.android.sharemate.model.recipes.RecipeFailureReason
+import com.android.sharemate.model.recipes.RecipeFavoritesRepository
 import com.android.sharemate.model.recipes.RecipePreviewStore
 import com.android.sharemate.model.recipes.RecipeRepository
 import com.android.sharemate.model.recipes.RecipeRequestResult
@@ -34,6 +37,7 @@ internal constructor(
     private val recovery: RecipeListRecovery,
     private val clock: RecipeClock,
     private val presentation: RecipePresentation,
+    favorites: RecipeFavoritesRepository = NoRecipeFavorites,
 ) : ViewModel() {
   /** Binds recovery to the caller's session-scoped preview store. */
   constructor(
@@ -41,7 +45,8 @@ internal constructor(
       previews: RecipePreviewStore,
       clock: RecipeClock = SystemRecipeClock,
       presentation: RecipePresentation = RecipePresentation(),
-  ) : this(repository, RecipeListRecovery(previews), clock, presentation)
+      favorites: RecipeFavoritesRepository = NoRecipeFavorites,
+  ) : this(repository, RecipeListRecovery(previews), clock, presentation, favorites)
 
   private val mutableState = MutableStateFlow<RecipesUiState>(RecipesUiState.Idle)
   val uiState = mutableState.asStateFlow()
@@ -63,6 +68,37 @@ internal constructor(
           .stateIn(viewModelScope, SharingStarted.Eagerly, true)
   private var request: Job? = null
   private var generation = 0
+
+  private val favoriteActions = RecipeFavoriteActions(viewModelScope, favorites)
+  private val showingFavorites = MutableStateFlow(false)
+
+  /** Favourites of this user and household and whether the Favorites view is shown. */
+  val favoritesState: StateFlow<RecipeFavoritesUiState> =
+      combine(favoriteActions.items, showingFavorites, favoriteActions.limitReached) {
+              items,
+              showing,
+              limitReached ->
+            RecipeFavoritesUiState(items, showing, limitReached)
+          }
+          .stateIn(viewModelScope, SharingStarted.Eagerly, RecipeFavoritesUiState())
+
+  /** Shows or hides the Favorites view; never starts a request or changes the suggestions. */
+  fun showFavorites(show: Boolean) {
+    showingFavorites.value = show
+  }
+
+  /**
+   * Adds [recipeId] from the displayed live suggestions when [favorite] is true, and removes it
+   * from the favourites otherwise.
+   */
+  fun setFavorite(recipeId: String, favorite: Boolean) {
+    favoriteActions.setFavorite(recipeId, favorite) {
+      mutableState.value.liveResult
+          ?.recipes
+          ?.firstOrNull { it.id == recipeId }
+          ?.let { FavoriteRecipe(it.id, it.title, it.ingredientNames) }
+    }
+  }
 
   /** Presentation choice retained with this graph-scoped ViewModel across configuration changes. */
   val selectedOption = presentation.selectedOption
@@ -166,6 +202,7 @@ internal constructor(
                       it.missingIngredientCount,
                       it.missingIngredients,
                       it.usesExpiringIngredients,
+                      it.usedIngredients.map { used -> used.name } + it.missingIngredients,
                   )
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)

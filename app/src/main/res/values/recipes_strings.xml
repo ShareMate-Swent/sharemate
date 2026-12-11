@@ -39,4 +39,13 @@
     <string name="recipes_preview_limitations">These previews may no longer match your fridge. Ingredient matching and expiry information need a new online request.</string>
     <string name="recipes_no_previews">No recipe previews are saved for this account and household.</string>
     <string name="recipes_empty_previews">The last successful search returned no matching recipes.</string>
+    <string name="recipes_favorites_chip">Favorites</string>
+    <string name="recipes_favorites_empty">No favorite recipes yet. Tap the star on a recipe to save it here.</string>
+    <string name="recipes_favorites_ingredients">Ingredients: %1$s</string>
+    <plurals name="recipes_favorites_full">
+        <item quantity="one">You can keep up to %1$d favorite recipe. Remove it to add another.</item>
+        <item quantity="other">You can keep up to %1$d favorite recipes. Remove one to add another.</item>
+    </plurals>
+    <string name="recipe_favorite_toggle">Favorite: %1$s</string>
+    <string name="recipes_favorites_offline_note">Favorites are saved on this device. Opening a recipe needs an internet connection.</string>
 </resources>
