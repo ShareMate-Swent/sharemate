@@ -4,6 +4,7 @@
 package com.android.sharemate.ui.staging
 
 import com.android.sharemate.model.catalog.FoodCatalog
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.item.ItemCategory
 import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.staging.StagedItem
@@ -255,6 +256,18 @@ class StagingViewModelTest {
     viewModel.startEditing("missing")
 
     assertNull(viewModel.state.value.draft)
+  }
+
+  @Test
+  fun priceTextIsCutToTheAmountLimitSoAPasteCannotExceedIt() {
+    val viewModel = viewModel(milk)
+    viewModel.startEditing("milk")
+
+    viewModel.updateDraftPrice("1".repeat(5_000))
+    assertEquals(FinanceAmounts.MAX_INPUT_LENGTH, viewModel.state.value.draft?.price?.length)
+
+    viewModel.updateDraftPrice("1234567.89")
+    assertEquals("1234567.89", viewModel.state.value.draft?.price)
   }
 
   @Test

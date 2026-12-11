@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
+import com.android.sharemate.model.text.limitedTo
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
@@ -25,8 +26,17 @@ object FinanceAmounts {
   /** Separates the number from [CURRENCY_CODE] when the code follows it, as in `15.00 CHF`. */
   const val AMOUNT_CURRENCY_SEPARATOR = " "
   internal const val MAX_EXPENSE_CENTS = 100_000_000L
+
+  /**
+   * Longest amount text a field keeps. The largest valid amount, 1,000,000.00, takes 12 characters
+   * once grouped (`1’000’000.00`); a longer text can never be a valid amount.
+   */
+  const val MAX_INPUT_LENGTH = 12
   internal const val CENTS_PER_UNIT = 100L
   private val INPUT = Regex("[0-9]+(?:\\.[0-9]{1,$DECIMAL_SCALE})?")
+
+  /** [input] cut to [MAX_INPUT_LENGTH] characters, so a paste cannot exceed what a field keeps. */
+  fun limitInput(input: String): String = input.limitedTo(MAX_INPUT_LENGTH)
 
   /** Checks the shared ledger amount limits for a new reimbursement. */
   internal fun isValidSettlementAmount(cents: Long): Boolean = cents in 1..MAX_EXPENSE_CENTS

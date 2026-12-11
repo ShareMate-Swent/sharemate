@@ -83,4 +83,32 @@ class FinanceAmountsTest {
       assertNull(input, FinanceAmounts.parseCents(input))
     }
   }
+
+  @Test
+  fun limitInputKeepsTextUpToTheLongestValidAmountAndCutsTheRest() {
+    val longestGrouped = "1’000’000.00"
+    assertEquals(FinanceAmounts.MAX_INPUT_LENGTH, longestGrouped.length)
+    assertEquals(longestGrouped, FinanceAmounts.limitInput(longestGrouped))
+    assertEquals(longestGrouped, FinanceAmounts.limitInput(longestGrouped + "0"))
+    assertEquals("", FinanceAmounts.limitInput(""))
+    assertEquals("12.50", FinanceAmounts.limitInput("12.50"))
+  }
+
+  @Test
+  fun limitInputCutsAHugePasteWithoutSplittingAnEmoji() {
+    val pasted = "9".repeat(5_000)
+    assertEquals(FinanceAmounts.MAX_INPUT_LENGTH, FinanceAmounts.limitInput(pasted).length)
+    val emojis = "😀".repeat(FinanceAmounts.MAX_INPUT_LENGTH + 1)
+    assertEquals("😀".repeat(FinanceAmounts.MAX_INPUT_LENGTH), FinanceAmounts.limitInput(emojis))
+  }
+
+  @Test
+  fun everyValidGroupedAmountFitsInTheLimit() {
+    val us = java.util.Locale.US
+    val swiss = java.util.Locale.forLanguageTag("de-CH")
+    assertEquals(100_000_000L, FinanceAmounts.parseExpenseCents("1,000,000.00", us))
+    assertEquals(
+        100_000_000L,
+        FinanceAmounts.parseExpenseCents(FinanceAmounts.limitInput("1’000’000.00"), swiss))
+  }
 }

@@ -25,6 +25,7 @@ import androidx.test.espresso.Espresso
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.EqualSplit
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
@@ -76,6 +77,21 @@ class BalancesSheetTest {
         .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
         .performClick()
     ids.forEach { compose.onNodeWithTag(ManualDebtTestTags.debtor(it)).performClick() }
+  }
+
+  @Test
+  fun settleUpAmountTextIsCutToTheAmountLimit() {
+    compose.setContent {
+      MaterialTheme { SettleUpDialog(Debt("me", "ana", 1200), "Ana", {}) { false } }
+    }
+
+    compose
+        .onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
+        .performTextReplacement("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH + 5))
+
+    compose
+        .onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
+        .assert(hasText("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH)))
   }
 
   @Test

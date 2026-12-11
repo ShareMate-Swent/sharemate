@@ -306,7 +306,7 @@ internal fun SettleUpDialog(
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = input,
-            onValueChange = { input = it },
+            onValueChange = { input = FinanceAmounts.limitInput(it) },
             modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
             singleLine = true,
             label = { Text(stringResource(R.string.settlement_amount)) },

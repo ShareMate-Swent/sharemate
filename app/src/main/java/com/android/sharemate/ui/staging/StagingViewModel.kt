@@ -6,6 +6,7 @@ package com.android.sharemate.ui.staging
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.android.sharemate.model.catalog.CategorySuggester
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ExpirationInput
 import com.android.sharemate.model.item.ItemCategory
@@ -278,7 +279,10 @@ class StagingViewModel(
     it.copy(quantity = quantity.limitedTo(ItemQuantity.MAX_INPUT_LENGTH), error = null)
   }
 
-  fun updateDraftPrice(price: String) = updateDraft { it.copy(price = price, error = null) }
+  /** Updates the price, cut to [FinanceAmounts.MAX_INPUT_LENGTH] characters. */
+  fun updateDraftPrice(price: String) = updateDraft {
+    it.copy(price = FinanceAmounts.limitInput(price), error = null)
+  }
 
   /** Changes the draft's sharing choice, which is applied to the row only when saved. */
   fun updateDraftCostSharing(included: Boolean) = updateDraft {

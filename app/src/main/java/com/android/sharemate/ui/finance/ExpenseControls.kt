@@ -162,7 +162,8 @@ private fun ExpenseEditDialog(
         Column(Modifier.verticalScroll(rememberScrollState())) {
           OutlinedTextField(
               value = amount,
-              onValueChange = { input ->
+              onValueChange = { typed ->
+                val input = FinanceAmounts.limitInput(typed)
                 if (draft == null ||
                     FinanceAmounts.parseCents(input.replace(',', '.')) ==
                         expense.totalAmountCents) {

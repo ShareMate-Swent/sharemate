@@ -6,10 +6,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.android.sharemate.R
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
@@ -84,6 +87,19 @@ class ManualDebtDialogTest {
 
     compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("0.02")
     compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsEnabled()
+  }
+
+  @Test
+  fun amountTextIsCutToTheAmountLimit() {
+    show()
+    owedToMe("ana")
+    compose
+        .onNodeWithTag(ManualDebtTestTags.AMOUNT)
+        .performTextReplacement("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH + 5))
+
+    compose
+        .onNodeWithTag(ManualDebtTestTags.AMOUNT)
+        .assert(hasText("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH)))
   }
 
   @Test
