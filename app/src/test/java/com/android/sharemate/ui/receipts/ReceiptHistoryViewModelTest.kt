@@ -941,7 +941,11 @@ class ReceiptHistoryViewModelTest {
     }
   }
 
-  @Suppress("UNCHECKED_CAST")
+  /**
+   * Mockito's `any()` returns null, which Kotlin rejects for non-null parameters. The matcher is
+   * registered by the call itself, so its ignored result is intended.
+   */
+  @Suppress("UNCHECKED_CAST", "CheckResult")
   private fun <T> anyK(): T {
     any<T>()
     return null as T

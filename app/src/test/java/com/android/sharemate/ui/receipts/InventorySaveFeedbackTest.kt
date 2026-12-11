@@ -11,6 +11,7 @@ import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.item.ExpenseProgress
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.staging.StagedItem
+import com.android.sharemate.ui.countText
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -122,7 +123,10 @@ class InventorySaveFeedbackTest {
     compose
         .onNodeWithTag(InventorySaveTestTags.STATUS)
         .assertTextEquals(
-            app.getString(R.string.inventory_save_failed, InventorySubmission.MAX_ITEMS))
+            app.getString(
+                R.string.inventory_save_failed,
+                app.resources.countText(
+                    InventorySubmission.MAX_ITEMS, R.plurals.inventory_item_limit)))
     compose.onNodeWithTag(InventorySaveTestTags.RETRY).assertDoesNotExist()
     compose.runOnIdle { state.value = state.value.copy(submission = retained, invalidInput = true) }
     compose.onNodeWithTag(InventorySaveTestTags.RETRY).assertDoesNotExist()

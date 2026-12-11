@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -211,6 +212,7 @@ class SharedPreferencesRecipeFavorites(
         null
       }
 
+  @SuppressLint("ApplySharedPref")
   private fun restoreInMemory(key: String, previous: String?) {
     try {
       val editor = preferences.edit()
@@ -227,6 +229,7 @@ class SharedPreferencesRecipeFavorites(
    * pending when the commit fails. `commit()` rather than `apply()`: a change is published only
    * once the disk write succeeded, and this always runs on [dispatcher].
    */
+  @SuppressLint("ApplySharedPref")
   private fun save(change: (SharedPreferences.Editor) -> Unit): Boolean {
     val deletions = pendingDeletes.toList()
     val saved =

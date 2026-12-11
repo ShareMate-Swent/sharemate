@@ -8,7 +8,6 @@
     <string name="purchase_share_named_row_cost">Share cost for %1$s</string>
     <string name="purchase_paid_by">Paid by</string>
     <string name="purchase_participants">Share equally with</string>
-    <string name="purchase_rounding">Any extra cent is included in the amounts below.</string>
     <string name="purchase_confirm">Confirm purchase</string>
     <string name="purchase_save_inventory_only">Save inventory only</string>
     <string name="purchase_submitter_not_member">You must be a current household member to save this purchase.</string>

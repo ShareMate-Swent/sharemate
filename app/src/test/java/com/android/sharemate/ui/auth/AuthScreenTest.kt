@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.android.sharemate.R
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
+import com.android.sharemate.ui.countText
 import com.android.sharemate.ui.theme.ShareMateTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -187,9 +188,10 @@ class AuthScreenTest {
     for ((error, messageRes) in feedback) {
       val message =
           when (error) {
-            AuthUiError.PSEUDO_TOO_LONG -> testApplication.getString(messageRes, MAX_PSEUDO_LENGTH)
+            AuthUiError.PSEUDO_TOO_LONG ->
+                testApplication.getString(messageRes, characters(MAX_PSEUDO_LENGTH))
             AuthUiError.PASSWORD_TOO_LONG ->
-                testApplication.getString(messageRes, TextLimits.PASSWORD)
+                testApplication.getString(messageRes, characters(TextLimits.PASSWORD))
             else -> testApplication.getString(messageRes)
           }
       compose.runOnIdle { state = state.copy(error = error) }
@@ -198,6 +200,12 @@ class AuthScreenTest {
   }
 
   private fun string(id: Int, vararg args: Any) = testApplication.getString(id, *args)
+
+  private fun characters(count: Int) =
+      testApplication.resources.countText(count, R.plurals.text_length_characters)
+
+  private fun passwordHint() =
+      string(R.string.auth_password_hint, PasswordRules.MIN_LENGTH, characters(TextLimits.PASSWORD))
 
   @Test
   fun logInFormShowsItsHeaderBackButtonAndSignUpLink() {
@@ -216,10 +224,7 @@ class AuthScreenTest {
     compose
         .onNodeWithTag(AuthTestTags.PASSWORD)
         .assertContentDescriptionEquals(string(R.string.auth_password))
-    compose
-        .onNodeWithText(
-            string(R.string.auth_password_hint, PasswordRules.MIN_LENGTH, TextLimits.PASSWORD))
-        .assertDoesNotExist()
+    compose.onNodeWithText(passwordHint()).assertDoesNotExist()
     compose
         .onNodeWithTag(AuthTestTags.SWITCH_MODE)
         .assertTextEquals(
@@ -246,10 +251,7 @@ class AuthScreenTest {
       }
     }
     compose.onNodeWithText(string(R.string.auth_sign_up_subtitle)).assertIsDisplayed()
-    compose
-        .onNodeWithText(
-            string(R.string.auth_password_hint, PasswordRules.MIN_LENGTH, TextLimits.PASSWORD))
-        .assertExists()
+    compose.onNodeWithText(passwordHint()).assertExists()
     compose.onNodeWithText(string(R.string.auth_confirm_password_placeholder)).assertExists()
     compose.onNodeWithTag(AuthTestTags.BACK).assertDoesNotExist()
     compose

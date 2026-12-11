@@ -17,6 +17,7 @@ import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.ui.components.AppBanner
 import com.android.sharemate.ui.components.AppBannerTone
 import com.android.sharemate.ui.components.AppPrimaryButton
+import com.android.sharemate.ui.itemCountText
 import com.android.sharemate.ui.theme.Dimens
 
 /** Stable Compose test tags for inventory save feedback and recovery actions. */
@@ -58,7 +59,7 @@ internal fun InventorySaveFeedback(
       }
   message?.let {
     AppBanner(
-        stringResource(it, InventorySubmission.MAX_ITEMS),
+        stringResource(it, itemCountText(InventorySubmission.MAX_ITEMS)),
         saveFeedbackTone(it),
         InventorySaveTestTags.STATUS,
         Modifier.padding(vertical = Dimens.spacingXs))

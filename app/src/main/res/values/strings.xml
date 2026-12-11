@@ -12,7 +12,6 @@
     <string name="greeting_robo_name" translatable="false">Robolectric</string>
     <string name="greeting_robo">Hello %1$s!</string>
     <string name="recipes_title">Recipes</string>
-    <string name="recipes_coming_soon">Coming soon</string>
 
     <string name="fridge_title">Fridge</string>
     <string name="fridge_card_actions">Actions for %1$s</string>
@@ -81,8 +80,16 @@
     <string name="fridge_expiration_confirm">OK</string>
     <string name="fridge_expiration_remove">Remove date</string>
     <string name="fridge_name_required">Enter an item name.</string>
-    <string name="fridge_name_too_long">An item name can have at most %1$d characters.</string>
+    <string name="fridge_name_too_long">An item name can have at most %1$s.</string>
     <string name="text_length_counter">%1$d/%2$d</string>
+    <plurals name="text_length_characters">
+        <item quantity="one">%d character</item>
+        <item quantity="other">%d characters</item>
+    </plurals>
+    <plurals name="inventory_item_limit">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
     <string name="fridge_date_invalid">Choose a valid expiration date.</string>
     <string name="fridge_save_failed">Could not save the item. Please try again.</string>
     <string name="fridge_load_failed">Could not load fridge items.</string>
@@ -90,8 +97,6 @@
     <string name="fridge_save">Save</string>
     <string name="fridge_saving">Saving…</string>
     <string name="fridge_cancel">Cancel</string>
-    <string name="fridge_item_category">Category: %1$s</string>
-    <string name="fridge_item_expiration">Expires: %1$s</string>
 
     <string name="household_choice_title">Set up your fridge</string>
     <string name="household_choice_description">Create a new household or join your roommates with an invite code.</string>
@@ -298,7 +303,6 @@
     <string name="balances_unavailable">Balances are available for shared households.</string>
     <string name="balances_error">Could not load balances. Please try again.</string>
     <string name="balances_you">You</string>
-    <string name="balances_member">Member %1$s</string>
     <string name="balances_you_owe">You owe %1$s %2$s</string>
 
     <string name="chat_title">Chat</string>
@@ -392,7 +396,7 @@
     <string name="inventory_save_submitting">Preparing inventory save…</string>
     <string name="inventory_save_pending">Items are waiting for server confirmation. They will sync when a connection is available.</string>
     <string name="inventory_save_success">Items saved to the shared fridge.</string>
-    <string name="inventory_save_failed">Items could not be saved. Your reviewed list is kept. Check the item details and try again (up to %1$d items).</string>
+    <string name="inventory_save_failed">Items could not be saved. Your reviewed list is kept. Check the item details and try again (up to %1$s).</string>
     <string name="inventory_save_recovery_failed">The previous save could not be checked. Try again before submitting another receipt.</string>
     <string name="purchase_set_aside">Set expense aside and scan another receipt</string>
     <string name="manual_debt_add">Add a debt</string>

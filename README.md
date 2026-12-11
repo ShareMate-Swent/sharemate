@@ -127,7 +127,7 @@ docs/                 design notes for the harder parts (see below)
 **Requirements**
 
 - Android Studio (recent stable), JDK 17
-- Android SDK 34 (`compileSdk`/`targetSdk` 34, `minSdk` 28)
+- Android SDK 35 (`compileSdk`/`targetSdk` 35, `minSdk` 28)
 - For instrumented tests and Cloud Functions: Node.js 22 and the Firebase CLI
   (`npm install -g firebase-tools`)
 

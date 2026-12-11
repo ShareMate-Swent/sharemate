@@ -39,6 +39,7 @@ import com.android.sharemate.resources.C
 import com.android.sharemate.ui.TextLengthCounter
 import com.android.sharemate.ui.barcode.BarcodeFormTestTags
 import com.android.sharemate.ui.barcode.BarcodePhotoPicker
+import com.android.sharemate.ui.characterCountText
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.photo.DiscardPhotoOnDispose
 import com.android.sharemate.ui.photo.OnPhotoPickerCancelled
@@ -277,7 +278,7 @@ private fun fridgeFormErrorText(error: FridgeFormError): String =
           stringResource(R.string.fridge_quantity_invalid, ItemQuantity.MIN, ItemQuantity.MAX)
       FridgeFormError.NAME_REQUIRED -> stringResource(R.string.fridge_name_required)
       FridgeFormError.NAME_TOO_LONG ->
-          stringResource(R.string.fridge_name_too_long, TextLimits.ITEM_NAME)
+          stringResource(R.string.fridge_name_too_long, characterCountText(TextLimits.ITEM_NAME))
       FridgeFormError.INVALID_EXPIRATION_DATE -> stringResource(R.string.fridge_date_invalid)
       FridgeFormError.SAVE_FAILED -> stringResource(R.string.fridge_save_failed)
     }

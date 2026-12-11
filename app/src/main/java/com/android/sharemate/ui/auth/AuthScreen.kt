@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.android.sharemate.R
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
+import com.android.sharemate.ui.characterCountText
 import com.android.sharemate.ui.theme.Dimens
 
 /** Tags shared by the authentication screens and their tests. */
@@ -179,7 +180,9 @@ private fun AuthForm(
             supportingText =
                 if (signingUp)
                     stringResource(
-                        R.string.auth_password_hint, PasswordRules.MIN_LENGTH, TextLimits.PASSWORD)
+                        R.string.auth_password_hint,
+                        PasswordRules.MIN_LENGTH,
+                        characterCountText(TextLimits.PASSWORD))
                 else null)
     if (signingUp && !pseudoOnly) {
       PasswordField(
@@ -284,8 +287,10 @@ private fun PasswordField(
 @Composable
 internal fun AuthUiError.messageText(): String =
     when (this) {
-      AuthUiError.PSEUDO_TOO_LONG -> stringResource(messageResource(), MAX_PSEUDO_LENGTH)
-      AuthUiError.PASSWORD_TOO_LONG -> stringResource(messageResource(), TextLimits.PASSWORD)
+      AuthUiError.PSEUDO_TOO_LONG ->
+          stringResource(messageResource(), characterCountText(MAX_PSEUDO_LENGTH))
+      AuthUiError.PASSWORD_TOO_LONG ->
+          stringResource(messageResource(), characterCountText(TextLimits.PASSWORD))
       else -> stringResource(messageResource())
     }
 

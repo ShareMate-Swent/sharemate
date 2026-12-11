@@ -78,6 +78,7 @@ internal fun AuthBackButton(onClick: () -> Unit, enabled: Boolean, modifier: Mod
  * @param label Shown above the field.
  * @param placeholder Shown inside the empty field.
  * @param supportingText Shown under the field, like a password rule.
+ * @param modifier Modifier of the whole group (label, field and supporting text).
  * @param fieldModifier Modifier of the field itself, where test tags go.
  */
 @Composable
@@ -86,8 +87,8 @@ internal fun AuthTextField(
     onValueChange: (String) -> Unit,
     label: String,
     enabled: Boolean,
-    fieldModifier: Modifier,
     modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
     placeholder: String? = null,
     supportingText: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
