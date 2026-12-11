@@ -99,9 +99,7 @@ agreed cutoff for older app versions.
    Confirm both callables are listed in `europe-west6`. Verify that the old app
    can submit a receipt and repeat the mixed-client settlement check from step 2.
    Pause retirement and keep the callable exports in the deployment branch until
-   the issue is fixed. Record the outcome in #590 and update the finance entries in
-   [policy §9](offline-online-policy.md#9-known-gaps-to-align-with-this-policy)
-   to match what shipped.
+   the issue is fixed. Record the outcome in #590.
 
 ## Manual debt deployment check
 

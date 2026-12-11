@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.update
  *
  * It only sees documents under an active listener. A write that nobody observes is covered by
  * [PendingWritesWaiter] only if it is already queued when that wait is asked, at launch or at a
- * reconnection; a write made later, while online, is not seen (policy section 9). Safe to use from
- * any thread.
+ * reconnection; a write made later, while online, is not seen (policy section 4.1). Safe to use
+ * from any thread.
  */
 class PendingWriteTracker {
   /**

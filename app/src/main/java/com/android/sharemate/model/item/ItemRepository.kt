@@ -88,7 +88,11 @@ interface ItemRepository {
    */
   fun updateItem(itemId: String, edit: ItemEdit): ItemWrite
 
-  /** Changes lifecycle only. ACTIVE also permits undoing an accidental consume/discard. */
+  /**
+   * Changes lifecycle only. `firestore.rules` accept a status change only while the item is ACTIVE,
+   * so an item that was consumed or discarded cannot be restored: the write is refused by the
+   * server.
+   */
   fun setItemStatus(itemId: String, status: ItemStatus): ItemWrite
 
   /**

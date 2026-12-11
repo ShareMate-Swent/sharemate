@@ -41,6 +41,9 @@ class RecipeDetailTestActivity : ImmediateStoreMainActivity() {
           throw e
         }
       }
+
+  override fun createRecipeFavorites(userId: String, householdId: String) =
+      DetailNavigationFixture.favorites
 }
 
 private object DetailNavigationFixture {
@@ -48,6 +51,7 @@ private object DetailNavigationFixture {
   var ids = defaultIds
   var suggestions = 0
   var cancelled = 0
+  var favorites = FakeRecipeFavorites()
   val requests = mutableListOf<Triple<String, String, CompletableDeferred<RecipeDetailResult>>>()
 }
 
@@ -64,6 +68,7 @@ class RecipeDetailNavigationTest {
           DetailNavigationFixture.suggestions = 0
           DetailNavigationFixture.cancelled = 0
           DetailNavigationFixture.requests.clear()
+          DetailNavigationFixture.favorites = FakeRecipeFavorites()
           val app = RuntimeEnvironment.getApplication()
           shadowOf(app.packageManager)
               .addActivityIfNotPresent(ComponentName(app, RecipeDetailTestActivity::class.java))
@@ -233,5 +238,33 @@ class RecipeDetailNavigationTest {
     }
     compose.onNodeWithTag(RecipeDetailTags.TITLE).assertTextEquals("New household")
     compose.runOnIdle { assertEquals(2, DetailNavigationFixture.suggestions) }
+  }
+
+  @Test
+  fun favoriteOpensItsDetailWithoutSuggestionsAndTheDetailStarUpdatesTheList() {
+    DetailNavigationFixture.favorites =
+        FakeRecipeFavorites(listOf(FavoriteRecipe("42", "Stored soup", listOf("Rice"))))
+    compose.runOnIdle { firebase.resolveInitialHousehold() }
+    compose.waitUntil(5000) {
+      compose.onAllNodesWithTag(C.Tag.fridge_screen_container).fetchSemanticsNodes().size == 1
+    }
+    compose.onNodeWithTag(NavigationTestTags.RECIPES_TAB).performClick()
+    compose.onNodeWithTag(RecipesTestTags.FAVORITES_CHIP).performClick()
+    compose.onNodeWithTag(RecipesTestTags.favoriteItem("42")).performClick()
+    compose.runOnIdle {
+      assertEquals("42", DetailNavigationFixture.requests.single().second)
+      DetailNavigationFixture.requests
+          .single()
+          .third
+          .complete(RecipeDetailResult.Success(detailFixture("42")))
+    }
+    compose.onNodeWithTag(RecipeDetailTags.FAVORITE).assertIsOn().performClick()
+    compose.onNodeWithTag(RecipeDetailTags.FAVORITE).assertIsOff()
+    compose.onNodeWithTag(RecipeDetailTags.BACK).performClick()
+    compose.onNodeWithTag(RecipesTestTags.FAVORITES_EMPTY).assertIsDisplayed()
+    compose.runOnIdle {
+      assertEquals(0, DetailNavigationFixture.suggestions)
+      assertTrue(DetailNavigationFixture.favorites.current.isEmpty())
+    }
   }
 }

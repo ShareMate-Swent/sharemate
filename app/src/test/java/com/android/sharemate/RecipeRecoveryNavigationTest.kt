@@ -192,6 +192,26 @@ class RecipeRecoveryNavigationTest {
   }
 
   @Test
+  fun authoritativeMembershipLossDeletesOnlyThatHouseholdsFavorites() {
+    val app = RuntimeEnvironment.getApplication() as ShareMateApplication
+    val user = FirebaseAuthTestRule.TEST_USER_ID
+    val homes = listOf("student-home", "other-home")
+    runBlocking {
+      homes.forEach {
+        app.recipeFavorites.bind(user, it).add(FavoriteRecipe("1", "Rice", listOf()))
+      }
+    }
+    val prefs = app.getSharedPreferences("recipe_favorites", 0)
+    val keys = homes.map { org.json.JSONArray(listOf(user, it)).toString() }
+    compose.runOnIdle { RecoveryFixture.homes.value = setOf("student-home") }
+    compose.waitUntil(5000) {
+      shadowOf(Looper.getMainLooper()).idle()
+      !prefs.contains(keys[1])
+    }
+    assertTrue(prefs.contains(keys[0]))
+  }
+
+  @Test
   fun refreshKeepsSameHouseholdPreviewsButSwitchClearsThem() {
     request()
     val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("recipe-previews", 0)

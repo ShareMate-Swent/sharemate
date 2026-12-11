@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -34,7 +33,6 @@ import coil.imageLoader
 import com.android.sharemate.R
 import com.android.sharemate.model.recipes.RecipeFailureReason
 import com.android.sharemate.ui.components.AppPrimaryButton
-import com.android.sharemate.ui.navigation.NavigationTestTags
 import com.android.sharemate.ui.theme.Dimens
 import java.util.concurrent.TimeUnit
 
@@ -45,7 +43,11 @@ import java.util.concurrent.TimeUnit
  *   waits for that failure's cooldown, unlike [onSuggestRecipes], which is the page action.
  * @param onSuggestRecipes Asks for new suggestions from the Suggest Recipes button.
  * @param canSuggestRecipes Whether that button is enabled; the ViewModel owns the rule.
- * @param onRecipeSelected Receives the stable provider ID of the activated card.
+ * @param onRecipeSelected Receives the stable provider ID of the activated card or favourite.
+ * @param favorites Stored favourites and whether the Favorites view replaces the suggestions.
+ * @param onToggleFavorite Receives the ID of the recipe whose star was tapped and the state the
+ *   user asked for: true stars it, false unstars it.
+ * @param onShowFavorites Shows or hides the Favorites view; it never requests recipes.
  */
 @Composable
 fun RecipesContent(
@@ -59,7 +61,15 @@ fun RecipesContent(
     onAccess: () -> Unit,
     onSuggestRecipes: () -> Unit,
     canSuggestRecipes: Boolean,
+    favorites: RecipeFavoritesUiState = RecipeFavoritesUiState(),
+    onToggleFavorite: (String, Boolean) -> Unit = { _, _ -> },
+    onShowFavorites: (Boolean) -> Unit = {},
 ) {
+  if (favorites.showing) {
+    RecipeFavoritesContent(
+        favorites, onShowFavorites, onRecipeSelected, onToggleFavorite, modifier = modifier)
+    return
+  }
   val previews = state as? RecipesUiState.Previews
   val listTag =
       if (state.liveResult?.recipes?.isNotEmpty() == true || previews != null) RecipesTestTags.LIST
@@ -72,10 +82,7 @@ fun RecipesContent(
           .padding(
               horizontal = Dimens.screenHorizontalPadding, vertical = Dimens.screenVerticalPadding),
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
-        Text(
-            stringResource(R.string.recipes_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.testTag(NavigationTestTags.PAGE_CONTENT).semantics { heading() })
+        RecipesHeader(favorites, onShowFavorites)
         AppPrimaryButton(
             text = stringResource(R.string.recipes_suggest),
             onClick = onSuggestRecipes,
@@ -151,7 +158,11 @@ fun RecipesContent(
                   if (success != null)
                       items(success.recipes, key = { it.id }) { recipe ->
                         RecipeCard(
-                            recipe, { onRecipeSelected(recipe.id) }, imageLoader = imageLoader)
+                            recipe,
+                            { onRecipeSelected(recipe.id) },
+                            imageLoader = imageLoader,
+                            isFavorite = recipe.id in favorites.ids,
+                            onToggleFavorite = { onToggleFavorite(recipe.id, it) })
                       }
                   if (previews != null)
                       items(previews.snapshot.recipes, key = { it.id }) { recipe ->
@@ -204,6 +215,20 @@ object RecipesTestTags {
   const val PREVIEWS = "recipes_previews"
   /** List container when only status feedback is displayed. */
   const val STATUS_LIST = "recipe_status_list"
+  /** Chip that shows or hides the Favorites view. */
+  const val FAVORITES_CHIP = "recipes_favorites_chip"
+  /** List of stored favourites in the Favorites view. */
+  const val FAVORITES_LIST = "recipes_favorites_list"
+  /** Message shown when no favourite is stored. */
+  const val FAVORITES_EMPTY = "recipes_favorites_empty"
+  /** Message shown when a star was refused because the favourites limit is reached. */
+  const val FAVORITES_FULL = "recipes_favorites_full"
+
+  /** Star toggle of the recipe [id], on its card or its favourite item. */
+  fun favorite(id: String) = "recipe_favorite_$id"
+
+  /** Favourite item of the recipe [id] in the Favorites view; opens its details. */
+  fun favoriteItem(id: String) = "recipe_favorite_item_$id"
 
   fun card(id: String) = "recipe_card_$id"
 
