@@ -318,7 +318,7 @@ open class MainActivity : ComponentActivity() {
   protected open fun createRecipeFavorites(
       userId: String,
       householdId: String
-  ): RecipeFavoritesRepository = shareMateApp.recipeFavorites.bind(userId, householdId)
+  ): RecipeFavoritesRepository = shareMateApp.recipeFavoritesFor(userId, householdId)
 
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
   protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {

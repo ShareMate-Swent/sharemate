@@ -15,9 +15,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Favourite state and toggling shared by the suggestion and detail ViewModels.
+ * Favourite state and starring shared by the suggestion and detail ViewModels.
  *
- * @param scope The owning ViewModel's scope; collection and toggles run in it.
+ * @param scope The owning ViewModel's scope; collection and writes run in it. A write already
+ *   started still finishes when this scope ends if [repository] runs it elsewhere, as
+ *   [com.android.sharemate.model.recipes.OutlivingRecipeFavorites] does in the app.
  */
 internal class RecipeFavoriteActions(
     private val scope: CoroutineScope,
@@ -40,11 +42,17 @@ internal class RecipeFavoriteActions(
           }
           .stateIn(scope, SharingStarted.Eagerly, false)
 
-  /** Removes [id] when it is a favourite, otherwise adds the recipe [build] returns, if any. */
-  fun toggle(id: String, build: () -> FavoriteRecipe?) {
-    scope.launch {
-      if (items.value.any { it.id == id }) repository.remove(id)
-      else build()?.let { refused.value = !repository.add(it) }
+  /**
+   * Makes [id] a favourite when [favorite] is true, adding the recipe [build] returns, if any, and
+   * removes it otherwise. It follows the state the user asked for, never the collected list, which
+   * can be stale; both writes are safe to repeat, so a quick double tap changes nothing more.
+   */
+  fun setFavorite(id: String, favorite: Boolean, build: () -> FavoriteRecipe?) {
+    if (!favorite) {
+      scope.launch { repository.remove(id) }
+      return
     }
+    val recipe = build() ?: return
+    scope.launch { refused.value = !repository.add(recipe) }
   }
 }

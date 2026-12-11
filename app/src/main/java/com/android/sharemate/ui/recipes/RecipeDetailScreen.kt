@@ -96,7 +96,7 @@ fun RecipeDetailScreen(
       onSignIn = onSignIn,
       onAccess = onAccess,
       favorite = RecipeDetailFavorite(recipeId in favoriteIds, limitReached),
-      onToggleFavorite = viewModel::toggleFavorite)
+      onToggleFavorite = viewModel::setFavorite)
 }
 
 /**
@@ -113,8 +113,9 @@ internal data class RecipeDetailFavorite(
 /**
  * Scrollable text-only provider content; missing data never receives invented defaults.
  *
- * [favorite] drives the star shown next to a loaded recipe's title; the star is hidden while
- * [onToggleFavorite] is null or the recipe is not loaded.
+ * [favorite] drives the star shown next to a loaded recipe's title; [onToggleFavorite] receives the
+ * state the user asked for. The star is hidden while [onToggleFavorite] is null or the recipe is
+ * not loaded.
  */
 @Composable
 internal fun RecipeDetailContent(
@@ -128,7 +129,7 @@ internal fun RecipeDetailContent(
     onSignIn: () -> Unit = onBack,
     onAccess: () -> Unit = onBack,
     favorite: RecipeDetailFavorite = RecipeDetailFavorite(),
-    onToggleFavorite: (() -> Unit)? = null,
+    onToggleFavorite: ((Boolean) -> Unit)? = null,
 ) {
   Column(Modifier.fillMaxSize().padding(horizontal = Dimens.screenHorizontalPadding)) {
     TextButton(onClick = onBack, modifier = Modifier.testTag(RecipeDetailTags.BACK)) {
@@ -174,7 +175,7 @@ private fun DetailBody(
     imageLoader: ImageLoader,
     modifier: Modifier,
     favorite: RecipeDetailFavorite,
-    onToggleFavorite: (() -> Unit)?,
+    onToggleFavorite: ((Boolean) -> Unit)?,
 ) {
   Column(
       modifier.verticalScroll(rememberScrollState()).testTag(RecipeDetailTags.CONTENT),

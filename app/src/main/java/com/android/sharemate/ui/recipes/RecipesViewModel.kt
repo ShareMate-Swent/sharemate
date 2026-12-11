@@ -87,9 +87,12 @@ internal constructor(
     showingFavorites.value = show
   }
 
-  /** Removes [recipeId] from the favourites, or adds it from the displayed live suggestions. */
-  fun toggleFavorite(recipeId: String) {
-    favoriteActions.toggle(recipeId) {
+  /**
+   * Adds [recipeId] from the displayed live suggestions when [favorite] is true, and removes it
+   * from the favourites otherwise.
+   */
+  fun setFavorite(recipeId: String, favorite: Boolean) {
+    favoriteActions.setFavorite(recipeId, favorite) {
       mutableState.value.liveResult
           ?.recipes
           ?.firstOrNull { it.id == recipeId }

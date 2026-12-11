@@ -11,6 +11,8 @@ import com.android.sharemate.model.household.LeftHouseholdMemory
 import com.android.sharemate.model.image.CommonsFoodImageRepository
 import com.android.sharemate.model.image.FoodImageSelector
 import com.android.sharemate.model.image.ReceiptItemImages
+import com.android.sharemate.model.recipes.OutlivingRecipeFavorites
+import com.android.sharemate.model.recipes.RecipeFavoritesRepository
 import com.android.sharemate.model.recipes.SharedPreferencesRecipeFavorites
 import com.android.sharemate.model.sync.AndroidNetworkStatusSource
 import com.android.sharemate.model.sync.FirestorePendingWritesWaiter
@@ -59,6 +61,13 @@ open class ShareMateApplication : Application(), SyncStatusHost {
   internal val foodCatalog by lazy { FoodCatalog.fromAssets(this) }
 
   private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  /**
+   * Favourite recipes of [userId] in [householdId]. Writes run in the process scope, so a star
+   * tapped just before leaving a screen is still saved.
+   */
+  internal fun recipeFavoritesFor(userId: String, householdId: String): RecipeFavoritesRepository =
+      OutlivingRecipeFavorites(recipeFavorites.bind(userId, householdId), processScope)
 
   internal val foodImageSelector by lazy {
     FoodImageSelector(CommonsFoodImageRepository(), foodCatalog)

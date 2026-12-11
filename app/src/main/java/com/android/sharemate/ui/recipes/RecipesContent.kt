@@ -45,7 +45,8 @@ import java.util.concurrent.TimeUnit
  * @param canSuggestRecipes Whether that button is enabled; the ViewModel owns the rule.
  * @param onRecipeSelected Receives the stable provider ID of the activated card or favourite.
  * @param favorites Stored favourites and whether the Favorites view replaces the suggestions.
- * @param onToggleFavorite Receives the ID of the recipe whose star was tapped.
+ * @param onToggleFavorite Receives the ID of the recipe whose star was tapped and the state the
+ *   user asked for: true stars it, false unstars it.
  * @param onShowFavorites Shows or hides the Favorites view; it never requests recipes.
  */
 @Composable
@@ -64,7 +65,7 @@ fun RecipesContent(
     onSuggestRecipes: () -> Unit,
     canSuggestRecipes: Boolean,
     favorites: RecipeFavoritesUiState = RecipeFavoritesUiState(),
-    onToggleFavorite: (String) -> Unit = {},
+    onToggleFavorite: (String, Boolean) -> Unit = { _, _ -> },
     onShowFavorites: (Boolean) -> Unit = {},
 ) {
   if (favorites.showing) {
@@ -170,7 +171,7 @@ fun RecipesContent(
                             { onRecipeSelected(recipe.id) },
                             imageLoader = imageLoader,
                             isFavorite = recipe.id in favorites.ids,
-                            onToggleFavorite = { onToggleFavorite(recipe.id) })
+                            onToggleFavorite = { onToggleFavorite(recipe.id, it) })
                       }
                   if (previews != null)
                       items(previews.snapshot.recipes, key = { it.id }) { recipe ->

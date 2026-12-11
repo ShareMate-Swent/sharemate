@@ -72,14 +72,14 @@ class RecipeFavoritesViewModelTest : RecipeClock {
   fun starFromLiveCardStoresUsedThenMissingNamesAndSecondTapRemovesIt() = runTest {
     val fake = FakeRecipeFavorites()
     val vm = loaded(fake)
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
     runCurrent()
     assertEquals(listOf(FavoriteRecipe("12", "Soup", listOf("Rice", "Salt", "Leek"))), fake.current)
     assertEquals(setOf("12"), vm.favoritesState.value.ids)
-    vm.toggleFavorite("13")
+    vm.setFavorite("13", true)
     runCurrent()
     assertEquals(listOf("13", "12"), vm.favoritesState.value.items.map { it.id })
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", false)
     runCurrent()
     assertEquals(listOf("12"), fake.removeCalls)
     assertEquals(setOf("13"), vm.favoritesState.value.ids)
@@ -89,10 +89,10 @@ class RecipeFavoritesViewModelTest : RecipeClock {
   fun idsOutsideTheLiveResultAreNeverAdded() = runTest {
     val fake = FakeRecipeFavorites()
     val idle = list(fake)
-    idle.toggleFavorite("12")
+    idle.setFavorite("12", true)
     runCurrent()
     val vm = loaded(fake)
-    vm.toggleFavorite("99")
+    vm.setFavorite("99", true)
     runCurrent()
     assertTrue(fake.addCalls.isEmpty())
     assertTrue(vm.favoritesState.value.items.isEmpty())
@@ -127,7 +127,7 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     for ((count, refused) in listOf(48 to false, 49 to false, 50 to true)) {
       val fake = FakeRecipeFavorites(stored(count))
       val vm = loaded(fake)
-      vm.toggleFavorite("12")
+      vm.setFavorite("12", true)
       runCurrent()
       assertEquals("count $count", refused, vm.favoritesState.value.limitReached)
       assertEquals("count $count", !refused, "12" in vm.favoritesState.value.ids)
@@ -136,13 +136,13 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     val fake = FakeRecipeFavorites(stored(MAX_RECIPE_FAVORITES))
     val vm = loaded(fake)
     val other = list(fake)
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
     runCurrent()
     assertTrue(vm.favoritesState.value.limitReached)
-    other.toggleFavorite("100")
+    other.setFavorite("100", false)
     runCurrent()
     assertFalse(vm.favoritesState.value.limitReached)
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
     runCurrent()
     assertTrue("12" in other.favoritesState.value.ids)
     assertFalse(vm.favoritesState.value.limitReached)
@@ -152,8 +152,8 @@ class RecipeFavoritesViewModelTest : RecipeClock {
   fun writeFailureBelowTheLimitChangesNothingAndShowsNoLimitMessage() = runTest {
     val fake = FakeRecipeFavorites(stored(10)).apply { failWrites = true }
     val vm = loaded(fake)
-    vm.toggleFavorite("12")
-    vm.toggleFavorite("100")
+    vm.setFavorite("12", true)
+    vm.setFavorite("100", false)
     runCurrent()
     assertEquals(stored(10), vm.favoritesState.value.items)
     assertFalse(vm.favoritesState.value.limitReached)
@@ -164,10 +164,10 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     val fake = FakeRecipeFavorites(stored(MAX_RECIPE_FAVORITES - 1)).apply { failWrites = true }
     val vm = loaded(fake)
     val other = loaded(fake)
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
     runCurrent()
     fake.failWrites = false
-    other.toggleFavorite("13")
+    other.setFavorite("13", true)
     runCurrent()
     assertEquals(MAX_RECIPE_FAVORITES, fake.current.size)
     assertFalse(vm.favoritesState.value.limitReached)
@@ -184,26 +184,88 @@ class RecipeFavoritesViewModelTest : RecipeClock {
           override suspend fun remove(recipeId: String) = Unit
         }
     val vm = loaded(broken)
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
     runCurrent()
     assertEquals(RecipeFavoritesUiState(), vm.favoritesState.value)
     val detail = detail(broken)
     detail.open("12")
-    detail.toggleFavorite()
+    detail.setFavorite(true)
     runCurrent()
     assertTrue(detail.favoriteIds.value.isEmpty())
     assertTrue(detail.uiState.value is RecipeDetailUiState.Success)
   }
 
   @Test
-  fun quickDoubleTapEndsStarredWithoutDuplicate() = runTest {
+  fun quickDoubleTapOnAnEmptyStarEndsStarredWithoutDuplicate() = runTest {
     val fake = FakeRecipeFavorites()
     val vm = loaded(fake)
-    vm.toggleFavorite("12")
-    vm.toggleFavorite("12")
+    vm.setFavorite("12", true)
+    vm.setFavorite("12", true)
     runCurrent()
     assertEquals(listOf("12"), fake.current.map { it.id })
     assertEquals(setOf("12"), vm.favoritesState.value.ids)
+  }
+
+  /**
+   * Stephan's case: another screen removed the favourite just before this star redrew, so the user
+   * taps a star that is still filled. The tap asks to unstar, which never adds the recipe back.
+   */
+  @Test
+  fun tappingAStaleFilledStarAfterAnotherScreenRemovedItNeverAddsItBack() = runTest {
+    val fake = FakeRecipeFavorites(listOf(FavoriteRecipe("12", "Soup", listOf("Rice"))))
+    val vm = loaded(fake)
+    assertEquals(setOf("12"), vm.favoritesState.value.ids)
+    fake.remove("12")
+    vm.setFavorite("12", false)
+    runCurrent()
+    assertTrue(fake.addCalls.isEmpty())
+    assertTrue(fake.current.isEmpty())
+    assertTrue(vm.favoritesState.value.ids.isEmpty())
+  }
+
+  @Test
+  fun tappingAStaleEmptyStarAfterAnotherScreenAddedItKeepsOneFavorite() = runTest {
+    val fake = FakeRecipeFavorites()
+    val vm = loaded(fake)
+    loaded(fake).setFavorite("12", true)
+    vm.setFavorite("12", true)
+    runCurrent()
+    assertEquals(listOf("12"), fake.current.map { it.id })
+    assertTrue(fake.removeCalls.isEmpty())
+  }
+
+  /**
+   * Hubasa's case: Back right after a detail star clears the detail ViewModel while the store is
+   * still writing. With the app's [OutlivingRecipeFavorites] the star and the unstar are still
+   * saved.
+   */
+  @Test
+  fun aDetailStarIsStillSavedWhenTheUserLeavesBeforeTheWriteEnds() = runTest {
+    val fake = FakeRecipeFavorites()
+    val slow =
+        object : RecipeFavoritesRepository by fake {
+          override suspend fun add(recipe: FavoriteRecipe): Boolean {
+            delay(SLOW_WRITE_MILLIS)
+            return fake.add(recipe)
+          }
+
+          override suspend fun remove(recipeId: String) {
+            delay(SLOW_WRITE_MILLIS)
+            fake.remove(recipeId)
+          }
+        }
+    val app = CoroutineScope(SupervisorJob() + dispatcher)
+    for ((favorite, expected) in listOf(true to listOf("12"), false to emptyList())) {
+      val vm = detail(OutlivingRecipeFavorites(slow, app))
+      vm.open("12")
+      runCurrent()
+      vm.setFavorite(favorite)
+      runCurrent()
+      store.clear()
+      advanceUntilIdle()
+      assertEquals("favorite $favorite", expected, fake.current.map { it.id })
+    }
+    app.cancel()
   }
 
   @Test
@@ -221,7 +283,7 @@ class RecipeFavoritesViewModelTest : RecipeClock {
       vm.open("12")
       if (name == "not loaded") vm.leave()
       runCurrent()
-      vm.toggleFavorite()
+      vm.setFavorite(true)
       runCurrent()
       assertTrue(name, fake.addCalls.isEmpty() && fake.removeCalls.isEmpty())
     }
@@ -239,13 +301,13 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     val suggestions = list(fake)
     val vm = detail(fake) { RecipeDetailResult.Success(recipe) }
     vm.open("12")
-    vm.toggleFavorite()
+    vm.setFavorite(true)
     runCurrent()
     val expected = FavoriteRecipe("12", "Big soup", names.take(MAX_FAVORITE_INGREDIENTS))
     assertEquals(listOf(expected), fake.addCalls)
     assertEquals(listOf(expected), suggestions.favoritesState.value.items)
     assertEquals(setOf("12"), vm.favoriteIds.value)
-    suggestions.toggleFavorite("12")
+    suggestions.setFavorite("12", false)
     runCurrent()
     assertTrue(vm.favoriteIds.value.isEmpty())
   }
@@ -255,7 +317,7 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     val fake = FakeRecipeFavorites(stored(MAX_RECIPE_FAVORITES))
     val vm = detail(fake)
     vm.open("12")
-    vm.toggleFavorite()
+    vm.setFavorite(true)
     runCurrent()
     assertTrue(vm.favoriteLimitReached.value)
     assertFalse("12" in vm.favoriteIds.value)
@@ -276,5 +338,9 @@ class RecipeFavoritesViewModelTest : RecipeClock {
       assertEquals(setOf("100", "101"), vm.favoriteIds.value)
       assertTrue(fake.removeCalls.isEmpty())
     }
+  }
+
+  private companion object {
+    const val SLOW_WRITE_MILLIS = 1_000L
   }
 }

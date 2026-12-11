@@ -52,7 +52,8 @@ private const val TITLE_MAX_LINES = 3
  *
  * @param onClick Activates the card to open its recipe details.
  * @param isFavorite Whether the recipe is a favourite: a filled star.
- * @param onToggleFavorite Stars or unstars the recipe; null hides the star.
+ * @param onToggleFavorite Receives the state the user asked for: true stars the recipe, false
+ *   unstars it; null hides the star.
  */
 @Composable
 fun RecipeCard(
@@ -61,7 +62,7 @@ fun RecipeCard(
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
     isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null,
+    onToggleFavorite: ((Boolean) -> Unit)? = null,
 ) {
   val openLabel = stringResource(R.string.recipe_detail_open, data.title)
   Card(

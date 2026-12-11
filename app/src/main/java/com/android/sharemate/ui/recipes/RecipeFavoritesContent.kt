@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -58,7 +59,8 @@ internal fun RecipesHeader(favorites: RecipeFavoritesUiState, onShowFavorites: (
 @Composable
 internal fun RecipeFavoritesFullMessage(tag: String) {
   Text(
-      stringResource(R.string.recipes_favorites_full, MAX_RECIPE_FAVORITES),
+      pluralStringResource(
+          R.plurals.recipes_favorites_full, MAX_RECIPE_FAVORITES, MAX_RECIPE_FAVORITES),
       color = MaterialTheme.colorScheme.error,
       style = MaterialTheme.typography.bodyMedium,
       modifier = Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite })
@@ -68,14 +70,15 @@ internal fun RecipeFavoritesFullMessage(tag: String) {
  * The Favorites view: header, then the stored favourites newest first or an empty message. Works
  * without the network; opening a favourite goes through [onRecipeSelected].
  *
- * @param onToggleFavorite Receives the ID of the favourite whose star was tapped, to remove it.
+ * @param onToggleFavorite Receives the ID of the favourite whose star was tapped and the state the
+ *   user asked for: false removes it.
  */
 @Composable
 internal fun RecipeFavoritesContent(
     favorites: RecipeFavoritesUiState,
     onShowFavorites: (Boolean) -> Unit,
     onRecipeSelected: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
+    onToggleFavorite: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -96,15 +99,20 @@ internal fun RecipeFavoritesContent(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag(RecipesTestTags.FAVORITES_LIST),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingM)) {
               items(favorites.items, key = { it.id }) { recipe ->
-                RecipeFavoriteItem(
-                    recipe, { onRecipeSelected(recipe.id) }, { onToggleFavorite(recipe.id) })
+                RecipeFavoriteItem(recipe, { onRecipeSelected(recipe.id) }) {
+                  onToggleFavorite(recipe.id, it)
+                }
               }
             }
       }
 }
 
 @Composable
-private fun RecipeFavoriteItem(recipe: FavoriteRecipe, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun RecipeFavoriteItem(
+    recipe: FavoriteRecipe,
+    onOpen: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
   val openLabel = stringResource(R.string.recipe_detail_open, recipe.title)
   Card(
       onClick = onOpen,
@@ -133,7 +141,7 @@ private fun RecipeFavoriteItem(recipe: FavoriteRecipe, onOpen: () -> Unit, onRem
           RecipeFavoriteToggle(
               recipe.title,
               checked = true,
-              onToggle = onRemove,
+              onToggle = onToggle,
               tag = RecipesTestTags.favorite(recipe.id))
         }
       }
@@ -144,17 +152,18 @@ private fun RecipeFavoriteItem(recipe: FavoriteRecipe, onOpen: () -> Unit, onRem
  * card's open action, and its description names the recipe.
  *
  * @param checked Whether the recipe is a favourite: a filled star.
+ * @param onToggle Receives the state the user asked for: true to star, false to unstar.
  */
 @Composable
 internal fun RecipeFavoriteToggle(
     title: String,
     checked: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (Boolean) -> Unit,
     tag: String,
 ) {
   IconToggleButton(
       checked = checked,
-      onCheckedChange = { onToggle() },
+      onCheckedChange = onToggle,
       modifier =
           Modifier.sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
               .testTag(tag)) {

@@ -68,10 +68,13 @@ class RecipeDetailViewModel(
   /** True after a star was refused because the favourites limit is reached. */
   val favoriteLimitReached: StateFlow<Boolean> = favoriteActions.limitReached
 
-  /** Stars or unstars the loaded recipe; does nothing unless details loaded successfully. */
-  fun toggleFavorite() {
+  /**
+   * Stars the loaded recipe when [favorite] is true and unstars it otherwise; does nothing unless
+   * details loaded successfully.
+   */
+  fun setFavorite(favorite: Boolean) {
     val recipe = (mutableState.value as? RecipeDetailUiState.Success)?.recipe ?: return
-    favoriteActions.toggle(recipe.id) {
+    favoriteActions.setFavorite(recipe.id, favorite) {
       FavoriteRecipe(
           recipe.id,
           recipe.title,

@@ -62,7 +62,7 @@ fun RecipesScreen(
           onSignIn = onSignIn,
           onAccess = onAccess,
           favorites = favorites,
-          onToggleFavorite = viewModel::toggleFavorite,
+          onToggleFavorite = viewModel::setFavorite,
           onShowFavorites = viewModel::showFavorites)
     }
   }

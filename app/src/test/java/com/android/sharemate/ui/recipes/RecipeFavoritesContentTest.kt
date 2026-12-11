@@ -47,7 +47,7 @@ class RecipeFavoritesContentTest {
               onSuggestRecipes = { requests++ },
               canSuggestRecipes = true,
               favorites = favorites.value,
-              onToggleFavorite = { toggled += it },
+              onToggleFavorite = { id, favorite -> toggled += "$id:$favorite" },
               onShowFavorites = { shown += it })
         }
       }
@@ -60,7 +60,7 @@ class RecipeFavoritesContentTest {
               {},
               {},
               favorite = detailFavorite.value,
-              onToggleFavorite = { toggled += "detail" })
+              onToggleFavorite = { toggled += "detail:$it" })
         }
       }
 
@@ -109,10 +109,11 @@ class RecipeFavoritesContentTest {
         .assertWidthIsAtLeast(Dimens.minTouchTarget)
         .assertHeightIsAtLeast(Dimens.minTouchTarget)
         .performClick()
-    assertEquals(listOf("12"), toggled)
+    assertEquals(listOf("12:true"), toggled)
     assertNull(selected)
     compose.runOnIdle { favorites.value = RecipeFavoritesUiState(listOf(older.copy(id = "12"))) }
-    star("12").assertIsOn()
+    star("12").assertIsOn().performClick()
+    assertEquals(listOf("12:true", "12:false"), toggled)
     compose.onNodeWithTag(RecipesTestTags.card("12")).performClick()
     assertEquals("12", selected)
   }
@@ -136,7 +137,7 @@ class RecipeFavoritesContentTest {
     compose.onNodeWithTag(RecipesTestTags.favoriteItem("2")).performClick()
     assertEquals("2", selected)
     star("1").assertIsOn().assertContentDescriptionEquals("Favorite: Older").performClick()
-    assertEquals(listOf("1"), toggled)
+    assertEquals(listOf("1:false"), toggled)
     assertEquals("2", selected)
     compose.onNodeWithTag(RecipesTestTags.FAVORITES_CHIP).performClick()
     assertEquals(listOf(false), shown)
@@ -184,7 +185,7 @@ class RecipeFavoritesContentTest {
         .assertIsOff()
         .assertContentDescriptionEquals("Favorite: Soup")
         .performClick()
-    assertEquals(listOf("detail"), toggled)
+    assertEquals(listOf("detail:true"), toggled)
     compose.onNodeWithTag(RecipeDetailTags.FAVORITE_FULL).assertDoesNotExist()
     compose.runOnIdle { detailFavorite.value = RecipeDetailFavorite(true, limitReached = true) }
     compose.onNodeWithTag(RecipeDetailTags.FAVORITE).assertIsOn()
