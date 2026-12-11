@@ -278,10 +278,11 @@ class RecipeFavoritesStoreTest {
 
   /**
    * Pins the accepted limitation of #784: after a failed purge and a restart, the favourites show
-   * again until the next authoritative snapshot deletes them and closes the scope.
+   * again and accept adds until the next authoritative snapshot deletes them all and closes the
+   * scope.
    */
   @Test
-  fun afterAFailedPurgeAndARestartFavoritesShowUntilTheNextSnapshot() = runTest {
+  fun afterAFailedPurgeAndARestartFavoritesShowAndAcceptAddsUntilTheNextSnapshot() = runTest {
     val disk = mutableMapOf<String, Any?>()
     val favorites = store(AndroidLikeContext(context, disk))
     assertTrue(favorites.bind("alice", "h1").add(recipe("1")))
@@ -298,6 +299,10 @@ class RecipeFavoritesStoreTest {
     }
     testScheduler.runCurrent()
     assertEquals(listOf("1"), seen.last())
+    assertTrue(left.add(recipe("4")))
+    testScheduler.runCurrent()
+    assertEquals(listOf("4", "1"), seen.last())
+    assertTrue(key("alice", "h1") in disk)
 
     restarted.retainHouseholds("alice", setOf("h2"))
     testScheduler.runCurrent()

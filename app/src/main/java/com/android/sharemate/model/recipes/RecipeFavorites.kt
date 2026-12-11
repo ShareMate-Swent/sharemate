@@ -75,8 +75,11 @@ object NoRecipeFavorites : RecipeFavoritesRepository {
  *
  * Known limitation, accepted for #784: the confirmed membership and the pending deletions live only
  * in memory. If the purge commit fails and the process dies before a later commit succeeds, the
- * favourites are still on disk after a restart and show again until the next authoritative snapshot
- * reaches [retainHouseholds], which deletes them and closes the scope. A guard that hid every scope
+ * favourites are still on disk after a restart. Until the next authoritative snapshot reaches
+ * [retainHouseholds], they show again and the scope accepts adds and removals; that snapshot
+ * deletes the whole scope, adds included, and closes it. Offline, the household gate shows the
+ * household just left in the same interval (`LeftHouseholdFilter` remembers a leave only per
+ * process), so the favourites show with the rest of that household. A guard that hid every scope
  * until that snapshot would hide all favourites offline, and a stored marker would sit in the same
  * storage whose commit just failed.
  *
