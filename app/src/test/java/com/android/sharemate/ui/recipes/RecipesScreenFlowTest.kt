@@ -39,8 +39,7 @@ class RecipesScreenFlowTest {
                 calls++
                 pending.await()
               },
-              previews = NoRecipePreviewStore,
-              presentation = RecipePresentation())
+              previews = NoRecipePreviewStore)
           .also { store.put("recipes", it) }
 
   @After
@@ -128,4 +127,4 @@ internal fun RecipeTestScreen(
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isDemo: Boolean = false,
-): Unit = RecipesScreen(viewModel, onRecipeSelected, modifier, isDemo, {}, {}, {})
+): Unit = RecipesScreen(viewModel, onRecipeSelected, modifier, isDemo, {}, {})

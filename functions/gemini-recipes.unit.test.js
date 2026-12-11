@@ -27,6 +27,9 @@ const streamed = chunks => {
   });
   return { state, transport: async () => new Response(body) };
 };
+/** Schema keywords that bound arrays or numbers; Gemini rejects nested ones as too many states. */
+const boundKeys = value => typeof value !== "object" || value === null ? [] : Object.entries(value).flatMap(([k, v]) =>
+  [...(["minItems", "maxItems", "minimum", "maximum"].includes(k) ? [k] : []), ...boundKeys(v)]);
 const rejectsWith = (promise, code, reason) => assert.rejects(promise, error => {
   const visible = JSON.stringify(error) + error.message;
   return error.code === code && error.details.reason === reason && !visible.includes(key) && !visible.includes(providerText);
@@ -58,7 +61,7 @@ test("sends one JSON POST to the fixed endpoint with the key only in a header", 
   assert.match(systemInstruction.parts[0].text, /Return at most 12 realistic recipes/);
   const recipes = generationConfig.responseJsonSchema.properties.recipes;
   assert.equal(recipes.type, "array");
-  assert.equal(recipes.maxItems, 12);
+  assert.deepEqual(boundKeys(generationConfig.responseJsonSchema), []);
   assert.deepEqual(recipes.items.required, ["title", "ingredients"]);
   assert.deepEqual(recipes.items.properties.ingredients.items.properties.ownedIndex, { type: ["integer", "null"] });
   assert.deepEqual(result, [recipe()]);
@@ -91,7 +94,6 @@ test("rejects any malformed, incomplete or blocked response as a whole", async (
     "non-text part": parts([{ text: 1 }]),
     "recipes not array": envelope({ recipes: {} }),
     "payload is array": envelope([recipe()]),
-    "16 recipes": ok(Array(RESULT_LIMIT + 1).fill(recipe())),
     "invalid UTF-8": new Uint8Array([0xff, 0xfe]),
     "recipe not object": ok([null]),
     "ingredient not object": ok([recipe({ ingredients: ["milk"] })]),
@@ -142,9 +144,15 @@ test("without a limit it keeps the 10-recipe contract of installed builds", asyn
   };
   const result = await requestGeminiRecipes({ key, transport, ingredients });
   assert.equal(result.length, LEGACY_RESULT_LIMIT);
-  assert.equal(body.generationConfig.responseJsonSchema.properties.recipes.maxItems, LEGACY_RESULT_LIMIT);
-  await rejectsWith(requestGeminiRecipes({ key, ingredients,
-    transport: reply(ok(Array(LEGACY_RESULT_LIMIT + 1).fill(recipe()))) }), "data-loss", "malformed");
+  assert.match(body.systemInstruction.parts[0].text, new RegExp(`Return at most ${LEGACY_RESULT_LIMIT} `));
+});
+
+test("keeps the first recipes when Gemini returns more than the limit", async () => {
+  const titled = Array.from({ length: RESULT_LIMIT + 1 }, (_, i) => recipe({ title: `Soup ${i}` }));
+  const result = await run(reply(ok(titled)));
+  assert.deepEqual(result.map(r => r.title), titled.slice(0, RESULT_LIMIT).map(r => r.title));
+  const legacy = await requestGeminiRecipes({ key, ingredients, transport: reply(ok(titled)) });
+  assert.equal(legacy.length, LEGACY_RESULT_LIMIT);
 });
 
 test("counts UTF-8 bytes, not UTF-16 code units", async () => {

@@ -36,7 +36,6 @@ internal constructor(
     private val repository: RecipeRepository,
     private val recovery: RecipeListRecovery,
     private val clock: RecipeClock,
-    private val presentation: RecipePresentation,
     favorites: RecipeFavoritesRepository = NoRecipeFavorites,
 ) : ViewModel() {
   /** Binds recovery to the caller's session-scoped preview store. */
@@ -44,9 +43,8 @@ internal constructor(
       repository: RecipeRepository,
       previews: RecipePreviewStore,
       clock: RecipeClock = SystemRecipeClock,
-      presentation: RecipePresentation = RecipePresentation(),
       favorites: RecipeFavoritesRepository = NoRecipeFavorites,
-  ) : this(repository, RecipeListRecovery(previews), clock, presentation, favorites)
+  ) : this(repository, RecipeListRecovery(previews), clock, favorites)
 
   private val mutableState = MutableStateFlow<RecipesUiState>(RecipesUiState.Idle)
   val uiState = mutableState.asStateFlow()
@@ -100,23 +98,6 @@ internal constructor(
     }
   }
 
-  /** Presentation choice retained with this graph-scoped ViewModel across configuration changes. */
-  val selectedOption = presentation.selectedOption
-
-  /** Changes local presentation only; null restores the untouched default presentation order. */
-  fun selectOption(option: RecipePresentationOption?) {
-    presentation.select(option)
-    val displayed = mutableState.value.liveResult ?: return
-    val sorted = presentation.present().copy(retrievedAtMillis = displayed.retrievedAtMillis)
-    mutableState.value =
-        when (val state = mutableState.value) {
-          is RecipesUiState.Success -> sorted
-          is RecipesUiState.Refreshing -> state.copy(previous = sorted)
-          is RecipesUiState.Error -> state.copy(previous = sorted)
-          else -> state
-        }
-  }
-
   init {
     viewModelScope.launch {
       recovery.invalidations.collect { accessRevoked(RecipeFailureReason.ACCESS) }
@@ -163,8 +144,7 @@ internal constructor(
       if (state is RecipesUiState.Error) return showFailure(state.failure)
       if (state is RecipesUiState.Success) {
         val time = clock.wallTimeMillis()
-        presentation.accept(state)
-        mutableState.value = presentation.present().copy(retrievedAtMillis = time)
+        mutableState.value = state.copy(retrievedAtMillis = time)
         recovery.save((result as RecipeRequestResult.Success).recipes, time, viewModelScope)
       } else mutableState.value = state
     } catch (cancelled: CancellationException) {
@@ -201,7 +181,6 @@ internal constructor(
                       it.matchingIngredientCount,
                       it.missingIngredientCount,
                       it.missingIngredients,
-                      it.usesExpiringIngredients,
                       it.usedIngredients.map { used -> used.name } + it.missingIngredients,
                   )
                 })

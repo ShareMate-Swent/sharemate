@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 const { recipeError, safeRecipeError, withRecipeCooldown } = require("./recipe-errors");
 const { isId } = require("./finance-common");
 const { reserveRecipeDetail } = require("./recipe-detail-budget");
@@ -7,12 +8,16 @@ const MAX_INGREDIENTS = 250;
 const MAX_STEPS = 250;
 const MAX_PROVIDER_BYTES = 512 * 1024;
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+/**
+ * No array bounds: Gemini rejects bounded nested arrays as "too many states for serving".
+ * `mapGeneratedDetails` and `linkMeasurements` enforce the limits instead.
+ */
 const DETAIL_SCHEMA = {
   type: "OBJECT",
   required: ["ingredients", "steps"],
   properties: {
     ingredients: {
-      type: "ARRAY", minItems: 1, maxItems: MAX_INGREDIENTS,
+      type: "ARRAY",
       items: {
         type: "OBJECT", required: ["index", "amount", "unit"],
         properties: {
@@ -22,7 +27,7 @@ const DETAIL_SCHEMA = {
         },
       },
     },
-    steps: { type: "ARRAY", minItems: 1, maxItems: MAX_STEPS, items: { type: "STRING" } },
+    steps: { type: "ARRAY", items: { type: "STRING" } },
   },
 };
 function text(value, max = MAX_TEXT) {

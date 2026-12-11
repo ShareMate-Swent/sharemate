@@ -23,7 +23,6 @@ class RecipeRecoveryContentTest {
   private val state = mutableStateOf<RecipesUiState>(RecipesUiState.Idle)
   private val remaining = mutableStateOf(0L)
   private var retries = 0
-  private var backs = 0
   private var auth = 0
   private var access = 0
   private var selected: String? = null
@@ -37,10 +36,7 @@ class RecipeRecoveryContentTest {
               state.value,
               { retries++ },
               onRecipeSelected = { selected = it },
-              selectedOption = null,
-              onOptionSelected = {},
               remainingMillis = remaining.value,
-              onBackToFridge = { backs++ },
               onSignIn = { auth++ },
               onAccess = { access++ },
               onSuggestRecipes = {},
@@ -56,8 +52,7 @@ class RecipeRecoveryContentTest {
     render(2f)
     compose.onNodeWithTag("recipes_empty_inventory").assertExists()
     compose.onNodeWithTag(RecipesTestTags.RETRY).assertDoesNotExist()
-    compose.onNodeWithTag("recipes_back_fridge").performScrollTo().performClick()
-    assertEquals(1, backs)
+    compose.onNodeWithText("Back to fridge").assertDoesNotExist()
     compose.runOnIdle { state.value = RecipesUiState.Success(emptyList(), 123456) }
     compose.onNodeWithTag("recipes_empty_inventory").assertDoesNotExist()
     compose

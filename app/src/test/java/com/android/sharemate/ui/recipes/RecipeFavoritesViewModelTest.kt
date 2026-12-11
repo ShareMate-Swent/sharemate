@@ -51,7 +51,6 @@ class RecipeFavoritesViewModelTest : RecipeClock {
               },
               RecipeListRecovery(NoRecipePreviewStore),
               this,
-              RecipePresentation(),
               favorites)
           .also { store.put("list${store.keys().size}", it) }
 
@@ -108,8 +107,6 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     vm.showFavorites(false)
     vm.requestRecipes()
     runCurrent()
-    val option = RecipePresentationOption.entries.first()
-    vm.selectOption(option)
     val before = vm.uiState.value
     vm.showFavorites(true)
     runCurrent()
@@ -118,7 +115,6 @@ class RecipeFavoritesViewModelTest : RecipeClock {
     runCurrent()
     assertFalse(vm.favoritesState.value.showing)
     assertSame(before, vm.uiState.value)
-    assertEquals(option, vm.selectedOption.value)
     assertEquals(1, requests)
   }
 

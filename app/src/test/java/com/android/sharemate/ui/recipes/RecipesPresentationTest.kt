@@ -101,10 +101,7 @@ class RecipesPresentationTest {
             state.value,
             { retries++ },
             imageLoader = loader,
-            selectedOption = null,
-            onOptionSelected = {},
             onRecipeSelected = {},
-            onBackToFridge = { recoveries++ },
             onSignIn = { recoveries++ },
             onAccess = { recoveries++ },
             onSuggestRecipes = {},
@@ -548,7 +545,6 @@ class RecipesPresentationTest {
     compose.runOnIdle { state.value = RecipesUiState.Refreshing(loaded) }
     compose.onNodeWithTag(RecipesTestTags.LOADING).assertIsDisplayed()
     compose.onNodeWithTag(RecipesTestTags.card(soup.id)).assertExists()
-    compose.onNodeWithTag(RecipesTestTags.BACK_TO_FRIDGE).performClick()
-    assertEquals(1, recoveries)
+    compose.onNodeWithText("Back to fridge").assertDoesNotExist()
   }
 }

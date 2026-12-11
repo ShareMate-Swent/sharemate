@@ -104,7 +104,7 @@ class RecipeRecoveryNavigationTest {
     compose.onNodeWithTag(RecipesTestTags.RETRY).performScrollTo().performClick()
     compose.onNodeWithTag(RecipesTestTags.card("1")).assertIsDisplayed()
     assertEquals(2, RecoveryFixture.suggestions)
-    compose.onNodeWithTag(RecipesTestTags.BACK_TO_FRIDGE).performClick()
+    compose.onNodeWithTag(NavigationTestTags.FRIDGE_TAB).performClick()
     compose.onNodeWithTag(C.Tag.fridge_screen_container).assertIsDisplayed()
     assertEquals(2, RecoveryFixture.suggestions)
     assertEquals(0, RecoveryFixture.details)

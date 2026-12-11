@@ -101,7 +101,7 @@ test("provider errors, quota and invalid payloads expose only safe errors", asyn
       error.code === expected && !JSON.stringify(error).includes(secret));
   }
   const invalid = [{}, [null], [{ ...generated, title: "" }],
-    [{ ...generated, ingredients: [{ name: "milk", ownedIndex: 1.5 }] }], Array(16).fill(generated)];
+    [{ ...generated, ingredients: [{ name: "milk", ownedIndex: 1.5 }] }]];
   for (const recipes of invalid) await assert.rejects(call(async () => response(recipes)), { code: "data-loss" });
   for (const [transport, code] of [[async () => { throw Error(secret); }, "internal"],
     [async () => new Response(secret), "data-loss"],
@@ -300,14 +300,14 @@ test("recipe ids span 16 digits, pass the details id check and are redrawn on a 
 
 test("sends the opted-in limit, and 10 when a client sends none", async () => {
   for (const [payload, limit] of [[data, 10], [{ ...data, resultLimit: 15 }, 15], [{ ...data, resultLimit: 1 }, 1]]) {
-    let maxItems;
+    let prompt;
     await suggestRecipes(db(), "alice", payload, () => secret, async (_, options) => {
-      maxItems = JSON.parse(options.body).generationConfig.responseJsonSchema.properties.recipes.maxItems;
+      prompt = JSON.parse(options.body).systemInstruction.parts[0].text;
       return response(Array(limit).fill(generated));
     }, 100);
-    assert.equal(maxItems, limit);
+    assert.match(prompt, new RegExp(`Return at most ${limit} `));
   }
-  await assert.rejects(call(async () => response(Array(11).fill(generated))), { code: "data-loss" });
+  assert.equal((await call(async () => response(Array(11).fill(generated)))).recipes.length, 10);
 });
 
 test("membership is re-checked in the storing transaction", async () => {

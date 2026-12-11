@@ -19,8 +19,6 @@ data class RecipeCardData(
     val missingIngredientCount: Int,
     /** Provider names in their original order; empty for legacy or degraded metadata. */
     val missingIngredients: List<String> = emptyList(),
-    /** Derived from exact structured usage and the request-time fridge snapshot. */
-    val usesExpiringIngredients: Boolean = false,
     /** Used and missing ingredient names, stored with the recipe when it is starred. */
     val ingredientNames: List<String> = emptyList(),
 ) {

@@ -37,39 +37,38 @@ function systemInstruction(limit) {
   ].join(" ");
 }
 
-/** JSON Schema of the structured response, capped at `limit` recipes. */
-function responseSchema(limit) {
-  return {
-    type: "object",
-    properties: {
-      recipes: {
-        type: "array",
-        maxItems: limit,
-        items: {
-          type: "object",
-          properties: {
-            title: { type: "string" },
-            ingredients: {
-              type: "array",
-              minItems: 1,
-              maxItems: MAX_GENERATED_INGREDIENTS,
-              items: {
-                type: "object",
-                properties: {
-                  name: { type: "string" },
-                  ownedIndex: { type: ["integer", "null"] },
-                },
-                required: ["name", "ownedIndex"],
+/**
+ * JSON Schema of the structured response. It has no array bounds: Gemini rejects nested bounds as
+ * a constraint with "too many states for serving". The prompt asks for at most `limit` recipes and
+ * the decoder enforces the limits.
+ */
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    recipes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          ingredients: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                ownedIndex: { type: ["integer", "null"] },
               },
+              required: ["name", "ownedIndex"],
             },
           },
-          required: ["title", "ingredients"],
         },
+        required: ["title", "ingredients"],
       },
     },
-    required: ["recipes"],
-  };
-}
+  },
+  required: ["recipes"],
+};
 
 /** Builds the generateContent body; ingredient names only appear inside the JSON user part. */
 function requestBody(ingredients, limit) {
@@ -78,7 +77,7 @@ function requestBody(ingredients, limit) {
     contents: [{ role: "user", parts: [{ text: JSON.stringify(ingredients) }] }],
     generationConfig: {
       responseMimeType: "application/json",
-      responseJsonSchema: responseSchema(limit),
+      responseJsonSchema: RESPONSE_SCHEMA,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       thinkingConfig: { thinkingLevel: THINKING_LEVEL },
     },
@@ -127,9 +126,9 @@ function decodeRecipes(bytes, limit) {
   if (!bytes) throw new Error("Response too large");
   const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const payload = JSON.parse(candidateText(JSON.parse(body)));
-  if (!isObject(payload) || !Array.isArray(payload.recipes) || payload.recipes.length > limit)
-    throw new Error("Invalid recipes");
-  return payload.recipes.map(validRecipe);
+  if (!isObject(payload) || !Array.isArray(payload.recipes)) throw new Error("Invalid recipes");
+  // The schema cannot bound the list, so extra recipes are dropped rather than failing the request.
+  return payload.recipes.slice(0, limit).map(validRecipe);
 }
 
 /**
