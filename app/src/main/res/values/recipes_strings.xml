@@ -1,11 +1,6 @@
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <resources>
-    <string name="recipes_sort_expiring_first">Use expiring food first</string>
-    <string name="recipes_sort_label">Sort recipes</string>
-    <string name="recipes_sort_title_ascending">Title A–Z</string>
-    <string name="recipes_sort_title_descending">Title Z–A</string>
-    <string name="recipes_clear_options">Clear sorting</string>
     <string name="recipes_suggest">Suggest Recipes</string>
     <string name="recipes_idle">Tap Suggest Recipes to get started.</string>
     <string name="recipes_demo_notice">Demo suggestions — not connected to your fridge yet.</string>
@@ -30,7 +25,6 @@
     </plurals>
     <string name="recipes_empty_inventory">No available ingredients. Add food to your fridge before requesting recipes.</string>
     <string name="recipes_no_matches">No matching recipes found. You can change the available ingredients in your fridge.</string>
-    <string name="recipes_back_fridge">Back to fridge</string>
     <string name="recipes_refresh">Refresh recipes</string>
     <string name="recipes_loaded_at">Retrieved: %1$s</string>
     <string name="recipes_previous_content">Showing previously loaded recipes. Ingredient availability may have changed.</string>

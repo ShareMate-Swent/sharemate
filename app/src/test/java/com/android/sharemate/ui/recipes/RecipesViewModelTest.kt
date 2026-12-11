@@ -33,9 +33,9 @@ class RecipesViewModelTest : RecipeClock {
       previews: RecipePreviewStore = NoRecipePreviewStore,
       logFailure: (String) -> Unit = {},
   ) =
-      RecipesViewModel(
-              repository, RecipeListRecovery(previews, logFailure), this, RecipePresentation())
-          .also { store.put("recipes", it) }
+      RecipesViewModel(repository, RecipeListRecovery(previews, logFailure), this).also {
+        store.put("recipes", it)
+      }
 
   @Test
   fun fullMatchesFirstThenMissingCountAscendingWithStableTies() = runTest {
@@ -209,29 +209,22 @@ class RecipesViewModelTest : RecipeClock {
   }
 
   @Test
-  fun recoveryRetainsExpirySortingMissingNamesAndRetrievalTime() = runTest {
-    val milk =
-        soup.copy(id = "milk", missingIngredients = listOf("Milk"), usesExpiringIngredients = true)
+  fun recoveryRetainsOrderMissingNamesAndRetrievalTime() = runTest {
+    val milk = soup.copy(id = "milk", missingIngredients = listOf("Milk"))
     val input = listOf(soup.copy(missingIngredients = listOf("Salt")), milk)
     val pending = CompletableDeferred<RecipeRequestResult>()
     var calls = 0
     val vm = model({ if (++calls == 1) RecipeRequestResult.Success(input) else pending.await() })
-    vm.selectOption(RecipePresentationOption.EXPIRING_FIRST)
     vm.requestRecipes()
     val loaded = vm.uiState.value as RecipesUiState.Success
-    assertEquals(listOf("milk", "soup"), loaded.recipes.map { it.id })
-    assertEquals(listOf("Milk"), loaded.recipes.first().missingIngredients)
+    assertEquals(listOf("soup", "milk"), loaded.recipes.map { it.id })
+    assertEquals(listOf("Milk"), loaded.recipes.last().missingIngredients)
     assertEquals(1234L, loaded.retrievedAtMillis)
     vm.requestRecipes()
-    vm.selectOption(null)
-    val refreshing = (vm.uiState.value as RecipesUiState.Refreshing).previous
-    assertEquals(listOf("soup", "milk"), refreshing.recipes.map { it.id })
-    assertEquals(loaded.retrievedAtMillis, refreshing.retrievedAtMillis)
+    assertEquals(loaded, (vm.uiState.value as RecipesUiState.Refreshing).previous)
     pending.complete(RecipeRequestResult.ServiceError)
     runCurrent()
-    vm.selectOption(RecipePresentationOption.EXPIRING_FIRST)
-    val failed = vm.uiState.value as RecipesUiState.Error
-    assertEquals(loaded, failed.previous)
+    assertEquals(loaded, (vm.uiState.value as RecipesUiState.Error).previous)
     assertEquals(2, calls)
   }
 

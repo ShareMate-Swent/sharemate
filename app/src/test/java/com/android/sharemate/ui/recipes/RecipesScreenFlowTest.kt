@@ -39,8 +39,7 @@ class RecipesScreenFlowTest {
                 calls++
                 pending.await()
               },
-              previews = NoRecipePreviewStore,
-              presentation = RecipePresentation())
+              previews = NoRecipePreviewStore)
           .also { store.put("recipes", it) }
 
   @After

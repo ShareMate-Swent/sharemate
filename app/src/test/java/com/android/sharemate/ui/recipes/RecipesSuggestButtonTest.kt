@@ -45,10 +45,7 @@ class RecipesSuggestButtonTest {
         RecipesContent(
             state.value,
             onRetry = { retries++ },
-            selectedOption = null,
-            onOptionSelected = {},
             onRecipeSelected = {},
-            onBackToFridge = {},
             onSignIn = {},
             onAccess = {},
             onSuggestRecipes = { suggestions++ },

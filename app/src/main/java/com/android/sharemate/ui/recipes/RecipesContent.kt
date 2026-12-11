@@ -51,13 +51,10 @@ import java.util.concurrent.TimeUnit
 fun RecipesContent(
     state: RecipesUiState,
     onRetry: () -> Unit,
-    selectedOption: RecipePresentationOption?,
-    onOptionSelected: (RecipePresentationOption?) -> Unit,
     onRecipeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
     remainingMillis: Long = 0,
-    onBackToFridge: () -> Unit,
     onSignIn: () -> Unit,
     onAccess: () -> Unit,
     onSuggestRecipes: () -> Unit,
@@ -84,9 +81,6 @@ fun RecipesContent(
             onClick = onSuggestRecipes,
             enabled = canSuggestRecipes,
             modifier = Modifier.testTag(RecipesTestTags.SUGGEST))
-        if (success != null) {
-          RecipeOptionsBar(selectedOption, onOptionSelected)
-        }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
           val bannerHeight = maxHeight / 2
           Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
@@ -150,9 +144,6 @@ fun RecipesContent(
                         RecipesTestTags.ERROR,
                         RecipesTestTags.RETRY)
                   }
-                  TextButton(onBackToFridge, Modifier.testTag(RecipesTestTags.BACK_TO_FRIDGE)) {
-                    Text(stringResource(R.string.recipes_back_fridge))
-                  }
                 }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().testTag(listTag),
@@ -211,8 +202,6 @@ object RecipesTestTags {
   const val RETRIEVED_AT = "recipes_retrieved_at"
   /** Indicates the list contains metadata previews. */
   const val PREVIEWS = "recipes_previews"
-  /** Return to the fridge action. */
-  const val BACK_TO_FRIDGE = "recipes_back_fridge"
   /** List container when only status feedback is displayed. */
   const val STATUS_LIST = "recipe_status_list"
 

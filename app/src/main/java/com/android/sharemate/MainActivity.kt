@@ -162,7 +162,6 @@ import com.android.sharemate.ui.profile.profilePhotoCamera
 import com.android.sharemate.ui.receipts.ReceiptsScreen
 import com.android.sharemate.ui.recipes.RecipeDetailScreen
 import com.android.sharemate.ui.recipes.RecipeDetailViewModel
-import com.android.sharemate.ui.recipes.RecipePresentation
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
 import com.android.sharemate.ui.recipes.recipeDetailRoute
@@ -351,8 +350,7 @@ open class MainActivity : ComponentActivity() {
               initializer {
                 RecipesViewModel(
                     createRecipeRepository(session.uid, household.id),
-                    previews = createRecipePreviewStore(session.uid, household.id),
-                    presentation = RecipePresentation())
+                    previews = createRecipePreviewStore(session.uid, household.id))
               }
             })
   }
@@ -638,9 +636,6 @@ open class MainActivity : ComponentActivity() {
                         }
                         RecipesScreen(
                             recipes,
-                            onBackToFridge = {
-                              navController.selectTab(TopLevelDestination.FRIDGE)
-                            },
                             onSignIn = authViewModel::signOut,
                             onAccess = onMembershipChanged,
                             onRecipeSelected = { id ->
