@@ -36,8 +36,9 @@ recovered identity. The description, rows and feedback scroll together while
 Confirm remains fixed, including when failure feedback is long on a small screen.
 
 Each submitted row creates a separate active, shared inventory item. Equal names
-are not merged. Reviewed quantities are preserved, and absent category, expiry
-date and image remain unset. The bounded batch policy is 100 rows, with names and
+are not merged. Reviewed quantities are preserved. The category and the expiry date of a
+row are saved when the review set them, or when the catalog suggests them; an absent
+value and the image remain unset. The bounded batch policy is 100 rows, with names and
 row identifiers limited to 1,000 characters; oversized inputs fail before writes.
 
 ## US-26 handoff
@@ -47,47 +48,9 @@ retain the reviewed rows, including nullable prices, separately. A row with
 quantity 2 and `priceCents = 480` represents CHF 4.80 total; do not multiply it by
 quantity again. Missing price remains unknown, not zero.
 
-US-25 can be developed independently. Before connecting a combined final
-confirmation, the owners of #141 and #142 must decide whether inventory and
-expenses commit atomically or separately, including retry and recovery behavior.
-An inventory success message does not assert that an expense has been recorded.
-
-## Reviewable delivery
-
-The formatted feature and tests exceed 2,000 changed text lines. Three PRs are
-the minimum needed to keep each below the 1,000-line limit (remeasure against
-its actual target before submission):
-
-1. Submission model, repository contract/implementation, rules, interface-fake
-   migrations, repository unit tests and Firestore-emulator tests.
-2. Durable journal, save ViewModel, their unit tests and this integration note.
-3. Receipt/staging UI, navigation wiring, string resources, pre-publication draft
-   callback and Android flow tests.
-
-To publish all three for review now, use draft PRs with the minimum dependency
-chain: `feature/141-inventory-batch` targets `main`,
-`feature/141-inventory-recovery` targets the batch branch, and
-`feature/141-inventory-integration` targets the recovery branch. The save
-ViewModel requires the first PR's repository API; the UI requires the second
-PR's save state and journal. Independent bases would duplicate unmerged changes
-or require temporary implementation stubs.
-
-Merge the batch PR first, retarget recovery to updated `main`, and obtain fresh
-CI and review of that head. After recovery merges, do the same for integration.
-Review each PR's own diff; approval of a prerequisite is not approval of its
-consumer. Do not merge dependent PRs into their temporary feature-branch bases.
-
-Publication branches incorporate `main` at `71ee819`. The local results below
-come from the earlier combined worktree, not isolated validation of each newly
-published slice or the updated integrated version. CI owns that verification.
-
-The implementation, tests and documentation are AI-assisted. Agent-run checks,
-CI results and user-performed verification must be reported separately. No manual
-user verification is claimed here.
-
-The linked Figma file can currently be read through the available connection, but
-the tool rejects mutations in read-only mode. Updating the receipt save-state
-mockups remains pending write access.
+Inventory and expense are committed separately: inventory first, then the expense with
+the same id (`purchase-expense-submission.md`, `purchase-recovery.md`). An inventory success
+message does not assert that an expense has been recorded.
 
 ## Agent-run verification (2026-11-08)
 
@@ -118,5 +81,4 @@ no user-performed manual checks, new CI result, Sonar result or merge is claimed
 
 Per the user's verification policy, further local verification stays focused;
 full latest-version suites, PR-specific coverage above 90% and Sonar verification
-remain CI/submission gates. Figma write access and the US-26 final integration
-contract remain pending as described above.
+remain CI/submission gates.

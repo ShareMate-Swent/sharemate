@@ -19,10 +19,10 @@ reviewed payload/operation ID for its offline/retry flow.
 
 Participants start empty. Equal splitting uses row totals once (quantity is
 not a multiplier), with remainder cents assigned by lexicographic UID order.
-The payer may be excluded. Zero-cent participant shares are supported by
-recordExpense. The current backend allows at most 100,000,000 cents and
-requires the authenticated submitter to be the payer; choosing another payer
-in review disables financial confirmation and explains that they must submit
-the purchase. The signed-in user ID is retained separately from the selected
-payer; missing identity also blocks financial confirmation. The pinned button
-is labelled "Save inventory only" in purchase mode.
+The payer may be excluded. Zero-cent participant shares are supported. The total
+is capped at 100,000,000 cents (`MAX_PURCHASE_CENTS`). The receipts screen fixes
+the payer to the signed-in user (`fixedPayer`), who submits the purchase. The
+signed-in user ID is retained separately from the selected payer; a missing
+identity, or a user who is not a household member, blocks financial
+confirmation. The pinned button is labelled "Save inventory only" in purchase
+mode.

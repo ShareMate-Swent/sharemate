@@ -4,19 +4,20 @@
 `quantity` is a positive whole-number count of units, defaulting to `1`. There was no existing
 quantity/unit convention in the item or receipt models. Fractional weights and unit conversion are
 outside this change. Firestore stores the count as an integer; the supported range is
-`1..Int.MAX_VALUE`. `status` is the exact string `ACTIVE`, `EATEN`, or `DISCARDED`. Missing new fields
+`1..9999` (`ItemQuantity.RANGE`); an older item keeps a stored value above it until its quantity changes. `status` is the exact string `ACTIVE`, `EATEN`, or `DISCARDED`. Missing new fields
 default to one unit and ACTIVE. Explicit invalid quantities/statuses cause the document to be omitted
 from read flows, matching the existing treatment of invalid names/owners, without killing the flow.
 
-Read flows still include all lifecycle states. PR 2 can filter ACTIVE items. Category now survives
+Read flows include all lifecycle states; callers filter the ACTIVE items they need. Category survives
 Firestore reads, correcting an omission in the existing mapper. Existing positional Item constructor
 arguments retain their meaning.
 
-`updateItem(id, ItemEdit(...))` requires the four complete editable form values (name, quantity,
-category, expiration date). Null category/date explicitly clears that field. Firestore `update` writes
-only those four fields; status, ownership, sharing, and unknown image/receipt metadata remain intact.
-`setItemStatus` updates only status and permits restoring ACTIVE. These operations never create a
-missing document. `deleteItemQueued` permanently deletes and is idempotent for a missing document.
+`updateItem(id, ItemEdit(...))` takes one `FieldEdit` per editable field (name, quantity, category,
+expiration date, sharing). An `Unchanged` field is never sent, and changing the category or the date
+to null clears it. Firestore `update` writes only the changed fields plus `lastEditedBy` and
+`lastEditedAt`; status, ownership and unknown image/receipt metadata remain intact. `setItemStatus`
+writes the status with a `statusChangedAt` marker, and the rules accept it only while the item is
+ACTIVE, so a finished item cannot be restored. These operations never create a missing document. `deleteItemQueued` permanently deletes and is idempotent for a missing document.
 
 All three operations return an `ItemWrite` immediately after validation and submission to the SDK:
 
@@ -26,8 +27,8 @@ All three operations return an `ItemWrite` immediately after validation and subm
   observe `confirmation` separately to report eventual success or failure. Do not block the offline
   form on that Deferred. No independent item store or network-connectivity heuristic is used.
 
-The Android Firestore SDK enables persistent disk caching by default, and production code does not
-replace or disable that setting. Writes update cached data asynchronously and synchronize when the
+Persistent disk caching is enabled explicitly, with a fixed size, in one place that runs before any
+Firestore use (`FirestoreCacheConfigurator`). Writes update cached data asynchronously and synchronize when the
 SDK reconnects. Server authorization may reject an optimistic local write, in which case the SDK
 rolls it back and the confirmation contains the original exception. Missing documents can similarly
 fail only after reconnection. Without a server, cached data cannot prove current membership or

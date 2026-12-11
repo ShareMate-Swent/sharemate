@@ -14,5 +14,7 @@ receipt screen offers recovery of a retained expense when there is no active dra
 recovery keeps its original ID and split and never repeats inventory. Rejection is not cancellation
 and an earlier attempt may still have committed. Legacy journals remain inventory-only; private scopes cannot resume purchases.
 Member loading never blocks inventory review. Submitted reviews show the immutable retained split.
-Deploy `recordExpense` from #368 before release. The emulator scenario covers offline acceptance,
+The expense itself is written by `FirestoreReceiptExpenseRepository`, which needs the server
+to answer before it sends its batch, so offline it stays in the journal and is retried
+(`purchase-expense-submission.md`). The emulator scenario covers offline acceptance,
 owner recreation, reconnect, second-member inventory/debt and settlement through the existing ledger.

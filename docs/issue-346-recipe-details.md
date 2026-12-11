@@ -9,31 +9,29 @@ card action, destination and presentation. #347 extends error recovery.
 
 `RecipeCard` → Navigation → entry-owned `RecipeDetailViewModel` →
 household-bound `RecipeDetailRepository` → Firebase `getRecipeDetails` →
-Spoonacular → validated domain model → Compose. MainActivity wires the real
-Firebase adapter. The details interface has no suggestions or inventory write API.
+saved suggestion in Firestore, then Gemini when the details are missing → validated
+domain model → Compose. MainActivity wires the real Firebase adapter. The details
+interface has no suggestions or inventory write API.
 
 ## Provider contract and security
 
-[Recipe information](https://spoonacular.com/food-api/docs#Get-Recipe-Information)
-supplies the title, image, ingredients, ordered analyzed steps, fallback
-instructions and source URL in one on-demand request. Details are never
-prefetched. The positive decimal ID must fit an exact JSON integer (at most
-9,007,199,254,740,991). The returned ID must match, and the title is required.
-Nutrition, wine pairing and taste add-ons are disabled.
+`getRecipeDetails` reads the suggestion saved by `suggestRecipes`. When complete details
+are missing, it sends the stored title and ingredient names to Gemini, which returns an
+amount and a unit for each ingredient and the ordered preparation steps. The backend
+validates them as untrusted data and stores complete details in the recipe document, so
+later openings read them without a new generation. Details are never prefetched. The ID is
+a positive decimal string of at most 16 digits that fits an exact JSON integer. A recipe
+that is not stored returns `not_found`. A generated recipe has no image and no source URL.
 
-Firebase authentication and household membership are checked before HTTP. The
-`europe-west6` callable uses the server-side Secret Manager binding, rejects
-redirects and exposes no credential in the model, URL, payload or diagnostics.
-`recipe-detail-budget.js:DETAIL_POLICY` reserves 20 attempts per UID/UTC day,
-2 seconds between attempts per UID and 60 attempts per project/UTC day.
-Both counters are reserved atomically in Firestore, with safe Number and BigInt
-reads and no client access to `recipeDetailBudgets`. Rejections before reservation
-do not consume allowance. Attempts sent to the provider count even on failure.
-
-Details cost 1 point each. Suggestions retain 10 requests/day/UID and their
-30-second cooldown. A ten-result search costs 1.1 points. Up to 60 detail points
-plus 11 suggestion points per active UID/day can exceed the shared provider
-allowance, including any use by other services. Provider 402/429 maps to quota.
+Firebase authentication and household membership are checked before any provider call. The
+`europe-west6` callable uses the server-side `GEMINI_API_KEY` secret and exposes no
+credential in the model, URL, payload or diagnostics. `recipe-detail-budget.js:DETAIL_POLICY`
+reserves 20 generations per UID/UTC day, 2 seconds between attempts per UID and 60 per
+project/UTC day. Both counters are reserved atomically in Firestore, with safe Number and
+BigInt reads and no client access to `recipeDetailBudgets`. Rejections before reservation do
+not consume allowance. Attempts sent to the provider count even on failure. Suggestions keep
+10 requests/day/UID and a 30-second cooldown. A provider 402/429 maps to quota. What leaves
+ShareMate is described in `recipes/gemini-privacy.md`.
 
 ## Presentation and recovery
 
@@ -44,8 +42,8 @@ provider HTML and preserves the order and numbering of available steps.
 When no usable structured step remains, it displays fallback instructions or
 an unavailable message. Missing quantities, units and ingredient lists remain
 explicit. Amounts use the display locale and preserve tiny positive values.
-Provider bounds include 250 ingredients, 50 sections, 250 total steps and a
-1,000,000-character body. Dropped or truncated optional data is marked partial.
+Bounds are 250 ingredients, 250 steps, 10,000 characters per text and a 512 KiB provider
+body. Dropped or truncated optional data is marked partial.
 
 The screen presents loading, authentication, access, invalid ID, not found,
 offline, service, timeout, quota, configuration and malformed states. Retryable
@@ -70,8 +68,8 @@ memory for the destination, and detail images disable disk-cache reads/writes.
 | Auth, membership and quotas | Core adapter and callable tests from #576, including Auth/Firestore integration |
 
 For manual verification, use an authenticated household with fridge items. Open
-a real suggestion and inspect available quantities, preparation, partial-data
-messages and the source action. Rotate during loading, then go back and check
+a real suggestion and inspect available quantities, preparation and partial-data
+messages. Rotate during loading, then go back and check
 that sorting and scroll are preserved. To verify recovery with #347 integrated,
 disconnect before opening a recipe and reconnect before explicitly retrying.
 

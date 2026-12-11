@@ -1,9 +1,10 @@
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Personal photo storage
 
-This foundation is deliberately not wired to the form, gallery, camera, Commons or `Item.image`.
-Construct `FirebasePersonalPhotoRepository(storage, firestore)` at the composition root
-when integrating a future caller; ViewModels depend only on `PersonalPhotoRepository`.
+`FirebasePersonalPhotoRepository(storage, firestore)` is constructed at the composition root
+(`MainActivity`) and used by the add-item form through `PersonalPhotoController`; ViewModels
+depend only on `PersonalPhotoRepository`. Offline the form disables the photo button and
+saves the item with the default image (storage has no offline queue).
 
 ## Contract and ownership
 
@@ -38,8 +39,7 @@ Rules validate size and declared MIME type; they cannot inspect pixels. Client s
 are not full decoding or server-side content inspection. HEIC/WebP need future conversion.
 
 Delete photos **before** deleting the item. After item deletion the rules deny access, including
-client cleanup; administrative orphan cleanup, attachment consistency, retries, compression,
-EXIF removal and clearing in-memory images at logout remain future integration responsibilities.
+client cleanup. Administrative orphan cleanup is not part of the repository.
 Leaving a household blocks subsequent authenticated SDK reads. A previously obtained tokenized
 download URL can remain usable until its token is revoked; membership changes do not revoke it.
 See [Firebase's download URL contract](https://firebase.google.com/docs/reference/android/com/google/firebase/storage/StorageReference#getDownloadUrl()).
