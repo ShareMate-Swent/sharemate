@@ -29,7 +29,7 @@ reports and push notifications. The app works offline and syncs when the connect
   New screens are designed there first, then implemented.
 - **Architecture diagram (M3):** [Excalidraw](https://excalidraw.com/#json=cKWs3zLzI655dsQGWNctv,zIBIi6brHzUE9RqzPrEoiA).
   Earlier versions are kept in the wiki page
-  [Excalidraw Architecture Diagram](https://github.com/ShareMate-Swent/sharemate/wiki/Excalidraw-Architecture-Diagram).
+  [Excalidraw Architecture Diagram](https://excalidraw.com/#json=tfGrzVOfQkMBHSrC0Eu2W,1plV1OR05LbhsvNu5S73LA).
 - **Epics and user stories:** [wiki](https://github.com/ShareMate-Swent/sharemate/wiki), with the
   [US index](https://github.com/ShareMate-Swent/sharemate/wiki/US-Index).
 
