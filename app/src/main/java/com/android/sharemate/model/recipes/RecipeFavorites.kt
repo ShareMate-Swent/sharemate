@@ -73,6 +73,13 @@ object NoRecipeFavorites : RecipeFavoritesRepository {
  * binding refuses to write to it. Its deletion stays pending, and is retried with every later
  * commit, until a commit persists it.
  *
+ * Known limitation, accepted for #784: the confirmed membership and the pending deletions live only
+ * in memory. If the purge commit fails and the process dies before a later commit succeeds, the
+ * favourites are still on disk after a restart and show again until the next authoritative snapshot
+ * reaches [retainHouseholds], which deletes them and closes the scope. A guard that hid every scope
+ * until that snapshot would hide all favourites offline, and a stored marker would sit in the same
+ * storage whose commit just failed.
+ *
  * @param dispatcher Runs the disk access.
  */
 class SharedPreferencesRecipeFavorites(
@@ -104,6 +111,7 @@ class SharedPreferencesRecipeFavorites(
    * Call it only with authoritative membership from the server: a cached or partial list would
    * delete favourites of households the user still belongs to. The deleted scopes disappear at once
    * and stay closed to writes; a failed commit leaves their deletion pending for the next one.
+   * After a restart, the deletion of a failed purge is retried only by the next call.
    */
   suspend fun retainHouseholds(userId: String, householdIds: Set<String>) {
     withContext(dispatcher) {

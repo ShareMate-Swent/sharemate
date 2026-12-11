@@ -276,6 +276,38 @@ class RecipeFavoritesStoreTest {
     assertFalse(key("carol", "h1") in disk)
   }
 
+  /**
+   * Pins the accepted limitation of #784: after a failed purge and a restart, the favourites show
+   * again until the next authoritative snapshot deletes them and closes the scope.
+   */
+  @Test
+  fun afterAFailedPurgeAndARestartFavoritesShowUntilTheNextSnapshot() = runTest {
+    val disk = mutableMapOf<String, Any?>()
+    val favorites = store(AndroidLikeContext(context, disk))
+    assertTrue(favorites.bind("alice", "h1").add(recipe("1")))
+    assertTrue(favorites.bind("alice", "h2").add(recipe("2")))
+    AndroidLikeContext.failNextCommit = true
+    favorites.retainHouseholds("alice", setOf("h2"))
+    assertTrue(key("alice", "h1") in disk)
+
+    val restarted = store(AndroidLikeContext(context, disk))
+    val left = restarted.bind("alice", "h1")
+    val seen = mutableListOf<List<String>>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      left.favorites.collect { list -> seen += list.map { it.id } }
+    }
+    testScheduler.runCurrent()
+    assertEquals(listOf("1"), seen.last())
+
+    restarted.retainHouseholds("alice", setOf("h2"))
+    testScheduler.runCurrent()
+    assertEquals(emptyList<String>(), seen.last())
+    assertFalse(key("alice", "h1") in disk)
+    assertFalse(left.add(recipe("3")))
+    assertFalse(key("alice", "h1") in disk)
+    assertEquals(listOf("2"), restarted.bind("alice", "h2").ids())
+  }
+
   @Test
   fun aFailedAddIsNeverPersistedByALaterCommit() = runTest {
     val disk = mutableMapOf<String, Any?>()
