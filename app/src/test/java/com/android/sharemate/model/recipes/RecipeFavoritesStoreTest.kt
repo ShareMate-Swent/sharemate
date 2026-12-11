@@ -215,18 +215,12 @@ class RecipeFavoritesStoreTest {
       disk.onCommit = failure
       assertFalse(repo.add(recipe("654321", "Hidden title")))
       repo.remove("123456")
-      favorites.retainHouseholds("secret-uid", emptySet())
       assertEquals(listOf("123456"), repo.ids())
-    }
-    val seen = mutableListOf<List<String>>()
-    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-      repo.favorites.collect { list -> seen += list.map { it.id } }
     }
     disk.failList = true
     disk.onCommit = { true }
-    favorites.retainHouseholds("secret-uid", emptySet())
-    testScheduler.advanceUntilIdle()
-    assertEquals(listOf("123456"), seen.last())
+    favorites.retainHouseholds("secret-uid", setOf("secret-home"))
+    assertEquals(listOf("123456"), repo.ids())
     assertEquals(listOf("123456"), store().bind("secret-uid", "secret-home").ids())
     val logs = ShadowLog.getLogsForTag("RecipeFavorites").map { "${it.msg} ${it.throwable}" }
     assertTrue(logs.isNotEmpty())
@@ -236,10 +230,121 @@ class RecipeFavoritesStoreTest {
   }
 
   @Test
+  fun aBindingCannotRecreateFavoritesAfterTheUserLeftTheHousehold() = runTest {
+    val favorites = store()
+    val open = favorites.bind("alice", "h1")
+    assertTrue(open.add(recipe("1")))
+    favorites.retainHouseholds("alice", setOf("h2"))
+    assertFalse(open.add(recipe("2")))
+    open.remove("1")
+    assertTrue(open.ids().isEmpty())
+    assertFalse(raw.contains(key("alice", "h1")))
+    assertTrue(favorites.bind("bob", "h1").add(recipe("3")))
+    favorites.retainHouseholds("alice", setOf("h1", "h2"))
+    assertTrue(open.add(recipe("4")))
+    assertEquals(listOf("4"), store().bind("alice", "h1").ids())
+  }
+
+  @Test
+  fun aFailedPurgeStaysHiddenAndIsPersistedByTheNextCommitOrRestart() = runTest {
+    val disk = mutableMapOf<String, Any?>()
+    val favorites = store(AndroidLikeContext(context, disk))
+    val left = favorites.bind("alice", "h1")
+    val other = favorites.bind("bob", "h1")
+    assertTrue(left.add(recipe("1")))
+    assertTrue(other.add(recipe("1")))
+    val seen = mutableListOf<List<String>>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      left.favorites.collect { list -> seen += list.map { it.id } }
+    }
+    AndroidLikeContext.failNextCommit = true
+    favorites.retainHouseholds("alice", emptySet())
+    testScheduler.advanceUntilIdle()
+    assertEquals(emptyList<String>(), seen.last())
+    assertTrue(key("alice", "h1") in disk)
+    assertFalse(left.add(recipe("2")))
+    assertTrue(other.add(recipe("2")))
+    assertFalse(key("alice", "h1") in disk)
+
+    assertTrue(store(AndroidLikeContext(context, disk)).bind("carol", "h1").add(recipe("1")))
+    val crashed = store(AndroidLikeContext(context, disk))
+    AndroidLikeContext.failNextCommit = true
+    crashed.retainHouseholds("carol", emptySet())
+    assertTrue(key("carol", "h1") in disk)
+    val restarted = store(AndroidLikeContext(context, disk))
+    restarted.retainHouseholds("carol", emptySet())
+    assertFalse(key("carol", "h1") in disk)
+  }
+
+  @Test
+  fun aFailedAddIsNeverPersistedByALaterCommit() = runTest {
+    val disk = mutableMapOf<String, Any?>()
+    val favorites = store(AndroidLikeContext(context, disk))
+    val repo = favorites.bind("alice", "home")
+    assertTrue(repo.add(recipe("1")))
+    AndroidLikeContext.failNextCommit = true
+    assertFalse(repo.add(recipe("2")))
+    assertEquals(listOf("1"), repo.ids())
+    assertTrue(favorites.bind("alice", "other").add(recipe("3")))
+    assertEquals(listOf("1"), store(AndroidLikeContext(context, disk)).bind("alice", "home").ids())
+  }
+
+  @Test
   fun noRecipeFavoritesIsEmptyAndRefusesChanges() = runTest {
     assertFalse(NoRecipeFavorites.add(recipe("1")))
     NoRecipeFavorites.remove("1")
     assertTrue(NoRecipeFavorites.ids().isEmpty())
+  }
+
+  /**
+   * Context whose SharedPreferences behave like Android's `SharedPreferencesImpl`: `commit()`
+   * applies the change in memory first, then copies memory to [disk] unless [failNextCommit] is
+   * set. A new instance over the same [disk] is a process restart.
+   */
+  private class AndroidLikeContext(base: Context, private val disk: MutableMap<String, Any?>) :
+      ContextWrapper(base) {
+    private val memory = disk.toMutableMap()
+    private val unused = base.getSharedPreferences("android_like_unused", Context.MODE_PRIVATE)
+    private val preferences =
+        object : SharedPreferences by unused {
+          override fun getString(key: String, defValue: String?) =
+              memory[key] as? String ?: defValue
+
+          override fun getAll(): Map<String, *> = memory.toMap()
+
+          override fun contains(key: String) = key in memory
+
+          override fun edit(): SharedPreferences.Editor = Editor()
+        }
+
+    override fun getApplicationContext(): Context = this
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
+
+    private inner class Editor : SharedPreferences.Editor by unused.edit() {
+      private val changes = mutableMapOf<String, String?>()
+
+      override fun putString(key: String, value: String?) = apply { changes[key] = value }
+
+      override fun remove(key: String) = apply { changes[key] = null }
+
+      override fun commit(): Boolean {
+        changes.forEach { (key, value) ->
+          if (value == null) memory -= key else memory[key] = value
+        }
+        if (failNextCommit) {
+          failNextCommit = false
+          return false
+        }
+        disk.clear()
+        disk.putAll(memory)
+        return true
+      }
+    }
+
+    companion object {
+      var failNextCommit = false
+    }
   }
 
   /** Context whose SharedPreferences count commits and can refuse them or fail to list keys. */

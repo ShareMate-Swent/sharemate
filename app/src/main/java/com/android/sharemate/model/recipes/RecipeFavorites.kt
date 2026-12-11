@@ -64,10 +64,14 @@ object NoRecipeFavorites : RecipeFavoritesRepository {
 /**
  * App-scoped favourites kept in SharedPreferences, one key per (user, household).
  *
- * Disk access runs on [dispatcher] and is serialized with a [Mutex]. A change is committed to disk
- * first and published only when the commit succeeds, so the visible state never shows a favourite
- * that was not saved. All bindings of the same scope share one in-memory state, so a change from
- * one screen shows at once on another.
+ * Disk access runs on [dispatcher] and is serialized with a [Mutex]. A user change is committed to
+ * disk first and published only when the commit succeeds, so the visible state never shows a
+ * favourite that was not saved. All bindings of the same scope share one in-memory state, so a
+ * change from one screen shows at once on another.
+ *
+ * Once [retainHouseholds] confirms that a user left a household, that scope is hidden and every
+ * binding refuses to write to it. Its deletion stays pending, and is retried with every later
+ * commit, until a commit persists it.
  *
  * @param dispatcher Runs the disk access.
  */
@@ -82,6 +86,12 @@ class SharedPreferencesRecipeFavorites(
   private val mutex = Mutex()
   private val state = MutableStateFlow<Map<String, List<FavoriteRecipe>>>(emptyMap())
 
+  /** Latest server-confirmed households per user; a user without an entry is unconfirmed. */
+  private val confirmed = mutableMapOf<String, Set<String>>()
+
+  /** Scope keys whose deletion no commit has persisted yet. */
+  private val pendingDeletes = mutableSetOf<String>()
+
   /** Returns the favourites of [userId] in [householdId]; both must be non-blank. */
   fun bind(userId: String, householdId: String): RecipeFavoritesRepository {
     require(userId.isNotBlank() && householdId.isNotBlank())
@@ -92,23 +102,18 @@ class SharedPreferencesRecipeFavorites(
    * Deletes the favourites of [userId] for every household not in [householdIds].
    *
    * Call it only with authoritative membership from the server: a cached or partial list would
-   * delete favourites of households the user still belongs to.
+   * delete favourites of households the user still belongs to. The deleted scopes disappear at once
+   * and stay closed to writes; a failed commit leaves their deletion pending for the next one.
    */
   suspend fun retainHouseholds(userId: String, householdIds: Set<String>) {
     withContext(dispatcher) {
       mutex.withLock {
-        val keys = storedKeys() ?: return@withLock
-        val stale = keys.filter { (user, home) -> user == userId && home !in householdIds }
-        val removed = stale.map { (user, home) -> scopeKey(user, home) }
-        if (removed.isNotEmpty() && !save { editor -> removed.forEach(editor::remove) }) {
-          return@withLock
-        }
-        state.update { current ->
-          current.filterKeys { key ->
-            val scope = parseScopeKey(key)
-            scope == null || scope.first != userId || scope.second in householdIds
-          }
-        }
+        confirmed[userId] = householdIds.toSet()
+        val stored = storedKeys().orEmpty().map { (user, home) -> scopeKey(user, home) }
+        val stale = (stored + state.value.keys).filterNot(::isAllowedLocked).toSet()
+        pendingDeletes += stale
+        state.update { it - stale }
+        if (pendingDeletes.isNotEmpty()) save {}
       }
     }
   }
@@ -125,6 +130,7 @@ class SharedPreferencesRecipeFavorites(
         mutex.withLock {
           val current = loadLocked(key)
           when {
+            !isAllowedLocked(key) -> false
             current.any { it.id == entry.id } -> true
             current.size >= MAX_RECIPE_FAVORITES -> false
             else -> writeLocked(key, listOf(entry) + current)
@@ -137,7 +143,7 @@ class SharedPreferencesRecipeFavorites(
       withContext(dispatcher) {
         mutex.withLock {
           val current = loadLocked(key)
-          if (current.any { it.id == recipeId }) {
+          if (isAllowedLocked(key) && current.any { it.id == recipeId }) {
             writeLocked(key, current.filterNot { it.id == recipeId })
           }
         }
@@ -145,8 +151,16 @@ class SharedPreferencesRecipeFavorites(
     }
   }
 
+  /** False once the server confirmed the scope's user is no longer in its household. */
+  private fun isAllowedLocked(key: String): Boolean {
+    if (key in pendingDeletes) return false
+    val (user, home) = parseScopeKey(key) ?: return true
+    return confirmed[user]?.contains(home) ?: true
+  }
+
   /** Reads [key] from disk the first time it is used; callers hold [mutex]. */
   private fun loadLocked(key: String): List<FavoriteRecipe> {
+    if (!isAllowedLocked(key)) return emptyList()
     state.value[key]?.let {
       return it
     }
@@ -157,8 +171,14 @@ class SharedPreferencesRecipeFavorites(
 
   /** Commits [recipes] for [key], then publishes them; callers hold [mutex]. */
   private fun writeLocked(key: String, recipes: List<FavoriteRecipe>): Boolean {
+    val previous = readRaw(key)
     val encoded = encodeFavorites(recipes)
-    if (!save { it.putString(key, encoded) }) return false
+    if (!save { it.putString(key, encoded) }) {
+      // commit() changes the in-memory preferences before the disk write fails; undo that change
+      // so a later successful commit cannot persist a favourite that was never published.
+      restoreInMemory(key, previous)
+      return false
+    }
     state.update { it + (key to recipes) }
     return true
   }
@@ -172,19 +192,49 @@ class SharedPreferencesRecipeFavorites(
         emptyList()
       }
 
+  private fun readRaw(key: String): String? =
+      try {
+        preferences.getString(key, null)
+      } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        null
+      }
+
+  private fun restoreInMemory(key: String, previous: String?) {
+    try {
+      val editor = preferences.edit()
+      if (previous == null) editor.remove(key) else editor.putString(key, previous)
+      editor.commit()
+    } catch (error: Exception) {
+      if (error is CancellationException) throw error
+      Log.w(TAG, "Recipe favourites could not be restored")
+    }
+  }
+
+  /**
+   * Commits [change] together with every pending deletion; callers hold [mutex]. The deletions stay
+   * pending when the commit fails. `commit()` rather than `apply()`: a change is published only
+   * once the disk write succeeded, and this always runs on [dispatcher].
+   */
   private fun save(change: (SharedPreferences.Editor) -> Unit): Boolean {
+    val deletions = pendingDeletes.toList()
     val saved =
         try {
-          preferences.edit().also(change).commit()
+          preferences
+              .edit()
+              .also { editor -> deletions.forEach(editor::remove) }
+              .also(change)
+              .commit()
         } catch (error: Exception) {
           if (error is CancellationException) throw error
           false
         }
-    if (!saved) Log.w(TAG, "Recipe favourites could not be saved")
+    if (saved) pendingDeletes -= deletions.toSet()
+    else Log.w(TAG, "Recipe favourites could not be saved")
     return saved
   }
 
-  /** Stored scopes, or null when they cannot be listed, so callers change nothing. */
+  /** Stored scopes, or null when they cannot be listed. */
   private fun storedKeys(): List<Pair<String, String>>? =
       try {
         preferences.all.keys.mapNotNull(::parseScopeKey)
