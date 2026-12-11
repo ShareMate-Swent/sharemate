@@ -18,7 +18,7 @@ import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.HouseholdFinanceSnapshot
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
-import com.android.sharemate.model.finance.ManualDebtStatus
+import com.android.sharemate.model.finance.PendingManualDebts
 import com.android.sharemate.model.finance.Settlement
 import com.android.sharemate.model.finance.SharedExpense
 import com.android.sharemate.model.household.FridgeType
@@ -207,8 +207,8 @@ class BalancesRouteTest {
     profiles.memberIds.value = mapOf("home" to listOf("alice", "bob"))
     val queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, submitterId: String) =
-              flowOf(ManualDebtStatus.IDLE)
+          override fun observePending(householdId: String, submitterId: String) =
+              flowOf(PendingManualDebts())
 
           override suspend fun enqueue(
               expense: SharedExpense,

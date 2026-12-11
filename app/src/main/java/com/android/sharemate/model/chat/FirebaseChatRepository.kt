@@ -348,8 +348,8 @@ private fun DocumentSnapshot.incidentPhotoOrNull(): IncidentPhotoReference? =
       }
     }
 
-/** Fields of a chat message document in Firestore. */
-private object MessageFields {
+/** Fields of a chat message document in Firestore, shared with the emulator contract tests. */
+internal object MessageFields {
   const val ID = "id"
   const val SENDER_ID = "senderId"
   const val SENDER_NAME = "senderName"

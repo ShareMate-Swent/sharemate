@@ -16,6 +16,7 @@ import com.android.sharemate.model.finance.HouseholdFinanceRepository
 import com.android.sharemate.model.finance.ManualDebtQueue
 import com.android.sharemate.model.household.Household
 import com.android.sharemate.model.profile.UserProfileRepository
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Receipts subpage for shared-household balances and reimbursement history. The ViewModel checks
@@ -36,6 +37,16 @@ fun BalancesRoute(
     manualDebtOwner: ViewModelStoreOwner? = LocalViewModelStoreOwner.current,
     expenseChanges: ExpenseChangesViewModel? = null,
 ) {
+  val debts =
+      manualDebts?.let { queue ->
+        viewModel<ManualDebtViewModel>(
+            viewModelStoreOwner = checkNotNull(manualDebtOwner),
+            key = "manual_debt_${userId}_${household.id}",
+            factory =
+                viewModelFactory {
+                  initializer { ManualDebtViewModel(queue, creditorExpenses, household.id, userId) }
+                })
+      }
   val model: SettlementViewModel =
       viewModel(
           key = "balances_${userId}_${household.id}_${household.type}",
@@ -48,6 +59,7 @@ fun BalancesRoute(
                       auth,
                       household.id,
                       userId,
+                      debts?.pendingDirectDebtIds ?: flowOf(emptySet()),
                       createSavedStateHandle(),
                       profiles = profiles,
                       expenseChanges = expenseChanges)
@@ -58,16 +70,6 @@ fun BalancesRoute(
   val state by model.state.collectAsStateWithLifecycle()
   val recipients by model.manualDebtRecipients.collectAsStateWithLifecycle(emptyMap())
   val ownDebts by model.ownManualDebts.collectAsStateWithLifecycle(emptyList())
-  val debts =
-      manualDebts?.let { queue ->
-        viewModel<ManualDebtViewModel>(
-            viewModelStoreOwner = checkNotNull(manualDebtOwner),
-            key = "manual_debt_${userId}_${household.id}",
-            factory =
-                viewModelFactory {
-                  initializer { ManualDebtViewModel(queue, creditorExpenses, household.id, userId) }
-                })
-      }
   val dialogs = rememberManualDebtDialogState()
   val photos = (state as? SettlementUiState.Ready)?.memberPhotos.orEmpty()
   // Manual debts need a known household, even an empty offline one.

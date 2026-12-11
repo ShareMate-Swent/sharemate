@@ -45,6 +45,26 @@ class HouseholdFinanceSnapshot(
     }
   }
 
+  /**
+   * This ledger without the expenses of [ids] that are still pending, as if the server had not
+   * received them yet: they leave the balances until confirmed. An ID that is confirmed, or not in
+   * this ledger, changes nothing, and the provisional flag only stays while another write waits.
+   */
+  fun withoutPendingExpenses(ids: Set<String>): HouseholdFinanceSnapshot {
+    val hidden = ids.intersect(pendingExpenseIds)
+    if (hidden.isEmpty()) return this
+    val remaining = pendingExpenseIds - hidden
+    return HouseholdFinanceSnapshot(
+        householdId,
+        expenses.filterNot { it.id in hidden },
+        settlements,
+        isSynced,
+        invalidRecordPaths,
+        pendingSettlementIds,
+        hasPendingWrites && (remaining.isNotEmpty() || pendingSettlementIds.isNotEmpty()),
+        remaining)
+  }
+
   override fun equals(other: Any?): Boolean =
       other is HouseholdFinanceSnapshot &&
           householdId == other.householdId &&

@@ -2,9 +2,11 @@
 // Co-authored-by: OpenAI ChatGPT <noreply@openai.com>
 package com.android.sharemate.model.image
 
+import com.android.sharemate.model.catalog.FoodCatalog
 import com.android.sharemate.model.item.InventorySubmission
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.receipt.leadingReceiptCount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -13,6 +15,7 @@ import kotlinx.coroutines.sync.withPermit
 /** Starts best-effort image enrichment after acknowledgement of a receipt inventory batch. */
 internal class ReceiptItemImages(
     private val scope: CoroutineScope,
+    private val catalog: FoodCatalog,
     private val sessionGuard: (ownerId: String) -> () -> Boolean,
 ) {
   private val lookups = Semaphore(MAX_CONCURRENT_LOOKUPS)
@@ -31,7 +34,7 @@ internal class ReceiptItemImages(
                 submission.items
                     .withIndex()
                     .groupBy(
-                        { (_, row) -> receiptImageQuery(row.name) },
+                        { (_, row) -> catalog.receiptImageQuery(row.name) },
                         { (index, row) -> submission.itemId(index) to row.name })
             for ((query, targets) in targetsByQuery) {
               if (query.isEmpty()) continue
@@ -66,11 +69,13 @@ private val receiptPackageSuffix =
         RegexOption.IGNORE_CASE)
 private val receiptWhitespace = Regex("""[\s\p{Zs}]+""")
 
-// Strip explicit receipt metadata, not standalone numbers that may identify the product.
-private fun receiptImageQuery(name: String): String {
+private fun FoodCatalog.receiptImageQuery(name: String): String {
   val title = receiptWhitespace.replace(name, " ").trim()
   val withoutPrice = receiptPriceSuffix.replace(receiptPricePrefix.replace(title, ""), "")
   val withoutQuantity =
       receiptQuantitySuffix.replace(receiptQuantityPrefix.replace(withoutPrice, ""), "")
-  return receiptPackageSuffix.replace(withoutQuantity, "").trim()
+  val query = receiptPackageSuffix.replace(withoutQuantity, "").trim()
+  val count = leadingReceiptCount(query) ?: return query
+  // A bare number can be part of a product name, so preserve known full aliases.
+  return if (!containsAlias(query) && lookup(count.label) != null) count.label else query
 }

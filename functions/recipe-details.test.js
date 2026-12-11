@@ -27,9 +27,9 @@ test("opens a stored suggestion and enforces membership, quota and client rules"
       const text = JSON.stringify({
         recipes: [{ title: "Soup", ingredients: [{ name: "Rice", ownedIndex: 0 }] }],
       });
-      return { ok: true, text: async () => JSON.stringify({
+      return new Response(JSON.stringify({
         candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
-      }) };
+      }));
     });
   assert.equal(suggestions.recipes.length, 1);
   const [{ id }] = suggestions.recipes;
@@ -41,8 +41,10 @@ test("opens a stored suggestion and enforces membership, quota and client rules"
   const http = async (_, request) => {
     calls++;
     const [input] = JSON.parse(request.body).contents;
-    assert.deepEqual(JSON.parse(input.parts[0].text), { title: "Soup", ingredients: ["Rice"] });
-    const text = JSON.stringify({ ingredients: [{ name: "Rice", amount: 2, unit: "cups" }], steps: ["Simmer."] });
+    assert.deepEqual(JSON.parse(input.parts[0].text), {
+      title: "Soup", ingredients: [{ index: 0, name: "Rice" }],
+    });
+    const text = JSON.stringify({ ingredients: [{ index: 0, amount: 2, unit: "cups" }], steps: ["Simmer."] });
     return { ok: true, text: async () => JSON.stringify({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
     }) };
@@ -78,4 +80,28 @@ test("opens a stored suggestion and enforces membership, quota and client rules"
     const response = await fetch(path, { method, headers: { authorization: `Bearer ${token.idToken}`, "content-type": "application/json" }, ...(method === "PATCH" ? { body: JSON.stringify({ fields: {} }) } : {}) });
     assert.equal(response.status, 403);
   }
+});
+
+test("revocation during a partial generation denies the response and leaves the recipe uncached", async () => {
+  const uid = "revoked-" + randomUUID();
+  const home = db.collection("households").doc(uid);
+  const recipe = home.collection("generatedRecipes").doc("12");
+  refs.push(home, recipe, ...detailBudgetRefs(db, uid));
+  await home.set({ memberIds: [uid] });
+  await recipe.set({ title: "Soup", ingredients: [{ name: "Rice" }] });
+
+  const data = { householdId: home.id, recipeId: recipe.id };
+  await assert.rejects(getRecipeDetails(db, uid, data, () => "test", async () => {
+    await home.update({ memberIds: [] });
+    const text = JSON.stringify({
+      ingredients: [{ index: 0, amount: 2, unit: "cups" }],
+      steps: ["Simmer.", " "],
+    });
+    return { ok: true, text: async () => JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
+    }) };
+  }), { code: "permission-denied" });
+  const stored = (await recipe.get()).data();
+  assert.equal(stored.steps, undefined);
+  assert.equal(stored.detailIngredients, undefined);
 });

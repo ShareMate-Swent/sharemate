@@ -5,9 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,7 +17,7 @@ import com.android.sharemate.R
 import com.android.sharemate.model.finance.DirectExpenseRepository
 import com.android.sharemate.model.finance.ManualDebtChange
 import com.android.sharemate.model.finance.ManualDebtQueue
-import com.android.sharemate.model.finance.ManualDebtStatus
+import com.android.sharemate.model.finance.PendingManualDebts
 import com.android.sharemate.model.finance.SharedExpense
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -35,7 +37,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], qualifiers = "en-rUS")
 class ManualDebtSectionsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val status = MutableStateFlow<ManualDebtStatus>(ManualDebtStatus.IDLE)
+  private val pending = MutableStateFlow(PendingManualDebts())
   private val changes = mutableListOf<ManualDebtChange>()
   private lateinit var model: ManualDebtViewModel
   private val recipients = mapOf("bob" to "Bob", "carol" to "Carol")
@@ -49,7 +51,7 @@ class ManualDebtSectionsTest {
   fun setup() {
     val queue =
         object : ManualDebtQueue {
-          override fun observe(householdId: String, submitterId: String) = status
+          override fun observePending(householdId: String, submitterId: String) = pending
 
           override suspend fun enqueue(
               expense: SharedExpense,
@@ -72,6 +74,9 @@ class ManualDebtSectionsTest {
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
+  private fun pending(count: Int) =
+      compose.activity.resources.getQuantityString(R.plurals.manual_debt_pending, count, count)
+
   private fun show(
       dialogs: ManualDebtDialogState,
       ownDebts: List<SharedExpense>,
@@ -90,21 +95,68 @@ class ManualDebtSectionsTest {
   }
 
   @Test
-  fun queueStatusIsABannerAndBlocksANewDebtUntilItIsSaved() {
+  fun queueStatusIsABannerAndPendingDebtsNeverBlockANewOne() {
     show(ManualDebtDialogState(), emptyList())
     compose.onNodeWithTag(ManualDebtTestTags.STATUS).assertDoesNotExist()
     compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
-    compose.runOnIdle { status.value = ManualDebtStatus.PENDING }
-    compose.onNodeWithText(string(R.string.manual_debt_pending)).assertExists()
-    compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsNotEnabled()
+    compose.runOnIdle { pending.value = PendingManualDebts(setOf("manual-debt-one")) }
+    compose.onNodeWithText(pending(1)).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
+    compose.runOnIdle {
+      pending.value = PendingManualDebts(setOf("manual-debt-one", "manual-debt-two"))
+    }
+    compose.onNodeWithText(pending(2)).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
     // A request the device could not store is an error, and the user may try again.
     compose.runOnIdle {
-      status.value = ManualDebtStatus.IDLE
+      pending.value = PendingManualDebts()
       failWrites = true
       model.delete(bobOwesAlice, "Bob")
     }
     compose.onNodeWithText(string(R.string.manual_debt_queue_failed)).assertExists()
     compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
+  }
+
+  @Test
+  fun aRefusalIsShownTogetherWithTheDebtsStillWaiting() {
+    show(ManualDebtDialogState(), emptyList())
+    compose.runOnIdle {
+      pending.value = PendingManualDebts(setOf("manual-debt-one"))
+      failWrites = true
+      model.delete(bobOwesAlice, "Bob")
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.STATUS).assertExists()
+    compose.onNodeWithText(string(R.string.manual_debt_queue_failed)).assertExists()
+    compose.onNodeWithTag(ManualDebtTestTags.PENDING).assertExists()
+    compose.onNodeWithText(pending(1)).assertExists()
+  }
+
+  @Test
+  fun workOfAnOlderAppHoldsEveryChangeBackButNotNewDebts() {
+    val other = SharedExpense("manual-debt-other", "home", "alice", 900, mapOf("carol" to 900L))
+    show(ManualDebtDialogState(), listOf(bobOwesAlice, other))
+    compose.runOnIdle { pending.value = PendingManualDebts(legacyCount = 1) }
+    compose.onNodeWithText(pending(1)).assertExists()
+    compose.onAllNodesWithTag(ManualDebtTestTags.EDIT).assertCountEquals(2)
+    for (index in 0..1) {
+      compose.onAllNodesWithTag(ManualDebtTestTags.EDIT)[index].assertIsNotEnabled()
+      compose.onAllNodesWithTag(ManualDebtTestTags.DELETE)[index].assertIsNotEnabled()
+    }
+    compose.onNodeWithTag(ManualDebtTestTags.OPEN).assertIsEnabled()
+    compose.runOnIdle { pending.value = PendingManualDebts() }
+    compose.onAllNodesWithTag(ManualDebtTestTags.EDIT)[0].assertIsEnabled()
+  }
+
+  @Test
+  fun aDebtWhoseChangeIsPendingCannotBeEditedOrDeletedAgainYet() {
+    val other = SharedExpense("manual-debt-other", "home", "alice", 900, mapOf("carol" to 900L))
+    show(ManualDebtDialogState(), listOf(bobOwesAlice, other))
+    compose.onAllNodesWithTag(ManualDebtTestTags.EDIT).assertCountEquals(2)
+    compose.runOnIdle { pending.value = PendingManualDebts(setOf(bobOwesAlice.id)) }
+    compose.onAllNodesWithTag(ManualDebtTestTags.EDIT)[0].assertIsNotEnabled()
+    compose.onAllNodesWithTag(ManualDebtTestTags.DELETE)[0].assertIsNotEnabled()
+    compose.onAllNodesWithTag(ManualDebtTestTags.EDIT)[1].assertIsEnabled()
+    compose.onAllNodesWithTag(ManualDebtTestTags.DELETE)[1].assertIsEnabled()
   }
 
   @Test

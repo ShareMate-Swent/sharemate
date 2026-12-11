@@ -320,8 +320,18 @@ class FirebaseRecipeRepositoryTest {
       assertTrue(actual.recipes.single().usesExpiringIngredients)
       verify(items).getFridgeItemsFromServer(home, user)
     }
-    verify(callable, times(2)).call(mapOf("householdId" to "home", "ingredients" to listOf("milk")))
-    verify(callable).call(mapOf("householdId" to "other", "ingredients" to listOf("milk")))
+    verify(callable, times(2))
+        .call(
+            mapOf(
+                "householdId" to "home",
+                "ingredients" to listOf("milk"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
+    verify(callable)
+        .call(
+            mapOf(
+                "householdId" to "other",
+                "ingredients" to listOf("milk"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
   }
 
   /** Valid indexes use all visible stocks for a deduplicated name and preserve response order. */
@@ -378,7 +388,12 @@ class FirebaseRecipeRepositoryTest {
     verify(items).getFridgeItemsFromServer("home", "alice")
     verify(preferences).get("alice")
     verify(functions).getHttpsCallable("suggestRecipes")
-    verify(callable).call(mapOf("householdId" to "home", "ingredients" to listOf("cream", "pomes")))
+    verify(callable)
+        .call(
+            mapOf(
+                "householdId" to "home",
+                "ingredients" to listOf("cream", "pomes"),
+                RESULT_LIMIT_PARAMETER to RECIPE_RESULT_LIMIT))
     verifyNoMoreInteractions(items, preferences, functions, callable)
   }
 

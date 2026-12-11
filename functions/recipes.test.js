@@ -34,12 +34,15 @@ after(async () => {
   await Promise.all([member, outsider].filter(Boolean).map(uid => getAuth(app).deleteUser(uid)));
   await deleteApp(app);
 });
+/** A successful Gemini body carrying the given recipes. */
+const geminiResponse = recipes => new Response(JSON.stringify({
+  candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ recipes }) }] } }] }));
+
 test("real authenticated membership authorizes mapping; revocation and outsiders block HTTP", async () => {
   const data = { householdId: home.id, ingredients: ["milk"] };
   let calls = 0;
   const recipes = [{ title: "Soup", ingredients: [{ name: "milk", ownedIndex: 0 }, { name: "Salt", ownedIndex: null }] }];
-  const transport = async () => { calls++; return { ok: true, status: 200, text: async () => JSON.stringify({
-    candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ recipes }) }] } }] }) }; };
+  const transport = async () => { calls++; return geminiResponse(recipes); };
   await assert.rejects(suggestRecipes(db, null, data, () => "test-key", transport), { code: "unauthenticated" });
   await assert.rejects(suggestRecipes(db, outsider, data, () => "test-key", transport), { code: "permission-denied" });
   const result = await suggestRecipes(db, member, data, () => "test-key", transport);
@@ -72,4 +75,21 @@ test("Firestore rules let members read generated recipes and deny every client w
   for (const [method, url] of [["POST", `${root}?documentId=forged-${randomUUID()}`], ["PATCH", `${root}/${recipe.id}`],
     ["DELETE", `${root}/${recipe.id}`]]) assert.equal(await status(member, method, url), 403, method);
   assert.equal((await recipe.get()).data().title, "Soup");
+});
+
+test("membership lost or household recreated during the provider call stores nothing", async () => {
+  const data = { householdId: home.id, ingredients: ["milk"] };
+  const recipes = [{ title: "Soup", ingredients: [{ name: "milk", ownedIndex: 0 }] }];
+  const changes = [
+    () => home.update({ memberIds: [] }),
+    async () => { await home.delete(); await home.set({ type: "SHARED", memberIds: [member] }); },
+  ];
+  for (const change of changes) {
+    await home.set({ type: "SHARED", memberIds: [member] });
+    await recipeBudgetDocument(db, member).delete();
+    const before = (await home.collection("generatedRecipes").get()).size;
+    const transport = async () => { await change(); return geminiResponse(recipes); };
+    await assert.rejects(suggestRecipes(db, member, data, () => "test-key", transport), { code: "permission-denied" });
+    assert.equal((await home.collection("generatedRecipes").get()).size, before);
+  }
 });

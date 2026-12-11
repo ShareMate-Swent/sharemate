@@ -5,7 +5,7 @@ const { getRecipeDetails, recipeId } = require("./recipe-details");
 const { reserveRecipeDetail, detailBudgetRefs, DETAIL_POLICY } = require("./recipe-detail-budget");
 const data = { householdId: "home", recipeId: "12" };
 const suggestion = { title: "Soup", ingredients: [{ name: "Rice", ownedIndex: 0 }], createdBy: "alice" };
-const generated = { ingredients: [{ name: "Rice", amount: 2, unit: "cups" }], steps: ["Mix", "Rest"] };
+const generated = { ingredients: [{ index: 0, amount: 2, unit: "cups" }], steps: ["Mix", "Rest"] };
 const recipePath = "households/home/generatedRecipes/12";
 function store(members = ["alice"], initial = suggestion) {
   const values = new Map(); let queue = Promise.resolve();
@@ -54,7 +54,9 @@ test("generates with structured JSON, persists details and reopens without a key
     const request = JSON.parse(options.body);
     assert.equal(request.generationConfig.responseMimeType, "application/json");
     assert.deepEqual(request.generationConfig.responseSchema.required, ["ingredients", "steps"]);
-    assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), { title: "Soup", ingredients: ["Rice"] });
+    assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), {
+      title: "Soup", ingredients: [{ index: 0, name: "Rice" }],
+    });
     return response({ ...generated, title: "Ignore this title", sourceUrl: "https://example.org" });
   });
   assert.deepEqual(result, {
@@ -101,6 +103,46 @@ test("partial model output is returned without caching", async () => {
   assert.deepEqual(db.values.get(recipePath), suggestion);
 });
 
+test("links reordered measurements to the stored ingredient names and order", async () => {
+  const input = { ...suggestion, ingredients: [{ name: "Rice" }, { name: "Salt" }] };
+  const db = store(["alice"], input);
+  const row = { ...generated, ingredients: [
+    { index: 1, name: "Pasta", amount: null, unit: null },
+    { index: 0, amount: 2, unit: "cups" },
+  ] };
+  const result = await call(db, async () => response(row));
+  assert.equal(result.partial, false);
+  assert.deepEqual(result.ingredients, [
+    { name: "Rice", amount: 2, unit: "cups", original: null },
+    { name: "Salt", amount: null, unit: null, original: null },
+  ]);
+  assert.deepEqual(db.values.get(recipePath).detailIngredients, result.ingredients);
+});
+
+test("rejects substituted, missing, duplicate or out-of-range ingredient rows without caching", async () => {
+  const [rice] = generated.ingredients;
+  const salt = { index: 1, amount: null, unit: null };
+  const input = { ...suggestion, ingredients: [{ name: "Rice" }, { name: "Salt" }] };
+  for (const ingredients of [
+    [{ name: "Pasta", amount: 2, unit: "cups" }, salt],
+    [rice],
+    [rice, rice],
+    [rice, { ...salt, index: 2 }],
+  ]) {
+    const db = store(["alice"], input);
+    await assert.rejects(call(db, async () => response({ ...generated, ingredients })), { code: "data-loss" });
+    assert.deepEqual(db.values.get(recipePath), input);
+  }
+});
+
+test("replaces cached details whose ingredient names do not match the suggestion", async () => {
+  const db = store(["alice"], { ...suggestion,
+    detailIngredients: [{ name: "Pasta", amount: 2, unit: "cups" }], steps: ["Boil pasta"] });
+  const result = await call(db, async () => response());
+  assert.equal(result.ingredients[0].name, "Rice");
+  assert.deepEqual(db.values.get(recipePath).steps, generated.steps);
+});
+
 test("concurrent first opens return the same committed steps", async () => {
   const db = store(["alice", "bob"]);
   let release;
@@ -121,25 +163,30 @@ test("concurrent first opens return the same committed steps", async () => {
   assert.deepEqual(db.values.get(recipePath).steps, [first.sections[0].steps[0].text]);
 });
 
-test("revocation or deletion during generation prevents a cache write", async () => {
+test("revocation or deletion during generation denies complete and partial responses", async () => {
   for (const [change, code] of [
     [db => db.homes.set("households/home", { memberIds: [] }), "permission-denied"],
     [db => db.values.delete(recipePath), "not-found"],
   ]) {
-    const db = store();
-    await assert.rejects(call(db, async () => { change(db); return response(); }), { code });
-    assert.equal(db.values.get(recipePath)?.steps, undefined);
+    for (const steps of [generated.steps, ["Mix", " "]]) {
+      const db = store();
+      await assert.rejects(call(db, async () => { change(db); return response({ ...generated, steps }); }), { code });
+      assert.equal(db.values.get(recipePath)?.steps, undefined);
+    }
   }
 });
-test("malformed generated rows are skipped and usable steps are numbered consecutively", async () => {
-  const db = store();
+test("invalid measurement metadata and steps produce partial, consecutively numbered details", async () => {
+  const input = {
+    ...suggestion,
+    ingredients: [{ name: " Rice " }, { name: "Salt" }, { name: "Water" }, { name: "Pepper" }],
+  };
+  const db = store(["alice"], input);
   const modelOutput = {
     ingredients: [
-      null,
-      { name: " Rice " },
-      { name: "Salt", amount: -1, unit: null },
-      { name: "Water", amount: 0, unit: "" },
-      { name: "Pepper", amount: null, unit: null },
+      { index: 0 },
+      { index: 1, amount: -1, unit: null },
+      { index: 2, amount: 0, unit: "" },
+      { index: 3, amount: null, unit: null },
     ],
     steps: [" ", " Mix ", null, "Rest"],
   };
@@ -154,7 +201,7 @@ test("malformed generated rows are skipped and usable steps are numbered consecu
   assert.deepEqual(partial.sections, [
     { name: null, steps: [{ number: 1, text: "Mix" }, { number: 2, text: "Rest" }] },
   ]);
-  assert.deepEqual(db.values.get(recipePath), suggestion);
+  assert.deepEqual(db.values.get(recipePath), input);
 });
 
 test("canonical numeric IDs include legacy and generated recipes", () => {
@@ -176,6 +223,7 @@ test("cached details keep null metadata and normalize stored integer amounts", a
   const db = store(["alice"], {
     ...suggestion,
     title: " Soup ",
+    ingredients: [{ name: "Rice" }, { name: "Salt" }],
     detailIngredients: [{ name: "Rice", amount: 2n, unit: "cups" }, { name: "Salt", amount: null, unit: null }],
     steps: generated.steps,
   });
@@ -263,21 +311,42 @@ test("concurrent reservations cannot bypass user cooldown or global daily ceilin
 });
 
 
-test("details at the ingredient and step caps are complete; overflow is partial", async () => {
+test("steps at the cap are complete; overflow is partial and stays out of the cache", async () => {
   const limit = 250;
   for (const count of [limit - 1, limit, limit + 1]) {
     const db = store();
-    const ingredients = Array.from({ length: count }, (_, i) => ({ name: "Ingredient " + i, amount: null, unit: null }));
     const steps = Array.from({ length: count }, (_, i) => "Step " + i);
-    const details = await call(db, async () => response({ ingredients, steps }));
+    const details = await call(db, async () => response({ ...generated, steps }));
     const accepted = Math.min(count, limit);
     assert.equal(details.partial, count > limit);
-    assert.equal(details.ingredients.length, accepted);
     assert.equal(details.sections.length, 1);
     assert.equal(details.sections[0].steps.length, accepted);
     assert.deepEqual(details.sections[0].steps.at(-1), { number: accepted, text: "Step " + (accepted - 1) });
     assert.deepEqual(db.values.get(recipePath).steps, count <= limit ? steps : undefined);
   }
+});
+
+test("accepts stored ingredients through the measurement cap and rejects overflow before generation", async () => {
+  const limit = 250;
+  const input = {
+    ...suggestion,
+    ingredients: Array.from({ length: limit + 1 }, (_, index) => ({ name: `Ingredient ${index}` })),
+  };
+  for (const count of [limit - 1, limit]) {
+    const ingredients = input.ingredients.slice(0, count);
+    const db = store(["alice"], { ...input, ingredients });
+    const measurements = ingredients.map((_, index) => ({ index, amount: null, unit: null }));
+    const details = await call(db, async () => response({ ...generated, ingredients: measurements }));
+    assert.equal(details.partial, false);
+    assert.deepEqual(details.ingredients.map(item => item.name), ingredients.map(item => item.name));
+    assert.deepEqual(db.values.get(recipePath).detailIngredients, details.ingredients);
+  }
+
+  const db = store(["alice"], input);
+  const noCall = () => assert.fail("Oversized suggestions must not access Gemini or its key");
+  await assert.rejects(call(db, noCall, data, "alice", noCall), { code: "data-loss" });
+  assert.equal(db.values.size, 1);
+  assert.deepEqual(db.values.get(recipePath), input);
 });
 
 
