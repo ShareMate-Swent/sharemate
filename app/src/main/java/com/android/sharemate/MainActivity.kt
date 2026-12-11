@@ -96,6 +96,7 @@ import com.android.sharemate.model.receipt.ReceiptMembershipObserver
 import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.RecipeDetailRepository
+import com.android.sharemate.model.recipes.RecipeFavoritesRepository
 import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
 import com.android.sharemate.model.recipes.RecipeIngredientProvider
 import com.android.sharemate.model.recipes.RecipePreviewStore
@@ -313,6 +314,12 @@ open class MainActivity : ComponentActivity() {
       householdId: String
   ): RecipePreviewStore = recipePreviews.bind(userId, householdId)
 
+  /** Favourite recipes of [userId] in [householdId], kept on this device. Tests can override it. */
+  protected open fun createRecipeFavorites(
+      userId: String,
+      householdId: String
+  ): RecipeFavoritesRepository = shareMateApp.recipeFavorites.bind(userId, householdId)
+
   /** Binds service requests to the same immutable context as the graph-owned ViewModel. */
   protected open fun createRecipeRepository(userId: String, householdId: String): RecipeRepository {
     val ingredients = RecipeIngredientProvider(itemRepository)
@@ -466,6 +473,7 @@ open class MainActivity : ComponentActivity() {
           observeCacheMembership(session.uid)
               .onEach { homes ->
                 recipePreviews.membershipChanged(session.uid, homes).join()
+                shareMateApp.recipeFavorites.retainHouseholds(session.uid, homes)
                 cache.reconcile(session.uid, homes)
               }
               .retryWhen { _, _ ->
