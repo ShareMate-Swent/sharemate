@@ -8,6 +8,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,6 +152,17 @@ fun NotificationSettingsScreen(
                     horizontal = Dimens.screenHorizontalPadding,
                     vertical = Dimens.screenVerticalPadding),
     ) {
+      if (state.saveFailed) {
+        // Outside the scrolling column, so a refused save stays in view whatever the scroll
+        // position.
+        Box(modifier = Modifier.padding(bottom = Dimens.spacingL)) {
+          AppBanner(
+              message = stringResource(R.string.notification_settings_save_failed),
+              tone = AppBannerTone.ERROR,
+              testTag = NotificationSettingsTestTags.SAVE_ERROR,
+          )
+        }
+      }
       ScrollingColumn(verticalArrangement = Arrangement.spacedBy(Dimens.spacingL)) {
         AppBackHeader(
             title = stringResource(R.string.notification_settings_title),
@@ -168,13 +180,6 @@ fun NotificationSettingsScreen(
         if (state.isLoaded) {
           SoonCard(state.preferences, onSoonDaysChange)
           FrequencyCard(state.preferences, onSoonRepeatChange, onExpiredRepeatChange)
-        }
-        if (state.saveFailed) {
-          AppBanner(
-              message = stringResource(R.string.notification_settings_save_failed),
-              tone = AppBannerTone.ERROR,
-              testTag = NotificationSettingsTestTags.SAVE_ERROR,
-          )
         }
       }
     }

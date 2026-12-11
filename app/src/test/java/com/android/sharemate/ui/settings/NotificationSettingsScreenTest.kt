@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -267,8 +268,28 @@ class NotificationSettingsScreenTest {
 
     composeTestRule
         .onNodeWithText(string(R.string.notification_settings_save_failed))
-        .performScrollTo()
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun refusedSaveIsVisibleWhileThePageIsScrolledDown() {
+    show()
+    tag(NotificationSettingsTestTags.EXPIRED_REPEAT_DECREASE)
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.TITLE).assertIsNotDisplayed()
+
+    state = state.copy(saveFailed = true)
+
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.SAVE_ERROR).assertIsDisplayed()
+  }
+
+  @Test
+  fun refusedSaveDisappearsWithTheNextChange() {
+    show(preferences().copy(saveFailed = true))
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.SAVE_ERROR).assertIsDisplayed()
+
+    state = state.copy(saveFailed = false)
+
+    composeTestRule.onNodeWithTag(NotificationSettingsTestTags.SAVE_ERROR).assertDoesNotExist()
   }
 
   @Test
