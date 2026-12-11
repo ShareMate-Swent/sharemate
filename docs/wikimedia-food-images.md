@@ -1,8 +1,10 @@
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
 # Wikimedia Commons food images
 
-`MainActivity.createFoodImageSelector` uses `CommonsFoodImageRepository`, behind the existing
-`FoodImageRepository` interface. It prefers the lead image of an English Wikipedia article whose final
+`ShareMateApplication.foodImageSelector` builds a `FoodImageSelector` over `CommonsFoodImageRepository`,
+behind the existing `FoodImageRepository` interface, with the food catalog. For an item added by hand
+or from a receipt, the automatic lookup first uses the catalog's image search term, then the original
+title when it differs, running the same lookup for each. The lookup prefers the lead image of an English Wikipedia article whose final
 title matches the trimmed item name, ignoring case. Missing pages, disambiguation pages and broader
 redirect targets fall back to Commons search. Every image must pass the same Commons attribution checks. No account or API key is needed.
 
