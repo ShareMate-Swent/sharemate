@@ -231,7 +231,7 @@ Each line is covered by at least one test, including boundary values. Conflict t
 
 ### 8.2 Expenses and settlements (F1)
 
-**Decision: direct client writes (F1).** Expenses and settlements are written by the client straight into Firestore, like items and chat. The SDK queues the write offline and replays it when the connection returns. The Cloud Functions `recordExpense` and `recordSettlement` are not part of the backend. The expense of a shared receipt is the exception described in section 2.6: its batch needs server reads first, so it is retried from the durable submission store.
+**Decision: direct client writes (F1).** Settlements, debts owed to you, and the edit and void of an expense are written by the client straight into Firestore, like items and chat. The SDK queues the write offline and replays it when the connection returns. The expense of a shared receipt is the exception (section 2.6): its batch first needs the expense and its submission marker read from the server, so offline the SDK cannot queue it. The receipt save keeps it in the durable submission store and retries it with the same id until the server answers. The Cloud Functions `recordExpense` and `recordSettlement` are not part of the backend.
 
 **Options considered:**
 
