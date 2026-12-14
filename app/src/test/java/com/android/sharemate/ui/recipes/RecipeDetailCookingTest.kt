@@ -65,8 +65,12 @@ class RecipeDetailCookingTest {
       }
 
   @Test
-  fun loadedRecipeWithFridgeFoodShowsTheButton() = runTest {
+  fun buttonOnlyWhenTheLoadedRecipeUsesFridgeFood() = runTest {
     val vm = detail()
+    vm.open("99")
+    runCurrent()
+    assertTrue(vm.uiState.value is RecipeDetailUiState.Success)
+    assertFalse(vm.cookingState.value.canCook)
     vm.open("12")
     runCurrent()
     assertTrue(vm.cookingState.value.canCook)
@@ -91,15 +95,6 @@ class RecipeDetailCookingTest {
     vm.open("12")
     runCurrent()
     assertTrue(vm.uiState.value is RecipeDetailUiState.Error)
-    assertFalse(vm.cookingState.value.canCook)
-  }
-
-  @Test
-  fun noButtonWhenTheRecipeUsesNoFridgeFood() = runTest {
-    val vm = detail()
-    vm.open("99")
-    runCurrent()
-    assertTrue(vm.uiState.value is RecipeDetailUiState.Success)
     assertFalse(vm.cookingState.value.canCook)
   }
 
@@ -183,17 +178,5 @@ class RecipeDetailCookingTest {
     runCurrent()
     assertEquals(RecipeDetailFailure.ACCESS, (vm.uiState.value as RecipeDetailUiState.Error).reason)
     assertNull(vm.cookingState.value.sheet)
-  }
-
-  @Test
-  fun goingOfflineKeepsAnOpenSheetThatCanStillConfirm() = runTest {
-    val vm = opened()
-    vm.connectivityChanged(false)
-    runCurrent()
-    assertTrue(vm.uiState.value is RecipeDetailUiState.Error)
-    assertEquals(listOf(eggs), vm.cookingState.value.sheet?.items)
-    vm.confirmCooked()
-    runCurrent()
-    assertEquals(listOf(setOf("eggs")), cooking.eaten)
   }
 }

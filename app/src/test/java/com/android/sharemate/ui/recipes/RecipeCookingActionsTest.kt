@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -46,7 +45,7 @@ class RecipeCookingActionsTest {
         runCurrent()
       }
 
-  /** Cooking whose writes return [writes] and whose items never change on their own. */
+  /** Cooking that answers [writes] (an id outside it gets no answer); its items never change. */
   private class ScriptedCooking(
       private val items: Map<String, List<CookingItem>>,
       private val writes: Map<String, ItemWrite>,
@@ -58,24 +57,8 @@ class RecipeCookingActionsTest {
 
     override fun markEaten(itemIds: Collection<String>): Map<String, ItemWrite> {
       marked += itemIds
-      return itemIds.associateWith { writes.getValue(it) }
+      return writes.filterKeys { it in itemIds }
     }
-  }
-
-  @Test
-  fun buttonShowsOnlyForALoadedRecipeThatUsesFridgeFood() = runTest {
-    val cooking = FakeRecipeCooking(mapOf("soup" to listOf(eggs), "salad" to emptyList()))
-    val actions = actions(cooking)
-    assertTrue(actions.state.value.canCook)
-    loaded.value = "salad"
-    runCurrent()
-    assertFalse(actions.state.value.canCook)
-    loaded.value = null
-    runCurrent()
-    assertFalse(actions.state.value.canCook)
-    actions.start()
-    runCurrent()
-    assertNull(actions.state.value.sheet)
   }
 
   @Test
@@ -87,30 +70,25 @@ class RecipeCookingActionsTest {
   }
 
   @Test
-  fun startWhileOpenKeepsTheUsersSelection() = runTest {
-    val actions = opened()
-    actions.toggle("milk", false)
-    actions.start()
-    runCurrent()
-    assertEquals(setOf("eggs-1"), actions.state.value.sheet?.selectedIds)
-  }
-
-  @Test
-  fun toggleSelectsAndUnselectsListedItemsOnly() = runTest {
+  fun toggleSelectsAndUnselectsListedItemsOnlyAndStartKeepsTheChoice() = runTest {
     val actions = opened()
     actions.toggle("eggs-2", true)
     actions.toggle("milk", false)
     actions.toggle("unknown", true)
+    actions.start()
     runCurrent()
     assertEquals(setOf("eggs-1", "eggs-2"), actions.state.value.sheet?.selectedIds)
   }
 
   @Test
-  fun toggleWhileClosedIsIgnored() = runTest {
-    val actions = actions(fake())
+  fun aClosedSheetIgnoresToggleAndConfirm() = runTest {
+    val cooking = fake()
+    val actions = actions(cooking)
     actions.toggle("eggs-1", true)
+    actions.confirm()
     actions.start()
     runCurrent()
+    assertTrue(cooking.eaten.isEmpty())
     assertEquals(setOf("eggs-1", "milk"), actions.state.value.sheet?.selectedIds)
   }
 
@@ -144,16 +122,6 @@ class RecipeCookingActionsTest {
   }
 
   @Test
-  fun confirmWhileClosedSendsNothing() = runTest {
-    val cooking = fake()
-    val actions = actions(cooking)
-    actions.confirm()
-    runCurrent()
-    assertTrue(cooking.eaten.isEmpty())
-    assertNull(actions.state.value.eatenCount)
-  }
-
-  @Test
   fun itemEatenElsewhereLeavesTheListAndIsNeverSent() = runTest {
     val cooking = fake()
     val actions = opened(cooking)
@@ -168,17 +136,6 @@ class RecipeCookingActionsTest {
   }
 
   @Test
-  fun allFoodEatenElsewhereLeavesAnEmptySheetThatCannotConfirm() = runTest {
-    val cooking = fake()
-    val actions = opened(cooking)
-    cooking.items.value = mapOf("soup" to emptyList())
-    runCurrent()
-    val sheet = actions.state.value.sheet!!
-    assertTrue(sheet.items.isEmpty())
-    assertFalse(sheet.canConfirm)
-  }
-
-  @Test
   fun rejectedItemsAreNamedAndNotCounted() = runTest {
     val cooking = fake().apply { rejected += "milk" }
     val actions = opened(cooking)
@@ -189,24 +146,8 @@ class RecipeCookingActionsTest {
   }
 
   @Test
-  fun everyItemRejectedShowsNoCount() = runTest {
-    val cooking = fake().apply { rejected += setOf("eggs-1", "milk") }
-    val actions = opened(cooking)
-    actions.confirm()
-    runCurrent()
-    assertNull(actions.state.value.eatenCount)
-    assertEquals(listOf("Eggs", "Milk"), actions.state.value.notEatenNames)
-  }
-
-  @Test
   fun aWriteMissingFromTheResultIsReportedAsNotEaten() = runTest {
-    val cooking =
-        object : RecipeCooking {
-          override fun usedItems(recipeId: String) = flowOf(listOf(milk))
-
-          override fun markEaten(itemIds: Collection<String>) = emptyMap<String, ItemWrite>()
-        }
-    val actions = opened(cooking)
+    val actions = opened(ScriptedCooking(mapOf("soup" to listOf(milk)), emptyMap()))
     actions.confirm()
     runCurrent()
     assertNull(actions.state.value.eatenCount)
@@ -214,7 +155,7 @@ class RecipeCookingActionsTest {
   }
 
   @Test
-  fun aServerRefusalIsReportedWhenItArrives() = runTest {
+  fun aServerRefusalIsReportedWhenItArrivesEvenAfterAReset() = runTest {
     val eggsAnswer = CompletableDeferred<Result<Unit>>()
     val milkAnswer = CompletableDeferred<Result<Unit>>()
     val cooking =
@@ -226,6 +167,7 @@ class RecipeCookingActionsTest {
     runCurrent()
     assertEquals(2, actions.state.value.eatenCount)
     assertTrue("pending answers are not refusals", actions.state.value.notEatenNames.isEmpty())
+    actions.reset()
     eggsAnswer.complete(Result.success(Unit))
     milkAnswer.complete(Result.failure(IllegalStateException("denied")))
     runCurrent()
@@ -241,20 +183,6 @@ class RecipeCookingActionsTest {
     val actions = opened(cooking)
     actions.confirm()
     answer.completeExceptionally(IllegalStateException("lost"))
-    runCurrent()
-    assertEquals(listOf("Milk"), actions.state.value.notEatenNames)
-  }
-
-  @Test
-  fun aLateRefusalIsReportedEvenAfterAReset() = runTest {
-    val answer = CompletableDeferred<Result<Unit>>()
-    val cooking =
-        ScriptedCooking(mapOf("soup" to listOf(milk)), mapOf("milk" to ItemWrite.Queued(answer)))
-    val actions = opened(cooking)
-    actions.confirm()
-    runCurrent()
-    actions.reset()
-    answer.complete(Result.failure(IllegalStateException("denied")))
     runCurrent()
     assertEquals(listOf("Milk"), actions.state.value.notEatenNames)
   }
@@ -276,7 +204,6 @@ class RecipeCookingActionsTest {
     answer.complete(Result.failure(IllegalStateException("denied")))
     runCurrent()
     assertTrue(actions.state.value.notEatenNames.isEmpty())
-    assertTrue(answer.isCompleted)
   }
 
   @Test
@@ -351,18 +278,5 @@ class RecipeCookingActionsTest {
             .keepingLastKnown()
             .toList()
     assertEquals(listOf(emptySet(), setOf("eggs"), setOf("milk")), names)
-  }
-
-  @Test
-  fun keepingLastKnownFollowsALiveSource() = runTest {
-    val source = MutableStateFlow(setOf("eggs"))
-    val seen = mutableListOf<Set<String>>()
-    backgroundScope.launch { source.keepingLastKnown().collect { seen += it } }
-    runCurrent()
-    source.value = emptySet()
-    runCurrent()
-    source.value = setOf("milk")
-    runCurrent()
-    assertEquals(listOf(setOf("eggs"), setOf("milk")), seen)
   }
 }

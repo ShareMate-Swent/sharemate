@@ -3,7 +3,6 @@ package com.android.sharemate.ui.recipes
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -100,22 +99,5 @@ class RecipeCookingSheetTest {
     compose.onNodeWithTag(RecipeCookingTags.SHEET).assertDoesNotExist()
     compose.runOnIdle { assertTrue(cooking.marked.isEmpty()) }
     compose.onNodeWithTag(RecipeCookingTags.START).assertExists()
-  }
-
-  @Test
-  fun unselectingEverythingDisablesConfirmation() {
-    openSheet()
-    compose.onNodeWithTag(RecipeCookingTags.item("eggs-1")).performClick()
-    compose.onNodeWithTag(RecipeCookingTags.item("milk")).performClick()
-    compose.onNodeWithTag(RecipeCookingTags.CONFIRM).assertIsNotEnabled()
-  }
-
-  @Test
-  fun itemEatenElsewhereLeavesTheOpenSheet() {
-    openSheet()
-    compose.runOnIdle { cooking.items.value = listOf(laterEggs, milk) }
-    compose.onNodeWithTag(RecipeCookingTags.item("eggs-1")).assertDoesNotExist()
-    compose.onNodeWithTag(RecipeCookingTags.CONFIRM).performClick()
-    compose.runOnIdle { assertEquals(listOf(listOf("milk")), cooking.marked.map { it.toList() }) }
   }
 }

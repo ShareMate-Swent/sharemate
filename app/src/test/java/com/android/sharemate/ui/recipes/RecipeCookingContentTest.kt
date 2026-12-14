@@ -68,20 +68,21 @@ class RecipeCookingContentTest {
       compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
 
   @Test
-  fun theButtonOpensTheSheet() {
+  fun theButtonOpensTheSheetAndNoMessageShowsBeforeAConfirmation() {
     render()
-    compose
-        .onNodeWithTag(RecipeCookingTags.START)
-        .performScrollTo()
-        .assertIsDisplayed()
-        .performClick()
+    compose.onNodeWithTag(RecipeCookingTags.START).performScrollTo().performClick()
     assertEquals(listOf("start"), calls)
+    compose.onNodeWithTag(RecipeCookingTags.DONE).assertDoesNotExist()
+    compose.onNodeWithTag(RecipeCookingTags.NOT_EATEN).assertDoesNotExist()
   }
 
   @Test
-  fun noButtonWhenTheRecipeUsesNoFridgeFood() {
+  fun noButtonWithoutFridgeFoodNorBeforeTheDetailsLoad() {
     cooking.value = RecipeCookingUiState(canCook = false)
     render()
+    compose.onNodeWithTag(RecipeCookingTags.START).assertDoesNotExist()
+    details.value = RecipeDetailUiState.Loading
+    cooking.value = RecipeCookingUiState(canCook = true)
     compose.onNodeWithTag(RecipeCookingTags.START).assertDoesNotExist()
   }
 
@@ -91,13 +92,6 @@ class RecipeCookingContentTest {
     render(onCooking = null)
     compose.onNodeWithTag(RecipeCookingTags.START).assertDoesNotExist()
     compose.onNodeWithTag(RecipeCookingTags.SHEET).assertDoesNotExist()
-  }
-
-  @Test
-  fun noButtonWhileTheDetailsAreNotLoaded() {
-    details.value = RecipeDetailUiState.Loading
-    render()
-    compose.onNodeWithTag(RecipeCookingTags.START).assertDoesNotExist()
   }
 
   @Test
@@ -117,13 +111,6 @@ class RecipeCookingContentTest {
   }
 
   @Test
-  fun noMessageBeforeAConfirmation() {
-    render()
-    compose.onNodeWithTag(RecipeCookingTags.DONE).assertDoesNotExist()
-    compose.onNodeWithTag(RecipeCookingTags.NOT_EATEN).assertDoesNotExist()
-  }
-
-  @Test
   fun theSheetListsTheFoodWithItsSelectionAndExpiry() {
     sheet("eggs")
     render()
@@ -137,21 +124,14 @@ class RecipeCookingContentTest {
   }
 
   @Test
-  fun tappingAnItemTogglesIt() {
+  fun eachSheetActionIsReported() {
     sheet("eggs")
     render()
     click(RecipeCookingTags.item("eggs"))
     click(RecipeCookingTags.item("milk"))
-    assertEquals(listOf("toggle eggs false", "toggle milk true"), calls)
-  }
-
-  @Test
-  fun confirmAndCancelReportTheirAction() {
-    sheet("eggs")
-    render()
     click(RecipeCookingTags.CONFIRM)
     click(RecipeCookingTags.CANCEL)
-    assertEquals(listOf("confirm", "dismiss"), calls)
+    assertEquals(listOf("toggle eggs false", "toggle milk true", "confirm", "dismiss"), calls)
   }
 
   @Test
