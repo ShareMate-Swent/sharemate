@@ -356,10 +356,16 @@ class SettlementFlowEmulatorTest {
             .isNotEmpty()
       }
       Tasks.await(firestore.disableNetwork(), 10, TimeUnit.SECONDS)
-      compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+      // The cached-balances banner shifts the add button when the ledger goes offline.
+      awaitText(compose.activity.getString(R.string.settlement_cached_balances))
       compose
-          .onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
-          .performClick()
+          .onNodeWithTag(BalancesTestTags.LIST)
+          .performScrollToNode(hasTestTag(ManualDebtTestTags.OPEN))
+      compose.onNodeWithTag(ManualDebtTestTags.OPEN).performClick()
+      val owedToMe =
+          compose.onNodeWithTag(ManualDebtTestTags.direction(ManualDebtDirection.OWED_TO_ME))
+      compose.waitUntil(SERVER_TIMEOUT_MS) { owedToMe.isDisplayed() }
+      owedToMe.performClick()
       compose.onNodeWithTag(ManualDebtTestTags.debtor("inge")).performClick()
       compose.onNodeWithTag(ManualDebtTestTags.AMOUNT).performTextReplacement("25,00")
       compose.onNodeWithTag(ManualDebtTestTags.REVIEW).performClick()
