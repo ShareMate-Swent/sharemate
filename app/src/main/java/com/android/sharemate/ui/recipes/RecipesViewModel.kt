@@ -19,11 +19,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -66,6 +69,23 @@ internal constructor(
           .stateIn(viewModelScope, SharingStarted.Eagerly, true)
   private var request: Job? = null
   private var generation = 0
+
+  /**
+   * Fridge names that the live suggestion [recipeId] uses, as long as that suggestion is shown.
+   * Empty for a recipe outside the live result (a favourite or an offline preview), whose fridge
+   * food is unknown.
+   */
+  fun matchedIngredients(recipeId: String): Flow<Set<String>> =
+      mutableState
+          .map { state ->
+            state.liveResult
+                ?.recipes
+                ?.firstOrNull { it.id == recipeId }
+                ?.matchedIngredientNames
+                ?.toSet()
+                .orEmpty()
+          }
+          .distinctUntilChanged()
 
   private val favoriteActions = RecipeFavoriteActions(viewModelScope, favorites)
   private val showingFavorites = MutableStateFlow(false)
@@ -182,6 +202,7 @@ internal constructor(
                       it.missingIngredientCount,
                       it.missingIngredients,
                       it.usedIngredients.map { used -> used.name } + it.missingIngredients,
+                      it.matchedIngredientNames,
                   )
                 })
         RecipeRequestResult.Offline -> RecipesUiState.Error(RecipesErrorReason.OFFLINE)

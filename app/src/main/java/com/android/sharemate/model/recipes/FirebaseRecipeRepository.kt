@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Code <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import android.util.Log
@@ -111,7 +112,8 @@ internal constructor(
           val response = request(names)
           coroutineContext.ensureActive()
           try {
-            RecipeRequestResult.Success(decode(response, expiringByIndex, legacyExpiringNames))
+            RecipeRequestResult.Success(
+                decode(response, names, expiringByIndex, legacyExpiringNames))
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {
@@ -127,6 +129,7 @@ internal constructor(
 
   private fun decode(
       response: Any?,
+      names: List<String>,
       expiringByIndex: List<Boolean>,
       legacyExpiringNames: Set<String>,
   ): List<RecipeSuggestion> {
@@ -162,7 +165,8 @@ internal constructor(
               missingCount,
               missingNames,
               used,
-              usesExpiringIngredients)
+              usesExpiringIngredients,
+              indexes?.map { names[it] }.orEmpty())
         }
     require(recipes.map { it.id }.distinct().size == recipes.size)
     return recipes
