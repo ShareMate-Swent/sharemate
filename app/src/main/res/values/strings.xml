@@ -294,6 +294,9 @@
     <string name="balances_title">Balances</string>
     <string name="balances_your_balance">Your balance</string>
     <string name="balances_debts">Who owes whom</string>
+    <string name="balances_copy_repayments">Copy repayment summary</string>
+    <string name="balances_copy_repayment_line">%1$s owes %2$s to %3$s</string>
+    <string name="balances_repayments_copied">Repayment summary copied</string>
     <string name="balances_empty">No outstanding debts.</string>
     <string name="balances_unavailable">Balances are available for shared households.</string>
     <string name="balances_error">Could not load balances. Please try again.</string>

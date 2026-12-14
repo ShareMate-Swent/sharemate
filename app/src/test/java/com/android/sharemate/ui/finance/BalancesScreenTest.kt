@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,8 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -129,6 +132,28 @@ class BalancesScreenTest {
     show()
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
     compose.onNodeWithText(compose.activity.getString(R.string.balances_empty)).assertIsDisplayed()
+    compose
+        .onNodeWithTag(BalancesTestTags.LIST)
+        .performScrollToNode(hasTestTag(BalancesTestTags.COPY_REPAYMENTS))
+    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).assertIsNotEnabled()
+  }
+
+  @Test
+  fun copyRepaymentsIncludesEveryDebtAndUsesDisplayNamesOrTheUnknownMemberLabel() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names - "carol")
+    show()
+    compose
+        .onNodeWithTag(BalancesTestTags.LIST)
+        .performScrollToNode(hasTestTag(BalancesTestTags.COPY_REPAYMENTS))
+    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).performClick()
+
+    compose.runOnIdle {
+      val clipboard =
+          requireNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+      assertEquals(
+          "Bob owes 15.00 CHF to Alice\nHousehold member owes 15.00 CHF to Alice",
+          clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
   }
 
   @Test

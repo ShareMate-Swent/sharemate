@@ -78,6 +78,8 @@ object BalancesTestTags {
   const val SETTLE = "balances_settle"
   /** The scrolling list of the screen, below the header. */
   const val LIST = "balances_list"
+  /** Copies the currently displayed repayment suggestions. */
+  const val COPY_REPAYMENTS = "balances_copy_repayments"
   /** Banner of the settle-up dialog saying that no money is transferred in the app. */
   const val SETTLEMENT_RECORD_ONLY = "settlement_record_only"
   /** Banner saying the balances come from the cache and wait for the server. */
@@ -259,6 +261,7 @@ private fun DebtList(
         }
       }
     }
+    CopyRepaymentSummary(debts, state.memberNames)
   }
 }
 
