@@ -3174,6 +3174,34 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun nameSearchCombinesWithExistingFiltersAndSort() = runTest {
+    val viewModel = viewModel()
+    val oat = item("oat", name = "Oat milk", category = ItemCategory.DAIRY)
+    val almond = item("almond", name = "Almond Milk", category = ItemCategory.DAIRY)
+    val yogurt = item("yogurt", name = "Yogurt", category = ItemCategory.DAIRY)
+    val carton = item("carton", name = "Milk carton", category = ItemCategory.OTHER)
+    val otherOwnersMilk =
+        item("whole", name = "Whole milk", category = ItemCategory.DAIRY, ownerId = "other")
+    val eaten = oat.copy(id = "eaten", status = ItemStatus.EATEN)
+    repository.emitItems(listOf(oat, carton, almond, yogurt, otherOwnersMilk, eaten))
+    viewModel.setSortOrder(FridgeSortOrder.NAME)
+    viewModel.setCategoryFilter(ItemCategory.DAIRY)
+    viewModel.setOwnerFilter(oat.ownerId)
+    viewModel.setNameQuery("  MiLK ")
+    runCurrent()
+
+    assertEquals(listOf(almond, oat), viewModel.visibleItems.value)
+
+    viewModel.setNameQuery("bread")
+    runCurrent()
+    assertEquals(emptyList<Item>(), viewModel.visibleItems.value)
+
+    viewModel.setNameQuery("")
+    runCurrent()
+    assertEquals(listOf(almond, oat, yogurt), viewModel.visibleItems.value)
+  }
+
+  @Test
   fun itemsWithoutACategoryOnlyShowUnderAllWhileOtherHasItsOwnFilter() = runTest {
     val viewModel = viewModel()
     val collection =

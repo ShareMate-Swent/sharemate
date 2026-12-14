@@ -93,6 +93,7 @@ internal data class FridgeScreenState(
     val sortOrder: FridgeSortOrder = FridgeSortOrder.EXPIRATION_DATE,
     val selectedCategory: ItemCategory? = null,
     val selectedOwnerId: String? = null,
+    val nameQuery: String = "",
 )
 
 /**
@@ -206,6 +207,7 @@ class FridgeViewModel(
   private val sortOrderState = MutableStateFlow(FridgeSortOrder.EXPIRATION_DATE)
   private val categoryFilterState = MutableStateFlow<ItemCategory?>(null)
   private val ownerFilterState = MutableStateFlow<String?>(null)
+  private val nameQueryState = MutableStateFlow("")
 
   val sortOrder: StateFlow<FridgeSortOrder> = sortOrderState
   val selectedCategory: StateFlow<ItemCategory?> = categoryFilterState
@@ -236,13 +238,16 @@ class FridgeViewModel(
               sortOrderState,
               categoryFilterState,
               ownerFilterState,
-          ) { state, sortOrder, category, ownerId ->
+              nameQueryState,
+          ) { state, sortOrder, category, ownerId, nameQuery ->
+            val query = nameQuery.trim()
             val filteredItems =
                 state.items.filter { item ->
                   item.status == ItemStatus.ACTIVE &&
                       // An item without a category only shows under "All".
                       (category == null || item.category == category) &&
-                      (ownerId == null || item.ownerId == ownerId)
+                      (ownerId == null || item.ownerId == ownerId) &&
+                      item.name.contains(query, ignoreCase = true)
                 }
 
             val visibleItems =
@@ -254,7 +259,7 @@ class FridgeViewModel(
                   FridgeSortOrder.NAME ->
                       filteredItems.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 }
-            FridgeScreenState(state, visibleItems, sortOrder, category, ownerId)
+            FridgeScreenState(state, visibleItems, sortOrder, category, ownerId, nameQuery)
           }
           .stateIn(viewModelScope, SharingStarted.Eagerly, FridgeScreenState(uiState.value))
 
@@ -675,6 +680,11 @@ class FridgeViewModel(
 
   fun setOwnerFilter(ownerId: String?) {
     ownerFilterState.value = ownerId.normalizedFilter()
+  }
+
+  /** Filters the loaded active items by partial name in addition to the current filters. */
+  fun setNameQuery(query: String) {
+    nameQueryState.value = query
   }
 
   /**

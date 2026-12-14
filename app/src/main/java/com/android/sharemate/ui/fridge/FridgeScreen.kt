@@ -66,6 +66,9 @@ private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
  *   an item missing from it is shown as [ExpiryStatus.NORMAL].
  * @param headerTrailing Shown at the end of the header, such as the profile photo.
  * @param householdName Name shown below the fridge title, when available.
+ * @param hasInventory Whether the fridge has active items before applying search and filters.
+ * @param nameQuery Text shown in the search field.
+ * @param onNameQueryChange Updates the inventory search, or hides the field when absent.
  * @param onBarcodeScanOpened Called once the add-item form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
  * @param onBarcodeDetected Looks up a barcode the camera read live; required, see [AddItemDialog].
@@ -107,6 +110,9 @@ fun FridgeScreen(
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
+    hasInventory: Boolean = uiState.items.any { it.status == ItemStatus.ACTIVE },
+    nameQuery: String = "",
+    onNameQueryChange: ((String) -> Unit)? = null,
 ) {
   val activeItems = uiState.items.filter { it.status == ItemStatus.ACTIVE }
   val isShared = uiState.fridgeType == FridgeType.SHARED
@@ -118,6 +124,10 @@ fun FridgeScreen(
   Column(modifier = screenModifier) {
     FridgeHeader(uiState.fridgeType, householdName, headerTrailing)
 
+    if (onNameQueryChange != null && (hasInventory || nameQuery.isNotEmpty())) {
+      FridgeNameSearch(nameQuery, onNameQueryChange)
+    }
+
     FridgeControls(
         sortOrder = sortOrder,
         selectedCategory = selectedCategory,
@@ -127,7 +137,7 @@ fun FridgeScreen(
         onSortOrderChange = onSortOrderChange,
         onCategoryFilterChange = onCategoryFilterChange,
         onOwnerFilterChange = onOwnerFilterChange,
-        hasItems = activeItems.isNotEmpty(),
+        hasItems = hasInventory,
         showOwnerFilter = isShared,
     )
 
@@ -253,7 +263,7 @@ fun FridgeScreen(
         uiState.isLoading -> Text(stringResource(R.string.fridge_loading))
         !uiState.loadFailed -> {
           val canClearFilters = selectedCategory != null || (isShared && selectedOwnerId != null)
-          FridgeEmptyState(canClearFilters) {
+          FridgeEmptyState(canClearFilters, nameQuery.isNotBlank()) {
             if (selectedCategory != null) onCategoryFilterChange?.invoke(null)
             if (isShared && selectedOwnerId != null) onOwnerFilterChange?.invoke(null)
           }
@@ -395,16 +405,22 @@ private fun LazyListScope.fridgeSection(
 }
 
 @Composable
-private fun FridgeEmptyState(filtered: Boolean, onClearFilters: () -> Unit) {
+private fun FridgeEmptyState(filtered: Boolean, searching: Boolean, onClearFilters: () -> Unit) {
+  val message =
+      when {
+        searching -> R.string.fridge_search_no_results
+        filtered -> R.string.fridge_empty_filtered
+        else -> R.string.fridge_empty
+      }
   AppCard {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.spacingL),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingXs),
     ) {
-      if (filtered) Icon(Icons.Default.Search, contentDescription = null)
+      if (filtered || searching) Icon(Icons.Default.Search, contentDescription = null)
       Text(
-          stringResource(if (filtered) R.string.fridge_empty_filtered else R.string.fridge_empty),
+          stringResource(message),
           modifier = Modifier.testTag(C.Tag.fridge_empty),
           style = MaterialTheme.typography.titleSmall,
       )
@@ -429,15 +445,12 @@ fun FridgeScreen(
     headerTrailing: (@Composable () -> Unit)? = null,
 ) {
   val screenState by viewModel.screenState.collectAsState()
-  val (uiState, visibleItems, sortOrder, selectedCategory, selectedOwnerId) = screenState
+  val (uiState, visibleItems, sortOrder, selectedCategory, selectedOwnerId, nameQuery) = screenState
   ReportLaunch(
       LaunchStage.DESTINATION,
       when {
         uiState.loadFailed -> LaunchStatus.ERROR
         uiState.isLoading -> LaunchStatus.WAITING
-        visibleItems.map { it.id }.toSet() !=
-            uiState.items.filter { it.status == ItemStatus.ACTIVE }.map { it.id }.toSet() ->
-            LaunchStatus.WAITING
         else -> LaunchStatus.READY
       })
   val owners by viewModel.ownerOptions.collectAsState()
@@ -478,6 +491,9 @@ fun FridgeScreen(
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,
+      hasInventory = uiState.items.any { it.status == ItemStatus.ACTIVE },
+      nameQuery = nameQuery,
+      onNameQueryChange = viewModel::setNameQuery,
   )
 }
 

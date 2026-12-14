@@ -47,6 +47,9 @@
     <string name="fridge_shared">Shared</string>
     <string name="fridge_item_share_with_household">Share with the household</string>
     <string name="fridge_empty">Your fridge is empty</string>
+    <string name="fridge_search_label">Search items by name</string>
+    <string name="fridge_search_clear">Clear search</string>
+    <string name="fridge_search_no_results">No items match your search.</string>
     <string name="fridge_use_soon">Use soon</string>
     <string name="fridge_everything_else">Everything else</string>
     <string name="fridge_expired">Expired</string>

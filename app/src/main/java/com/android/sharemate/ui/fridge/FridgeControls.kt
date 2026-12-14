@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -24,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import com.android.sharemate.R
 import com.android.sharemate.model.item.ItemCategory
@@ -139,6 +144,33 @@ internal fun FridgeControls(
     }
     SwipeInfoButton()
   }
+}
+
+@Composable
+internal fun FridgeNameSearch(query: String, onQueryChange: (String) -> Unit) {
+  OutlinedTextField(
+      value = query,
+      onValueChange = onQueryChange,
+      modifier =
+          Modifier.fillMaxWidth()
+              .padding(horizontal = FridgeLayout.horizontalPadding)
+              .padding(bottom = Dimens.spacingS)
+              .testTag(C.Tag.fridge_search),
+      label = { Text(stringResource(R.string.fridge_search_label)) },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+      trailingIcon =
+          if (query.isNotEmpty()) {
+            {
+              IconButton(onClick = { onQueryChange("") }) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.fridge_search_clear))
+              }
+            }
+          } else null,
+  )
 }
 
 /** An info button, at the end of the filters row, whose dialog explains the item swipes. */
