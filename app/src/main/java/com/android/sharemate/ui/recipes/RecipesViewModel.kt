@@ -74,6 +74,10 @@ internal constructor(
    * Fridge names that the live suggestion [recipeId] uses, as long as that suggestion is shown.
    * Empty for a recipe outside the live result (a favourite or an offline preview), whose fridge
    * food is unknown.
+   *
+   * A cold per-id query rather than a `StateFlow`, because it is read by another layer (the recipe
+   * details' [com.android.sharemate.model.recipes.RecipeCooking]), never by a composable: screens
+   * collect the `StateFlow`s of their own ViewModel.
    */
   fun matchedIngredients(recipeId: String): Flow<Set<String>> =
       mutableState

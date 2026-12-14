@@ -2,6 +2,9 @@
 package com.android.sharemate.model.recipes
 
 import com.android.sharemate.model.item.Item
+import com.android.sharemate.model.item.ItemRepository
+import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.item.ItemWrite
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -34,44 +37,66 @@ interface RecipeCooking {
    */
   fun usedItems(recipeId: String): Flow<List<CookingItem>>
 
-  /** Marks [itemIds] as eaten; each write is queued like any fridge edit, so it works offline. */
-  fun markEaten(itemIds: Collection<String>)
+  /**
+   * Marks [itemIds] as eaten and returns the outcome of each distinct id, so the caller can tell
+   * the user about every item that was not changed: [ItemWrite.Rejected] when nothing was
+   * submitted, or [ItemWrite.Queued], whose confirmation reports a refusal by the server. A queued
+   * write is applied locally at once and sent when online.
+   */
+  fun markEaten(itemIds: Collection<String>): Map<String, ItemWrite>
 }
 
-/** No fridge: nothing is used and nothing is marked. */
+/** No fridge: nothing is used, and marking an item is rejected rather than silently skipped. */
 object NoRecipeCooking : RecipeCooking {
   override fun usedItems(recipeId: String): Flow<List<CookingItem>> = flowOf(emptyList())
 
-  override fun markEaten(itemIds: Collection<String>) = Unit
+  override fun markEaten(itemIds: Collection<String>): Map<String, ItemWrite> =
+      itemIds.distinct().associateWith { ItemWrite.Rejected(IllegalStateException(NO_FRIDGE)) }
+
+  private const val NO_FRIDGE = "No fridge to mark the item in"
 }
 
 /**
  * Finds a recipe's food in the current fridge by the names the recipe service matched, so an item
- * eaten, discarded or deleted since the suggestion (on any device) is never listed.
+ * eaten, discarded or deleted since the suggestion (on any device) is never listed, and marks it as
+ * eaten through [items].
  *
- * @param items The fridge items [userId] can see in [householdId], from the local cache.
+ * Writes use [ItemRepository.setItemStatus]: a Firestore `update()` of the status with
+ * `lastEditedBy`/`lastEditedAt`, queued offline, which the rules refuse for an item that is no
+ * longer active. Unlike eating from the fridge screen, no household chat activity is posted.
+ *
+ * @param items The fridge; its items are read from the local cache.
+ * @param householdId Household whose fridge is used.
+ * @param userId User cooking; only shared items and their own personal items are used.
  * @param matchedNames The normalized fridge names a recipe uses, from its live suggestion.
- * @param markItemEaten Marks one item as eaten through the fridge's own flow, which also posts the
- *   household chat activity and explains a refused write.
  */
 class FridgeRecipeCooking(
-    private val items: Flow<List<Item>>,
+    private val items: ItemRepository,
     private val householdId: String,
     private val userId: String,
     private val matchedNames: (String) -> Flow<Set<String>>,
-    private val markItemEaten: (String) -> Unit,
 ) : RecipeCooking {
   override fun usedItems(recipeId: String): Flow<List<CookingItem>> =
-      combine(items, matchedNames(recipeId)) { fridge, names -> fridge.usedBy(names) }
+      combine(items.getFridgeItems(householdId, userId), matchedNames(recipeId)) { fridge, names ->
+            fridge.usedBy(names)
+          }
           .catch { failure ->
             if (failure is CancellationException) throw failure
             emit(emptyList())
           }
           .distinctUntilChanged()
 
-  override fun markEaten(itemIds: Collection<String>) {
-    itemIds.distinct().forEach(markItemEaten)
-  }
+  override fun markEaten(itemIds: Collection<String>): Map<String, ItemWrite> =
+      itemIds.distinct().associateWith(::markOneEaten)
+
+  private fun markOneEaten(itemId: String): ItemWrite =
+      try {
+        items.setItemStatus(itemId, ItemStatus.EATEN)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        ItemWrite.Rejected(failure)
+      }
 
   private fun List<Item>.usedBy(names: Set<String>): List<CookingItem> {
     if (names.isEmpty()) return emptyList()
