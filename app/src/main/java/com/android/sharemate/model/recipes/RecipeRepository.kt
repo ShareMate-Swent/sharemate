@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 /** Only the provider's structured used-ingredient name; provider IDs are not fridge stock IDs. */
@@ -20,6 +21,11 @@ data class RecipeSuggestion(
      * from the title.
      */
     val usesExpiringIngredients: Boolean = false,
+    /**
+     * Request names (normalized fridge names) the provider matched, in request order. Empty for
+     * legacy or invalid metadata, where the recipe's fridge food is unknown.
+     */
+    val matchedIngredientNames: List<String> = emptyList(),
 )
 
 /** Service failures are values; cancellation must propagate rather than become an error. */

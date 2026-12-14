@@ -21,6 +21,8 @@ data class RecipeCardData(
     val missingIngredients: List<String> = emptyList(),
     /** Used and missing ingredient names, stored with the recipe when it is starred. */
     val ingredientNames: List<String> = emptyList(),
+    /** Fridge names the recipe uses, to find its food in the fridge; empty when unknown. */
+    val matchedIngredientNames: List<String> = emptyList(),
 ) {
   init {
     require(matchingIngredientCount >= 0 && missingIngredientCount >= 0) {

@@ -1,4 +1,5 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.recipes
 
 import com.android.sharemate.model.item.Item
@@ -56,17 +57,24 @@ class RecipeIngredientProvider(private val items: ItemRepository) {
   }
 }
 
+/**
+ * Items a recipe can use: active items of [householdId] with a positive quantity, shared or owned
+ * by [userId]. Expiration does not remove an active item, matching the fridge.
+ */
+internal fun List<Item>.recipeUsableItems(householdId: String, userId: String): List<Item> =
+    filter {
+      it.householdId == householdId &&
+          (it.isShared || it.ownerId == userId) &&
+          it.status == ItemStatus.ACTIVE &&
+          it.quantity > 0
+    }
+
 private fun List<Item>.asAvailableIngredients(
     householdId: String,
     userId: String,
 ): List<AvailableIngredient> =
-    asSequence()
-        .filter {
-          it.householdId == householdId &&
-              (it.isShared || it.ownerId == userId) &&
-              it.status == ItemStatus.ACTIVE &&
-              it.quantity > 0
-        }
+    recipeUsableItems(householdId, userId)
+        .asSequence()
         .mapNotNull { item ->
           val name = normalizeRecipeIngredientName(item.name)
           if (name.isEmpty()) null
