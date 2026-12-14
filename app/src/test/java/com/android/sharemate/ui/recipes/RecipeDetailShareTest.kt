@@ -10,7 +10,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.sharemate.model.recipes.RecipeDetailFailure
+import com.android.sharemate.model.recipes.RecipeDetailResult
 import com.android.sharemate.model.recipes.detailFixture
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -85,6 +88,35 @@ class RecipeDetailShareTest {
 
     compose.runOnIdle { state.value = RecipeDetailUiState.Success(detailFixture()) }
     compose.onNodeWithTag(RecipeDetailTags.SHARE).assertIsDisplayed()
+  }
+
+  @Test
+  fun loadedRecipeCanStillBeSharedOffline() {
+    val owner = ViewModelStore()
+    val vm =
+        RecipeDetailViewModel({ RecipeDetailResult.Success(detailFixture(it)) }).also {
+          owner.put("detail", it)
+        }
+    vm.open("12")
+    compose.waitUntil { vm.uiState.value is RecipeDetailUiState.Success }
+    vm.connectivityChanged(false)
+    compose.setContent {
+      MaterialTheme {
+        RecipeDetailContent(
+            vm.uiState.collectAsStateWithLifecycle().value,
+            onBack = {},
+            onRetry = {},
+            onShare = { title, text ->
+              shares += title to text
+              true
+            })
+      }
+    }
+
+    compose.onNodeWithTag(RecipeDetailTags.SHARE).performClick()
+
+    assertEquals(listOf("Soup" to soupText), shares)
+    owner.clear()
   }
 
   @Test

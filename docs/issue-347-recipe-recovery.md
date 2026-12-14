@@ -26,8 +26,8 @@ failure is neither of those states. No new inventory-writing API is used.
 Suggestions distinguish idle, loading, empty inventory, live success (including no
 matches), refreshing previous content, metadata previews and typed failure with an
 optional previous live result. A failed refresh preserves successful content and its
-original retrieval timestamp. Offline transitions discard rich recipe data and retain
-only exempt metadata. Details distinguish loading, success/partial data (from #346),
+original retrieval timestamp. Offline transitions keep a detail already open in memory
+(so it can still be read and shared, #802) and persist only exempt metadata. Details distinguish loading, success/partial data (from #346),
 not loaded after cancellation/departure, and typed failure. Missing instructions and
 missing optional fields stay explicit; content is never fabricated.
 
@@ -113,8 +113,9 @@ active authenticated UID/household. No ingredients, quantities, instructions, ma
 counts, missing names, used ingredients or expiry rankings are stored. There is no
 arbitrary TTL for exempt fields. This is partial offline usability, not complete
 recipe offline support or evidence of full M3 offline compliance. Rich details are
-available only as the active online destination state (including rotation), discarded
-on connectivity loss and departure, and never persisted. Opening any detail offline,
+available only as the active destination state (including rotation): a detail loaded
+online stays in memory when connectivity drops, so it can still be read and shared
+(#802), is discarded on departure and access loss, and is never persisted. Opening any detail offline,
 including one previously opened, shows the connectivity requirement without a call.
 
 The app already uses Firestore persistence (100 MiB configured) and SharedPreferences

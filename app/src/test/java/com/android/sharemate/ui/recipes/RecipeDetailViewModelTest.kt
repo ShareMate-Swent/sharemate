@@ -43,6 +43,73 @@ class RecipeDetailViewModelTest {
   }
 
   @Test
+  fun loadedRecipeStaysWhenConnectivityDropsUntilTheUserLeaves() = runTest {
+    var calls = 0
+    val vm = model { id ->
+      calls++
+      RecipeDetailResult.Success(detailFixture(id))
+    }
+    vm.open("12")
+    val loaded = vm.uiState.value
+
+    vm.connectivityChanged(false)
+    vm.open("12")
+    vm.retry()
+    assertEquals(loaded, vm.uiState.value)
+    vm.connectivityChanged(true)
+    assertEquals(loaded, vm.uiState.value)
+    assertEquals(1, calls)
+
+    vm.connectivityChanged(false)
+    vm.leave()
+    assertEquals(RecipeDetailUiState.NotLoaded, vm.uiState.value)
+    vm.open("12")
+    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE), vm.uiState.value)
+    assertEquals(1, calls)
+  }
+
+  @Test
+  fun anotherRecipeCannotBeOpenedOfflineFromALoadedOne() = runTest {
+    var calls = 0
+    val vm = model { id ->
+      calls++
+      RecipeDetailResult.Success(detailFixture(id))
+    }
+    vm.open("12")
+    vm.connectivityChanged(false)
+    vm.open("13")
+    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE), vm.uiState.value)
+    assertEquals(1, calls)
+  }
+
+  @Test
+  fun requestStillLoadingWhenConnectivityDropsShowsOffline() = runTest {
+    val pending = CompletableDeferred<RecipeDetailResult>()
+    val vm = model { pending.await() }
+    vm.open("12")
+    assertEquals(RecipeDetailUiState.Loading, vm.uiState.value)
+    vm.connectivityChanged(false)
+    pending.complete(RecipeDetailResult.Success(detailFixture()))
+    runCurrent()
+    assertEquals(RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE), vm.uiState.value)
+  }
+
+  @Test
+  fun accessLossWhileOfflineDropsTheLoadedRecipe() = runTest {
+    val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    val vm =
+        RecipeDetailViewModel(
+                { RecipeDetailResult.Success(detailFixture(it)) }, invalidations = changes)
+            .also { store.put("revoked", it) }
+    runCurrent()
+    vm.open("12")
+    vm.connectivityChanged(false)
+    changes.emit(Unit)
+    runCurrent()
+    assertEquals(RecipeDetailUiState.Error(RecipeFailureReason.ACCESS), vm.uiState.value)
+  }
+
+  @Test
   fun repeatedRetriesAreCoalescedAndOnlyTheFailedDetailIsRetried() = runTest {
     var calls = 0
     val pending = CompletableDeferred<RecipeDetailResult>()
