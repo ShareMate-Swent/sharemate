@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import com.android.sharemate.R
@@ -201,6 +202,92 @@ class FridgeScreenTest {
     }
     composeRule.onNodeWithText("Clear filters").assertDoesNotExist()
     composeRule.onNodeWithText("Your fridge is empty").assertIsDisplayed()
+  }
+
+  @Test
+  fun searchEmptyStateCanClearTheQueryAndFilters() {
+    val item = Item(id = "apple", name = "Apple", householdId = "household-1")
+    val query = mutableStateOf("")
+    val category = mutableStateOf<ItemCategory?>(ItemCategory.FRUITS)
+    val owner = mutableStateOf<String?>("owner-1")
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState = FridgeUiState(items = listOf(item), fridgeType = FridgeType.SHARED),
+            expiryStatuses = emptyMap(),
+            selectedCategory = category.value,
+            selectedOwnerId = owner.value,
+            onCategoryFilterChange = { category.value = it },
+            onOwnerFilterChange = { owner.value = it },
+            onBarcodeDetected = {},
+            search =
+                FridgeSearch(
+                    query.value,
+                    { query.value = it },
+                    if (query.value.isEmpty()) listOf(item) else emptyList()))
+      }
+    }
+    val search = composeRule.onNodeWithTag(C.Tag.fridge_search)
+    val clearQuery =
+        composeRule.onNodeWithContentDescription(
+            testApplication.getString(R.string.fridge_search_clear))
+    clearQuery.assertDoesNotExist()
+    search.performTextReplacement("missing")
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_empty)
+        .assertTextEquals(testApplication.getString(R.string.fridge_search_no_results))
+    clearQuery.performClick()
+    composeRule.runOnIdle {
+      assertEquals("", query.value)
+      assertEquals(ItemCategory.FRUITS, category.value)
+      assertEquals("owner-1", owner.value)
+    }
+
+    search.performTextReplacement("missing")
+    composeRule
+        .onNodeWithText(testApplication.getString(R.string.fridge_clear_search_and_filters))
+        .performClick()
+    composeRule.runOnIdle {
+      assertEquals("", query.value)
+      assertEquals(null, category.value)
+      assertEquals(null, owner.value)
+    }
+    composeRule.onNodeWithText("Apple").assertIsDisplayed()
+  }
+
+  @Test
+  fun searchCanBeClearedAfterTheLastInventoryItemIsRemoved() {
+    val milk = Item(id = "milk", name = "Milk", householdId = "household-1")
+    val items = mutableStateOf(listOf(milk))
+    val query = mutableStateOf("")
+    composeRule.setContent {
+      MaterialTheme {
+        FridgeScreen(
+            uiState = FridgeUiState(items = items.value, fridgeType = FridgeType.PRIVATE),
+            expiryStatuses = emptyMap(),
+            onBarcodeDetected = {},
+            search = FridgeSearch(query.value, { query.value = it }, items.value))
+      }
+    }
+    val search = composeRule.onNodeWithTag(C.Tag.fridge_search)
+    search.performTextReplacement("milk")
+    composeRule.runOnIdle { items.value = emptyList() }
+
+    search.assertIsDisplayed()
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_empty)
+        .assertTextEquals(testApplication.getString(R.string.fridge_search_no_results))
+    composeRule
+        .onNodeWithText(testApplication.getString(R.string.fridge_clear_search_and_filters))
+        .assertDoesNotExist()
+    composeRule
+        .onNodeWithContentDescription(testApplication.getString(R.string.fridge_search_clear))
+        .performClick()
+
+    search.assertDoesNotExist()
+    composeRule
+        .onNodeWithTag(C.Tag.fridge_empty)
+        .assertTextEquals(testApplication.getString(R.string.fridge_empty))
   }
 
   @Test

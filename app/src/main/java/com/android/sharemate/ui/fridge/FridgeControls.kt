@@ -146,6 +146,7 @@ internal fun FridgeControls(
   }
 }
 
+/** Shows the name search field with a clear button only when the query is nonempty. */
 @Composable
 internal fun FridgeNameSearch(query: String, onQueryChange: (String) -> Unit) {
   OutlinedTextField(

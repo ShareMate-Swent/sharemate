@@ -3202,6 +3202,22 @@ class FridgeViewModelTest {
   }
 
   @Test
+  fun nameSearchIgnoresAccentsInBothInventoryNamesAndQueries() = runTest {
+    val viewModel = viewModel()
+    val cream = item("cream", name = "Crème fraîche")
+    val coffee = item("coffee", name = "Cafe")
+    repository.emitItems(listOf(cream, coffee))
+
+    viewModel.setNameQuery("  CREME FRAICHE  ")
+    runCurrent()
+    assertEquals(listOf(cream), viewModel.visibleItems.value)
+
+    viewModel.setNameQuery("Café")
+    runCurrent()
+    assertEquals(listOf(coffee), viewModel.visibleItems.value)
+  }
+
+  @Test
   fun itemsWithoutACategoryOnlyShowUnderAllWhileOtherHasItsOwnFilter() = runTest {
     val viewModel = viewModel()
     val collection =

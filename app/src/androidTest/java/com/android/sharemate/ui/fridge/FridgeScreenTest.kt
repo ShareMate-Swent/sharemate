@@ -4,9 +4,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.fridge
 
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,14 +12,12 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -55,7 +51,6 @@ import com.android.sharemate.resources.C
 import com.android.sharemate.ui.navigation.AddItemMethod
 import com.android.sharemate.ui.theme.ShareMateTheme
 import com.android.sharemate.utils.FirebaseEmulator
-import java.io.File
 import java.util.Date
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -219,10 +214,6 @@ class FridgeScreenTest {
     item("banana").assertIsDisplayed()
     item("apple").assertDoesNotExist()
     item("carrot").assertDoesNotExist()
-    val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
-    File(compose.activity.getExternalFilesDir(null), "fridge-name-search.png").outputStream().use {
-      check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
-    }
 
     search.performTextReplacement("carrot")
     compose
@@ -237,6 +228,28 @@ class FridgeScreenTest {
     item("banana").assertIsDisplayed()
     item("apple").assertIsDisplayed()
     item("carrot").assertDoesNotExist()
+  }
+
+  @Test
+  fun emptySearchActionClearsBothQueryAndCategory() {
+    showScreen()
+    compose
+        .onNodeWithTag(C.Tag.fridgeFilterCategory(ItemCategory.FRUITS))
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithTag(C.Tag.fridge_search).performTextReplacement("missing")
+    compose.onNodeWithTag(C.Tag.fridge_empty).assertIsDisplayed()
+
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_clear_search_and_filters))
+        .performClick()
+
+    compose
+        .onNodeWithContentDescription(compose.activity.getString(R.string.fridge_search_clear))
+        .assertDoesNotExist()
+    compose.onNodeWithTag(C.Tag.fridge_filter_category_all).assertIsSelected()
+    item("carrot").assertIsDisplayed()
+    item("banana").assertIsDisplayed()
   }
 
   @Test

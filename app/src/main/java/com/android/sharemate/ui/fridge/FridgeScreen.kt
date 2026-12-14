@@ -59,6 +59,13 @@ import kotlinx.coroutines.delay
 
 private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
 
+/** Search input and inventory results after applying search and filters. */
+data class FridgeSearch(
+    val query: String,
+    val onQueryChange: (String) -> Unit,
+    val visibleItems: List<Item>,
+)
+
 /**
  * Displays the fridge inventory with caller-provided state and actions.
  *
@@ -66,9 +73,7 @@ private const val SYNC_ERROR_DISPLAY_DURATION_MS = 8_000L
  *   an item missing from it is shown as [ExpiryStatus.NORMAL].
  * @param headerTrailing Shown at the end of the header, such as the profile photo.
  * @param householdName Name shown below the fridge title, when available.
- * @param hasInventory Whether the fridge has active items before applying search and filters.
- * @param nameQuery Text shown in the search field.
- * @param onNameQueryChange Updates the inventory search, or hides the field when absent.
+ * @param search The search input and filtered results, when inventory search is available.
  * @param onBarcodeScanOpened Called once the add-item form opened the barcode photo asked by
  *   [FridgeUiState.scanBarcodeOnOpen].
  * @param onBarcodeDetected Looks up a barcode the camera read live; required, see [AddItemDialog].
@@ -110,11 +115,11 @@ fun FridgeScreen(
     householdName: String? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     onBarcodeScanOpened: () -> Unit = {},
-    hasInventory: Boolean = uiState.items.any { it.status == ItemStatus.ACTIVE },
-    nameQuery: String = "",
-    onNameQueryChange: ((String) -> Unit)? = null,
+    search: FridgeSearch? = null,
 ) {
   val activeItems = uiState.items.filter { it.status == ItemStatus.ACTIVE }
+  val visibleItems = search?.visibleItems ?: activeItems
+  val searching = !search?.query.isNullOrBlank()
   val isShared = uiState.fridgeType == FridgeType.SHARED
   val screenModifier =
       modifier
@@ -124,8 +129,8 @@ fun FridgeScreen(
   Column(modifier = screenModifier) {
     FridgeHeader(uiState.fridgeType, householdName, headerTrailing)
 
-    if (onNameQueryChange != null && (hasInventory || nameQuery.isNotEmpty())) {
-      FridgeNameSearch(nameQuery, onNameQueryChange)
+    if (search != null && (activeItems.isNotEmpty() || search.query.isNotEmpty())) {
+      FridgeNameSearch(search.query, search.onQueryChange)
     }
 
     FridgeControls(
@@ -137,7 +142,7 @@ fun FridgeScreen(
         onSortOrderChange = onSortOrderChange,
         onCategoryFilterChange = onCategoryFilterChange,
         onOwnerFilterChange = onOwnerFilterChange,
-        hasItems = hasInventory,
+        hasItems = activeItems.isNotEmpty(),
         showOwnerFilter = isShared,
     )
 
@@ -210,15 +215,15 @@ fun FridgeScreen(
         contentAlignment = Alignment.TopCenter,
     ) {
       when {
-        activeItems.isNotEmpty() -> {
+        visibleItems.isNotEmpty() -> {
           val (useSoon, everythingElse) =
               if (sortOrder == FridgeSortOrder.EXPIRATION_DATE) {
-                activeItems.partition { item ->
+                visibleItems.partition { item ->
                   val status = expiryStatuses[item.id] ?: ExpiryStatus.NORMAL
                   status != ExpiryStatus.NORMAL
                 }
               } else {
-                emptyList<Item>() to activeItems
+                emptyList<Item>() to visibleItems
               }
           val row: @Composable (Item) -> Unit = { item ->
             val actionsEnabled =
@@ -263,7 +268,8 @@ fun FridgeScreen(
         uiState.isLoading -> Text(stringResource(R.string.fridge_loading))
         !uiState.loadFailed -> {
           val canClearFilters = selectedCategory != null || (isShared && selectedOwnerId != null)
-          FridgeEmptyState(canClearFilters, nameQuery.isNotBlank()) {
+          FridgeEmptyState(canClearFilters, searching) {
+            if (searching) search?.onQueryChange?.invoke("")
             if (selectedCategory != null) onCategoryFilterChange?.invoke(null)
             if (isShared && selectedOwnerId != null) onOwnerFilterChange?.invoke(null)
           }
@@ -425,7 +431,12 @@ private fun FridgeEmptyState(filtered: Boolean, searching: Boolean, onClearFilte
           style = MaterialTheme.typography.titleSmall,
       )
       if (filtered) {
-        TextButton(onClick = onClearFilters) { Text(stringResource(R.string.fridge_clear_filters)) }
+        TextButton(onClick = onClearFilters) {
+          Text(
+              stringResource(
+                  if (searching) R.string.fridge_clear_search_and_filters
+                  else R.string.fridge_clear_filters))
+        }
       }
     }
   }
@@ -451,6 +462,9 @@ fun FridgeScreen(
       when {
         uiState.loadFailed -> LaunchStatus.ERROR
         uiState.isLoading -> LaunchStatus.WAITING
+        visibleItems.map { it.id }.toSet() !=
+            uiState.items.filter { it.status == ItemStatus.ACTIVE }.map { it.id }.toSet() ->
+            LaunchStatus.WAITING
         else -> LaunchStatus.READY
       })
   val owners by viewModel.ownerOptions.collectAsState()
@@ -458,7 +472,7 @@ fun FridgeScreen(
 
   FridgeScreen(
       modifier = modifier,
-      uiState = uiState.copy(items = visibleItems),
+      uiState = uiState,
       expiryStatuses = expiryStatuses,
       pendingItemIndicators = viewModel.pendingItemIndicators,
       onDismissAddItem = viewModel::dismissAddItemDialog,
@@ -491,9 +505,7 @@ fun FridgeScreen(
       headerTrailing = headerTrailing,
       householdName = householdName,
       onBarcodeScanOpened = viewModel::barcodeScanOpened,
-      hasInventory = uiState.items.any { it.status == ItemStatus.ACTIVE },
-      nameQuery = nameQuery,
-      onNameQueryChange = viewModel::setNameQuery,
+      search = FridgeSearch(nameQuery, viewModel::setNameQuery, visibleItems),
   )
 }
 

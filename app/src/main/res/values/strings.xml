@@ -55,6 +55,7 @@
     <string name="fridge_expired">Expired</string>
     <string name="fridge_expires_soon">Expires soon</string>
     <string name="fridge_clear_filters">Clear filters</string>
+    <string name="fridge_clear_search_and_filters">Clear search and filters</string>
     <string name="fridge_empty_filtered">No items match the selected filters.</string>
     <string name="fridge_add_item">Add Item</string>
     <string name="fridge_item_name">Item name</string>

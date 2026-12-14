@@ -52,6 +52,7 @@ import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.STATE_STOP_TIMEOUT_MILLIS
 import com.android.sharemate.ui.navigation.AddItemMethod
+import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -78,6 +79,10 @@ private const val OWNER_NAMES_FAILURE_MESSAGE = "Owner names"
 private const val ACTIVITY_SEND_FAILURE_MESSAGE = "Fridge activity message could not be sent"
 private const val FRIDGE_SYNC_FAILURE_MESSAGE = "Unable to observe confirmed fridge items"
 private const val PENDING_ACTIVITY_ID_SEPARATOR = ':'
+private val SEARCH_DIACRITICS = Regex("\\p{M}+")
+
+private fun String.withoutSearchDiacritics(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD).replace(SEARCH_DIACRITICS, "")
 
 /** An item owner offered by the Owner filter; [pseudo] is null when the owner has none. */
 data class OwnerOption(val id: String, val pseudo: String?)
@@ -240,14 +245,15 @@ class FridgeViewModel(
               ownerFilterState,
               nameQueryState,
           ) { state, sortOrder, category, ownerId, nameQuery ->
-            val query = nameQuery.trim()
+            val query = nameQuery.trim().withoutSearchDiacritics()
             val filteredItems =
                 state.items.filter { item ->
                   item.status == ItemStatus.ACTIVE &&
                       // An item without a category only shows under "All".
                       (category == null || item.category == category) &&
                       (ownerId == null || item.ownerId == ownerId) &&
-                      item.name.contains(query, ignoreCase = true)
+                      (query.isEmpty() ||
+                          item.name.withoutSearchDiacritics().contains(query, ignoreCase = true))
                 }
 
             val visibleItems =
@@ -682,7 +688,7 @@ class FridgeViewModel(
     ownerFilterState.value = ownerId.normalizedFilter()
   }
 
-  /** Filters the loaded active items by partial name in addition to the current filters. */
+  /** Searches loaded active items by partial name, ignoring case and accents. */
   fun setNameQuery(query: String) {
     nameQueryState.value = query
   }
