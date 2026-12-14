@@ -77,14 +77,15 @@ class FridgeRecipeCooking(
     private val matchedNames: (String) -> Flow<Set<String>>,
 ) : RecipeCooking {
   override fun usedItems(recipeId: String): Flow<List<CookingItem>> =
-      combine(items.getFridgeItems(householdId, userId), matchedNames(recipeId)) { fridge, names ->
-            fridge.usedBy(names)
-          }
-          .catch { failure ->
-            if (failure is CancellationException) throw failure
-            emit(emptyList())
-          }
+      combine(fridgeOrEmpty(), matchedNames(recipeId)) { fridge, names -> fridge.usedBy(names) }
           .distinctUntilChanged()
+
+  /**
+   * The fridge, or an empty one once it cannot be read (offline first read, lost membership), so
+   * the recipe details never fail on it. `catch` rethrows the collector's own cancellation.
+   */
+  private fun fridgeOrEmpty(): Flow<List<Item>> =
+      items.getFridgeItems(householdId, userId).catch { emit(emptyList()) }
 
   override fun markEaten(itemIds: Collection<String>): Map<String, ItemWrite> =
       itemIds.distinct().associateWith(::markOneEaten)
@@ -107,14 +108,10 @@ class FridgeRecipeCooking(
               CookingItem(item.id, item.name.trim(), ingredient, item.expirationDate)
           else null
         }
-        .sortedWith(SOONEST_EXPIRY_FIRST)
-  }
-
-  private companion object {
-    val SOONEST_EXPIRY_FIRST: Comparator<CookingItem> =
-        compareBy<CookingItem, Date?>(nullsLast<Date>()) { it.expirationDate }
-            .thenBy { it.name }
-            .thenBy { it.id }
+        .sortedWith(
+            compareBy<CookingItem, Date?>(nullsLast<Date>()) { it.expirationDate }
+                .thenBy { it.name }
+                .thenBy { it.id })
   }
 }
 

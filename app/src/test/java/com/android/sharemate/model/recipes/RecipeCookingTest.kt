@@ -7,6 +7,7 @@ import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.ItemWrite
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,6 +166,14 @@ class RecipeCookingTest {
     fridge.statusException = IllegalStateException("crash")
     val thrown = cooking.markEaten(listOf("milk")).getValue("milk")
     assertEquals("crash", (thrown as ItemWrite.Rejected).cause.message)
+  }
+
+  @Test
+  fun cancellationIsNeverTurnedIntoARejection() {
+    val cooking = cooking(listOf(item("milk", "milk")), setOf("milk"))
+    fridge.statusException = CancellationException("left")
+
+    assertThrows(CancellationException::class.java) { cooking.markEaten(listOf("milk")) }
   }
 
   @Test
