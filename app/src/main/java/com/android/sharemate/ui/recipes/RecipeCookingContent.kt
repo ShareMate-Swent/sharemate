@@ -50,8 +50,8 @@ internal class RecipeCookingCallbacks(
 )
 
 /**
- * The "I cooked this" button, shown when the loaded recipe uses fridge food, and the message of the
- * last confirmation.
+ * The "I cooked this" button, shown when the loaded recipe uses fridge food, and the messages of
+ * the last confirmation: how many items were marked as eaten and which ones were not.
  */
 @Composable
 internal fun RecipeCookingAction(state: RecipeCookingUiState, onStart: () -> Unit) {
@@ -68,6 +68,17 @@ internal fun RecipeCookingAction(state: RecipeCookingUiState, onStart: () -> Uni
               liveRegion = LiveRegionMode.Polite
             })
   }
+  if (state.notEatenNames.isNotEmpty())
+      Text(
+          stringResource(
+              R.string.recipe_cooked_not_eaten,
+              state.notEatenNames.joinToString(
+                  stringResource(R.string.recipes_missing_names_separator))),
+          color = MaterialTheme.colorScheme.error,
+          modifier =
+              Modifier.testTag(RecipeCookingTags.NOT_EATEN).semantics {
+                liveRegion = LiveRegionMode.Polite
+              })
 }
 
 /** The sheet that lists the recipe's fridge food with checkboxes and marks the chosen as eaten. */
@@ -157,6 +168,8 @@ object RecipeCookingTags {
   const val CANCEL = "recipe_cooked_cancel"
   /** Message telling how many items were marked as eaten. */
   const val DONE = "recipe_cooked_done"
+  /** Message naming the items that were not marked as eaten. */
+  const val NOT_EATEN = "recipe_cooked_not_eaten"
 
   /** Checkbox row of the fridge item [itemId]. */
   fun item(itemId: String) = "recipe_cooked_item_$itemId"

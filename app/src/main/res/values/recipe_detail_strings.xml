@@ -20,6 +20,7 @@
     <string name="recipe_cooked_expires">Expires %1$s</string>
     <string name="recipe_cooked_none_left">This food is no longer in the fridge.</string>
     <string name="recipe_cooked_confirm">Mark as eaten</string>
+    <string name="recipe_cooked_not_eaten">Not marked as eaten: %1$s. Check the fridge.</string>
     <plurals name="recipe_cooked_done">
         <item quantity="one">%d item marked as eaten.</item>
         <item quantity="other">%d items marked as eaten.</item>

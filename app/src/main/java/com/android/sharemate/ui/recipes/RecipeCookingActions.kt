@@ -1,9 +1,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.recipes
 
+import com.android.sharemate.model.item.ItemWrite
 import com.android.sharemate.model.recipes.CookingItem
 import com.android.sharemate.model.recipes.RecipeCooking
 import com.android.sharemate.model.recipes.defaultCookedItems
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.runningReduce
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * The "I cooked this" sheet: the recipe's fridge food and the items the user chose to mark as
@@ -41,33 +45,43 @@ data class RecipeCookingSheet(
  * @property canCook Whether the "I cooked this" button is shown: the details are loaded and the
  *   recipe uses food that is in the fridge.
  * @property sheet The open sheet, or null when it is closed.
- * @property eatenCount How many items the last confirmation marked as eaten, or null for no
- *   message.
+ * @property eatenCount How many items the last confirmation marked as eaten (queued), or null for
+ *   no message.
+ * @property notEatenNames Names of the items that were not marked as eaten: rejected at once, or
+ *   refused by the server later. Empty for no message.
  */
 data class RecipeCookingUiState(
     val canCook: Boolean = false,
     val sheet: RecipeCookingSheet? = null,
     val eatenCount: Int? = null,
+    val notEatenNames: List<String> = emptyList(),
+)
+
+/** The messages of the last confirmations; see [RecipeCookingUiState]. */
+private data class CookingOutcome(
+    val eatenCount: Int? = null,
+    val notEatenNames: List<String> = emptyList(),
 )
 
 /**
  * Cooking state and actions of the recipe details: which fridge items the loaded recipe uses, the
  * sheet that picks the ones to mark as eaten, and the confirmation message.
  *
- * @param scope The owning ViewModel's scope; the fridge items are collected in it.
+ * @param scope The owning ViewModel's scope; the fridge items are collected and the server's
+ *   answers awaited in it.
  * @param cooking Finds the recipe's food in the fridge and marks it as eaten.
  * @param loadedRecipeId The id of the recipe whose details are loaded, or null while none is.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RecipeCookingActions(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val cooking: RecipeCooking,
     loadedRecipeId: Flow<String?>,
 ) {
   private val loaded = loadedRecipeId.distinctUntilChanged()
   private val sheetRecipeId = MutableStateFlow<String?>(null)
   private val selected = MutableStateFlow<Set<String>>(emptySet())
-  private val eatenCount = MutableStateFlow<Int?>(null)
+  private val outcome = MutableStateFlow(CookingOutcome())
 
   /** The recipe the sheet is open for, else the loaded one: the open sheet outlives a reload. */
   private val target = combine(loaded, sheetRecipeId) { recipe, sheet -> sheet ?: recipe }
@@ -84,13 +98,13 @@ internal class RecipeCookingActions(
 
   /** What the details show; see [RecipeCookingUiState]. */
   val state: StateFlow<RecipeCookingUiState> =
-      combine(loaded, sheetRecipeId, selected, eatenCount, used) { recipe, sheet, ids, count, food
-            ->
+      combine(loaded, sheetRecipeId, selected, outcome, used) { recipe, sheet, ids, done, food ->
             val items = food.of(sheet ?: recipe)
             RecipeCookingUiState(
                 canCook = recipe != null && sheet == null && items.isNotEmpty(),
                 sheet = sheet?.let { RecipeCookingSheet(items, ids.visibleIn(items)) },
-                eatenCount = count)
+                eatenCount = done.eatenCount,
+                notEatenNames = done.notEatenNames)
           }
           .stateIn(scope, SharingStarted.Eagerly, RecipeCookingUiState())
 
@@ -104,7 +118,7 @@ internal class RecipeCookingActions(
     val recipe = food.recipeId ?: return
     if (food.items.isEmpty()) return
     selected.value = defaultCookedItems(food.items)
-    eatenCount.value = null
+    outcome.value = CookingOutcome()
     sheetRecipeId.value = recipe
   }
 
@@ -116,14 +130,40 @@ internal class RecipeCookingActions(
 
   /**
    * Marks the selected items still in the fridge as eaten, closes the sheet and reports how many
-   * were sent. Does nothing while nothing listed is selected.
+   * were queued. An item rejected at once is reported now, one the server refuses once it answers
+   * (possibly after a reconnection, even if the user moved on, so no refusal goes unreported). Does
+   * nothing while nothing listed is selected.
    */
   fun confirm() {
-    val ids = selected.value.visibleIn(openItems())
+    val names = openItems().associate { it.id to it.name }
+    val ids = selected.value.filter { it in names }
     if (ids.isEmpty()) return
-    cooking.markEaten(ids)
+    val writes = cooking.markEaten(ids)
     close()
-    eatenCount.value = ids.size
+    val queuedCount = ids.count { writes[it] is ItemWrite.Queued }
+    outcome.value =
+        CookingOutcome(
+            eatenCount = queuedCount.takeIf { it > 0 },
+            notEatenNames = ids.filter { writes[it] !is ItemWrite.Queued }.mapNotNull { names[it] })
+    ids.forEach { id ->
+      val write = writes[id]
+      if (write is ItemWrite.Queued) awaitRefusal(write, names.getValue(id))
+    }
+  }
+
+  /** Reports [name] as not eaten if the server refuses its queued [write]. */
+  private fun awaitRefusal(write: ItemWrite.Queued, name: String) {
+    scope.launch {
+      val refused =
+          try {
+            write.confirmation.await().isFailure
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            true
+          }
+      if (refused) outcome.update { it.copy(notEatenNames = it.notEatenNames + name) }
+    }
   }
 
   /** Closes the sheet without changing anything. */
@@ -132,7 +172,7 @@ internal class RecipeCookingActions(
   /** Closes the sheet and clears the message, for another recipe, a lost access or leaving. */
   fun reset() {
     close()
-    eatenCount.value = null
+    outcome.value = CookingOutcome()
   }
 
   private fun close() {

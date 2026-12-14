@@ -82,7 +82,6 @@ import com.android.sharemate.model.incident.ChatIncidentReportSender
 import com.android.sharemate.model.incident.FirebaseIncidentPhotoRepository
 import com.android.sharemate.model.item.FirebaseItemRepository
 import com.android.sharemate.model.item.ItemRepository
-import com.android.sharemate.model.item.ItemStatus
 import com.android.sharemate.model.item.REFUSAL_READ_TIMEOUT_MS
 import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.OpenFoodFactsProductCatalogRepository
@@ -97,7 +96,6 @@ import com.android.sharemate.model.receipt.ReceiptMembershipObserver
 import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
 import com.android.sharemate.model.recipes.FridgeRecipeCooking
-import com.android.sharemate.model.recipes.NoRecipeCooking
 import com.android.sharemate.model.recipes.RecipeCooking
 import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeFavoritesRepository
@@ -199,7 +197,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
@@ -663,7 +660,6 @@ open class MainActivity : ComponentActivity() {
                     screen<AppRoutes.RecipeDetail> { entry ->
                       val route = entry.toRoute<AppRoutes.RecipeDetail>()
                       val suggestions = recipesViewModel(navController, entry, session, household)
-                      val fridge = fridgeEntry?.let { fridgeViewModel(it, session, household) }
                       val detail: RecipeDetailViewModel =
                           viewModel(
                               viewModelStoreOwner = entry,
@@ -682,9 +678,7 @@ open class MainActivity : ComponentActivity() {
                                           },
                                           favorites =
                                               createRecipeFavorites(session.uid, household.id),
-                                          cooking =
-                                              recipeCooking(
-                                                  fridge, suggestions, session, household))
+                                          cooking = recipeCooking(suggestions, session, household))
                                     }
                                   })
                       LaunchedEffect(detail, route.id) {
@@ -989,25 +983,20 @@ open class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Finds a recipe's food in [fridge] and marks it as eaten through the fridge's own status change,
-   * so the chat activity and refusal messages are those of eating from the fridge. The matched
-   * names stay known for the open details when [suggestions] goes offline. Nothing is found when
-   * the fridge screen is not in the back stack.
+   * Finds a recipe's food in this household's fridge and marks it as eaten through
+   * [itemRepository]. The matched names stay known for the open details when [suggestions] goes
+   * offline, so a sheet opened online can still finish offline.
    */
   private fun recipeCooking(
-      fridge: FridgeViewModel?,
       suggestions: RecipesViewModel,
       session: AuthSession,
       household: Household,
-  ): RecipeCooking {
-    if (fridge == null) return NoRecipeCooking
-    return FridgeRecipeCooking(
-        items = fridge.uiState.map { it.items }.distinctUntilChanged(),
-        householdId = household.id,
-        userId = session.uid,
-        matchedNames = { id -> suggestions.matchedIngredients(id).keepingLastKnown() },
-        markItemEaten = { id -> fridge.setItemStatus(id, ItemStatus.EATEN) })
-  }
+  ): RecipeCooking =
+      FridgeRecipeCooking(
+          itemRepository,
+          household.id,
+          session.uid,
+          matchedNames = { id -> suggestions.matchedIngredients(id).keepingLastKnown() })
 
   /** The fridge's ViewModel, kept by [owner], the fridge screen's entry, for its whole life. */
   @Composable
