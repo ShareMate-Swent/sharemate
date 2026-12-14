@@ -13,9 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,9 +47,9 @@ import com.android.sharemate.model.recipes.RecipeDetail
 import com.android.sharemate.model.recipes.RecipeDetailIngredient
 import com.android.sharemate.model.recipes.isRecipeDetailId
 import com.android.sharemate.model.recipes.recipeHttpsUrl
+import com.android.sharemate.ui.components.shareText
 import com.android.sharemate.ui.navigation.AppRoutes
 import com.android.sharemate.ui.theme.Dimens
-import java.text.NumberFormat
 
 /** Opens the details of the recipe [id] when the id is valid. */
 internal fun recipeDetailRoute(id: String): AppRoutes.RecipeDetail? =
@@ -53,9 +58,6 @@ internal fun recipeDetailRoute(id: String): AppRoutes.RecipeDetail? =
 /** Separates detail state for each user and household without delimiter collisions. */
 internal fun recipeDetailViewModelKey(userId: String, householdId: String): String =
     "recipe_detail_${userId.length}:$userId:$householdId"
-
-/** Preserve tiny positive provider amounts without rounding them to zero. */
-private const val MAX_AMOUNT_FRACTION_DIGITS = 340
 
 /** Only validated HTTPS sources open externally; HTML never opens a WebView. */
 internal fun openRecipeSource(context: Context, url: String): Boolean {
@@ -125,8 +127,11 @@ internal data class RecipeDetailFavorite(
  * state the user asked for. The star is hidden while [onToggleFavorite] is null or the recipe is
  * not loaded.
  *
+ * A loaded recipe also shows a share button. [onShare] receives the recipe title and its shared
+ * text and returns whether the share sheet opened; it defaults to the system share sheet.
+ *
  * [cooking] drives the "I cooked this" button and sheet, which [onCooking] acts on; both are hidden
- * while [onCooking] is null. The open sheet stays over an error so a started choice can finish.
+ * while [onCooking] is null. The open sheet is drawn over whatever the details show.
  */
 @Composable
 internal fun RecipeDetailContent(
@@ -141,6 +146,7 @@ internal fun RecipeDetailContent(
     onAccess: () -> Unit = onBack,
     favorite: RecipeDetailFavorite = RecipeDetailFavorite(),
     onToggleFavorite: ((Boolean) -> Unit)? = null,
+    onShare: ((title: String, text: String) -> Boolean)? = null,
     cooking: RecipeCookingUiState = RecipeCookingUiState(),
     onCooking: RecipeCookingCallbacks? = null,
 ) {
@@ -178,28 +184,33 @@ internal fun RecipeDetailContent(
       is RecipeDetailUiState.Success ->
           DetailBody(
               state.recipe,
-              onSource,
+              DetailActions(onSource, onToggleFavorite, onShare, onCooking?.onStart),
               imageLoader,
               Modifier.weight(1f),
               favorite,
-              onToggleFavorite,
-              cooking,
-              onCooking?.onStart)
+              cooking)
     }
   }
 }
 
+/** User actions of a loaded recipe; a null action falls back to its default or is hidden. */
+private data class DetailActions(
+    val onSource: ((String) -> Boolean)?,
+    val onToggleFavorite: ((Boolean) -> Unit)?,
+    val onShare: ((title: String, text: String) -> Boolean)?,
+    val onStartCooking: (() -> Unit)?,
+)
+
 @Composable
 private fun DetailBody(
     recipe: RecipeDetail,
-    onSource: ((String) -> Boolean)?,
+    actions: DetailActions,
     imageLoader: ImageLoader,
     modifier: Modifier,
     favorite: RecipeDetailFavorite,
-    onToggleFavorite: ((Boolean) -> Unit)?,
     cooking: RecipeCookingUiState,
-    onStartCooking: (() -> Unit)?,
 ) {
+  var shareFailed by remember(recipe) { mutableStateOf(false) }
   Column(
       modifier.verticalScroll(rememberScrollState()).testTag(RecipeDetailTags.CONTENT),
       verticalArrangement = Arrangement.spacedBy(Dimens.spacingS)) {
@@ -209,40 +220,86 @@ private fun DetailBody(
               style = MaterialTheme.typography.headlineSmall,
               modifier =
                   Modifier.weight(1f).testTag(RecipeDetailTags.TITLE).semantics { heading() })
-          onToggleFavorite?.let {
+          RecipeShareButton(recipe, actions.onShare) { opened -> shareFailed = !opened }
+          actions.onToggleFavorite?.let {
             RecipeFavoriteToggle(
                 recipe.title, favorite.isFavorite, it, tag = RecipeDetailTags.FAVORITE)
           }
         }
+        if (shareFailed)
+            Text(
+                stringResource(R.string.recipe_detail_share_failed),
+                modifier = Modifier.testTag(RecipeDetailTags.SHARE_ERROR))
         if (favorite.limitReached) RecipeFavoritesFullMessage(RecipeDetailTags.FAVORITE_FULL)
         RecipeImage(recipe.title, recipe.id, recipe.imageUrl, imageLoader, allowDiskCache = false)
         if (recipe.partial) Text(stringResource(R.string.recipe_detail_partial))
         IngredientsSection(recipe.ingredients)
-        onStartCooking?.let { RecipeCookingAction(cooking, it) }
+        actions.onStartCooking?.let { RecipeCookingAction(cooking, it) }
         PreparationSection(recipe)
-        SourceAction(recipe, onSource)
+        SourceAction(recipe, actions.onSource)
         Spacer(Modifier.height(Dimens.spacingM))
       }
 }
 
+/**
+ * Shares [recipe] as plain text through [onShare], or the system share sheet when it is null, and
+ * reports through [onResult] whether the share sheet opened.
+ */
+@Composable
+private fun RecipeShareButton(
+    recipe: RecipeDetail,
+    onShare: ((title: String, text: String) -> Boolean)?,
+    onResult: (Boolean) -> Unit,
+) {
+  val context = LocalContext.current
+  val text = recipeShareText(recipe, rememberRecipeShareLabels(), rememberAmountFormat())
+  IconButton(
+      onClick = {
+        onResult(onShare?.invoke(recipe.title, text) ?: shareText(context, text, recipe.title))
+      },
+      modifier =
+          Modifier.sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+              .testTag(RecipeDetailTags.SHARE)) {
+        Icon(
+            Icons.Outlined.Share,
+            contentDescription = stringResource(R.string.recipe_detail_share, recipe.title),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+}
+
+/** The localized words of a shared recipe, read from the string resources. */
+@Composable
+private fun rememberRecipeShareLabels(): RecipeShareLabels {
+  val resources = LocalContext.current.resources
+  val configuration = LocalConfiguration.current
+  return remember(resources, configuration) {
+    RecipeShareLabels(
+        ingredients = resources.getString(R.string.recipe_detail_ingredients),
+        preparation = resources.getString(R.string.recipe_detail_preparation),
+        ingredient = { resources.getString(R.string.recipe_share_ingredient, it) },
+        step = { number, text -> resources.getString(R.string.recipe_detail_step, number, text) },
+        source = { resources.getString(R.string.recipe_share_source, it) })
+  }
+}
+
+/** Amount format of the current locale, shared by the ingredient list and the shared text. */
+@Composable
+private fun rememberAmountFormat() =
+    LocalConfiguration.current.locales[0].let { locale ->
+      remember(locale) { recipeAmountFormat(locale) }
+    }
+
 @Composable
 private fun IngredientsSection(ingredients: List<RecipeDetailIngredient>) {
-  val locale = LocalConfiguration.current.locales[0]
-  val formatter =
-      remember(locale) {
-        NumberFormat.getNumberInstance(locale).apply {
-          maximumFractionDigits = MAX_AMOUNT_FRACTION_DIGITS
-        }
-      }
+  val formatter = rememberAmountFormat()
   Text(
       stringResource(R.string.recipe_detail_ingredients),
       style = MaterialTheme.typography.titleLarge,
       modifier = Modifier.semantics { heading() })
   if (ingredients.isEmpty()) Text(stringResource(R.string.recipe_detail_no_ingredients))
   ingredients.forEachIndexed { index, ingredient ->
-    val amount = ingredient.amount?.let { formatter.format(it) }
     Text(
-        listOfNotNull(amount, ingredient.unit, ingredient.name).joinToString(" "),
+        recipeIngredientLine(ingredient, formatter),
         modifier = Modifier.testTag(RecipeDetailTags.ingredient(index)))
   }
 }
@@ -313,6 +370,10 @@ object RecipeDetailTags {
   const val FAVORITE = "recipe_detail_favorite"
   /** Message shown when a star was refused because the favourites limit is reached. */
   const val FAVORITE_FULL = "recipe_detail_favorite_full"
+  /** Button that shares the loaded recipe as plain text. */
+  const val SHARE = "recipe_detail_share"
+  /** Message shown when no app could open the share sheet. */
+  const val SHARE_ERROR = "recipe_detail_share_error"
   /** Fallback instructions or their absence. */
   const val INSTRUCTIONS_TEXT = "recipe_detail_instructions"
   /** Validated external source action. */

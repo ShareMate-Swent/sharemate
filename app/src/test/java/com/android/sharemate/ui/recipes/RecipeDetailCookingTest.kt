@@ -158,25 +158,26 @@ class RecipeDetailCookingTest {
   }
 
   @Test
-  fun anAccessFailureClosesAnOpenSheet() = runTest {
-    var fail = false
-    val vm = detail {
-      if (fail) RecipeDetailResult.Failure(RecipeFailure(RecipeDetailFailure.ACCESS))
-      else RecipeDetailResult.Success(detailFixture(it))
-    }
+  fun noButtonAfterAnAccessFailure() = runTest {
+    val vm = detail { RecipeDetailResult.Failure(RecipeFailure(RecipeDetailFailure.ACCESS)) }
     vm.open("12")
     runCurrent()
-    vm.startCooking()
-    runCurrent()
-    fail = true
-    vm.connectivityChanged(false)
-    vm.connectivityChanged(true)
-    runCurrent()
-    assertEquals(
-        "the sheet outlives the offline error", listOf(eggs), vm.cookingState.value.sheet?.items)
-    vm.retry()
-    runCurrent()
     assertEquals(RecipeDetailFailure.ACCESS, (vm.uiState.value as RecipeDetailUiState.Error).reason)
-    assertNull(vm.cookingState.value.sheet)
+    assertFalse(vm.cookingState.value.canCook)
+  }
+
+  @Test
+  fun goingOfflineKeepsTheButtonAndTheOpenSheet() = runTest {
+    val vm = detail()
+    vm.open("12")
+    runCurrent()
+    vm.connectivityChanged(false)
+    runCurrent()
+    assertTrue(vm.uiState.value is RecipeDetailUiState.Success)
+    assertTrue(vm.cookingState.value.canCook)
+    vm.startCooking()
+    vm.confirmCooked()
+    runCurrent()
+    assertEquals(listOf(setOf("eggs")), cooking.eaten)
   }
 }

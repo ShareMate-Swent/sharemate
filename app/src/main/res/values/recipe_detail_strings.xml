@@ -14,6 +14,10 @@
     <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
     <string name="recipe_detail_retry">Retry details</string>
     <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
+    <string name="recipe_detail_share">Share recipe: %1$s</string>
+    <string name="recipe_detail_share_failed">Couldn\'t open the share sheet.</string>
+    <string name="recipe_share_ingredient">• %1$s</string>
+    <string name="recipe_share_source">Original recipe: %1$s</string>
     <string name="recipe_cooked_action">I cooked this</string>
     <string name="recipe_cooked_title">What did you use?</string>
     <string name="recipe_cooked_description">The selected food is marked as eaten in the fridge.</string>

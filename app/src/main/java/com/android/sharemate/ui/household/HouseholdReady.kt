@@ -3,8 +3,6 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.household
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,10 +41,8 @@ import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.ui.components.AppCard
 import com.android.sharemate.ui.components.AppPrimaryButton
 import com.android.sharemate.ui.components.AppStepIndicator
+import com.android.sharemate.ui.components.shareText
 import com.android.sharemate.ui.theme.Dimens
-
-/** MIME type of the text shared through the system share sheet. */
-private const val SHARE_MIME_TYPE = "text/plain"
 
 /**
  * The view shown after a household is created: a confirmation and, for a shared household, its
@@ -183,7 +179,7 @@ private fun InviteCodeCard(name: String, inviteCode: String) {
         InviteActionButton(
             icon = Icons.Outlined.IosShare,
             label = stringResource(R.string.share_invite_code),
-            onClick = { shareInviteCode(context, inviteCode) },
+            onClick = { shareText(context, inviteCode) },
             modifier = Modifier.weight(1f).testTag(CreateHouseholdTestTags.SHARE_INVITE_CODE),
         )
       }
@@ -235,11 +231,4 @@ private fun InviteActionButton(
     Spacer(Modifier.size(Dimens.spacingXs))
     Text(text = label, style = MaterialTheme.typography.labelMedium)
   }
-}
-
-/** Opens the system share sheet with [inviteCode] as plain text. */
-private fun shareInviteCode(context: Context, inviteCode: String) {
-  val send =
-      Intent(Intent.ACTION_SEND).setType(SHARE_MIME_TYPE).putExtra(Intent.EXTRA_TEXT, inviteCode)
-  context.startActivity(Intent.createChooser(send, null))
 }

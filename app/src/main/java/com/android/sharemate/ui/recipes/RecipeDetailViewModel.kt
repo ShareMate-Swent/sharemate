@@ -119,8 +119,10 @@ class RecipeDetailViewModel(
   }
 
   /**
-   * Applies connectivity for this detail. False cancels the active request and blocks retry. True
-   * or null (unknown) permits explicit retry subject to the retry gate. Never fetches.
+   * Applies connectivity for this detail. False cancels the active request and blocks retry; a
+   * recipe already loaded stays in memory, so it can still be read and shared, until [leave] or an
+   * access loss. True or null (unknown) permits explicit retry subject to the retry gate. Never
+   * fetches.
    */
   fun connectivityChanged(connected: Boolean?) {
     if (online.value == connected) return
@@ -129,7 +131,8 @@ class RecipeDetailViewModel(
       generation++
       request?.cancel()
       request = null
-      mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
+      if (mutableState.value !is RecipeDetailUiState.Success)
+          mutableState.value = RecipeDetailUiState.Error(RecipeDetailFailure.OFFLINE)
     }
     if (connected != false &&
         (mutableState.value as? RecipeDetailUiState.Error)?.reason == RecipeDetailFailure.OFFLINE)
