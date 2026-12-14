@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <resources>
     <string name="recipe_detail_back">Back to recipes</string>
     <string name="recipe_detail_open">Open recipe: %1$s</string>
@@ -13,4 +14,14 @@
     <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
     <string name="recipe_detail_retry">Retry details</string>
     <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
+    <string name="recipe_cooked_action">I cooked this</string>
+    <string name="recipe_cooked_title">What did you use?</string>
+    <string name="recipe_cooked_description">The selected food is marked as eaten in the fridge.</string>
+    <string name="recipe_cooked_expires">Expires %1$s</string>
+    <string name="recipe_cooked_none_left">This food is no longer in the fridge.</string>
+    <string name="recipe_cooked_confirm">Mark as eaten</string>
+    <plurals name="recipe_cooked_done">
+        <item quantity="one">%d item marked as eaten.</item>
+        <item quantity="other">%d items marked as eaten.</item>
+    </plurals>
 </resources>

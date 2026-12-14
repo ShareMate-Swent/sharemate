@@ -86,6 +86,7 @@ fun RecipeDetailScreen(
   val online by viewModel.online.collectAsStateWithLifecycle()
   val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
   val limitReached by viewModel.favoriteLimitReached.collectAsStateWithLifecycle()
+  val cooking by viewModel.cookingState.collectAsStateWithLifecycle()
   val recipeId = (state as? RecipeDetailUiState.Success)?.recipe?.id
   RecipeDetailContent(
       state,
@@ -96,7 +97,14 @@ fun RecipeDetailScreen(
       onSignIn = onSignIn,
       onAccess = onAccess,
       favorite = RecipeDetailFavorite(recipeId in favoriteIds, limitReached),
-      onToggleFavorite = viewModel::setFavorite)
+      onToggleFavorite = viewModel::setFavorite,
+      cooking = cooking,
+      onCooking =
+          RecipeCookingCallbacks(
+              onStart = viewModel::startCooking,
+              onToggle = viewModel::setCookedItem,
+              onConfirm = viewModel::confirmCooked,
+              onDismiss = viewModel::dismissCooking))
 }
 
 /**
@@ -116,6 +124,9 @@ internal data class RecipeDetailFavorite(
  * [favorite] drives the star shown next to a loaded recipe's title; [onToggleFavorite] receives the
  * state the user asked for. The star is hidden while [onToggleFavorite] is null or the recipe is
  * not loaded.
+ *
+ * [cooking] drives the "I cooked this" button and sheet, which [onCooking] acts on; both are hidden
+ * while [onCooking] is null. The open sheet stays over an error so a started choice can finish.
  */
 @Composable
 internal fun RecipeDetailContent(
@@ -130,7 +141,10 @@ internal fun RecipeDetailContent(
     onAccess: () -> Unit = onBack,
     favorite: RecipeDetailFavorite = RecipeDetailFavorite(),
     onToggleFavorite: ((Boolean) -> Unit)? = null,
+    cooking: RecipeCookingUiState = RecipeCookingUiState(),
+    onCooking: RecipeCookingCallbacks? = null,
 ) {
+  if (onCooking != null) cooking.sheet?.let { CookedFoodSheet(it, onCooking) }
   Column(Modifier.fillMaxSize().padding(horizontal = Dimens.screenHorizontalPadding)) {
     TextButton(onClick = onBack, modifier = Modifier.testTag(RecipeDetailTags.BACK)) {
       Text(stringResource(R.string.recipe_detail_back))
@@ -163,7 +177,14 @@ internal fun RecipeDetailContent(
               retryEnabled = retryEnabled)
       is RecipeDetailUiState.Success ->
           DetailBody(
-              state.recipe, onSource, imageLoader, Modifier.weight(1f), favorite, onToggleFavorite)
+              state.recipe,
+              onSource,
+              imageLoader,
+              Modifier.weight(1f),
+              favorite,
+              onToggleFavorite,
+              cooking,
+              onCooking?.onStart)
     }
   }
 }
@@ -176,6 +197,8 @@ private fun DetailBody(
     modifier: Modifier,
     favorite: RecipeDetailFavorite,
     onToggleFavorite: ((Boolean) -> Unit)?,
+    cooking: RecipeCookingUiState,
+    onStartCooking: (() -> Unit)?,
 ) {
   Column(
       modifier.verticalScroll(rememberScrollState()).testTag(RecipeDetailTags.CONTENT),
@@ -195,6 +218,7 @@ private fun DetailBody(
         RecipeImage(recipe.title, recipe.id, recipe.imageUrl, imageLoader, allowDiskCache = false)
         if (recipe.partial) Text(stringResource(R.string.recipe_detail_partial))
         IngredientsSection(recipe.ingredients)
+        onStartCooking?.let { RecipeCookingAction(cooking, it) }
         PreparationSection(recipe)
         SourceAction(recipe, onSource)
         Spacer(Modifier.height(Dimens.spacingM))
