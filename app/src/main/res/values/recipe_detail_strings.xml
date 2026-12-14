@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Co-authored-by: OpenAI Codex <noreply@openai.com> -->
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <resources>
     <string name="recipe_detail_back">Back to recipes</string>
     <string name="recipe_detail_open">Open recipe: %1$s</string>
@@ -13,4 +14,8 @@
     <string name="recipe_detail_no_browser">No browser is available to open this recipe.</string>
     <string name="recipe_detail_retry">Retry details</string>
     <string name="recipe_detail_unavailable">This recipe is unavailable.</string>
+    <string name="recipe_detail_share">Share recipe: %1$s</string>
+    <string name="recipe_detail_share_failed">Couldn\'t open the share sheet.</string>
+    <string name="recipe_share_ingredient">• %1$s</string>
+    <string name="recipe_share_source">Original recipe: %1$s</string>
 </resources>
