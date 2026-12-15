@@ -47,20 +47,24 @@ data class RecipeCookingSheet(
  * @property sheet The open sheet, or null when it is closed.
  * @property eatenCount How many items the last confirmation marked as eaten (queued), or null for
  *   no message.
- * @property notEatenNames Names of the items that were not marked as eaten: rejected at once, or
- *   refused by the server later. Empty for no message.
+ * @property notEaten Names of the items that were not marked as eaten (rejected at once, or refused
+ *   by the server later), by the title of the recipe they were cooked for, so a late refusal shown
+ *   under another recipe still says where it came from. Empty for no message.
  */
 data class RecipeCookingUiState(
     val canCook: Boolean = false,
     val sheet: RecipeCookingSheet? = null,
     val eatenCount: Int? = null,
-    val notEatenNames: List<String> = emptyList(),
+    val notEaten: Map<String, List<String>> = emptyMap(),
 )
+
+/** An item [name] that was not marked as eaten when cooking the recipe [recipe]. */
+private data class NotEatenFood(val recipe: String, val name: String)
 
 /** The messages of the last confirmations; see [RecipeCookingUiState]. */
 private data class CookingOutcome(
     val eatenCount: Int? = null,
-    val notEatenNames: List<String> = emptyList(),
+    val notEaten: List<NotEatenFood> = emptyList(),
 )
 
 /**
@@ -82,6 +86,7 @@ internal class RecipeCookingActions(
   private val sheetRecipeId = MutableStateFlow<String?>(null)
   private val selected = MutableStateFlow<Set<String>>(emptySet())
   private val outcome = MutableStateFlow(CookingOutcome())
+  private var sheetTitle = ""
 
   /** The recipe the sheet is open for, else the loaded one: the open sheet outlives a reload. */
   private val target = combine(loaded, sheetRecipeId) { recipe, sheet -> sheet ?: recipe }
@@ -104,21 +109,23 @@ internal class RecipeCookingActions(
                 canCook = recipe != null && sheet == null && items.isNotEmpty(),
                 sheet = sheet?.let { RecipeCookingSheet(items, ids.visibleIn(items)) },
                 eatenCount = done.eatenCount,
-                notEatenNames = done.notEatenNames)
+                notEaten = done.notEaten.groupBy({ it.recipe }, { it.name }))
           }
           .stateIn(scope, SharingStarted.Eagerly, RecipeCookingUiState())
 
   /**
    * Opens the sheet for the loaded recipe with one item per ingredient selected, the one that
-   * expires first. Does nothing while the sheet is open or unless the recipe uses fridge food.
+   * expires first; [recipeTitle] names the recipe in the messages about it. Does nothing while the
+   * sheet is open or unless the recipe uses fridge food.
    */
-  fun start() {
+  fun start(recipeTitle: String) {
     if (sheetRecipeId.value != null || !state.value.canCook) return
     val food = used.value
     val recipe = food.recipeId ?: return
     if (food.items.isEmpty()) return
     selected.value = defaultCookedItems(food.items)
     outcome.value = CookingOutcome()
+    sheetTitle = recipeTitle
     sheetRecipeId.value = recipe
   }
 
@@ -135,7 +142,7 @@ internal class RecipeCookingActions(
    * nothing while nothing listed is selected.
    */
   fun confirm() {
-    val names = openItems().associate { it.id to it.name }
+    val names = openItems().associate { it.id to NotEatenFood(sheetTitle, it.name) }
     val ids = selected.value.filter { it in names }
     if (ids.isEmpty()) return
     val writes = cooking.markEaten(ids)
@@ -144,15 +151,15 @@ internal class RecipeCookingActions(
     outcome.value =
         CookingOutcome(
             eatenCount = queuedCount.takeIf { it > 0 },
-            notEatenNames = ids.filter { writes[it] !is ItemWrite.Queued }.mapNotNull { names[it] })
+            notEaten = ids.filter { writes[it] !is ItemWrite.Queued }.mapNotNull { names[it] })
     ids.forEach { id ->
       val write = writes[id]
       if (write is ItemWrite.Queued) awaitRefusal(write, names.getValue(id))
     }
   }
 
-  /** Reports [name] as not eaten if the server refuses its queued [write]. */
-  private fun awaitRefusal(write: ItemWrite.Queued, name: String) {
+  /** Reports [food] as not eaten if the server refuses its queued [write]. */
+  private fun awaitRefusal(write: ItemWrite.Queued, food: NotEatenFood) {
     scope.launch {
       val refused =
           try {
@@ -162,7 +169,7 @@ internal class RecipeCookingActions(
           } catch (_: Exception) {
             true
           }
-      if (refused) outcome.update { it.copy(notEatenNames = it.notEatenNames + name) }
+      if (refused) outcome.update { it.copy(notEaten = it.notEaten + food) }
     }
   }
 

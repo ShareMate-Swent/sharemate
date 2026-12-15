@@ -986,6 +986,10 @@ open class MainActivity : ComponentActivity() {
    * Finds a recipe's food in this household's fridge and marks it as eaten through
    * [itemRepository]. The matched names stay known for the open details when [suggestions] goes
    * offline, so a sheet opened online can still finish offline.
+   *
+   * This skips `FridgeViewModel.setItemStatus` on purpose, so no household chat activity is posted
+   * yet. Do not call the fridge's ViewModel from recipes: sharing the status change and its
+   * activity between the fridge and recipes is the follow-up of #805 (its criterion 7).
    */
   private fun recipeCooking(
       suggestions: RecipesViewModel,

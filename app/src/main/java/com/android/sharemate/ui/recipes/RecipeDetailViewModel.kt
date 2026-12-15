@@ -71,7 +71,10 @@ class RecipeDetailViewModel(
   val cookingState: StateFlow<RecipeCookingUiState> = cookingActions.state
 
   /** Opens the sheet that marks the loaded recipe's fridge food as eaten. */
-  fun startCooking() = cookingActions.start()
+  fun startCooking() {
+    val recipe = (mutableState.value as? RecipeDetailUiState.Success)?.recipe ?: return
+    cookingActions.start(recipe.title)
+  }
 
   /** Selects the sheet's item [itemId] when [checked] is true and unselects it otherwise. */
   fun setCookedItem(itemId: String, checked: Boolean) = cookingActions.toggle(itemId, checked)

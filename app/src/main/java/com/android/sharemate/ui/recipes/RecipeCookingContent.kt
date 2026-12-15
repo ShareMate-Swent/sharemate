@@ -68,17 +68,19 @@ internal fun RecipeCookingAction(state: RecipeCookingUiState, onStart: () -> Uni
               liveRegion = LiveRegionMode.Polite
             })
   }
-  if (state.notEatenNames.isNotEmpty())
-      Text(
-          stringResource(
-              R.string.recipe_cooked_not_eaten,
-              state.notEatenNames.joinToString(
-                  stringResource(R.string.recipes_missing_names_separator))),
-          color = MaterialTheme.colorScheme.error,
-          modifier =
-              Modifier.testTag(RecipeCookingTags.NOT_EATEN).semantics {
-                liveRegion = LiveRegionMode.Polite
-              })
+  if (state.notEaten.isNotEmpty())
+      Column(
+          Modifier.testTag(RecipeCookingTags.NOT_EATEN).semantics {
+            liveRegion = LiveRegionMode.Polite
+          }) {
+            val separator = stringResource(R.string.recipes_missing_names_separator)
+            state.notEaten.forEach { (recipe, names) ->
+              Text(
+                  stringResource(
+                      R.string.recipe_cooked_not_eaten, recipe, names.joinToString(separator)),
+                  color = MaterialTheme.colorScheme.error)
+            }
+          }
 }
 
 /** The sheet that lists the recipe's fridge food with checkboxes and marks the chosen as eaten. */

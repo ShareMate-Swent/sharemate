@@ -95,8 +95,9 @@ class RecipeCookingContentTest {
   }
 
   @Test
-  fun confirmationMessagesCountAndNameTheItems() {
-    cooking.value = RecipeCookingUiState(eatenCount = 2, notEatenNames = listOf("Eggs", "Milk"))
+  fun confirmationMessagesCountAndNameTheItemsByRecipe() {
+    val notEaten = mapOf("Pancakes" to listOf("Eggs", "Milk"), "Soup" to listOf("Rice"))
+    cooking.value = RecipeCookingUiState(eatenCount = 2, notEaten = notEaten)
     render()
     compose
         .onNodeWithTag(RecipeCookingTags.DONE)
@@ -104,10 +105,11 @@ class RecipeCookingContentTest {
         .assertIsDisplayed()
         .assertTextEquals(
             compose.activity.resources.getQuantityString(R.plurals.recipe_cooked_done, 2, 2))
+    compose.onNodeWithTag(RecipeCookingTags.NOT_EATEN).performScrollTo()
     compose
-        .onNodeWithTag(RecipeCookingTags.NOT_EATEN)
-        .performScrollTo()
-        .assertTextEquals(text(R.string.recipe_cooked_not_eaten, "Eggs, Milk"))
+        .onNodeWithText(text(R.string.recipe_cooked_not_eaten, "Pancakes", "Eggs, Milk"))
+        .assertExists()
+    compose.onNodeWithText(text(R.string.recipe_cooked_not_eaten, "Soup", "Rice")).assertExists()
   }
 
   @Test
