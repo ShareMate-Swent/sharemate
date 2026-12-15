@@ -260,8 +260,8 @@ private fun DebtList(
           DebtRow(debt, state, onSettle?.takeIf { canSettleDebt(debt) })
         }
       }
+      CopyRepaymentSummary(debts, state.memberNames)
     }
-    CopyRepaymentSummary(debts, state.memberNames)
   }
 }
 

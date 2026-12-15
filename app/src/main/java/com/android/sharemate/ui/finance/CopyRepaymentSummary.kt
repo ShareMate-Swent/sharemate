@@ -45,7 +45,7 @@ internal fun CopyRepaymentSummary(debts: List<Debt>, memberNames: Map<String, St
         }
       },
       modifier = Modifier.testTag(BalancesTestTags.COPY_REPAYMENTS),
-      enabled = debts.isNotEmpty() && clipboard != null)
+      enabled = clipboard != null)
 }
 
 /** Builds one paste-ready line per displayed debt without exposing member IDs. */

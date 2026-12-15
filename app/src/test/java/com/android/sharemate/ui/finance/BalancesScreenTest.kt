@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -125,7 +124,7 @@ class BalancesScreenTest {
   }
 
   @Test
-  fun emptyHouseholdShowsZeroAndNoOutstandingDebts() {
+  fun emptyHouseholdShowsZeroAndNoOutstandingDebtsAndHidesCopyRepayments() {
     state =
         BalancesUiState.Ready(
             "alice",
@@ -134,10 +133,7 @@ class BalancesScreenTest {
     show()
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
     compose.onNodeWithText(compose.activity.getString(R.string.balances_empty)).assertIsDisplayed()
-    compose
-        .onNodeWithTag(BalancesTestTags.LIST)
-        .performScrollToNode(hasTestTag(BalancesTestTags.COPY_REPAYMENTS))
-    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).assertIsNotEnabled()
+    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).assertDoesNotExist()
   }
 
   @Test
