@@ -65,7 +65,11 @@ internal fun SettlementBalances(
         SettlementUiState.InvalidData -> BalancesUiState.InvalidData
         is SettlementUiState.Ready ->
             BalancesUiState.Ready(
-                state.currentUserId, state.summary, state.memberNames, state.memberPhotos)
+                state.currentUserId,
+                state.summary,
+                state.memberNames,
+                state.memberPhotos,
+                canCopyRepayments = state.isSynced && !state.hasPendingWrites)
       }
   val syncMessage =
       when {

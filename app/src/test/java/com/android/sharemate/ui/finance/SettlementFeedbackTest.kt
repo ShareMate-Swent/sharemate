@@ -6,11 +6,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.BalanceCalculator
@@ -103,6 +107,33 @@ class SettlementFeedbackTest {
         .onNodeWithTag(BalancesTestTags.SETTLEMENT_STATUS)
         .assertTextEquals(string(R.string.settlement_only_payer))
     compose.onNodeWithText(string(R.string.household_retry)).assertDoesNotExist()
+  }
+
+  @Test
+  fun copyRepaymentsAppearsOnlyAfterBalancesSyncWithoutPendingWrites() {
+    val synced = ready(SettlementPhase.IDLE)
+    var state by mutableStateOf(synced.copy(isSynced = false))
+    compose.setContent {
+      MaterialTheme {
+        SettlementBalances(state, {}, { _, _ -> true }, {}, onSetVoided = { _, _ -> })
+      }
+    }
+    val list = compose.onNodeWithTag(BalancesTestTags.LIST)
+    val copy = compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS)
+    val aliceDebt = compose.activity.getString(R.string.balances_row_you_owe, "Alice")
+
+    list.performScrollToNode(hasText(aliceDebt))
+    compose.onNodeWithText(aliceDebt).assertIsDisplayed()
+    copy.assertDoesNotExist()
+
+    compose.runOnIdle { state = synced.copy(hasPendingWrites = true) }
+    list.performScrollToNode(hasText(aliceDebt))
+    compose.onNodeWithText(aliceDebt).assertIsDisplayed()
+    copy.assertDoesNotExist()
+
+    compose.runOnIdle { state = synced }
+    list.performScrollToNode(hasTestTag(BalancesTestTags.COPY_REPAYMENTS))
+    copy.assertIsDisplayed()
   }
 
   @Test
