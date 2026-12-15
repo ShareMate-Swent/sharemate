@@ -17,6 +17,7 @@ import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.ui.components.AppSecondaryButton
 import java.util.Locale
 
+/** Shows an action to copy the displayed repayments to the clipboard. */
 @Composable
 internal fun CopyRepaymentSummary(debts: List<Debt>, memberNames: Map<String, String>) {
   val context = LocalContext.current
