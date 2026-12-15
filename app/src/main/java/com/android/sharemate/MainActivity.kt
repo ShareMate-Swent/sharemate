@@ -989,7 +989,7 @@ open class MainActivity : ComponentActivity() {
    *
    * This skips `FridgeViewModel.setItemStatus` on purpose, so no household chat activity is posted
    * yet. Do not call the fridge's ViewModel from recipes: sharing the status change and its
-   * activity between the fridge and recipes is the follow-up of #805 (its criterion 7).
+   * activity between the fridge and recipes is tracked in #814.
    */
   private fun recipeCooking(
       suggestions: RecipesViewModel,
