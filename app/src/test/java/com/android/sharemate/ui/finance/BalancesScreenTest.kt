@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "en-rUS")
@@ -153,7 +155,49 @@ class BalancesScreenTest {
       assertEquals(
           "Bob owes 15.00 CHF to Alice\nHousehold member owes 15.00 CHF to Alice",
           clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+      assertEquals(string(R.string.balances_repayments_copied), ShadowToast.getTextOfLatestToast())
     }
+  }
+
+  @Test
+  @Config(sdk = [34])
+  fun copyRepaymentsMarksClipboardAsSensitiveAndSkipsLegacyToastOnAndroid14() {
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    show()
+    val initialToasts = compose.runOnIdle { ShadowToast.shownToastCount() }
+    compose
+        .onNodeWithTag(BalancesTestTags.LIST)
+        .performScrollToNode(hasTestTag(BalancesTestTags.COPY_REPAYMENTS))
+    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).performClick()
+
+    compose.runOnIdle {
+      val clipboard =
+          requireNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+      val clip = requireNotNull(clipboard.primaryClip)
+      assertEquals(
+          "Bob owes 15.00 CHF to Alice\nCarol owes 15.00 CHF to Alice",
+          clip.getItemAt(0).text.toString())
+      assertTrue(
+          requireNotNull(clip.description.extras).getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
+      assertEquals(initialToasts, ShadowToast.shownToastCount())
+    }
+  }
+
+  @Test
+  fun repaymentTextUsesTheFallbackForBlankAndMissingNamesAndLocalizesAmounts() {
+    val debts = listOf(Debt("blank", "missing", 125), Debt("missing", "blank", 250))
+    val summary =
+        formatRepaymentSummary(debts, mapOf("blank" to " "), "Household member", Locale.FRANCE) {
+            debtor,
+            amount,
+            creditor ->
+          "$debtor owes $amount to $creditor"
+        }
+
+    assertEquals(
+        "Household member owes 1,25 CHF to Household member\n" +
+            "Household member owes 2,50 CHF to Household member",
+        summary)
   }
 
   @Test
