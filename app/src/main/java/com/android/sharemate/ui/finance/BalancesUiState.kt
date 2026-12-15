@@ -20,13 +20,15 @@ sealed interface BalancesUiState {
   data object Offline : BalancesUiState
   /**
    * Committed expense balances with optional names and profile photo URLs of the members, by user
-   * ID; unknown names use a generic UI fallback and missing photos a placeholder.
+   * ID; unknown names use a generic UI fallback and missing photos a placeholder. Cached and
+   * provisional balances set [canCopyRepayments] to false.
    */
   data class Ready(
       val currentUserId: String,
       val summary: BalanceSummary,
       val memberNames: Map<String, String> = emptyMap(),
       val memberPhotos: Map<String, String> = emptyMap(),
+      val canCopyRepayments: Boolean = true,
   ) : BalancesUiState
 }
 

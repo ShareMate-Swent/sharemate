@@ -4,12 +4,16 @@ package com.android.sharemate.ui.finance
 
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -133,6 +137,26 @@ class BalancesScreenTest {
     show()
     compose.onNodeWithTag(BalancesTestTags.SUMMARY).assertTextContains("0.00", substring = true)
     compose.onNodeWithText(compose.activity.getString(R.string.balances_empty)).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).assertDoesNotExist()
+  }
+
+  @Test
+  fun hidesCopyRepaymentsWhenClipboardServiceIsUnavailable() {
+    val contextWithoutClipboard =
+        object : ContextWrapper(compose.activity) {
+          override fun getSystemService(name: String): Any? =
+              if (name == Context.CLIPBOARD_SERVICE) null else super.getSystemService(name)
+        }
+    state = BalancesUiState.Ready("bob", aliceIsOwedByBobAndCarol, names)
+    compose.setContent {
+      MaterialTheme {
+        CompositionLocalProvider(LocalContext provides contextWithoutClipboard) {
+          BalancesScreen(state, {})
+        }
+      }
+    }
+
+    compose.onNodeWithText(string(R.string.balances_row_you_owe, "Alice")).assertIsDisplayed()
     compose.onNodeWithTag(BalancesTestTags.COPY_REPAYMENTS).assertDoesNotExist()
   }
 

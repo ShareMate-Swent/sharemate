@@ -20,32 +20,28 @@ import java.util.Locale
 @Composable
 internal fun CopyRepaymentSummary(debts: List<Debt>, memberNames: Map<String, String>) {
   val context = LocalContext.current
+  val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
   val locale = LocalConfiguration.current.locales[0]
   val unknownMember = stringResource(R.string.balances_unknown_member)
   val label = stringResource(R.string.balances_copy_repayments)
-  val clipboard = context.getSystemService(ClipboardManager::class.java)
   AppSecondaryButton(
       text = label,
       onClick = {
-        if (clipboard != null) {
-          val summary =
-              formatRepaymentSummary(debts, memberNames, unknownMember, locale) {
-                  debtor,
-                  amount,
-                  creditor ->
-                context.getString(R.string.balances_copy_repayment_line, debtor, amount, creditor)
-              }
-          val clip = ClipData.newPlainText(label, summary)
-          clip.description.extras =
-              PersistableBundle().apply { putBoolean(EXTRA_IS_SENSITIVE, true) }
-          clipboard.setPrimaryClip(clip)
-          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(context, R.string.balances_repayments_copied, Toast.LENGTH_SHORT).show()
-          }
+        val summary =
+            formatRepaymentSummary(debts, memberNames, unknownMember, locale) {
+                debtor,
+                amount,
+                creditor ->
+              context.getString(R.string.balances_copy_repayment_line, debtor, amount, creditor)
+            }
+        val clip = ClipData.newPlainText(label, summary)
+        clip.description.extras = PersistableBundle().apply { putBoolean(EXTRA_IS_SENSITIVE, true) }
+        clipboard.setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+          Toast.makeText(context, R.string.balances_repayments_copied, Toast.LENGTH_SHORT).show()
         }
       },
-      modifier = Modifier.testTag(BalancesTestTags.COPY_REPAYMENTS),
-      enabled = clipboard != null)
+      modifier = Modifier.testTag(BalancesTestTags.COPY_REPAYMENTS))
 }
 
 /** Builds one paste-ready line per displayed debt without exposing member IDs. */
