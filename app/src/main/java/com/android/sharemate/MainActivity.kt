@@ -95,6 +95,8 @@ import com.android.sharemate.model.receipt.ReceiptCloudRepository
 import com.android.sharemate.model.receipt.ReceiptMembershipObserver
 import com.android.sharemate.model.recipes.FirebaseRecipeDetailRepository
 import com.android.sharemate.model.recipes.FirebaseRecipeRepository
+import com.android.sharemate.model.recipes.FridgeRecipeCooking
+import com.android.sharemate.model.recipes.RecipeCooking
 import com.android.sharemate.model.recipes.RecipeDetailRepository
 import com.android.sharemate.model.recipes.RecipeFavoritesRepository
 import com.android.sharemate.model.recipes.RecipeIngredientExpiryProvider
@@ -165,6 +167,7 @@ import com.android.sharemate.ui.recipes.RecipeDetailScreen
 import com.android.sharemate.ui.recipes.RecipeDetailViewModel
 import com.android.sharemate.ui.recipes.RecipesScreen
 import com.android.sharemate.ui.recipes.RecipesViewModel
+import com.android.sharemate.ui.recipes.keepingLastKnown
 import com.android.sharemate.ui.recipes.recipeDetailRoute
 import com.android.sharemate.ui.recipes.recipeDetailViewModelKey
 import com.android.sharemate.ui.settings.EditProfileScreen
@@ -674,7 +677,8 @@ open class MainActivity : ComponentActivity() {
                                             store.clear()
                                           },
                                           favorites =
-                                              createRecipeFavorites(session.uid, household.id))
+                                              createRecipeFavorites(session.uid, household.id),
+                                          cooking = recipeCooking(suggestions, session, household))
                                     }
                                   })
                       LaunchedEffect(detail, route.id) {
@@ -977,6 +981,26 @@ open class MainActivity : ComponentActivity() {
       }
     }
   }
+
+  /**
+   * Finds a recipe's food in this household's fridge and marks it as eaten through
+   * [itemRepository]. The matched names stay known for the open details when [suggestions] goes
+   * offline, so a sheet opened online can still finish offline.
+   *
+   * This skips `FridgeViewModel.setItemStatus` on purpose, so no household chat activity is posted
+   * yet. Do not call the fridge's ViewModel from recipes: sharing the status change and its
+   * activity between the fridge and recipes is tracked in #814.
+   */
+  private fun recipeCooking(
+      suggestions: RecipesViewModel,
+      session: AuthSession,
+      household: Household,
+  ): RecipeCooking =
+      FridgeRecipeCooking(
+          itemRepository,
+          household.id,
+          session.uid,
+          matchedNames = { id -> suggestions.matchedIngredients(id).keepingLastKnown() })
 
   /** The fridge's ViewModel, kept by [owner], the fridge screen's entry, for its whole life. */
   @Composable

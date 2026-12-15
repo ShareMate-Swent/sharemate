@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.recipes.FavoriteRecipe
 import com.android.sharemate.model.recipes.MAX_FAVORITE_INGREDIENTS
+import com.android.sharemate.model.recipes.NoRecipeCooking
 import com.android.sharemate.model.recipes.NoRecipeFavorites
 import com.android.sharemate.model.recipes.RecipeClock
+import com.android.sharemate.model.recipes.RecipeCooking
 import com.android.sharemate.model.recipes.RecipeDetail
 import com.android.sharemate.model.recipes.RecipeDetailFailure
 import com.android.sharemate.model.recipes.RecipeDetailRepository
@@ -45,6 +47,7 @@ class RecipeDetailViewModel(
     private val invalidatePreviews: suspend (RecipeFailureReason) -> Unit = {},
     invalidations: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
     favorites: RecipeFavoritesRepository = NoRecipeFavorites,
+    cooking: RecipeCooking = NoRecipeCooking,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<RecipeDetailUiState>(RecipeDetailUiState.Loading)
   val uiState = mutableState.asStateFlow()
@@ -58,6 +61,29 @@ class RecipeDetailViewModel(
   private var accessLost = false
   private var recoveryFailure: RecipeFailure? = null
   private val favoriteActions = RecipeFavoriteActions(viewModelScope, favorites)
+  private val cookingActions =
+      RecipeCookingActions(
+          viewModelScope,
+          cooking,
+          mutableState.map { (it as? RecipeDetailUiState.Success)?.recipe?.id })
+
+  /** The "I cooked this" button, sheet and message of the loaded recipe. */
+  val cookingState: StateFlow<RecipeCookingUiState> = cookingActions.state
+
+  /** Opens the sheet that marks the loaded recipe's fridge food as eaten. */
+  fun startCooking() {
+    val recipe = (mutableState.value as? RecipeDetailUiState.Success)?.recipe ?: return
+    cookingActions.start(recipe.title)
+  }
+
+  /** Selects the sheet's item [itemId] when [checked] is true and unselects it otherwise. */
+  fun setCookedItem(itemId: String, checked: Boolean) = cookingActions.toggle(itemId, checked)
+
+  /** Marks the selected items as eaten, queued like any fridge edit, and closes the sheet. */
+  fun confirmCooked() = cookingActions.confirm()
+
+  /** Closes the sheet without marking anything. */
+  fun dismissCooking() = cookingActions.dismiss()
 
   /** IDs of this user's favourites in this household; access failures never clear them. */
   val favoriteIds: StateFlow<Set<String>> =
@@ -86,6 +112,7 @@ class RecipeDetailViewModel(
     viewModelScope.launch {
       invalidations.collect {
         accessLost = true
+        cookingActions.reset()
         generation++
         request?.cancel()
         request = null
@@ -123,6 +150,7 @@ class RecipeDetailViewModel(
             mutableState.value is RecipeDetailUiState.Error))
         return
     if (selectedId != id) {
+      cookingActions.reset()
       generation++
       request?.cancel()
       request = null
@@ -140,6 +168,7 @@ class RecipeDetailViewModel(
   }
 
   fun leave() {
+    cookingActions.reset()
     generation++
     request?.cancel()
     request = null
@@ -175,6 +204,7 @@ class RecipeDetailViewModel(
                 if (result.reason in
                     setOf(RecipeDetailFailure.AUTHENTICATION, RecipeDetailFailure.ACCESS)) {
                   accessLost = true
+                  cookingActions.reset()
                   try {
                     invalidatePreviews(result.reason)
                   } catch (e: CancellationException) {

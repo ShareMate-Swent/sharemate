@@ -88,6 +88,7 @@ fun RecipeDetailScreen(
   val online by viewModel.online.collectAsStateWithLifecycle()
   val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
   val limitReached by viewModel.favoriteLimitReached.collectAsStateWithLifecycle()
+  val cooking by viewModel.cookingState.collectAsStateWithLifecycle()
   val recipeId = (state as? RecipeDetailUiState.Success)?.recipe?.id
   RecipeDetailContent(
       state,
@@ -98,7 +99,14 @@ fun RecipeDetailScreen(
       onSignIn = onSignIn,
       onAccess = onAccess,
       favorite = RecipeDetailFavorite(recipeId in favoriteIds, limitReached),
-      onToggleFavorite = viewModel::setFavorite)
+      onToggleFavorite = viewModel::setFavorite,
+      cooking = cooking,
+      onCooking =
+          RecipeCookingCallbacks(
+              onStart = viewModel::startCooking,
+              onToggle = viewModel::setCookedItem,
+              onConfirm = viewModel::confirmCooked,
+              onDismiss = viewModel::dismissCooking))
 }
 
 /**
@@ -121,6 +129,9 @@ internal data class RecipeDetailFavorite(
  *
  * A loaded recipe also shows a share button. [onShare] receives the recipe title and its shared
  * text and returns whether the share sheet opened; it defaults to the system share sheet.
+ *
+ * [cooking] drives the "I cooked this" button and sheet, which [onCooking] acts on; both are hidden
+ * while [onCooking] is null. The open sheet is drawn over whatever the details show.
  */
 @Composable
 internal fun RecipeDetailContent(
@@ -136,7 +147,10 @@ internal fun RecipeDetailContent(
     favorite: RecipeDetailFavorite = RecipeDetailFavorite(),
     onToggleFavorite: ((Boolean) -> Unit)? = null,
     onShare: ((title: String, text: String) -> Boolean)? = null,
+    cooking: RecipeCookingUiState = RecipeCookingUiState(),
+    onCooking: RecipeCookingCallbacks? = null,
 ) {
+  if (onCooking != null) cooking.sheet?.let { CookedFoodSheet(it, onCooking) }
   Column(Modifier.fillMaxSize().padding(horizontal = Dimens.screenHorizontalPadding)) {
     TextButton(onClick = onBack, modifier = Modifier.testTag(RecipeDetailTags.BACK)) {
       Text(stringResource(R.string.recipe_detail_back))
@@ -170,10 +184,11 @@ internal fun RecipeDetailContent(
       is RecipeDetailUiState.Success ->
           DetailBody(
               state.recipe,
-              DetailActions(onSource, onToggleFavorite, onShare),
+              DetailActions(onSource, onToggleFavorite, onShare, onCooking?.onStart),
               imageLoader,
               Modifier.weight(1f),
-              favorite)
+              favorite,
+              cooking)
     }
   }
 }
@@ -183,6 +198,7 @@ private data class DetailActions(
     val onSource: ((String) -> Boolean)?,
     val onToggleFavorite: ((Boolean) -> Unit)?,
     val onShare: ((title: String, text: String) -> Boolean)?,
+    val onStartCooking: (() -> Unit)?,
 )
 
 @Composable
@@ -192,6 +208,7 @@ private fun DetailBody(
     imageLoader: ImageLoader,
     modifier: Modifier,
     favorite: RecipeDetailFavorite,
+    cooking: RecipeCookingUiState,
 ) {
   var shareFailed by remember(recipe) { mutableStateOf(false) }
   Column(
@@ -217,6 +234,7 @@ private fun DetailBody(
         RecipeImage(recipe.title, recipe.id, recipe.imageUrl, imageLoader, allowDiskCache = false)
         if (recipe.partial) Text(stringResource(R.string.recipe_detail_partial))
         IngredientsSection(recipe.ingredients)
+        actions.onStartCooking?.let { RecipeCookingAction(cooking, it) }
         PreparationSection(recipe)
         SourceAction(recipe, actions.onSource)
         Spacer(Modifier.height(Dimens.spacingM))
