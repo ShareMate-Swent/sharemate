@@ -41,17 +41,13 @@ internal fun PreparationSection(recipe: RecipeDetail) {
       style = MaterialTheme.typography.titleLarge,
       modifier = Modifier.semantics { heading() })
   val total = recipe.sections.sumOf { it.steps.size }
-  if (total == 0) {
-    Text(
-        recipe.instructionText ?: stringResource(R.string.recipe_detail_no_instructions),
-        modifier = Modifier.testTag(RecipeDetailTags.INSTRUCTIONS_TEXT))
-    return
-  }
 
   // Scope restoration to these instructions. Only the ticks go into saved state.
   key(recipe.id, recipe.sections) {
     var checked by rememberSaveable { mutableStateOf(BooleanArray(total)) }
-    StepProgress(checked.count { it }, total) { checked = BooleanArray(total) }
+    if (total > 0) {
+      StepProgress(checked.count { it }, total) { checked = BooleanArray(total) }
+    }
     // Display numbers can repeat or be missing, so use positions across all sections.
     var offset = 0
     recipe.sections.forEachIndexed { sectionIndex, section ->
@@ -73,6 +69,11 @@ internal fun PreparationSection(recipe: RecipeDetail) {
       }
       offset += section.steps.size
     }
+  }
+  if (total == 0) {
+    Text(
+        recipe.instructionText ?: stringResource(R.string.recipe_detail_no_instructions),
+        modifier = Modifier.testTag(RecipeDetailTags.INSTRUCTIONS_TEXT))
   }
 }
 
