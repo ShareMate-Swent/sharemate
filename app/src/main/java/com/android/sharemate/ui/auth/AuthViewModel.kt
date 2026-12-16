@@ -12,6 +12,7 @@ import com.android.sharemate.model.auth.AuthRepository
 import com.android.sharemate.model.auth.AuthSession
 import com.android.sharemate.model.text.TextLimits
 import com.android.sharemate.model.text.limitedTo
+import com.android.sharemate.model.user.MAX_PSEUDO_LENGTH
 import com.android.sharemate.model.user.PseudoValidationError
 import com.android.sharemate.model.user.trimPseudoPadding
 import com.android.sharemate.model.user.validatePseudo as validateModelPseudo
@@ -103,7 +104,13 @@ class AuthViewModel(
     it.copy(email = value.limitedTo(TextLimits.EMAIL), error = null)
   }
 
-  fun updatePseudo(value: String) = edit { it.copy(pseudo = value, error = null) }
+  /**
+   * Updates the pseudo, cut to twice [MAX_PSEUDO_LENGTH] code points so a huge paste is bounded
+   * while a pseudo just over the limit still gets the "too long" error when submitted.
+   */
+  fun updatePseudo(value: String) = edit {
+    it.copy(pseudo = value.limitedTo(MAX_PSEUDO_LENGTH * TextLimits.OVERFLOW_FACTOR), error = null)
+  }
 
   fun updatePassword(value: String) = edit { it.copy(password = value, error = null) }
 

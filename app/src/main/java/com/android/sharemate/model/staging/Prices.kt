@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.staging
@@ -18,7 +19,11 @@ sealed interface PriceInput {
 /** Converts prices between the text typed by the user and integer cents, without floats. */
 object Prices {
   // Up to seven whole digits keeps every value far below Long.MAX_VALUE.
-  private val pattern = Regex("""(\d{1,7})(?:[.,](\d{1,$DECIMAL_SCALE}))?""")
+  private const val MAX_WHOLE_DIGITS = 7
+  private val pattern = Regex("""(\d{1,$MAX_WHOLE_DIGITS})(?:[.,](\d{1,$DECIMAL_SCALE}))?""")
+
+  /** Longest price text kept in a field: whole digits, one separator and the cents. */
+  const val MAX_INPUT_LENGTH = MAX_WHOLE_DIGITS + 1 + DECIMAL_SCALE
 
   /** Reads "3", "3.5", "3.50" or "3,50" (both separators are common on receipts). */
   fun parse(input: String): PriceInput {

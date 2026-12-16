@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.incident
 
@@ -84,6 +85,32 @@ class IncidentReportViewModelTest {
     assertEquals("", viewModel.description.value)
     viewModel.onDescriptionChange("  Broken window ")
     assertEquals("  Broken window ", viewModel.description.value)
+  }
+
+  @Test
+  fun aHugePasteIsCutButAnOverflowStillShowsAsTooLong() {
+    val viewModel = IncidentReportViewModel(sender)
+    val atInputLimit = "a".repeat(IncidentReportRules.MAX_DESCRIPTION_INPUT_LENGTH)
+
+    viewModel.onDescriptionChange(atInputLimit)
+    assertEquals(atInputLimit, viewModel.description.value)
+
+    viewModel.onDescriptionChange(atInputLimit + "a")
+    assertEquals(atInputLimit, viewModel.description.value)
+
+    viewModel.onDescriptionChange("a".repeat(MAX_DESCRIPTION_LENGTH + 1))
+    assertEquals(MAX_DESCRIPTION_LENGTH + 1, viewModel.description.value.length)
+    assertTrue(IncidentReportRules.isTooLong(viewModel.description.value))
+  }
+
+  @Test
+  fun theCutNeverSplitsAnEmoji() {
+    val viewModel = IncidentReportViewModel(sender)
+
+    viewModel.onDescriptionChange("😀".repeat(IncidentReportRules.MAX_DESCRIPTION_INPUT_LENGTH + 1))
+
+    assertEquals(
+        "😀".repeat(IncidentReportRules.MAX_DESCRIPTION_INPUT_LENGTH), viewModel.description.value)
   }
 
   @Test

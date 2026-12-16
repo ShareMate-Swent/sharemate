@@ -171,6 +171,21 @@ class AuthViewModelTest {
   }
 
   @Test
+  fun aHugePseudoPasteIsCutWithoutSplittingAnEmoji() = runTest {
+    ready()
+    val limit = MAX_PSEUDO_LENGTH * TextLimits.OVERFLOW_FACTOR
+
+    viewModel.updatePseudo("😀".repeat(limit))
+    assertEquals("😀".repeat(limit), viewModel.state.value.pseudo)
+
+    viewModel.updatePseudo("😀".repeat(limit + 1))
+    assertEquals("😀".repeat(limit), viewModel.state.value.pseudo)
+
+    viewModel.updatePseudo("x".repeat(100_000))
+    assertEquals(limit, viewModel.state.value.pseudo.length)
+  }
+
+  @Test
   fun duplicatePseudoPromptsForAUniqueReplacementWithoutRepeatingSignup() = runTest {
     ready()
     viewModel.selectMode(AuthMode.SIGN_UP)

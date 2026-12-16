@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
 import androidx.compose.foundation.layout.Column
@@ -162,7 +163,8 @@ private fun ExpenseEditDialog(
         Column(Modifier.verticalScroll(rememberScrollState())) {
           OutlinedTextField(
               value = amount,
-              onValueChange = { input ->
+              onValueChange = { typed ->
+                val input = FinanceAmounts.limitInput(typed)
                 if (draft == null ||
                     FinanceAmounts.parseCents(input.replace(',', '.')) ==
                         expense.totalAmountCents) {

@@ -278,7 +278,10 @@ class StagingViewModel(
     it.copy(quantity = quantity.limitedTo(ItemQuantity.MAX_INPUT_LENGTH), error = null)
   }
 
-  fun updateDraftPrice(price: String) = updateDraft { it.copy(price = price, error = null) }
+  /** Updates the price, cut to [Prices.MAX_INPUT_LENGTH] since a longer text is never a price. */
+  fun updateDraftPrice(price: String) = updateDraft {
+    it.copy(price = price.limitedTo(Prices.MAX_INPUT_LENGTH), error = null)
+  }
 
   /** Changes the draft's sharing choice, which is applied to the row only when saved. */
   fun updateDraftCostSharing(included: Boolean) = updateDraft {

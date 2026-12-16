@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
@@ -6,6 +7,7 @@ import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.staging.StagedItem
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -38,6 +40,23 @@ class StagedItemDetailsTest {
     assertNull(vm.state.value.draft)
     assertEquals(ItemCategory.FRUITS, added.category)
     assertEquals(day, added.expirationDate)
+  }
+
+  @Test
+  fun priceTextIsCutToTheLongestValidPrice() {
+    val vm = StagingViewModel(emptyList())
+    vm.startAdding()
+    val longest = "1234567.89"
+    assertEquals(longest.length, Prices.MAX_INPUT_LENGTH)
+
+    vm.updateDraftPrice(longest)
+    assertEquals(longest, vm.state.value.draft?.price)
+
+    vm.updateDraftPrice(longest + "0")
+    assertEquals(longest, vm.state.value.draft?.price)
+
+    vm.updateDraftPrice("9".repeat(100_000))
+    assertEquals(Prices.MAX_INPUT_LENGTH, vm.state.value.draft?.price?.length)
   }
 
   @Test

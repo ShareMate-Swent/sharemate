@@ -1,8 +1,11 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.model.receipt
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.text.TextLimits
+import com.android.sharemate.model.text.limitedTo
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -42,7 +45,7 @@ class FirebaseReceiptRepository(private val firestore: FirebaseFirestore) : Rece
       val savedReceipt =
           receipt.copy(
               id = document.id,
-              storeName = receipt.storeName.trim(),
+              storeName = receipt.storeName.trim().limitedTo(TextLimits.STORE_NAME).trimEnd(),
               householdId = receipt.householdId?.takeIf { it.isNotBlank() })
       document.set(savedReceipt).await()
       document.id

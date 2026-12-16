@@ -1,7 +1,9 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.android.sharemate.model.receipt
 
 import com.android.sharemate.model.FirestoreCollections
+import com.android.sharemate.model.text.TextLimits
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
@@ -218,6 +220,32 @@ class FirebaseReceiptRepositoryUnitTest {
         assertEquals(1250L, saved.totalAmountCents)
         assertEquals("user-1", saved.ownerId)
         assertNull(saved.householdId)
+      }
+
+  @Test
+  fun addReceipt_cutsAStoreNameLongerThanTheLimit() =
+      runBlocking<Unit> {
+        val document = mock(DocumentReference::class.java)
+        `when`(collection.document()).thenReturn(document)
+        `when`(document.id).thenReturn("generated-id")
+        `when`(document.set(any(Receipt::class.java))).thenReturn(Tasks.forResult(null))
+        val atLimit = "m".repeat(TextLimits.STORE_NAME)
+
+        repository.addReceipt(Receipt(storeName = atLimit, ownerId = "user-1"))
+        repository.addReceipt(Receipt(storeName = atLimit + "m", ownerId = "user-1"))
+        repository.addReceipt(
+            Receipt(
+                storeName = "m".repeat(TextLimits.STORE_NAME - 1) + " tail", ownerId = "user-1"))
+        repository.addReceipt(
+            Receipt(storeName = "😀".repeat(TextLimits.STORE_NAME + 1), ownerId = "user-1"))
+
+        val captor = ArgumentCaptor.forClass(Receipt::class.java)
+        verify(document, org.mockito.Mockito.times(4)).set(captor.capture())
+        val names = captor.allValues.map { it.storeName }
+        assertEquals(atLimit, names[0])
+        assertEquals(atLimit, names[1])
+        assertEquals("m".repeat(TextLimits.STORE_NAME - 1), names[2])
+        assertEquals("😀".repeat(TextLimits.STORE_NAME), names[3])
       }
 
   @Test

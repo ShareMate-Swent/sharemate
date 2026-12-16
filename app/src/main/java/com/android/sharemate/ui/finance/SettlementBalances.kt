@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
@@ -310,7 +311,7 @@ internal fun SettleUpDialog(
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = input,
-            onValueChange = { input = it },
+            onValueChange = { input = FinanceAmounts.limitInput(it) },
             modifier = Modifier.fillMaxWidth().testTag(BalancesTestTags.SETTLEMENT_AMOUNT),
             singleLine = true,
             label = { Text(stringResource(R.string.settlement_amount)) },

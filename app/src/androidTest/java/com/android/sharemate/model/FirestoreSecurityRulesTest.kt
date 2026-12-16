@@ -916,6 +916,25 @@ class FirestoreSecurityRulesTest {
   }
 
   @Test
+  fun receiptStoreNameIsLimitedWhenCreatedButAnOlderLongNameCanStillBeUpdated() {
+    val ownerId = FirebaseEmulator.signInAs("owner")
+    val receipts = firestore.collection(FirestoreCollections.RECEIPTS)
+    val limit = TextLimits.STORE_NAME
+    fun named(name: String) = receiptData(ownerId).toMutableMap().apply { put("storeName", name) }
+
+    Tasks.await(receipts.document("at-limit").set(named("m".repeat(limit))))
+    Tasks.await(receipts.document("emoji-at-limit").set(named("😀".repeat(limit))))
+    assertDenied(receipts.document("over-limit").set(named("m".repeat(limit + 1))))
+    assertDenied(receipts.document("emoji-over").set(named("😀".repeat(limit + 1))))
+    assertDenied(receipts.document("blank").set(named("")))
+
+    // A receipt created before the limit existed is not locked: only creation is checked.
+    val older = receipts.document("older")
+    Tasks.await(older.set(receiptData(ownerId)))
+    Tasks.await(older.update("storeName", "Coop"))
+  }
+
+  @Test
   fun memberCannotChangeHouseholdOfSomeoneElsesReceipt() {
     val household = createHouseholdAs("creator")
     val creatorId = FirebaseEmulator.auth.uid!!

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
@@ -6,6 +7,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FinanceAmountsTest {
+  @Test
+  fun amountTextIsCutToTheInputLimitButEveryValidAmountFits() {
+    val grouped = "1'000'000.00"
+    assertEquals(grouped, FinanceAmounts.limitInput(grouped))
+    assertEquals(
+        "1".repeat(FinanceAmounts.MAX_INPUT_LENGTH),
+        FinanceAmounts.limitInput("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH)))
+    assertEquals(
+        "1".repeat(FinanceAmounts.MAX_INPUT_LENGTH),
+        FinanceAmounts.limitInput("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH + 1)))
+    assertEquals(
+        FinanceAmounts.MAX_INPUT_LENGTH, FinanceAmounts.limitInput("9".repeat(100_000)).length)
+    assertEquals("", FinanceAmounts.limitInput(""))
+    assertEquals(
+        FinanceAmounts.MAX_EXPENSE_CENTS,
+        FinanceAmounts.parseExpenseCents(grouped, java.util.Locale.forLanguageTag("de-CH")))
+  }
+
   @Test
   fun parsesGroupedExpenseAmountsAndRejectsInvalidAmounts() {
     val swiss = java.util.Locale.forLanguageTag("de-CH")

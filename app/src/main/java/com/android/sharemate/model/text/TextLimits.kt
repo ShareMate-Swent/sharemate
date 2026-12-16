@@ -19,6 +19,15 @@ object TextLimits {
 
   /** Longest email address, the limit of RFC 5321. */
   const val EMAIL = 254
+
+  /** Longest store name of a receipt document. */
+  const val STORE_NAME = 80
+
+  /**
+   * How many times its limit a field that reports "too long" keeps, so a huge paste is cut but the
+   * user still sees the overflow instead of a silent truncation.
+   */
+  const val OVERFLOW_FACTOR = 2
 }
 
 /** Number of Unicode code points, the unit of [TextLimits] (an emoji counts as one, not two). */
