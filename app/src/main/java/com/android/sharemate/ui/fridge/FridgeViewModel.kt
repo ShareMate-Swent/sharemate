@@ -52,6 +52,7 @@ import com.android.sharemate.model.user.PseudoRepository
 import com.android.sharemate.ui.PendingIndicators
 import com.android.sharemate.ui.STATE_STOP_TIMEOUT_MILLIS
 import com.android.sharemate.ui.navigation.AddItemMethod
+import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -78,6 +79,10 @@ private const val OWNER_NAMES_FAILURE_MESSAGE = "Owner names"
 private const val ACTIVITY_SEND_FAILURE_MESSAGE = "Fridge activity message could not be sent"
 private const val FRIDGE_SYNC_FAILURE_MESSAGE = "Unable to observe confirmed fridge items"
 private const val PENDING_ACTIVITY_ID_SEPARATOR = ':'
+private val SEARCH_DIACRITICS = Regex("\\p{M}+")
+
+private fun String.withoutSearchDiacritics(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD).replace(SEARCH_DIACRITICS, "")
 
 /** An item owner offered by the Owner filter; [pseudo] is null when the owner has none. */
 data class OwnerOption(val id: String, val pseudo: String?)
@@ -93,6 +98,7 @@ internal data class FridgeScreenState(
     val sortOrder: FridgeSortOrder = FridgeSortOrder.EXPIRATION_DATE,
     val selectedCategory: ItemCategory? = null,
     val selectedOwnerId: String? = null,
+    val nameQuery: String = "",
 )
 
 /**
@@ -206,6 +212,7 @@ class FridgeViewModel(
   private val sortOrderState = MutableStateFlow(FridgeSortOrder.EXPIRATION_DATE)
   private val categoryFilterState = MutableStateFlow<ItemCategory?>(null)
   private val ownerFilterState = MutableStateFlow<String?>(null)
+  private val nameQueryState = MutableStateFlow("")
 
   val sortOrder: StateFlow<FridgeSortOrder> = sortOrderState
   val selectedCategory: StateFlow<ItemCategory?> = categoryFilterState
@@ -236,13 +243,17 @@ class FridgeViewModel(
               sortOrderState,
               categoryFilterState,
               ownerFilterState,
-          ) { state, sortOrder, category, ownerId ->
+              nameQueryState,
+          ) { state, sortOrder, category, ownerId, nameQuery ->
+            val query = nameQuery.trim().withoutSearchDiacritics()
             val filteredItems =
                 state.items.filter { item ->
                   item.status == ItemStatus.ACTIVE &&
                       // An item without a category only shows under "All".
                       (category == null || item.category == category) &&
-                      (ownerId == null || item.ownerId == ownerId)
+                      (ownerId == null || item.ownerId == ownerId) &&
+                      (query.isEmpty() ||
+                          item.name.withoutSearchDiacritics().contains(query, ignoreCase = true))
                 }
 
             val visibleItems =
@@ -254,7 +265,7 @@ class FridgeViewModel(
                   FridgeSortOrder.NAME ->
                       filteredItems.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 }
-            FridgeScreenState(state, visibleItems, sortOrder, category, ownerId)
+            FridgeScreenState(state, visibleItems, sortOrder, category, ownerId, nameQuery)
           }
           .stateIn(viewModelScope, SharingStarted.Eagerly, FridgeScreenState(uiState.value))
 
@@ -675,6 +686,11 @@ class FridgeViewModel(
 
   fun setOwnerFilter(ownerId: String?) {
     ownerFilterState.value = ownerId.normalizedFilter()
+  }
+
+  /** Searches loaded active items by partial name, ignoring case and accents. */
+  fun setNameQuery(query: String) {
+    nameQueryState.value = query
   }
 
   /**

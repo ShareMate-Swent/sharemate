@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -200,6 +201,55 @@ class FridgeScreenTest {
     compose.onNodeWithTag(C.Tag.fridgeFilterCategory(ItemCategory.FRUITS)).assertIsNotSelected()
     compose.onNodeWithTag(C.Tag.fridge_filter_category_all).assertIsSelected()
     assertItemOrder("carrot", "banana", "apple")
+  }
+
+  @Test
+  fun searchFiltersItemsAndCanBeClearedWithoutClearingCategory() {
+    showScreen()
+    val fruits = compose.onNodeWithTag(C.Tag.fridgeFilterCategory(ItemCategory.FRUITS))
+    fruits.performScrollTo().performClick()
+    val search = compose.onNodeWithTag(C.Tag.fridge_search)
+
+    search.performTextReplacement("AN")
+    item("banana").assertIsDisplayed()
+    item("apple").assertDoesNotExist()
+    item("carrot").assertDoesNotExist()
+
+    search.performTextReplacement("carrot")
+    compose
+        .onNodeWithTag(C.Tag.fridge_empty)
+        .assertIsDisplayed()
+        .assertTextEquals(compose.activity.getString(R.string.fridge_search_no_results))
+    compose
+        .onNodeWithContentDescription(compose.activity.getString(R.string.fridge_search_clear))
+        .performClick()
+
+    fruits.assertIsSelected()
+    item("banana").assertIsDisplayed()
+    item("apple").assertIsDisplayed()
+    item("carrot").assertDoesNotExist()
+  }
+
+  @Test
+  fun emptySearchActionClearsBothQueryAndCategory() {
+    showScreen()
+    compose
+        .onNodeWithTag(C.Tag.fridgeFilterCategory(ItemCategory.FRUITS))
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithTag(C.Tag.fridge_search).performTextReplacement("missing")
+    compose.onNodeWithTag(C.Tag.fridge_empty).assertIsDisplayed()
+
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.fridge_clear_search_and_filters))
+        .performClick()
+
+    compose
+        .onNodeWithContentDescription(compose.activity.getString(R.string.fridge_search_clear))
+        .assertDoesNotExist()
+    compose.onNodeWithTag(C.Tag.fridge_filter_category_all).assertIsSelected()
+    item("carrot").assertIsDisplayed()
+    item("banana").assertIsDisplayed()
   }
 
   @Test
