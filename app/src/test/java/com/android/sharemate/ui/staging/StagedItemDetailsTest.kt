@@ -43,20 +43,35 @@ class StagedItemDetailsTest {
   }
 
   @Test
-  fun priceTextIsCutToTheLongestValidPrice() {
+  fun aPastedPriceWithSpacesIsSavedWithItsValue() {
     val vm = StagingViewModel(emptyList())
     vm.startAdding()
+    vm.updateDraftName("Milk")
+
+    vm.updateDraftPrice(" ".repeat(6) + "12.99")
+    assertEquals("12.99", vm.state.value.draft?.price)
+    vm.saveDraft()
+
+    assertEquals(1299L, vm.state.value.items.single().priceCents)
+  }
+
+  @Test
+  fun aPriceThatIsTooLongIsRefusedNotCutIntoAnotherPrice() {
+    val vm = StagingViewModel(emptyList())
+    vm.startAdding()
+    vm.updateDraftName("Milk")
     val longest = "1234567.89"
     assertEquals(longest.length, Prices.MAX_INPUT_LENGTH)
 
     vm.updateDraftPrice(longest)
     assertEquals(longest, vm.state.value.draft?.price)
-
-    vm.updateDraftPrice(longest + "0")
+    vm.updateDraftPrice("12345678.99")
     assertEquals(longest, vm.state.value.draft?.price)
-
     vm.updateDraftPrice("9".repeat(100_000))
-    assertEquals(Prices.MAX_INPUT_LENGTH, vm.state.value.draft?.price?.length)
+    assertEquals(longest, vm.state.value.draft?.price)
+    vm.saveDraft()
+
+    assertEquals(123456789L, vm.state.value.items.single().priceCents)
   }
 
   @Test

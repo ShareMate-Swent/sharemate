@@ -53,6 +53,24 @@ class TextLimitsTest {
   }
 
   @Test
+  fun acceptEditKeepsTheTrimmedTextWhenItFitsAndTheOldTextWhenItDoesNot() {
+    assertEquals("12.5", acceptEdit("  12.5 ", "old", 4))
+    assertEquals("12.50", acceptEdit("12.50", "old", 5))
+    assertEquals("old", acceptEdit("12.505", "old", 5))
+    assertEquals("old", acceptEdit("9".repeat(100_000), "old", 5))
+    assertEquals("", acceptEdit("   ", "old", 5))
+    assertEquals(emoji.repeat(5), acceptEdit(emoji.repeat(5), "old", 5))
+    assertEquals("old", acceptEdit(emoji.repeat(6), "old", 5))
+  }
+
+  @Test
+  fun acceptEditNeverReturnsACutOfTheText() {
+    val text = "0".repeat(19) + "123"
+    val result = acceptEdit(text, "5", 20)
+    assertTrue(result == "5" || result == text.trim())
+  }
+
+  @Test
   fun limitedToNeverSplitsASurrogatePair() {
     val cut = (emoji.repeat(TextLimits.ITEM_NAME + 5)).limitedTo(TextLimits.ITEM_NAME)
     assertEquals(emoji.repeat(TextLimits.ITEM_NAME), cut)

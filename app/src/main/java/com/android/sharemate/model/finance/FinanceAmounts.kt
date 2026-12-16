@@ -3,7 +3,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
-import com.android.sharemate.model.text.limitedTo
+import com.android.sharemate.model.text.acceptEdit
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
@@ -32,12 +32,17 @@ object FinanceAmounts {
 
   /**
    * Longest amount text kept in a field. The largest amount has ten characters; the rest leaves
-   * room for grouping separators and spaces, and any longer text can never be a valid amount.
+   * room for grouping separators, and any longer text can never be a valid amount.
    */
   internal const val MAX_INPUT_LENGTH = 20
 
-  /** [input] cut to [MAX_INPUT_LENGTH], so a paste cannot fill a field or a saved state. */
-  internal fun limitInput(input: String): String = input.limitedTo(MAX_INPUT_LENGTH)
+  /**
+   * The text a field shows after the user typed or pasted [input] over [previous]: [input] without
+   * its outer spaces, or [previous] when it is longer than [MAX_INPUT_LENGTH]. The text is refused
+   * rather than cut, because a cut could read as another amount.
+   */
+  internal fun acceptInput(input: String, previous: String): String =
+      acceptEdit(input, previous, MAX_INPUT_LENGTH)
 
   /** Checks the shared ledger amount limits for a new reimbursement. */
   internal fun isValidSettlementAmount(cents: Long): Boolean = cents in 1..MAX_EXPENSE_CENTS

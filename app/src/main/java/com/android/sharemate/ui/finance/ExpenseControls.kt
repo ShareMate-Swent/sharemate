@@ -164,7 +164,7 @@ private fun ExpenseEditDialog(
           OutlinedTextField(
               value = amount,
               onValueChange = { typed ->
-                val input = FinanceAmounts.limitInput(typed)
+                val input = FinanceAmounts.acceptInput(typed, amount)
                 if (draft == null ||
                     FinanceAmounts.parseCents(input.replace(',', '.')) ==
                         expense.totalAmountCents) {

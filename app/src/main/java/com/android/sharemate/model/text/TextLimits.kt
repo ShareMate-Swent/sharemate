@@ -36,6 +36,16 @@ fun String.codePointLength(): Int = codePointCount(0, length)
 /** True when this text has more than [max] Unicode code points. */
 fun String.exceeds(max: Int): Boolean = codePointLength() > max
 
+/**
+ * This [text] without its outer whitespace when that fits in [max] code points, otherwise
+ * [previous]. Unlike [limitedTo] it never cuts, so an edit cannot turn into another valid value: a
+ * cut `0000000000000000000123` would read as 1 and a cut ` 12.99` as 12.9.
+ */
+fun acceptEdit(text: String, previous: String, max: Int): String {
+  val trimmed = text.trim()
+  return if (trimmed.exceeds(max)) previous else trimmed
+}
+
 /** This text cut to at most [max] code points, never splitting a surrogate pair. */
 fun String.limitedTo(max: Int): String =
     if (exceeds(max)) substring(0, offsetByCodePoints(0, max)) else this

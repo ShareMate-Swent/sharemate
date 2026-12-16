@@ -8,21 +8,35 @@ import org.junit.Test
 
 class FinanceAmountsTest {
   @Test
-  fun amountTextIsCutToTheInputLimitButEveryValidAmountFits() {
+  fun anAmountEditIsKeptTrimmedWhenItFitsAndRefusedWhenItDoesNot() {
+    val limit = FinanceAmounts.MAX_INPUT_LENGTH
     val grouped = "1'000'000.00"
-    assertEquals(grouped, FinanceAmounts.limitInput(grouped))
-    assertEquals(
-        "1".repeat(FinanceAmounts.MAX_INPUT_LENGTH),
-        FinanceAmounts.limitInput("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH)))
-    assertEquals(
-        "1".repeat(FinanceAmounts.MAX_INPUT_LENGTH),
-        FinanceAmounts.limitInput("1".repeat(FinanceAmounts.MAX_INPUT_LENGTH + 1)))
-    assertEquals(
-        FinanceAmounts.MAX_INPUT_LENGTH, FinanceAmounts.limitInput("9".repeat(100_000)).length)
-    assertEquals("", FinanceAmounts.limitInput(""))
+    assertEquals(grouped, FinanceAmounts.acceptInput(grouped, "5"))
+    assertEquals("1".repeat(limit), FinanceAmounts.acceptInput("1".repeat(limit), "5"))
+    assertEquals("5", FinanceAmounts.acceptInput("1".repeat(limit + 1), "5"))
+    assertEquals("5", FinanceAmounts.acceptInput("9".repeat(100_000), "5"))
+    assertEquals("12.50", FinanceAmounts.acceptInput(" ".repeat(100_000) + "12.50 ", "5"))
+    assertEquals("", FinanceAmounts.acceptInput("", "5"))
     assertEquals(
         FinanceAmounts.MAX_EXPENSE_CENTS,
         FinanceAmounts.parseExpenseCents(grouped, java.util.Locale.forLanguageTag("de-CH")))
+  }
+
+  @Test
+  fun aRefusedAmountNeverTurnsIntoAnotherAmount() {
+    val us = java.util.Locale.US
+    val meant = "0".repeat(19) + "123"
+    // Both parsers read the pasted text as CHF 123; a cut to 20 characters would read as CHF 1.
+    assertEquals(12300L, FinanceAmounts.parseExpenseCents(meant, us))
+    assertEquals(12300L, FinanceAmounts.parseCents(meant))
+
+    val shown = FinanceAmounts.acceptInput(meant, "50")
+
+    assertEquals("50", shown)
+    assertEquals(5000L, FinanceAmounts.parseExpenseCents(shown, us))
+    val spaced = " ".repeat(10) + "12.99"
+    assertEquals(
+        1299L, FinanceAmounts.parseExpenseCents(FinanceAmounts.acceptInput(spaced, ""), us))
   }
 
   @Test

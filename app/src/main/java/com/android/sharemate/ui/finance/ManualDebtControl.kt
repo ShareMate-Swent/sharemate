@@ -475,7 +475,7 @@ internal fun ManualDebtDialog(
         }
         OutlinedTextField(
             value = amount,
-            onValueChange = { amount = FinanceAmounts.limitInput(it) },
+            onValueChange = { amount = FinanceAmounts.acceptInput(it, amount) },
             modifier = Modifier.fillMaxWidth().testTag(ManualDebtTestTags.AMOUNT),
             singleLine = true,
             label = {
