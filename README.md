@@ -128,8 +128,10 @@ docs/                 design notes for the harder parts (see below)
 
 - Android Studio (recent stable), JDK 17
 - Android SDK 34 (`compileSdk`/`targetSdk` 34, `minSdk` 28)
-- For instrumented tests and Cloud Functions: Node.js 22 and the Firebase CLI
-  (`npm install -g firebase-tools`)
+- For instrumented tests and Cloud Functions: Node.js 22 and the Firebase CLI, in the version the CI
+  uses (`npm install -g firebase-tools@15.40.0`). Do not install the latest one: since firebase-tools
+  16 the emulators need a JDK 25, while the project builds on JDK 17. The version is
+  `FIREBASE_TOOLS_VERSION` in `.github/workflows/ci.yml`; change both together.
 
 **Run the app**
 

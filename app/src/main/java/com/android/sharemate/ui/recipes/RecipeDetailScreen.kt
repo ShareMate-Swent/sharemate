@@ -305,32 +305,6 @@ private fun IngredientsSection(ingredients: List<RecipeDetailIngredient>) {
 }
 
 @Composable
-private fun PreparationSection(recipe: RecipeDetail) {
-  Text(
-      stringResource(R.string.recipe_detail_preparation),
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.semantics { heading() })
-  recipe.sections.forEachIndexed { sectionIndex, section ->
-    section.name?.let {
-      Text(
-          it,
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.semantics { heading() })
-    }
-    section.steps.forEachIndexed { stepIndex, step ->
-      Text(
-          step.number?.let { stringResource(R.string.recipe_detail_step, it, step.text) }
-              ?: step.text,
-          modifier = Modifier.testTag(RecipeDetailTags.step(sectionIndex, stepIndex)))
-    }
-  }
-  if (recipe.sections.all { it.steps.isEmpty() })
-      Text(
-          recipe.instructionText ?: stringResource(R.string.recipe_detail_no_instructions),
-          modifier = Modifier.testTag(RecipeDetailTags.INSTRUCTIONS_TEXT))
-}
-
-@Composable
 private fun SourceAction(recipe: RecipeDetail, onSource: ((String) -> Boolean)?) {
   val url = recipeHttpsUrl(recipe.sourceUrl) ?: return
   val context = LocalContext.current
@@ -382,6 +356,10 @@ object RecipeDetailTags {
   const val SOURCE_ERROR = "recipe_detail_source_error"
   /** Ingredient in original provider order. */
   fun ingredient(index: Int) = "recipe_detail_ingredient_$index"
+  /** Completed steps across all preparation sections. */
+  const val PROGRESS = "recipe_detail_progress"
+  /** Clears the current preparation checklist. */
+  const val RESET = "recipe_detail_reset"
   /** Step in original section and array order. */
   fun step(section: Int, index: Int) = "recipe_detail_step_${section}_$index"
 }

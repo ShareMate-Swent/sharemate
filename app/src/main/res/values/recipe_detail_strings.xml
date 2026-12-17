@@ -6,6 +6,11 @@
     <string name="recipe_detail_open">Open recipe: %1$s</string>
     <string name="recipe_detail_ingredients">Ingredients</string>
     <string name="recipe_detail_preparation">Preparation</string>
+    <plurals name="recipe_detail_progress">
+        <item quantity="one">%1$d/%2$d step completed</item>
+        <item quantity="other">%1$d/%2$d steps completed</item>
+    </plurals>
+    <string name="recipe_detail_reset">Reset</string>
     <string name="recipe_detail_step">%1$d. %2$s</string>
     <string name="recipe_detail_no_ingredients">Ingredient information is unavailable.</string>
     <string name="recipe_detail_no_instructions">Preparation instructions are unavailable for this recipe.</string>

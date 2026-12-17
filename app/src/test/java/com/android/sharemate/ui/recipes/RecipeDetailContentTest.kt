@@ -95,13 +95,18 @@ class RecipeDetailContentTest {
       state.value =
           RecipeDetailUiState.Success(
               partial.copy(
-                  sections = listOf(RecipeDetailSection("Preparation", emptyList())),
+                  sections = listOf(RecipeDetailSection("Sauce", emptyList())),
                   instructionText = "Mix and rest"))
     }
+    compose.onNodeWithText("Sauce").performScrollTo().assertIsDisplayed()
     compose
         .onNodeWithTag(RecipeDetailTags.INSTRUCTIONS_TEXT)
         .performScrollTo()
+        .assertIsDisplayed()
         .assertTextEquals("Mix and rest")
+    compose.onNodeWithTag(RecipeDetailTags.PROGRESS).assertDoesNotExist()
+    compose.onNodeWithTag(RecipeDetailTags.RESET).assertDoesNotExist()
+    compose.onAllNodes(isToggleable()).assertCountEquals(0)
   }
 
   @Test

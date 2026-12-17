@@ -2,7 +2,6 @@
 package com.android.sharemate.ui.receipts
 
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -178,7 +177,8 @@ class ReceiptUnreadablePhotoTest {
   private inner class ScanFlow(items: List<ReceiptItem>) {
     private val activity = compose.activity
     private val file = File.createTempFile("receipt-unreadable", ".png", activity.cacheDir)
-    val uri: String = Uri.fromFile(file).toString()
+    /** `File.toURI` is well formed on every OS, unlike `Uri.fromFile` under SDK 28. */
+    val uri: String = file.toURI().toString()
     /** Whether keeping the receipt photo fails, so the draft cannot be saved. */
     var retainFails = false
     private val temporary =
