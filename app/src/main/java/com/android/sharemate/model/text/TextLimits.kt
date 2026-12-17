@@ -37,14 +37,14 @@ fun String.codePointLength(): Int = codePointCount(0, length)
 fun String.exceeds(max: Int): Boolean = codePointLength() > max
 
 /**
- * This [text] without its outer whitespace when that fits in [max] code points, otherwise
- * [previous]. Unlike [limitedTo] it never cuts, so an edit cannot turn into another valid value: a
- * cut `0000000000000000000123` would read as 1 and a cut ` 12.99` as 12.9.
+ * This [text] without its outer whitespace, cut to [max] times [TextLimits.OVERFLOW_FACTOR] code
+ * points. The spaces go first, so ` 12.99` is never cut to `12.9`. A text over [max] stays over
+ * [max] after the cut, so the field keeps showing what was pasted and its parser must reject any
+ * text over [max]: the old value is never kept silently and a cut can never read as another valid
+ * value.
  */
-fun acceptEdit(text: String, previous: String, max: Int): String {
-  val trimmed = text.trim()
-  return if (trimmed.exceeds(max)) previous else trimmed
-}
+fun boundedEdit(text: String, max: Int): String =
+    text.trim().limitedTo(max * TextLimits.OVERFLOW_FACTOR)
 
 /** This text cut to at most [max] code points, never splitting a surrogate pair. */
 fun String.limitedTo(max: Int): String =

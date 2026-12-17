@@ -2,41 +2,43 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
+import com.android.sharemate.model.text.TextLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FinanceAmountsTest {
   @Test
-  fun anAmountEditIsKeptTrimmedWhenItFitsAndRefusedWhenItDoesNot() {
+  fun anAmountEditIsKeptTrimmedAndBoundedButAnOverflowStaysInvalid() {
     val limit = FinanceAmounts.MAX_INPUT_LENGTH
     val grouped = "1'000'000.00"
-    assertEquals(grouped, FinanceAmounts.acceptInput(grouped, "5"))
-    assertEquals("1".repeat(limit), FinanceAmounts.acceptInput("1".repeat(limit), "5"))
-    assertEquals("5", FinanceAmounts.acceptInput("1".repeat(limit + 1), "5"))
-    assertEquals("5", FinanceAmounts.acceptInput("9".repeat(100_000), "5"))
-    assertEquals("12.50", FinanceAmounts.acceptInput(" ".repeat(100_000) + "12.50 ", "5"))
-    assertEquals("", FinanceAmounts.acceptInput("", "5"))
+    assertEquals(grouped, FinanceAmounts.acceptInput(grouped))
+    assertEquals("1".repeat(limit), FinanceAmounts.acceptInput("1".repeat(limit)))
+    assertEquals(
+        "1".repeat(limit * TextLimits.OVERFLOW_FACTOR),
+        FinanceAmounts.acceptInput("1".repeat(100_000)))
+    assertEquals("12.50", FinanceAmounts.acceptInput(" ".repeat(100_000) + "12.50 "))
+    assertEquals("", FinanceAmounts.acceptInput(""))
     assertEquals(
         FinanceAmounts.MAX_EXPENSE_CENTS,
         FinanceAmounts.parseExpenseCents(grouped, java.util.Locale.forLanguageTag("de-CH")))
   }
 
   @Test
-  fun aRefusedAmountNeverTurnsIntoAnotherAmount() {
+  fun aTooLongAmountIsInvalidInsteadOfReadAsAnotherAmount() {
     val us = java.util.Locale.US
     val meant = "0".repeat(19) + "123"
-    // Both parsers read the pasted text as CHF 123; a cut to 20 characters would read as CHF 1.
-    assertEquals(12300L, FinanceAmounts.parseExpenseCents(meant, us))
-    assertEquals(12300L, FinanceAmounts.parseCents(meant))
+    val shown = FinanceAmounts.acceptInput(meant)
 
-    val shown = FinanceAmounts.acceptInput(meant, "50")
-
-    assertEquals("50", shown)
-    assertEquals(5000L, FinanceAmounts.parseExpenseCents(shown, us))
+    // The pasted text stays visible, and neither parser reads it as CHF 1 or CHF 123.
+    assertEquals(meant, shown)
+    assertNull(FinanceAmounts.parseExpenseCents(shown, us))
+    assertNull(FinanceAmounts.parseCents(shown))
+    val huge = FinanceAmounts.acceptInput("0".repeat(100_000) + "123")
+    assertNull(FinanceAmounts.parseExpenseCents(huge, us))
+    assertNull(FinanceAmounts.parseCents(huge))
     val spaced = " ".repeat(10) + "12.99"
-    assertEquals(
-        1299L, FinanceAmounts.parseExpenseCents(FinanceAmounts.acceptInput(spaced, ""), us))
+    assertEquals(1299L, FinanceAmounts.parseExpenseCents(FinanceAmounts.acceptInput(spaced), us))
   }
 
   @Test

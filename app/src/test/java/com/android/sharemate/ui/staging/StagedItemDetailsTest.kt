@@ -12,6 +12,7 @@ import com.android.sharemate.model.staging.StagedItem
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -56,7 +57,7 @@ class StagedItemDetailsTest {
   }
 
   @Test
-  fun aPriceThatIsTooLongIsRefusedNotCutIntoAnotherPrice() {
+  fun aPriceThatIsTooLongIsKeptAsInvalidAndNeverSavedAsAnotherPrice() {
     val vm = StagingViewModel(emptyList())
     vm.startAdding()
     vm.updateDraftName("Milk")
@@ -65,12 +66,21 @@ class StagedItemDetailsTest {
 
     vm.updateDraftPrice(longest)
     assertEquals(longest, vm.state.value.draft?.price)
-    vm.updateDraftPrice("12345678.99")
-    assertEquals(longest, vm.state.value.draft?.price)
-    vm.updateDraftPrice("9".repeat(100_000))
-    assertEquals(longest, vm.state.value.draft?.price)
-    vm.saveDraft()
 
+    // The valid price is replaced by what was pasted: the old price is not kept silently.
+    vm.updateDraftPrice("0".repeat(12) + "123")
+    assertEquals("0".repeat(12) + "123", vm.state.value.draft?.price)
+    vm.saveDraft()
+    assertTrue(vm.state.value.items.isEmpty())
+    assertEquals(StagedItemError.INVALID_PRICE, vm.state.value.draft?.error)
+
+    vm.updateDraftPrice("9".repeat(100_000))
+    assertEquals("9".repeat(Prices.MAX_INPUT_LENGTH * 2), vm.state.value.draft?.price)
+    vm.saveDraft()
+    assertTrue(vm.state.value.items.isEmpty())
+
+    vm.updateDraftPrice(longest)
+    vm.saveDraft()
     assertEquals(123456789L, vm.state.value.items.single().priceCents)
   }
 

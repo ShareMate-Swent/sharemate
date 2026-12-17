@@ -148,6 +148,7 @@ private fun ExpenseEditDialog(
               .toPlainString()
   val participants = participantSelection?.toSet() ?: original
   val cents = if (draft == null) expense.totalAmountCents else inputCents
+  val amountInvalid = cents == null || cents > FinanceAmounts.MAX_EXPENSE_CENTS
   val changedAmount = cents?.takeUnless { it == expense.totalAmountCents }
   val changedParticipants = participants.takeUnless { it == original }
   val valid =
@@ -164,7 +165,7 @@ private fun ExpenseEditDialog(
           OutlinedTextField(
               value = amount,
               onValueChange = { typed ->
-                val input = FinanceAmounts.acceptInput(typed, amount)
+                val input = FinanceAmounts.acceptInput(typed)
                 if (draft == null ||
                     FinanceAmounts.parseCents(input.replace(',', '.')) ==
                         expense.totalAmountCents) {
@@ -174,7 +175,18 @@ private fun ExpenseEditDialog(
               },
               singleLine = true,
               label = { Text(stringResource(R.string.settlement_amount)) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              isError = amountInvalid,
+              supportingText = {
+                if (amountInvalid) {
+                  Text(
+                      stringResource(
+                          R.string.settlement_invalid,
+                          formatFinanceAmount(
+                              FinanceAmounts.MAX_EXPENSE_CENTS,
+                              LocalConfiguration.current.locales[0])))
+                }
+              })
           Text(stringResource(R.string.purchase_participants))
           (entry.memberNames.keys + original).forEach { id ->
             val checked = id in participants
