@@ -162,6 +162,31 @@ class ItemStatusCoordinatorTest {
     assertTrue(store.list("home", "user").isEmpty())
   }
 
+  @Test
+  fun reconnectSkipsBusyActivityAndRetriesItAfterTheSendFails() = runTest {
+    val pending = activity(MessageType.EATEN)
+    store.save(pending)
+    val failureGate = CompletableDeferred<Unit>()
+    chat.firstSendFailureGate = failureGate
+    val coordinator = session(backgroundScope)
+    val sync = FridgeSyncSnapshot(listOf(milk.copy(status = ItemStatus.EATEN)), emptySet())
+
+    coordinator.onFridgeSync(sync.copy(isFromCache = true))
+    runCurrent()
+    assertEquals(listOf(pending), chat.attempts)
+
+    coordinator.onFridgeSync(sync)
+    runCurrent()
+    assertEquals(listOf(pending), chat.attempts)
+    assertEquals(listOf(pending), store.list("home", "user"))
+
+    failureGate.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(pending, pending), chat.attempts)
+    assertEquals(listOf(pending), chat.sent)
+    assertTrue(store.list("home", "user").isEmpty())
+  }
+
   private fun session(
       scope: CoroutineScope,
       confirmations: ItemWriteConfirmations = ItemWriteConfirmations(scope),
@@ -207,6 +232,8 @@ class ItemStatusCoordinatorTest {
 
   private class RecordingChat : ChatRepository {
     val sent = mutableListOf<PendingFridgeActivity>()
+    val attempts = mutableListOf<PendingFridgeActivity>()
+    var firstSendFailureGate: CompletableDeferred<Unit>? = null
 
     override fun observeMessages(householdId: String) = flowOf(emptyList<Message>())
 
@@ -235,7 +262,14 @@ class ItemStatusCoordinatorTest {
         activityId: String?,
     ): String {
       val id = requireNotNull(activityId)
-      sent += PendingFridgeActivity(id, householdId, senderId, type, itemName)
+      val activity = PendingFridgeActivity(id, householdId, senderId, type, itemName)
+      attempts += activity
+      firstSendFailureGate?.let { gate ->
+        firstSendFailureGate = null
+        gate.await()
+        throw IOException("Connection lost")
+      }
+      sent += activity
       return id
     }
   }

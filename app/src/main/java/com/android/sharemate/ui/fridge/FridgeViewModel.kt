@@ -325,9 +325,8 @@ class FridgeViewModel(
     viewModelScope.launch {
       try {
         itemRepository.observeFridgeSync(householdId, userId).collect { sync ->
-          statusCoordinator.onFridgeSync(sync) {
-            pendingItemIndicators.update(sync.pendingWriteIds)
-          }
+          pendingItemIndicators.update(sync.pendingWriteIds)
+          statusCoordinator.onFridgeSync(sync)
         }
       } catch (exception: CancellationException) {
         throw exception

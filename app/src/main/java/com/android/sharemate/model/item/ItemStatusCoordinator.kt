@@ -55,9 +55,8 @@ internal class ItemStatusCoordinator(
   private var latestSync: FridgeSyncSnapshot? = null
 
   /** Replays durable activities using the same snapshot that supplies pending write metadata. */
-  fun onFridgeSync(sync: FridgeSyncSnapshot, beforeReplay: () -> Unit = {}) {
+  fun onFridgeSync(sync: FridgeSyncSnapshot) {
     latestSync = sync
-    beforeReplay()
     scope.launch { flushPendingActivities() }
   }
 
