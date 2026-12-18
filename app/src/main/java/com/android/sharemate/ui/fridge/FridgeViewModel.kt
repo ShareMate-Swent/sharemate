@@ -14,8 +14,6 @@ import com.android.sharemate.model.barcode.BarcodeScanner
 import com.android.sharemate.model.catalog.CategorySuggester
 import com.android.sharemate.model.catalog.FoodDefaults
 import com.android.sharemate.model.chat.ChatRepository
-import com.android.sharemate.model.chat.MessageType
-import com.android.sharemate.model.chat.PendingFridgeActivity
 import com.android.sharemate.model.chat.PendingFridgeActivityStore
 import com.android.sharemate.model.household.FridgeType
 import com.android.sharemate.model.image.FoodImageSelector
@@ -28,7 +26,6 @@ import com.android.sharemate.model.item.ExpiryStatus
 import com.android.sharemate.model.item.ExpiryStatuses
 import com.android.sharemate.model.item.FieldEdit
 import com.android.sharemate.model.item.FridgeAccessDeniedException
-import com.android.sharemate.model.item.FridgeSyncSnapshot
 import com.android.sharemate.model.item.Item
 import com.android.sharemate.model.item.ItemAdd
 import com.android.sharemate.model.item.ItemCategory
@@ -37,7 +34,10 @@ import com.android.sharemate.model.item.ItemQuantity
 import com.android.sharemate.model.item.ItemRepository
 import com.android.sharemate.model.item.ItemSharing
 import com.android.sharemate.model.item.ItemStatus
+import com.android.sharemate.model.item.ItemStatusCoordinator
 import com.android.sharemate.model.item.ItemWrite
+import com.android.sharemate.model.item.ItemWriteConfirmations
+import com.android.sharemate.model.item.RefusalReason
 import com.android.sharemate.model.item.RefusedWrite
 import com.android.sharemate.model.item.RefusedWriteExplainer
 import com.android.sharemate.model.product.ProductCatalogRepository
@@ -56,7 +56,6 @@ import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -76,9 +75,7 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "FridgeViewModel"
 private const val OWNER_NAMES_FAILURE_MESSAGE = "Owner names"
-private const val ACTIVITY_SEND_FAILURE_MESSAGE = "Fridge activity message could not be sent"
 private const val FRIDGE_SYNC_FAILURE_MESSAGE = "Unable to observe confirmed fridge items"
-private const val PENDING_ACTIVITY_ID_SEPARATOR = ':'
 private val SEARCH_DIACRITICS = Regex("\\p{M}+")
 
 private fun String.withoutSearchDiacritics(): String =
@@ -122,13 +119,13 @@ class FridgeViewModel(
     photoFiles: PersonalPhotoFiles? = null,
     private val expirationPreferences: ExpirationPreferencesProvider,
     pseudoRepository: PseudoRepository,
-    private val fridgeType: FridgeType,
+    fridgeType: FridgeType,
     private val today: () -> LocalDate = { LocalDate.now() },
     memberNameRepository: MemberNameRepository,
     currentUserDisplayName: String?,
-    private val chatRepository: ChatRepository? = null,
-    private val activitySenderName: String = currentUserDisplayName.orEmpty(),
-    private val pendingActivityStore: PendingFridgeActivityStore? = null,
+    chatRepository: ChatRepository? = null,
+    activitySenderName: String = currentUserDisplayName.orEmpty(),
+    pendingActivityStore: PendingFridgeActivityStore? = null,
     private val photoCache: FridgeImageCacheSession? = null,
     private val categorySuggester: CategorySuggester = CategorySuggester { null },
     private val foodDefaults: FoodDefaults? = null,
@@ -191,19 +188,22 @@ class FridgeViewModel(
               viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MILLIS), emptyMap())
 
   private val deletionOperations = mutableMapOf<String, Any>()
-  private val confirmationHandlers = mutableMapOf<Any, DisposableHandle?>()
-  private val latestStatusWrites = mutableMapOf<String, Any>()
-  private val pendingActivityDispatches = mutableSetOf<String>()
-  // Activities whose status write was issued by this ViewModel: their own confirmation handler
-  // publishes or drops them, so replay must not touch them while the write is in flight. Once the
-  // handler is done the claim is released, so one that failed transiently is retried by the replay
-  // of the next sync snapshot, such as the one a reconnect emits.
-  private val inFlightActivityIds = mutableSetOf<String>()
-  // Busy activities a sync snapshot had to skip. Each is replayed alone once it is free, so a
-  // transient failure is retried even when the reconnect snapshot came during the send. Only a
-  // snapshot records a skip, so retries never schedule each other.
-  private val skippedActivityIds = mutableSetOf<String>()
-  private var latestSync: FridgeSyncSnapshot? = null
+  private val confirmations = ItemWriteConfirmations(viewModelScope)
+  private val statusCoordinator =
+      ItemStatusCoordinator(
+          itemRepository = itemRepository,
+          refusalExplainer = refusalExplainer,
+          scope = viewModelScope,
+          confirmations = confirmations,
+          householdId = householdId,
+          userId = userId,
+          fridgeType = fridgeType,
+          chatRepository = chatRepository,
+          activitySenderName = activitySenderName,
+          pendingActivityStore = pendingActivityStore,
+          currentItems = { uiState.value.items },
+          onStatusError = ::reportStatusError,
+          onRefusal = ::reportRefusal)
   /** Pending write badges observed by the visible fridge cards. */
   val pendingItemIndicators = PendingIndicators(viewModelScope, SystemClock::elapsedRealtime)
   private var barcodeDialogGeneration = 0L
@@ -325,9 +325,8 @@ class FridgeViewModel(
     viewModelScope.launch {
       try {
         itemRepository.observeFridgeSync(householdId, userId).collect { sync ->
-          latestSync = sync
           pendingItemIndicators.update(sync.pendingWriteIds)
-          viewModelScope.launch { flushPendingActivities() }
+          statusCoordinator.onFridgeSync(sync)
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -390,7 +389,7 @@ class FridgeViewModel(
             mutableUiState.update {
               it.copy(pendingRemovalItem = null, isDeleting = false, removalFailed = false)
             }
-            trackConfirmation(
+            confirmations.track(
                 write, onComplete = { deletionOperations.remove(item.id, operation) }) {
                   if (deletionOperations.remove(item.id, operation)) {
                     mutableUiState.update {
@@ -450,225 +449,14 @@ class FridgeViewModel(
         state.items.firstOrNull {
           it.id == itemId && it.householdId == householdId && it.status == ItemStatus.ACTIVE
         } ?: return
-    // Invalidate older confirmations as soon as this action is accepted, before launching it.
-    val operation = Any()
-    latestStatusWrites[itemId] = operation
-    mutableUiState.update { it.copy(pendingStatusIds = it.pendingStatusIds + itemId) }
-    val pendingActivity = pendingActivity(itemId, item.name, status, item.sharing)
-    // Claimed before anything is persisted so a concurrent replay never drops this entry.
-    pendingActivity?.let { inFlightActivityIds += it.id }
-    var confirmationTracked = false
-    viewModelScope.launch {
-      try {
-        if (uiState.value.items.none {
-          it.id == itemId && it.householdId == householdId && it.status == ItemStatus.ACTIVE
-        })
-            return@launch
-        pendingActivity?.let { persistPendingActivity(it) }
-        when (val write = itemRepository.setItemStatus(itemId, status)) {
-          is ItemWrite.Rejected -> {
-            if (write.cause is CancellationException) throw write.cause
-            pendingActivity?.let { removePendingActivity(it) }
-            reportStatusError(item.name)
-          }
-          is ItemWrite.Queued -> {
-            confirmationTracked = true
-            trackConfirmation(
-                write,
-                onComplete = {
-                  pendingActivity?.let {
-                    inFlightActivityIds -= it.id
-                    replayIfSkipped(it.id)
-                  }
-                },
-                onFailure = {
-                  viewModelScope.launch { pendingActivity?.let { removePendingActivity(it) } }
-                  explainRefusal(itemId, item.name, RefusedWrite.STATUS) {
-                    latestStatusWrites[itemId] === operation
-                  }
-                },
-                onSuccess = {
-                  if (latestStatusWrites[itemId] === operation) postActivity(itemId, status)
-                })
-          }
+    statusCoordinator.changeStatus(
+        item,
+        status,
+        onSubmissionStarted = {
+          mutableUiState.update { it.copy(pendingStatusIds = it.pendingStatusIds + itemId) }
+        }) {
+          mutableUiState.update { it.copy(pendingStatusIds = it.pendingStatusIds - itemId) }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        pendingActivity?.let { removePendingActivity(it) }
-        reportStatusError(item.name)
-      } finally {
-        if (!confirmationTracked) pendingActivity?.let { inFlightActivityIds -= it.id }
-        mutableUiState.update { it.copy(pendingStatusIds = it.pendingStatusIds - itemId) }
-      }
-    }
-  }
-
-  /**
-   * Publishes a confirmed action. A transient send failure keeps its entry, which the next sync
-   * snapshot's replay retries.
-   */
-  private suspend fun postActivity(itemId: String, status: ItemStatus) {
-    if (chatRepository == null) return
-    val item =
-        uiState.value.items.firstOrNull { it.id == itemId && it.householdId == householdId }
-            ?: run {
-              removePendingActivity(buildPendingActivity(itemId, "", status))
-              return
-            }
-    if (fridgeType != FridgeType.SHARED) return
-    val expectedStatus = if (status == ItemStatus.EATEN) ItemStatus.EATEN else ItemStatus.DISCARDED
-    if (item.status != expectedStatus || item.sharing != ItemSharing.SHARED) {
-      removePendingActivity(buildPendingActivity(itemId, item.name, status))
-      return
-    }
-    val pending = pendingActivity(itemId, item.name, status, item.sharing) ?: return
-    sendPendingActivity(pending, item.name)
-  }
-
-  private fun pendingActivity(
-      itemId: String,
-      itemName: String,
-      status: ItemStatus,
-      sharing: ItemSharing,
-  ): PendingFridgeActivity? {
-    if (fridgeType != FridgeType.SHARED ||
-        sharing != ItemSharing.SHARED ||
-        itemId.isBlank() ||
-        itemName.isBlank()) {
-      return null
-    }
-    return buildPendingActivity(itemId, itemName.trim(), status)
-  }
-
-  private fun buildPendingActivity(
-      itemId: String,
-      itemName: String,
-      status: ItemStatus,
-  ): PendingFridgeActivity {
-    val type = if (status == ItemStatus.EATEN) MessageType.EATEN else MessageType.THROWN
-    return PendingFridgeActivity(
-        id = "$itemId$PENDING_ACTIVITY_ID_SEPARATOR${type.name}",
-        householdId = householdId,
-        userId = userId,
-        type = type,
-        itemName = itemName,
-    )
-  }
-
-  private suspend fun persistPendingActivity(activity: PendingFridgeActivity) {
-    val store = pendingActivityStore ?: return
-    try {
-      store.save(activity)
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      Log.w(TAG, "Unable to persist pending fridge activity", failure)
-    }
-  }
-
-  private suspend fun removePendingActivity(activity: PendingFridgeActivity) {
-    val store = pendingActivityStore ?: return
-    try {
-      store.remove(activity)
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      Log.w(TAG, "Unable to remove pending fridge activity", failure)
-    }
-  }
-
-  /**
-   * Replays the queued activities against the latest snapshot, or only the one with [onlyId]. A
-   * full replay records the busy activities it skips; a single retry leaves a busy one to the send
-   * that holds it.
-   */
-  private suspend fun flushPendingActivities(onlyId: String? = null) {
-    val store = pendingActivityStore ?: return
-    if (fridgeType != FridgeType.SHARED) return
-    val sync = latestSync ?: return
-    try {
-      store.list(householdId, userId).forEach { activity ->
-        when {
-          onlyId != null && activity.id != onlyId -> Unit
-          !isActivityBusy(activity.id) -> replayPendingActivity(activity, sync)
-          onlyId == null -> skippedActivityIds += activity.id
-        }
-      }
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      Log.w(TAG, "Unable to load pending fridge activities", failure)
-    }
-  }
-
-  /** Whether a status write or a send of this ViewModel is still handling the activity. */
-  private fun isActivityBusy(activityId: String) =
-      activityId in inFlightActivityIds || activityId in pendingActivityDispatches
-
-  /** Replays [activityId] alone once it is free, if a snapshot skipped it meanwhile. */
-  private fun replayIfSkipped(activityId: String) {
-    if (isActivityBusy(activityId) || !skippedActivityIds.remove(activityId)) return
-    viewModelScope.launch { flushPendingActivities(onlyId = activityId) }
-  }
-
-  /**
-   * Publishes [activity] only if [sync] shows its status confirmed by the server. An item whose
-   * write is still unconfirmed keeps its entry; any other state means the action did not happen.
-   */
-  private suspend fun replayPendingActivity(
-      activity: PendingFridgeActivity,
-      sync: FridgeSyncSnapshot,
-  ) {
-    val itemId = activity.id.substringBefore(PENDING_ACTIVITY_ID_SEPARATOR)
-    if (itemId in sync.pendingWriteIds) return
-    val expectedStatus =
-        when (activity.type) {
-          MessageType.EATEN -> ItemStatus.EATEN
-          MessageType.THROWN -> ItemStatus.DISCARDED
-          else -> null
-        }
-    val item =
-        expectedStatus?.let { status ->
-          sync.confirmedItems.firstOrNull {
-            it.id == itemId &&
-                it.householdId == householdId &&
-                it.status == status &&
-                it.sharing == ItemSharing.SHARED
-          }
-        }
-    if (item == null) {
-      removePendingActivity(activity)
-      return
-    }
-    sendPendingActivity(activity, item.name)
-  }
-
-  /** Sends [activity] and drops its entry, unless a transient failure keeps it for a retry. */
-  private suspend fun sendPendingActivity(activity: PendingFridgeActivity, itemName: String) {
-    val repository = chatRepository ?: return
-    pendingActivityDispatches += activity.id
-    try {
-      // A null result is permanent: drop the entry. A thrown failure is transient: keep it.
-      if (repository.sendActivity(
-          activity.householdId,
-          activity.userId,
-          activitySenderName,
-          activity.type,
-          itemName,
-          activityId = activity.id,
-      ) == null) {
-        Log.w(TAG, ACTIVITY_SEND_FAILURE_MESSAGE)
-      }
-      removePendingActivity(activity)
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      Log.w(TAG, ACTIVITY_SEND_FAILURE_MESSAGE, failure)
-    } finally {
-      pendingActivityDispatches -= activity.id
-      replayIfSkipped(activity.id)
-    }
   }
 
   private fun reportStatusError(name: String) {
@@ -1117,7 +905,7 @@ class FridgeViewModel(
               it.resetItemFields()
                   .copy(isSaving = false, isAddItemDialogOpen = false, editingItemId = null)
             }
-            trackConfirmation(write) { explainRefusal(itemId, editedItemName, RefusedWrite.EDIT) }
+            confirmations.track(write) { explainEditRefusal(itemId, editedItemName) }
           }
         }
       } catch (cancelled: CancellationException) {
@@ -1129,48 +917,12 @@ class FridgeViewModel(
     }
   }
 
-  // Observe each queued write independently without a waiting job while offline.
-  private fun trackConfirmation(
-      write: ItemWrite.Queued,
-      onComplete: () -> Unit = {},
-      onSuccess: suspend () -> Unit = {},
-      onFailure: () -> Unit,
-  ) {
-    val operation = Any()
-    confirmationHandlers[operation] = null
-    val handler =
-        write.confirmation.invokeOnCompletion { cause ->
-          viewModelScope.launch {
-            confirmationHandlers.remove(operation)?.dispose()
-            if (cause !is CancellationException) {
-              val result =
-                  try {
-                    write.confirmation.await()
-                  } catch (cancelled: CancellationException) {
-                    throw cancelled
-                  } catch (_: Exception) {
-                    null
-                  }
-              if (result == null || result.isFailure) {
-                onFailure()
-              } else {
-                onSuccess()
-              }
-            }
-            onComplete()
-          }
-        }
-    if (operation in confirmationHandlers) confirmationHandlers[operation] = handler
-    else handler.dispose()
-  }
-
   override fun onCleared() {
     personalPhotos?.discardDraft()
     barcodeDialogGeneration++
     cancelBarcodeScan()
-    confirmationHandlers.values.forEach { it?.dispose() }
-    confirmationHandlers.clear()
-    latestStatusWrites.clear()
+    confirmations.clear()
+    statusCoordinator.clear()
     barcodeScanner.close()
     mutableUiState.update { it.copy(pendingStatusIds = emptySet()) }
   }
@@ -1192,20 +944,15 @@ class FridgeViewModel(
   }
 
   // The read that names the reason runs once, off the main flow, so the revert is never delayed.
-  private fun explainRefusal(
-      itemId: String,
-      name: String,
-      write: RefusedWrite,
-      isStillCurrent: () -> Boolean = { true },
-  ) {
-    if (!isStillCurrent()) return
+  private fun explainEditRefusal(itemId: String, name: String) {
     viewModelScope.launch {
-      val reason = refusalExplainer.explain(itemId, write)
-      if (isStillCurrent()) {
-        mutableUiState.update {
-          it.copy(refusalNotices = it.refusalNotices.withRefusal(reason, itemId, name))
-        }
-      }
+      reportRefusal(refusalExplainer.explain(itemId, RefusedWrite.EDIT), itemId, name)
+    }
+  }
+
+  private fun reportRefusal(reason: RefusalReason, itemId: String, name: String) {
+    mutableUiState.update {
+      it.copy(refusalNotices = it.refusalNotices.withRefusal(reason, itemId, name))
     }
   }
 
