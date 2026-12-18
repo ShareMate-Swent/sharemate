@@ -1,7 +1,10 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.finance
 
+import com.android.sharemate.model.text.boundedEdit
+import com.android.sharemate.model.text.exceeds
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
@@ -28,6 +31,19 @@ object FinanceAmounts {
   internal const val CENTS_PER_UNIT = 100L
   private val INPUT = Regex("[0-9]+(?:\\.[0-9]{1,$DECIMAL_SCALE})?")
 
+  /**
+   * Longest amount text kept in a field. The largest amount has ten characters; the rest leaves
+   * room for grouping separators, and any longer text can never be a valid amount.
+   */
+  internal const val MAX_INPUT_LENGTH = 20
+
+  /**
+   * The text a field keeps after the user typed or pasted [input]: without its outer spaces and
+   * bounded. A text longer than [MAX_INPUT_LENGTH] stays visible but [parseCents] and
+   * [parseExpenseCents] reject it, so the field reports an error and the user must correct it.
+   */
+  internal fun acceptInput(input: String): String = boundedEdit(input, MAX_INPUT_LENGTH)
+
   /** Checks the shared ledger amount limits for a new reimbursement. */
   internal fun isValidSettlementAmount(cents: Long): Boolean = cents in 1..MAX_EXPENSE_CENTS
 
@@ -36,6 +52,7 @@ object FinanceAmounts {
     val symbols = DecimalFormatSymbols.getInstance(locale)
     val separator = symbols.groupingSeparator
     val trimmed = input.trim()
+    if (trimmed.exceeds(MAX_INPUT_LENGTH)) return null
     val text =
         when {
           separator == '’' -> trimmed.replace('\'', separator)
@@ -58,11 +75,12 @@ object FinanceAmounts {
    * Parses a positive payment amount exactly, returning null for invalid syntax or Long overflow.
    * Outer whitespace is trimmed; ASCII digits with an optional dot and one or two fractional digits
    * are accepted (e.g. `12`, `12.5`, `12.50`). Signs, grouping, commas and exponents are rejected.
-   * Zero is invalid and no rounding occurs. Operation-specific limits are checked separately.
+   * Zero is invalid and no rounding occurs. A text longer than [MAX_INPUT_LENGTH] is invalid, even
+   * when it is only leading zeros. Operation-specific limits are checked separately.
    */
   fun parseCents(input: String): Long? {
     val normalized = input.trim()
-    if (!INPUT.matches(normalized)) return null
+    if (normalized.exceeds(MAX_INPUT_LENGTH) || !INPUT.matches(normalized)) return null
     val parts = normalized.split('.', limit = 2)
     val whole = parts[0].toLongOrNull() ?: return null
     val fraction = if (parts.size == 1) 0L else parts[1].padEnd(DECIMAL_SCALE, '0').toLong()

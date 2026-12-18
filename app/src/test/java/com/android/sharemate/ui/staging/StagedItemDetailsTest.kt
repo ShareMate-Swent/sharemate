@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.ui.staging
@@ -6,10 +7,12 @@ import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import com.android.sharemate.model.item.ExpirationDates
 import com.android.sharemate.model.item.ItemCategory
+import com.android.sharemate.model.staging.Prices
 import com.android.sharemate.model.staging.StagedItem
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,6 +41,47 @@ class StagedItemDetailsTest {
     assertNull(vm.state.value.draft)
     assertEquals(ItemCategory.FRUITS, added.category)
     assertEquals(day, added.expirationDate)
+  }
+
+  @Test
+  fun aPastedPriceWithSpacesIsSavedWithItsValue() {
+    val vm = StagingViewModel(emptyList())
+    vm.startAdding()
+    vm.updateDraftName("Milk")
+
+    vm.updateDraftPrice(" ".repeat(6) + "12.99")
+    assertEquals("12.99", vm.state.value.draft?.price)
+    vm.saveDraft()
+
+    assertEquals(1299L, vm.state.value.items.single().priceCents)
+  }
+
+  @Test
+  fun aPriceThatIsTooLongIsKeptAsInvalidAndNeverSavedAsAnotherPrice() {
+    val vm = StagingViewModel(emptyList())
+    vm.startAdding()
+    vm.updateDraftName("Milk")
+    val longest = "1234567.89"
+    assertEquals(longest.length, Prices.MAX_INPUT_LENGTH)
+
+    vm.updateDraftPrice(longest)
+    assertEquals(longest, vm.state.value.draft?.price)
+
+    // The valid price is replaced by what was pasted: the old price is not kept silently.
+    vm.updateDraftPrice("0".repeat(12) + "123")
+    assertEquals("0".repeat(12) + "123", vm.state.value.draft?.price)
+    vm.saveDraft()
+    assertTrue(vm.state.value.items.isEmpty())
+    assertEquals(StagedItemError.INVALID_PRICE, vm.state.value.draft?.error)
+
+    vm.updateDraftPrice("9".repeat(100_000))
+    assertEquals("9".repeat(Prices.MAX_INPUT_LENGTH * 2), vm.state.value.draft?.price)
+    vm.saveDraft()
+    assertTrue(vm.state.value.items.isEmpty())
+
+    vm.updateDraftPrice(longest)
+    vm.saveDraft()
+    assertEquals(123456789L, vm.state.value.items.single().priceCents)
   }
 
   @Test

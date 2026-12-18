@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.finance
 
@@ -25,6 +26,7 @@ import androidx.test.espresso.Espresso
 import com.android.sharemate.R
 import com.android.sharemate.model.finance.Debt
 import com.android.sharemate.model.finance.EqualSplit
+import com.android.sharemate.model.finance.FinanceAmounts
 import com.android.sharemate.model.finance.ManualDebtDirection
 import com.android.sharemate.model.finance.SharedExpense
 import java.util.Locale
@@ -106,6 +108,49 @@ class BalancesSheetTest {
 
     assertEquals(550L, paid)
     assertEquals(1, dismissed)
+  }
+
+  @Test
+  fun pastingATooLongAmountOverAValidOneShowsTheErrorAndKeepsConfirmDisabled() {
+    compose.setContent {
+      MaterialTheme {
+        SettleUpDialog(Debt("me", "ana", 5000), "Ana", { dismissed++ }) {
+          paid = it
+          false
+        }
+      }
+    }
+    val maximum = amount(FinanceAmounts.MAX_EXPENSE_CENTS)
+    val field = compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_AMOUNT)
+    field.assert(hasText("50.00"))
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled()
+
+    // The 22 characters would read as CHF 123, and a cut of them as CHF 1: neither is accepted, and
+    // the previous CHF 50.00 must not stay confirmable behind the pasted text.
+    field.performTextReplacement("0".repeat(19) + "123")
+
+    field.assert(hasText("0".repeat(19) + "123"))
+    compose.onNodeWithText(string(R.string.settlement_invalid, maximum)).assertIsDisplayed()
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsNotEnabled()
+    field.performTextReplacement("9".repeat(100_000))
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsNotEnabled()
+
+    field.performTextReplacement("123")
+    compose.onNodeWithTag(BalancesTestTags.SETTLEMENT_CONFIRM).assertIsEnabled().performClick()
+    assertEquals(12300L, paid)
+  }
+
+  @Test
+  fun pastingATooLongManualDebtAmountDisablesTheReview() {
+    showManualDebt()
+    owedToMe("ana", "ben")
+    val field = compose.onNodeWithTag(ManualDebtTestTags.AMOUNT)
+    field.performTextReplacement("10")
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsEnabled()
+
+    field.performTextReplacement("0".repeat(19) + "123")
+
+    compose.onNodeWithTag(ManualDebtTestTags.REVIEW).assertIsNotEnabled()
   }
 
   @Test

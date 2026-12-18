@@ -1,11 +1,46 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.android.sharemate.model.finance
 
+import com.android.sharemate.model.text.TextLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FinanceAmountsTest {
+  @Test
+  fun anAmountEditIsKeptTrimmedAndBoundedButAnOverflowStaysInvalid() {
+    val limit = FinanceAmounts.MAX_INPUT_LENGTH
+    val grouped = "1'000'000.00"
+    assertEquals(grouped, FinanceAmounts.acceptInput(grouped))
+    assertEquals("1".repeat(limit), FinanceAmounts.acceptInput("1".repeat(limit)))
+    assertEquals(
+        "1".repeat(limit * TextLimits.OVERFLOW_FACTOR),
+        FinanceAmounts.acceptInput("1".repeat(100_000)))
+    assertEquals("12.50", FinanceAmounts.acceptInput(" ".repeat(100_000) + "12.50 "))
+    assertEquals("", FinanceAmounts.acceptInput(""))
+    assertEquals(
+        FinanceAmounts.MAX_EXPENSE_CENTS,
+        FinanceAmounts.parseExpenseCents(grouped, java.util.Locale.forLanguageTag("de-CH")))
+  }
+
+  @Test
+  fun aTooLongAmountIsInvalidInsteadOfReadAsAnotherAmount() {
+    val us = java.util.Locale.US
+    val meant = "0".repeat(19) + "123"
+    val shown = FinanceAmounts.acceptInput(meant)
+
+    // The pasted text stays visible, and neither parser reads it as CHF 1 or CHF 123.
+    assertEquals(meant, shown)
+    assertNull(FinanceAmounts.parseExpenseCents(shown, us))
+    assertNull(FinanceAmounts.parseCents(shown))
+    val huge = FinanceAmounts.acceptInput("0".repeat(100_000) + "123")
+    assertNull(FinanceAmounts.parseExpenseCents(huge, us))
+    assertNull(FinanceAmounts.parseCents(huge))
+    val spaced = " ".repeat(10) + "12.99"
+    assertEquals(1299L, FinanceAmounts.parseExpenseCents(FinanceAmounts.acceptInput(spaced), us))
+  }
+
   @Test
   fun parsesGroupedExpenseAmountsAndRejectsInvalidAmounts() {
     val swiss = java.util.Locale.forLanguageTag("de-CH")

@@ -1,9 +1,11 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.model.staging
 
 import com.android.sharemate.model.finance.FinanceAmounts.CENTS_PER_UNIT
 import com.android.sharemate.model.finance.FinanceAmounts.DECIMAL_SCALE
+import com.android.sharemate.model.text.boundedEdit
 
 /** Result of reading a price typed by the user. */
 sealed interface PriceInput {
@@ -18,7 +20,18 @@ sealed interface PriceInput {
 /** Converts prices between the text typed by the user and integer cents, without floats. */
 object Prices {
   // Up to seven whole digits keeps every value far below Long.MAX_VALUE.
-  private val pattern = Regex("""(\d{1,7})(?:[.,](\d{1,$DECIMAL_SCALE}))?""")
+  private const val MAX_WHOLE_DIGITS = 7
+  private val pattern = Regex("""(\d{1,$MAX_WHOLE_DIGITS})(?:[.,](\d{1,$DECIMAL_SCALE}))?""")
+
+  /** Longest price text kept in a field: whole digits, one separator and the cents. */
+  const val MAX_INPUT_LENGTH = MAX_WHOLE_DIGITS + 1 + DECIMAL_SCALE
+
+  /**
+   * The text a field keeps after the user typed or pasted [input]: without its outer spaces and
+   * bounded. A text longer than [MAX_INPUT_LENGTH] stays visible and [parse] reads it as
+   * [PriceInput.Invalid], because no valid price has more characters than that.
+   */
+  fun acceptInput(input: String): String = boundedEdit(input, MAX_INPUT_LENGTH)
 
   /** Reads "3", "3.5", "3.50" or "3,50" (both separators are common on receipts). */
   fun parse(input: String): PriceInput {

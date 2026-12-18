@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.android.sharemate.ui.incident
 
@@ -5,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.sharemate.model.chat.Message
 import com.android.sharemate.model.incident.IncidentReportSender
+import com.android.sharemate.model.text.TextLimits
+import com.android.sharemate.model.text.limitedTo
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +21,9 @@ import kotlinx.coroutines.launch
 object IncidentReportRules {
   /** Most characters of a description once trimmed; the same limit as a chat message. */
   const val MAX_DESCRIPTION_LENGTH = Message.MAX_TEXT_LENGTH
+
+  /** Most characters the field keeps: more than the limit so the "too long" count still shows. */
+  const val MAX_DESCRIPTION_INPUT_LENGTH = MAX_DESCRIPTION_LENGTH * TextLimits.OVERFLOW_FACTOR
 
   /** Whether [description] is not blank and at most [MAX_DESCRIPTION_LENGTH] once trimmed. */
   fun isValidDescription(description: String): Boolean = Message.isValidText(description)
@@ -71,7 +77,9 @@ class IncidentReportViewModel(private val sender: IncidentReportSender) : ViewMo
 
   /** Replaces the description with [text], unless the report is being sent or already sent. */
   fun onDescriptionChange(text: String) {
-    if (!status.value.locksDraft) mutableDescription.value = text
+    if (!status.value.locksDraft) {
+      mutableDescription.value = text.limitedTo(IncidentReportRules.MAX_DESCRIPTION_INPUT_LENGTH)
+    }
   }
 
   /**

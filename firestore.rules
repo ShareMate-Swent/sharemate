@@ -656,6 +656,13 @@ service cloud.firestore {
           && (data.get('date', null) == null || data.date is timestamp);
     }
 
+    // Keep the limit in sync with TextLimits.STORE_NAME. The regex counts Unicode code points;
+    // size() counts UTF-16 code units. Only checked on create, so an older receipt with a longer
+    // name can still be updated.
+    function hasValidNewStoreName(name) {
+      return name is string && name.matches('(?s).{1,80}');
+    }
+
     // A document is either private (no householdId) or shared with a household the writer is in.
     function isPrivateOrSharedWithMyHousehold(data) {
       return data.get('householdId', null) == null || isShared(data);
@@ -829,6 +836,7 @@ service cloud.firestore {
       allow read: if signedIn() && (isOwner(resource.data) || isShared(resource.data));
       allow create: if signedIn()
           && hasValidReceiptData(request.resource.data)
+          && hasValidNewStoreName(request.resource.data.storeName)
           && isOwner(request.resource.data)
           && isPrivateOrSharedWithMyHousehold(request.resource.data);
       allow update: if signedIn() && canUpdateReceipt(resource.data, request.resource.data);

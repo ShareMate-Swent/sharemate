@@ -53,6 +53,22 @@ class TextLimitsTest {
   }
 
   @Test
+  fun boundedEditTrimsFirstAndCutsOnlyAtTheOverflowLimit() {
+    assertEquals("12.5", boundedEdit("  12.5 ", 4))
+    assertEquals("12.505", boundedEdit("12.505", 5))
+    assertEquals("", boundedEdit("   ", 5))
+    assertEquals("9".repeat(10), boundedEdit("9".repeat(100_000), 5))
+    assertEquals(emoji.repeat(10), boundedEdit(emoji.repeat(20), 5))
+  }
+
+  @Test
+  fun aBoundedEditOverTheLimitStaysOverTheLimit() {
+    val max = 20
+    assertTrue(boundedEdit("0".repeat(19) + "123", max).exceeds(max))
+    assertTrue(boundedEdit("1".repeat(100_000), max).exceeds(max))
+  }
+
+  @Test
   fun limitedToNeverSplitsASurrogatePair() {
     val cut = (emoji.repeat(TextLimits.ITEM_NAME + 5)).limitedTo(TextLimits.ITEM_NAME)
     assertEquals(emoji.repeat(TextLimits.ITEM_NAME), cut)
